@@ -59,6 +59,17 @@ int main() {
     const Box& wall = neo.blocks[0].box;
     passed &= expect(near(wall.z0, 3) && near(wall.z1, 4) && wall.y1 > start.top + 1.8 && !collides(course, neo),
                      "a neo's wall stands right past the runway, taller than a jump");
+    // The solver joins tops at one height whose player-space rectangles overlap on one axis and are within 0.012 on
+    // the other: a landing beside the start (x 0..1, z 0..3), 0.25 past its corner along z, is the same face.
+    auto beside = [](double dz, double dx) {
+        Built b;
+        b.blocks.push_back({"x", {-1 - dx, 0, 3 + dz, -dx, 1, 4 + dz}, true});
+        return b;
+    };
+    passed &= expect(collides(course, beside(.25, 0)), "a landing touching the start's corner by 0.25 merges with it");
+    passed &= expect(collides(course, beside(.25, .5)), "0.5 aside and 0.25 along still merges");
+    passed &= expect(!collides(course, beside(.625, 0)) && !collides(course, beside(0, .625)),
+                     "0.625 apart along either axis is a face of its own");
     std::cout << (passed ? "PASSED" : "FAILED") << '\n';
     return passed ? 0 : 1;
 }

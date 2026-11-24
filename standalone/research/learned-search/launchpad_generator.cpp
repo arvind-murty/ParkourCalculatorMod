@@ -40,10 +40,14 @@ bool footprints_overlap(const Box& a, const Box& b) { return overlap(a.x0, a.x1,
 
 bool intersects(const Box& a, const Box& b) { return footprints_overlap(a, b) && overlap(a.y0, a.y1, b.y0, b.y1); }
 
-// Tops at one height less than 0.612 apart are one face to the solver, which the anchor policy rejects.
+// Tops at one height are one face to the solver, which the anchor policy rejects, when their player-space
+// rectangles (each side widened by the player's float half width) are less than the 0.012 free width apart on both
+// axes and overlap on one (spatial/surfaces.py `_adjacent`).
 bool merges(const Box& a, const Box& b) {
-    double gx = std::max(a.x0, b.x0) - std::min(a.x1, b.x1), gz = std::max(a.z0, b.z0) - std::min(a.z1, b.z1);
-    return a.y1 == b.y1 && gx < .612 && gz < .612 && (gx < 0 || gz < 0);
+    constexpr double kPlayerWidth = 2 * 0.30000001192092896, kMinFreeWidth = .012;
+    double gx = std::max(a.x0, b.x0) - std::min(a.x1, b.x1) - kPlayerWidth;
+    double gz = std::max(a.z0, b.z0) - std::min(a.z1, b.z1) - kPlayerWidth;
+    return a.y1 == b.y1 && gx < kMinFreeWidth && gz < kMinFreeWidth && (gx < 0 || gz < 0);
 }
 
 bool in_standing_room(const Box& landing, const Box& other) {
