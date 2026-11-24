@@ -3,7 +3,16 @@ from parkour_solver.scene.geometry import BODY_HEIGHT
 from parkour_solver.scene.route import HALF_WIDTH
 
 
+def _native():
+    """The native core under PKC_NATIVE_CORE, which ports these functions for every caller; None otherwise."""
+    from parkour_solver import native_core
+    return native_core.from_environment()
+
+
 def ladder_columns(cells):
+    native = _native()
+    if native is not None:
+        return native.ladder_columns(cells)
     if not isinstance(cells, list):
         raise ValueError('Climbable cells require a list of integer X/Y/Z cells')
     grouped = {}
@@ -51,6 +60,9 @@ def _rectangular_regions(cells):
 
 
 def ladder_regions(cells):
+    native = _native()
+    if native is not None:
+        return native.ladder_regions(cells)
     ladder_columns(cells)
     remaining = {tuple(c) for c in cells}
     regions = []
@@ -77,21 +89,33 @@ def ladder_regions(cells):
 
 
 def region_rectangles(column, y):
+    native = _native()
+    if native is not None:
+        return native.region_rectangles(column, y)
     return [[c['x'], c.get('maxX', c['x'] + 1), c['z'], c.get('maxZ', c['z'] + 1)]
             for c in column.get('volumes', [column]) if c['minY'] <= y < c['maxY']]
 
 
 def region_contains(column, position):
+    native = _native()
+    if native is not None:
+        return native.region_contains(column, position)
     return any(b[0] <= position[0] < b[1] and b[2] <= position[2] < b[3]
                for b in region_rectangles(column, position[1]))
 
 
 def region_axis(column, axis):
+    native = _native()
+    if native is not None:
+        return native.region_axis(column, axis)
     key = 'x' if axis == 'X' else 'z'
     return column[key], column.get('maxX' if axis == 'X' else 'maxZ', column[key] + 1)
 
 
 def climb_walls(column, solids):
+    native = _native()
+    if native is not None:
+        return native.climb_walls(column, solids)
     groups = {}
     for index, box in enumerate(solids):
         if box[1] >= column['maxY'] + BODY_HEIGHT or box[4] <= column['minY']:
@@ -112,6 +136,9 @@ def climb_walls(column, solids):
 
 
 def movement_contexts(column, solids, *, include_fall=True):
+    native = _native()
+    if native is not None:
+        return native.movement_contexts(column, solids, include_fall=include_fall)
     contexts = climb_walls(column, solids)
     if include_fall:
         contexts.append({'mode': 'fall_only', 'axis': 'X', 'direction': 1,
@@ -120,6 +147,9 @@ def movement_contexts(column, solids, *, include_fall=True):
 
 
 def entry_channels(column, wall):
+    native = _native()
+    if native is not None:
+        return native.entry_channels(column, wall)
     if wall.get('mode') == 'fall_only':
         return [{'family': 'side', 'channel': 'side:' + axis + ':' + str(direction),
                  'axis': axis, 'direction': direction, 'plane': region_axis(column, axis)[1 if direction > 0 else 0]}
@@ -135,11 +165,17 @@ def entry_channels(column, wall):
 
 
 def outside_row(face, state, name):
+    native = _native()
+    if native is not None:
+        return native.outside_row(face, state, name)
     return {'mode': face['axis'], 't1': state, 'cmp': 'GE' if face['direction'] > 0 else 'LE',
             'rhs': face['plane'] + face['direction'] * SOLVER_MARGIN, 'name': name}
 
 
 def schedule_constraints(schedule, column, wall, entry_face, exit_face, *, start=0):
+    native = _native()
+    if native is not None:
+        return native.schedule_constraints(schedule, column, wall, entry_face, exit_face, start=start)
     rows, contacts, scene_contacts = [], [], []
     ys = schedule['trace']['position']
     ladder = schedule['ladderTicks']
@@ -196,6 +232,9 @@ def schedule_constraints(schedule, column, wall, entry_face, exit_face, *, start
 
 
 def exit_faces(column, target):
+    native = _native()
+    if native is not None:
+        return native.exit_faces(column, target)
     faces = [{'axis': axis, 'direction': sign, 'plane': region_axis(column, axis)[1 if sign > 0 else 0]}
              for axis, key in [('X', 'x'), ('Z', 'z')] for sign in (-1, 1)]
     return sorted(faces, key=lambda f: abs((target[0] if f['axis'] == 'X' else target[1]) - f['plane'])

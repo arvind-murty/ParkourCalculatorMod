@@ -7,6 +7,12 @@ MOVEMENT_TYPES = {'normal': {'ladder': False}, 'ladder_climb': {'ladder': True},
                   'ladder_fall': {'ladder': True}, 'ceiling': {'ladder': False}, 'stepping': {'ladder': False}}
 
 
+def _native():
+    """The native core under PKC_NATIVE_CORE, which ports these functions for every caller; None otherwise."""
+    from parkour_solver import native_core
+    return native_core.from_environment()
+
+
 def movement_unit(kind, start, end, **parameters):
     if kind not in MOVEMENT_TYPES:
         raise ValueError('Unsupported movement type: ' + str(kind))
@@ -16,6 +22,9 @@ def movement_unit(kind, start, end, **parameters):
 
 
 def ladder_units(schedule, region_id=None):
+    native = _native()
+    if native is not None:
+        return native.ladder_units(schedule, region_id)
     e, x = schedule['entryState'], schedule['exitState']
     start = max(0, e - 1)
     actual = schedule.get('trace', {}).get('climbRefreshed', schedule['hit'])
@@ -50,6 +59,9 @@ def ladder_units(schedule, region_id=None):
 
 
 def movement_program(ticks, events):
+    native = _native()
+    if native is not None:
+        return native.movement_program(ticks, events)
     from parkour_solver.movement.generation import generate_choices
     integer(ticks, 'movement program ticks', 1, 200)
     units, cursor = [], 0
@@ -200,6 +212,9 @@ def overlay_program(units, templates):
 
 
 def exit_matches(kind, y, region):
+    native = _native()
+    if native is not None:
+        return native.exit_matches(kind, y, region)
     if kind == 'side':
         return region['minY'] <= y < region['maxY']
     if kind == 'top':
