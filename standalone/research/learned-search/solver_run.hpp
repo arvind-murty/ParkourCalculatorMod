@@ -23,7 +23,7 @@ Solve run_solve(const std::filesystem::path& standalone, const std::string& pyth
 bool route_found(const Solve& solve);
 // {outcome, ticks, termination, solverCalls, expandedPrefixes, allReplaysPassed}, or {outcome: solver_error}.
 pkc::Object solve_fields(const Solve& solve, const std::string& outcome);
-// The routes.json entry of the solve's best route to `goal`.
+// The routes.json entry of the solve's best route to `goal`, null when none matches.
 pkc::Value final_route(const Solve& solve, const std::string& goal);
 
 std::string read_file(const std::filesystem::path& path);

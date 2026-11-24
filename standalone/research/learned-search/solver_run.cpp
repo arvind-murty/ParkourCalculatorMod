@@ -75,12 +75,15 @@ pkc::Object solve_fields(const Solve& solve, const std::string& outcome) {
 }
 
 pkc::Value final_route(const Solve& solve, const std::string& goal) {
-    const pkc::Value& ticks = pkc::at(pkc::fields(solve.summary), "ticks");
+    // The solved route with the summary's ticks and objective; an unsolved record can share its program ticks.
+    const pkc::Object& s = pkc::fields(solve.summary);
+    const std::string ticks = pkc::canonical_json(pkc::at(s, "ticks")), objective = pkc::canonical_json(pkc::at(s, "objective"));
     pkc::Value routes = pkc::loads(read_file(solve.dir / "routes.json"));
     pkc::Value best = pkc::kNull;
     for (const auto& route : pkc::items(routes)) {
         const pkc::Object& r = pkc::fields(route);
-        if (pkc::as_text(pkc::at(r, "goal")) == goal && pkc::canonical_json(pkc::at(r, "ticks")) == pkc::canonical_json(ticks))
+        if (pkc::as_text(pkc::at(r, "goal")) == goal && pkc::canonical_json(pkc::at(r, "solvedTicks")) == ticks &&
+            pkc::canonical_json(pkc::at(r, "objective")) == objective)
             best = route;
     }
     return best;
