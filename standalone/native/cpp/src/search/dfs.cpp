@@ -266,7 +266,8 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
             Object plan = fields(at(witness, "plan"));
             const Array& events = items(at(plan, "events"));
             std::vector<Array> unsettled;
-            for (const auto& r : items(get_or(witness, "alternativeRows", array({})))) {
+            const Value alternative_rows = get_or(witness, "alternativeRows", array({}));  // held: a missing key's
+            for (const auto& r : items(alternative_rows)) {                                 // fallback is a temporary
                 const Object& row = fields(r);
                 const std::int64_t leg = as_int(at(row, "leg"));
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
