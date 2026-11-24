@@ -247,7 +247,7 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `ceiling_options` | [6](../src/parkour_solver/movement/ceiling_profiles.py#L6) | function |
 | `ceiling_contact` | [15](../src/parkour_solver/movement/ceiling_profiles.py#L15) | function |
 | `ceiling_opportunities` | [20](../src/parkour_solver/movement/ceiling_profiles.py#L20) | function |
-| `ceiling_sequence` | [27](../src/parkour_solver/movement/ceiling_profiles.py#L27) | function |
+| `ceiling_sequence` | [32](../src/parkour_solver/movement/ceiling_profiles.py#L32) | function |
 
 ## movement/contact_combinations.py
 
@@ -276,8 +276,8 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `contact_profile` | [9](../src/parkour_solver/movement/contact_profiles.py#L9) | function |
-| `contact_opportunities` | [52](../src/parkour_solver/movement/contact_profiles.py#L52) | function |
-| `generate_contact_profiles` | [67](../src/parkour_solver/movement/contact_profiles.py#L67) | function |
+| `contact_opportunities` | [58](../src/parkour_solver/movement/contact_profiles.py#L58) | function |
+| `generate_contact_profiles` | [79](../src/parkour_solver/movement/contact_profiles.py#L79) | function |
 
 ## movement/contacts.py
 
@@ -286,32 +286,34 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `contact_signature` | [14](../src/parkour_solver/movement/contacts.py#L14) | function |
 | `interleave_families` | [20](../src/parkour_solver/movement/contacts.py#L20) | function |
 | `contact_variants` | [36](../src/parkour_solver/movement/contacts.py#L36) | function |
-| `mixed_schedule_pool` | [118](../src/parkour_solver/movement/contacts.py#L118) | function |
-| `program_seed` | [167](../src/parkour_solver/movement/contacts.py#L167) | function |
+| `mixed_schedule_pool` | [124](../src/parkour_solver/movement/contacts.py#L124) | function |
+| `program_seed` | [179](../src/parkour_solver/movement/contacts.py#L179) | function |
 
 ## movement/generation.py
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `register_movement_type` | [10](../src/parkour_solver/movement/generation.py#L10) | function |
-| `_shares_geometry` | [21](../src/parkour_solver/movement/generation.py#L21) | function |
-| `generate_choices` | [27](../src/parkour_solver/movement/generation.py#L27) | function |
-| `propose_choices` | [43](../src/parkour_solver/movement/generation.py#L43) | function |
-| `assess_proposal` | [68](../src/parkour_solver/movement/generation.py#L68) | function |
-| `_unit` | [79](../src/parkour_solver/movement/generation.py#L79) | function |
-| `NormalGenerator` | [87](../src/parkour_solver/movement/generation.py#L87) | class |
-| `NormalGenerator.sneak_inputs` | [88](../src/parkour_solver/movement/generation.py#L88) | function |
-| `NormalGenerator.generate` | [91](../src/parkour_solver/movement/generation.py#L91) | function |
-| `LadderFallGenerator` | [102](../src/parkour_solver/movement/generation.py#L102) | class |
-| `LadderFallGenerator.sneak_inputs` | [103](../src/parkour_solver/movement/generation.py#L103) | function |
-| `LadderFallGenerator.generate` | [106](../src/parkour_solver/movement/generation.py#L106) | function |
-| `LadderClimbGenerator` | [120](../src/parkour_solver/movement/generation.py#L120) | class |
-| `LadderClimbGenerator.sneak_inputs` | [121](../src/parkour_solver/movement/generation.py#L121) | function |
-| `LadderClimbGenerator._choice` | [124](../src/parkour_solver/movement/generation.py#L124) | function |
-| `LadderClimbGenerator.generate` | [146](../src/parkour_solver/movement/generation.py#L146) | function |
-| `generate_unit_programs` | [176](../src/parkour_solver/movement/generation.py#L176) | function |
-| `materialize_generated_units` | [201](../src/parkour_solver/movement/generation.py#L201) | function |
-| `sneak_domain` | [213](../src/parkour_solver/movement/generation.py#L213) | function |
+| `_native` | [25](../src/parkour_solver/movement/generation.py#L25) | function |
+| `_unit_context` | [31](../src/parkour_solver/movement/generation.py#L31) | function |
+| `_shares_geometry` | [35](../src/parkour_solver/movement/generation.py#L35) | function |
+| `generate_choices` | [41](../src/parkour_solver/movement/generation.py#L41) | function |
+| `propose_choices` | [61](../src/parkour_solver/movement/generation.py#L61) | function |
+| `assess_proposal` | [86](../src/parkour_solver/movement/generation.py#L86) | function |
+| `_unit` | [97](../src/parkour_solver/movement/generation.py#L97) | function |
+| `NormalGenerator` | [105](../src/parkour_solver/movement/generation.py#L105) | class |
+| `NormalGenerator.sneak_inputs` | [106](../src/parkour_solver/movement/generation.py#L106) | function |
+| `NormalGenerator.generate` | [109](../src/parkour_solver/movement/generation.py#L109) | function |
+| `LadderFallGenerator` | [120](../src/parkour_solver/movement/generation.py#L120) | class |
+| `LadderFallGenerator.sneak_inputs` | [121](../src/parkour_solver/movement/generation.py#L121) | function |
+| `LadderFallGenerator.generate` | [124](../src/parkour_solver/movement/generation.py#L124) | function |
+| `LadderClimbGenerator` | [138](../src/parkour_solver/movement/generation.py#L138) | class |
+| `LadderClimbGenerator.sneak_inputs` | [139](../src/parkour_solver/movement/generation.py#L139) | function |
+| `LadderClimbGenerator._choice` | [142](../src/parkour_solver/movement/generation.py#L142) | function |
+| `LadderClimbGenerator.generate` | [164](../src/parkour_solver/movement/generation.py#L164) | function |
+| `generate_unit_programs` | [194](../src/parkour_solver/movement/generation.py#L194) | function |
+| `materialize_generated_units` | [223](../src/parkour_solver/movement/generation.py#L223) | function |
+| `sneak_domain` | [238](../src/parkour_solver/movement/generation.py#L238) | function |
 
 ## movement/ladder/ceiling.py
 
@@ -320,15 +322,15 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `_unit_at` | [7](../src/parkour_solver/movement/ladder/ceiling.py#L7) | function |
 | `own_ceiling_contacts` | [11](../src/parkour_solver/movement/ladder/ceiling.py#L11) | function |
 | `own_schedule_ceilings` | [48](../src/parkour_solver/movement/ladder/ceiling.py#L48) | function |
-| `predict_ceiling_sequences` | [62](../src/parkour_solver/movement/ladder/ceiling.py#L62) | function |
+| `predict_ceiling_sequences` | [66](../src/parkour_solver/movement/ladder/ceiling.py#L66) | function |
 
 ## movement/ladder/contacts.py
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `climb_contacts` | [12](../src/parkour_solver/movement/ladder/contacts.py#L12) | function |
-| `with_contacts` | [28](../src/parkour_solver/movement/ladder/contacts.py#L28) | function |
-| `mixed_ladder_schedules` | [70](../src/parkour_solver/movement/ladder/contacts.py#L70) | function |
+| `with_contacts` | [32](../src/parkour_solver/movement/ladder/contacts.py#L32) | function |
+| `mixed_ladder_schedules` | [78](../src/parkour_solver/movement/ladder/contacts.py#L78) | function |
 
 ## movement/ladder/episodes.py
 
@@ -348,19 +350,19 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `ladder_choices` | [9](../src/parkour_solver/movement/ladder/generation.py#L9) | function |
-| `ladder_event_choice` | [86](../src/parkour_solver/movement/ladder/generation.py#L86) | function |
+| `ladder_event_choice` | [98](../src/parkour_solver/movement/ladder/generation.py#L98) | function |
 
 ## movement/ladder/schedules.py
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `climb_variants` | [13](../src/parkour_solver/movement/ladder/schedules.py#L13) | function |
-| `sneak_patterns` | [28](../src/parkour_solver/movement/ladder/schedules.py#L28) | function |
-| `prepare_ladder_request` | [64](../src/parkour_solver/movement/ladder/schedules.py#L64) | function |
-| `_round_robin` | [142](../src/parkour_solver/movement/ladder/schedules.py#L142) | function |
-| `_context_skeletons` | [154](../src/parkour_solver/movement/ladder/schedules.py#L154) | function |
-| `_mask_work` | [166](../src/parkour_solver/movement/ladder/schedules.py#L166) | function |
-| `generate_ladder_schedules` | [236](../src/parkour_solver/movement/ladder/schedules.py#L236) | function |
+| `sneak_patterns` | [32](../src/parkour_solver/movement/ladder/schedules.py#L32) | function |
+| `prepare_ladder_request` | [68](../src/parkour_solver/movement/ladder/schedules.py#L68) | function |
+| `_round_robin` | [150](../src/parkour_solver/movement/ladder/schedules.py#L150) | function |
+| `_context_skeletons` | [162](../src/parkour_solver/movement/ladder/schedules.py#L162) | function |
+| `_mask_work` | [174](../src/parkour_solver/movement/ladder/schedules.py#L174) | function |
+| `generate_ladder_schedules` | [244](../src/parkour_solver/movement/ladder/schedules.py#L244) | function |
 
 ## movement/ladder/settings.py
 
@@ -373,13 +375,13 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | Symbol | Line | Kind |
 | --- | ---: | --- |
 | `episode_from_event` | [13](../src/parkour_solver/movement/ladder/transfers.py#L13) | function |
-| `open_program` | [29](../src/parkour_solver/movement/ladder/transfers.py#L29) | function |
-| `recompose` | [38](../src/parkour_solver/movement/ladder/transfers.py#L38) | function |
-| `append_ladder_programs` | [47](../src/parkour_solver/movement/ladder/transfers.py#L47) | function |
-| `finish_programs` | [134](../src/parkour_solver/movement/ladder/transfers.py#L134) | function |
-| `iter_chain_programs` | [159](../src/parkour_solver/movement/ladder/transfers.py#L159) | function |
-| `chain_programs` | [222](../src/parkour_solver/movement/ladder/transfers.py#L222) | function |
-| `transfer_programs` | [229](../src/parkour_solver/movement/ladder/transfers.py#L229) | function |
+| `open_program` | [33](../src/parkour_solver/movement/ladder/transfers.py#L33) | function |
+| `recompose` | [46](../src/parkour_solver/movement/ladder/transfers.py#L46) | function |
+| `append_ladder_programs` | [59](../src/parkour_solver/movement/ladder/transfers.py#L59) | function |
+| `finish_programs` | [154](../src/parkour_solver/movement/ladder/transfers.py#L154) | function |
+| `iter_chain_programs` | [189](../src/parkour_solver/movement/ladder/transfers.py#L189) | function |
+| `chain_programs` | [263](../src/parkour_solver/movement/ladder/transfers.py#L263) | function |
+| `transfer_programs` | [270](../src/parkour_solver/movement/ladder/transfers.py#L270) | function |
 
 ## movement/normal.py
 
@@ -450,14 +452,15 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `movement_unit` | [10](../src/parkour_solver/movement/units.py#L10) | function |
-| `ladder_units` | [18](../src/parkour_solver/movement/units.py#L18) | function |
-| `movement_program` | [52](../src/parkour_solver/movement/units.py#L52) | function |
-| `compile_units` | [103](../src/parkour_solver/movement/units.py#L103) | function |
-| `shifted_unit` | [132](../src/parkour_solver/movement/units.py#L132) | function |
-| `profile_program` | [146](../src/parkour_solver/movement/units.py#L146) | function |
-| `overlay_program` | [171](../src/parkour_solver/movement/units.py#L171) | function |
-| `exit_matches` | [202](../src/parkour_solver/movement/units.py#L202) | function |
+| `_native` | [10](../src/parkour_solver/movement/units.py#L10) | function |
+| `movement_unit` | [16](../src/parkour_solver/movement/units.py#L16) | function |
+| `ladder_units` | [24](../src/parkour_solver/movement/units.py#L24) | function |
+| `movement_program` | [61](../src/parkour_solver/movement/units.py#L61) | function |
+| `compile_units` | [115](../src/parkour_solver/movement/units.py#L115) | function |
+| `shifted_unit` | [144](../src/parkour_solver/movement/units.py#L144) | function |
+| `profile_program` | [158](../src/parkour_solver/movement/units.py#L158) | function |
+| `overlay_program` | [183](../src/parkour_solver/movement/units.py#L183) | function |
+| `exit_matches` | [214](../src/parkour_solver/movement/units.py#L214) | function |
 
 ## movement/vertical_profiles.py
 
@@ -702,18 +705,19 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `ladder_columns` | [6](../src/parkour_solver/scene/ladders.py#L6) | function |
-| `_rectangular_regions` | [29](../src/parkour_solver/scene/ladders.py#L29) | function |
-| `ladder_regions` | [53](../src/parkour_solver/scene/ladders.py#L53) | function |
-| `region_rectangles` | [79](../src/parkour_solver/scene/ladders.py#L79) | function |
-| `region_contains` | [84](../src/parkour_solver/scene/ladders.py#L84) | function |
-| `region_axis` | [89](../src/parkour_solver/scene/ladders.py#L89) | function |
-| `climb_walls` | [94](../src/parkour_solver/scene/ladders.py#L94) | function |
-| `movement_contexts` | [114](../src/parkour_solver/scene/ladders.py#L114) | function |
-| `entry_channels` | [122](../src/parkour_solver/scene/ladders.py#L122) | function |
-| `outside_row` | [137](../src/parkour_solver/scene/ladders.py#L137) | function |
-| `schedule_constraints` | [142](../src/parkour_solver/scene/ladders.py#L142) | function |
-| `exit_faces` | [198](../src/parkour_solver/scene/ladders.py#L198) | function |
+| `_native` | [6](../src/parkour_solver/scene/ladders.py#L6) | function |
+| `ladder_columns` | [12](../src/parkour_solver/scene/ladders.py#L12) | function |
+| `_rectangular_regions` | [38](../src/parkour_solver/scene/ladders.py#L38) | function |
+| `ladder_regions` | [62](../src/parkour_solver/scene/ladders.py#L62) | function |
+| `region_rectangles` | [91](../src/parkour_solver/scene/ladders.py#L91) | function |
+| `region_contains` | [99](../src/parkour_solver/scene/ladders.py#L99) | function |
+| `region_axis` | [107](../src/parkour_solver/scene/ladders.py#L107) | function |
+| `climb_walls` | [115](../src/parkour_solver/scene/ladders.py#L115) | function |
+| `movement_contexts` | [138](../src/parkour_solver/scene/ladders.py#L138) | function |
+| `entry_channels` | [149](../src/parkour_solver/scene/ladders.py#L149) | function |
+| `outside_row` | [167](../src/parkour_solver/scene/ladders.py#L167) | function |
+| `schedule_constraints` | [175](../src/parkour_solver/scene/ladders.py#L175) | function |
+| `exit_faces` | [234](../src/parkour_solver/scene/ladders.py#L234) | function |
 
 ## scene/normalize.py
 

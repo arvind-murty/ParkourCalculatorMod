@@ -1131,3 +1131,29 @@ exit codes.
   [native mode](2026-11-24-ipopt/gate-native-mode-report.json)). AddressSanitizer runs clean on the capture tests and
   `pkc_ipopt`; in the CLI-child run the Python oracle's IPOPT worker starts through a `/bin/sh` wrapper, because dyld
   refuses the inserted runtime in the signed venv Python.
+
+## Native movement generation and the ladder layer, 2026-11-24
+Source: `e2017c04` plus `63f36d24`, `a0e9a83c`, `d0c0c84d` and `c8f7f632`. A census of native mode first: the suite
+on an instrumented copy that logged every place Python takes over found no product path handing work back to Python
+(the native search never handed a route to the Python hooks); Python ran only for tests that drive the Python loop
+with stub compilers and patched internals, and for Python-only capabilities called directly, which these commits
+port: ladder geometry and movement units, the generators outside open mode with `generate_unit_programs`, ladder
+schedule generation, the contact layer, ladder choices, episodes and transfers
+([callers](2026-11-24-movement/fallback-callers.txt)). Under `PKC_NATIVE_CORE` each Python function returns its port.
+
+- A shadow run of the Python-mode tests called each port beside the Python on copies of the same arguments and
+  compared value, types and key order: equal on every compared call, errors with the same messages but for one
+  non-JSON request ([summary](2026-11-24-movement/shadow.txt)).
+- The 113 ladder schedule requests the movement tests make give the same result natively, 2.9 times faster (18.27 s
+  against 53.14 s, under another agent's load; [log](2026-11-24-movement/ladder-requests.txt)).
+- Open ladder generation, which no test reaches, gives the same choices and generation records natively on all 17
+  movement fixture scenes with climbable cells (both kinds, from the scene's start; up to 444,288 choices a scene),
+  4.8 times faster in all (489.7 s against 2340.7 s; [log](2026-11-24-movement/ladder-choices.txt),
+  [script](2026-11-24-movement/compare_ladder_choices.py)).
+- The suite passes in both modes (883 tests, 11 skipped; the movement tests take 27 s natively against 91 s) and
+  the gate in both modes (627, no failures, errors or skips; [Python mode](2026-11-24-movement/gate-python-mode-report.json),
+  [native mode](2026-11-24-movement/gate-native-mode-report.json)). AddressSanitizer runs clean on the usual set and on
+  the movement tests.
+- Not ported: `ladder/contacts.mixed_ladder_schedules` and `ladder/transfers.transfer_programs`, which nothing calls;
+  the entry-probe path of `append_ladder_programs`, which no caller takes; and `generation.propose_choices` /
+  `assess_proposal`, the Python frontier's helpers (the native frontier has its own).

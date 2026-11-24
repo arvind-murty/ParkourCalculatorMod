@@ -1,0 +1,64 @@
+Shadow runs: the Python-mode tests with each listed function also calling its native port on copies of the same
+arguments; equal = same value, types and key order; pythonError = Python raised (every case where the port did not
+raise or raised another message is listed under Notes); skipped = calls past the per-test cap.
+
+a1: phase A: ladder geometry, movement units; whole suite + test_ladder_composition, every call; tests 890, failures 1, errors 0
+  parkour_solver.movement.units.exit_matches: {'calls': 178526, 'equal': 178525, 'pythonError': 1}
+  parkour_solver.movement.units.ladder_units: {'calls': 5724, 'equal': 5620, 'pythonError': 104}
+  parkour_solver.movement.units.movement_program: {'calls': 6171, 'equal': 6000, 'pythonError': 171}
+  parkour_solver.scene.ladders.climb_walls: {'calls': 54, 'equal': 54}
+  parkour_solver.scene.ladders.entry_channels: {'calls': 58, 'equal': 58}
+  parkour_solver.scene.ladders.exit_faces: {'calls': 835, 'equal': 835}
+  parkour_solver.scene.ladders.ladder_columns: {'calls': 1277, 'equal': 1272, 'pythonError': 5}
+  parkour_solver.scene.ladders.ladder_regions: {'calls': 216, 'equal': 216}
+  parkour_solver.scene.ladders.movement_contexts: {'calls': 6, 'equal': 6}
+  parkour_solver.scene.ladders.outside_row: {'calls': 1023, 'equal': 1023}
+  parkour_solver.scene.ladders.region_axis: {'calls': 4123, 'equal': 4123}
+  parkour_solver.scene.ladders.region_contains: {'calls': 318, 'equal': 318}
+  parkour_solver.scene.ladders.region_rectangles: {'calls': 769, 'equal': 769}
+  parkour_solver.scene.ladders.schedule_constraints: {'calls': 53, 'equal': 51, 'pythonError': 2}
+
+bc2: phases B-C: timeline generators, ladder schedules; whole suite + test_ladder_composition, up to 200 calls per function per test; tests 890, failures 1, errors 0
+  parkour_solver.movement.generation.generate_choices: {'calls': 9841, 'equal': 9841, 'skipped': 2297926}
+  parkour_solver.movement.generation.generate_unit_programs: {'calls': 1116, 'equal': 1116, 'skipped': 82738}
+  parkour_solver.movement.generation.materialize_generated_units: {'calls': 4684, 'equal': 4684, 'skipped': 31153}
+  parkour_solver.movement.generation.sneak_domain: {'calls': 2321, 'equal': 2321, 'skipped': 332779}
+  parkour_solver.movement.ladder.ceiling.own_schedule_ceilings: {'calls': 4690, 'equal': 4687, 'pythonError': 3, 'skipped': 31112}
+  parkour_solver.movement.ladder.schedules.climb_variants: {'calls': 2266, 'equal': 2260, 'pythonError': 6, 'skipped': 291843}
+  parkour_solver.movement.ladder.schedules.generate_ladder_schedules: {'calls': 141, 'equal': 140, 'pythonError': 1}
+  parkour_solver.movement.ladder.schedules.prepare_ladder_request: {'calls': 156, 'equal': 140, 'pythonError': 16}
+
+d1: phase D: contact layer; whole suite + test_ladder_composition, up to 200 calls per function per test; tests 890, failures 1, errors 0
+  parkour_solver.movement.ceiling_profiles.ceiling_opportunities: {'calls': 23, 'equal': 23}
+  parkour_solver.movement.ceiling_profiles.ceiling_sequence: {'calls': 148, 'equal': 148}
+  parkour_solver.movement.contact_combinations.contact_combinations: {'calls': 36, 'equal': 36}
+  parkour_solver.movement.contact_profiles.contact_opportunities: {'calls': 22, 'equal': 22}
+  parkour_solver.movement.contact_profiles.contact_profile: {'calls': 558, 'equal': 558, 'skipped': 321}
+  parkour_solver.movement.contact_profiles.generate_contact_profiles: {'calls': 2, 'equal': 2}
+  parkour_solver.movement.contacts.contact_variants: {'calls': 26, 'equal': 26}
+  parkour_solver.movement.contacts.mixed_schedule_pool: {'calls': 14, 'equal': 14}
+  parkour_solver.movement.ladder.ceiling.predict_ceiling_sequences: {'calls': 147, 'equal': 147}
+
+smoke-d2: phase D: ladder contacts and choices; movement tests, up to 200 calls per function per test; tests 219, failures 1, errors 0
+  parkour_solver.movement.ladder.contacts.climb_contacts: {'calls': 876, 'equal': 876, 'skipped': 3426}
+  parkour_solver.movement.ladder.contacts.with_contacts: {'calls': 1, 'equal': 1}
+  parkour_solver.movement.ladder.generation.ladder_event_choice: {'calls': 27, 'equal': 27}
+
+smoke-e: phase E: episodes and transfers; movement tests, up to 200 calls per function per test; tests 219, failures 1, errors 0
+  parkour_solver.movement.contacts.program_seed: {'calls': 1, 'equal': 1}
+  parkour_solver.movement.ladder.episodes.compose_ladder_episodes: {'calls': 539, 'equal': 538, 'pythonError': 1, 'skipped': 324}
+  parkour_solver.movement.ladder.transfers.append_ladder_programs: {'calls': 8, 'equal': 8}
+  parkour_solver.movement.ladder.transfers.episode_from_event: {'calls': 501, 'equal': 501, 'skipped': 293}
+  parkour_solver.movement.ladder.transfers.finish_programs: {'calls': 6, 'equal': 6, 'mutates': 4}
+  parkour_solver.movement.ladder.transfers.open_program: {'calls': 10, 'equal': 10}
+  parkour_solver.movement.ladder.transfers.recompose: {'calls': 508, 'equal': 508, 'skipped': 319}
+
+smoke-e2: phase E: chain_programs; test_movement_composition, every call; tests 10, failures 0, errors 0
+  parkour_solver.movement.ladder.transfers.chain_programs: {'calls': 5, 'equal': 2, 'mismatch': 2, 'pythonError': 1}
+
+Notes: the one failure in each whole-suite run is test_ladder_composition.test_repeated_ladder_ceiling_events_
+regenerate_the_complete_schedule, which fails in plain Python mode too (the module is outside the suite).
+bc2 prepare_ladder_request: for a request whose firstHitLowerBounds has an int key, Python raises its own ValueError,
+the port the converter's (also a ValueError). smoke-e finish_programs "mutates": its report argument, by design.
+smoke-e2 mismatches: the two chain tests that patch the Python chain's append_ladder_programs (now run without the
+native core); the unpatched calls are equal.
