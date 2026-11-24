@@ -75,6 +75,28 @@ head-hitter frame that is not the final one has no frame-best bound and keeps ch
 Auto-anchored oracle on the 47 maps the annotator can place: 38 `exhausted`, 9 `deadline` (7 of them with a head
 hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20).
 
+## Archive (MAP-Elites)
+
+`archive_run --seeds DIR --out DIR --standalone DIR --python PATH --iterations N --seed S [--oracle-seconds 30]`
+searches for hard maps around a `launchpad_batch.sh` run. A map is a genome (`genome.hpp`): its placed hops
+(`provenance.hops`, template and gap) and its distractor blocks, so a mutant is rebuilt hop by hop instead of
+re-bisected. Distractors hang off a route landing: a `decoy` two blocks of air beside it, a `parallel` landing beside
+the way to the next one, a `shortcut` past the next one. Each iteration mutates a random elite (jitter one gap by
+1/16 or 2/16, add or remove a distractor, or swap one hop's template at its easiest gap), rejects collisions,
+verifies the anchored witness (route landings anchored, distractors never; an added distractor may not slow it) and
+scores the auto-anchored oracle. Fitness is the oracle's solver calls when it ends `exhausted` with a route, so the
+archive keeps the maps the current search finds hardest; others go to an unsolved pool and are never scored. Cells:
+distinct techniques, route landings (3-4, 5-6, 7-8, 9+) and turnaround hops (0, 1, 2+). `archive_compare.py` builds
+the same cells from random maps generated for the same wall time and compares the two.
+
+### Results: 120 iterations
+
+[results/launchpad-archive-120.md](results/launchpad-archive-120.md): from the 47 seed maps' 23 cells, 99 children
+(20 inserted, 50 dominated, 14 without a verified witness, 7 collisions, 5 unsolved, 3 distractors that slowed the
+witness) gave 24 cells with median fitness 60 solver calls. Random generation in the same 29.6 minutes added 4 maps:
+23 cells, median 43. Of the 23 cells both fill, the archive is higher in 14, equal in 8 and lower in 1. Template swaps
+(8) and distractors (6) made most insertions; gap jitters were mostly dominated (39 of 57).
+
 ## Automatic anchors
 
 `auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the
@@ -116,7 +138,8 @@ ctest --test-dir build/learned-search --output-on-failure
 files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
 airtime and longest-jump tables and the dominator chain on small courses. `launchpad_generator_test` checks the
-templates' geometry in every heading, the turnaround angle over its dial and the collision rules.
+templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
+distractor.
 
 ## Calibration cases
 
