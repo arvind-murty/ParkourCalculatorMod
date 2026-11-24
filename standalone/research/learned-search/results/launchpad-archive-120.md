@@ -40,6 +40,14 @@ random, 4 fresh maps: 23 cells, median elite fitness 43
 cells in both: 23; MAP-Elites higher in 14, equal in 8, lower in 1
 ```
 
+## Real maps in the same cells
+
+Real11 `physical-anchors.json`, classified by hand from its solved route at `3162b2d9` (64 ticks, 39 solver calls,
+`runs/learned-search/rel-parity/real11-anchored-native`): a hop on B1 (momentum), plain jumps to B2, B3, B4, a jump to
+B5 kept to the Z- side of the B6 pillar (neo), then B7; 5 route landings, no turnaround. Cell "3 techniques, 5-6
+landings, 0 turns", whose elite (i28) has fitness 38. The extended Real11 case has no finished solve to classify, and
+no other real map is in the repository as a case.
+
 ## Cells
 
 | cell | fitness (solver calls) | witness ticks | source |

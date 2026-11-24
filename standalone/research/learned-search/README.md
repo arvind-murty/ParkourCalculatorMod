@@ -95,7 +95,8 @@ the same cells from random maps generated for the same wall time and compares th
 (20 inserted, 50 dominated, 14 without a verified witness, 7 collisions, 5 unsolved, 3 distractors that slowed the
 witness) gave 24 cells with median fitness 60 solver calls. Random generation in the same 29.6 minutes added 4 maps:
 23 cells, median 43. Of the 23 cells both fill, the archive is higher in 14, equal in 8 and lower in 1. Template swaps
-(8) and distractors (6) made most insertions; gap jitters were mostly dominated (39 of 57).
+(8) and distractors (6) made most insertions; gap jitters were mostly dominated (39 of 57). Real11's physical-anchors case falls in
+the cell "3 techniques, 5-6 landings, 0 turns" with 39 solver calls, next to that cell's elite at 38.
 
 ## Automatic anchors
 
