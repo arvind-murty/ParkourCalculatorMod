@@ -121,6 +121,7 @@ current revision; files under `research/` are dated evidence.
 | [research/last-jump-runs/row-benchmark/real11-intermediate-results.md](../research/last-jump-runs/row-benchmark/real11-intermediate-results.md) | Frozen source-era evidence; use research guide for reproduction: Real11 intermediate feasibility benchmark |
 | [research/layout-validation/layout-final/README.md](../research/layout-validation/layout-final/README.md) | Frozen source-era evidence; use research guide for reproduction: Standalone layout refactor acceptance |
 | [research/learned-search/README.md](../research/learned-search/README.md) | Frozen source-era evidence; use research guide for reproduction: Learned search: map generation |
+| [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | Frozen source-era evidence; use research guide for reproduction: IP tier batch: runs/learned-search/p1-batch1 |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | Frozen source-era evidence; use research guide for reproduction: Linkcraft 11, jumps 0 through 16 |
 | [research/linkcraft11-opening/EXECUTION_AUDIT.md](../research/linkcraft11-opening/EXECUTION_AUDIT.md) | Frozen source-era evidence; use research guide for reproduction: What actually happened in the Real11 opening experiment |
 | [research/linkcraft11-opening/INVENTORY.md](../research/linkcraft11-opening/INVENTORY.md) | Frozen source-era evidence; use research guide for reproduction: Linkcraft Real11 opening support inventory |
