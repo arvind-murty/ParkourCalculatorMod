@@ -1,7 +1,8 @@
-// Port of movement/ladder/ceiling.own_ceiling_contacts and own_schedule_ceilings.
+// Port of movement/ladder/ceiling.py: own_ceiling_contacts, own_schedule_ceilings and predict_ceiling_sequences.
 #include "pkc/movement/ladder/ceiling.hpp"
 
 #include "../../schema.hpp"
+#include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/units.hpp"
 
 namespace pkc {
@@ -116,6 +117,30 @@ Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
             put(result, key, array(std::move(owned_units)));
         }
     return object(std::move(result));
+}
+
+Array predict_ceiling_sequences(const Object& schedule, const FaceOption& option, std::int64_t start,
+                                std::optional<std::int64_t> end) {
+    const Array sequence = ceiling_sequence(schedule, option, start);
+    const std::int64_t last = end ? *end : as_int(at(schedule, "ticks"));
+    std::vector<Object> phases;
+    if (get(schedule, "entryState"))
+        for (const Value& unit : ladder_units(schedule, kNull)) phases.push_back(fields(unit));
+    Array selected;
+    for (const Value& contact : sequence) {
+        const std::int64_t tick = as_int(at(fields(contact), "offset"));
+        if (tick >= last) continue;
+        const std::optional<std::size_t> owner = unit_at(phases, tick), following = unit_at(phases, tick + 1);
+        if (owner && is_text(at(phases[*owner], "type"), "ladder_climb") &&
+            (!following || !is_text(at(phases[*following], "type"), "ladder_climb")))
+            continue;
+        selected.push_back(contact);
+    }
+    if (selected.empty()) return {};
+    Array result{array(selected)};
+    for (std::size_t length = 1; length < selected.size(); ++length)
+        result.push_back(array(Array(selected.begin(), selected.begin() + static_cast<std::ptrdiff_t>(length))));
+    return result;
 }
 
 }  // namespace pkc

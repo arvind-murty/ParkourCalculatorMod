@@ -207,6 +207,13 @@ def compile_contact_events(route, events, ticks):
 
 def contact_combinations(opportunities, *, max_events=3, limit=1000, ladder_windows=(), cancel_event=None,
                          independent_events=False):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        yield from native.contact_combinations(list(opportunities), max_events=max_events, limit=limit,
+                                               ladder_windows=list(ladder_windows), cancel_event=cancel_event,
+                                               independent_events=independent_events)
+        return
     integer(max_events, 'maximum combined contacts', 1, 200)
     integer(limit, 'combination work limit', 1, 2000000)
     unique = {}

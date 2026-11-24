@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/program.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -17,6 +18,8 @@ namespace pkc {
 Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis = std::nullopt);
 void validate_contact_events(Object& route);  // edits the route in place, as the Python does
 Value bounding_region(const Array& regions);
+// expanded_face(box, axis, sign, clearance): the Python's sign is unused.
+Value expanded_face(const Array& box, int axis, const Num& clearance);
 // finite_rows(axis, region, **at): `at` holds the trailing keys (t1, or leg and offset).
 Array finite_rows(int axis, const Array& region, const Object& at);
 struct CompiledContacts {

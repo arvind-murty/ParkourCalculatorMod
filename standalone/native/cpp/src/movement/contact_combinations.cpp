@@ -19,6 +19,13 @@ constexpr int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};  // spatial/surface
 
 int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
 
+Array listed(const Object& event, const char* key) {
+    const Value* value = get(event, key);
+    return value ? items(*value) : Array{};
+}
+
+}  // namespace
+
 Value expanded_face(const Array& box, int axis, const Num& clearance) {
     Num half = flt(kHalfWidth);
     std::array<Num, 6> expanded = {sub(num(box[0]), half), sub(num(box[1]), flt(kBodyHeight)), sub(num(box[2]), half),
@@ -28,13 +35,6 @@ Value expanded_face(const Array& box, int axis, const Num& clearance) {
     return array({value(add(expanded[u], shrink_u)), value(add(expanded[v], shrink_v)),
                   value(sub(expanded[u + 3], shrink_u)), value(sub(expanded[v + 3], shrink_v))});
 }
-
-Array listed(const Object& event, const char* key) {
-    const Value* value = get(event, key);
-    return value ? items(*value) : Array{};
-}
-
-}  // namespace
 
 Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis) {
     static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",

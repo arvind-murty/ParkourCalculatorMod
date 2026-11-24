@@ -51,12 +51,6 @@ Array checked_events(const Value& events, std::int64_t n) {
     return items(at(route, "contactEvents"));
 }
 
-std::vector<bool> flags(const Array& values) {
-    std::vector<bool> out;
-    for (const Value& v : values) out.push_back(py_truthy(v));
-    return out;
-}
-
 Array flag_values(const std::vector<bool>& values) {
     Array out;
     for (const bool v : values) out.push_back(boolean(v));

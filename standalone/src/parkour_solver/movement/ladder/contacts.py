@@ -10,6 +10,10 @@ from parkour_solver.movement.ceiling_profiles import ceiling_sequence
 
 
 def climb_contacts(schedule, wall):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.climb_contacts(schedule, wall)
     contacts = []
     for t, hit in enumerate(schedule['hit']):
         if not hit:
@@ -26,6 +30,10 @@ def climb_contacts(schedule, wall):
 
 
 def with_contacts(schedule, extra, column, wall, target_top, *, max_inputs=200):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.with_contacts(schedule, list(extra), column, wall, target_top, max_inputs=max_inputs)
     s = copy.deepcopy(schedule)
     if target_top is None:
         max_inputs = s['exitState']

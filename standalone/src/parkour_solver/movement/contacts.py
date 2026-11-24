@@ -35,6 +35,12 @@ def interleave_families(values, key, *, within=None):
 
 def contact_variants(solids, horizon, *, schedules=(), start=0, end=None, existing=(),
                      max_variants=16, max_events=3, deadline=None, cancel_event=None, box_allowed=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.contact_variants(list(solids), horizon, schedules=list(schedules), start=start, end=end,
+                                       existing=list(existing), max_variants=max_variants, max_events=max_events,
+                                       deadline=deadline, cancel_event=cancel_event, box_allowed=box_allowed)
     integer(horizon, 'contact horizon', 1, 200)
     integer(start, 'contact start', 0, horizon - 1)
     end = integer(horizon if end is None else end, 'contact end', start + 1, horizon)
@@ -117,6 +123,12 @@ def contact_variants(solids, horizon, *, schedules=(), start=0, end=None, existi
 
 def mixed_schedule_pool(request, solids, *, schedules=(), max_variants=16, max_events=3,
                         deadline=None, cancel_event=None, box_allowed=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.mixed_schedule_pool(request, list(solids), schedules=list(schedules), max_variants=max_variants,
+                                          max_events=max_events, deadline=deadline, cancel_event=cancel_event,
+                                          box_allowed=box_allowed)
     ordered = sorted(schedules, key=lambda s: (s['exitKind'] != 'top', not any(s['hit']), s['ticks']))
     seeds = list(interleave_families(ordered, lambda s: s['entryState']))[:max(1, max_variants)]
     n = request['maxInputs']
@@ -165,6 +177,10 @@ def mixed_schedule_pool(request, solids, *, schedules=(), max_variants=16, max_e
 
 
 def program_seed(program, horizon):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.program_seed(program, horizon)
     profile, initial = program['profile'], program['trace']
     ladder = (profile['ladderTicks'] + [False] * (horizon + 1))[:horizon + 1]
     sneak = (profile['sneak'] + [False] * horizon)[:horizon]

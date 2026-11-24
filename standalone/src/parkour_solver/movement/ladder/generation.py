@@ -7,6 +7,18 @@ from parkour_solver.movement.program import boundary_state, movement_choice, sca
 
 
 def ladder_choices(context, kind):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        # The native generator keeps its schedule pools in a native cache on the context.
+        pools = context.get('ladderPools')
+        if not isinstance(pools, native.LadderPools):
+            pools = context['ladderPools'] = native.LadderPools()
+        choices, records = native.ladder_choices(kind, context, pools)
+        if records:
+            context.setdefault('generationRecords', []).extend(records)
+        yield from choices
+        return
     scene = context['scene']
     solids = scene['collisionScene']['solids']
     regions = ladder_regions(scene.get('climbableCells', scene['collisionScene'].get('ladders', [])))
@@ -84,6 +96,10 @@ def ladder_choices(context, kind):
 
 
 def ladder_event_choice(event, *, start=0):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.ladder_event_choice(event, start=start)
     from parkour_solver.movement.units import movement_program
     from parkour_solver.movement.vertical_profiles import trace_ladder_schedule
     schedule = event['schedule']

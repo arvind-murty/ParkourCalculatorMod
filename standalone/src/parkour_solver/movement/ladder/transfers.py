@@ -11,6 +11,10 @@ from parkour_solver.movement.units import shifted_unit
 
 
 def episode_from_event(event, offset=0):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.episode_from_event(event, offset)
     s = event['schedule']
     episode = {'column': copy.deepcopy(event['column']), 'wall': copy.deepcopy(event['wall']),
         'entryState': offset + s['entryState'], 'exitState': offset + s['exitState'],
@@ -27,6 +31,10 @@ def episode_from_event(event, offset=0):
 
 
 def open_program(event):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.open_program(event)
     s = event['schedule']
     return compose_ladder_episodes(s['trace']['position'][0], None, [episode_from_event(event)],
         max_inputs=s['ticks'], sneak=s['sneak'][:s['exitState']],
@@ -36,6 +44,10 @@ def open_program(event):
 
 
 def recompose(prefix, episodes, target_top, max_inputs, sneak=None, contacts=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.recompose(prefix, episodes, target_top, max_inputs, sneak=sneak, contacts=contacts)
     trace = prefix['trace']
     return compose_ladder_episodes(trace['position'][0], target_top, episodes, max_inputs=max_inputs,
         sneak=prefix['profile']['sneak'] if sneak is None else sneak,
@@ -47,6 +59,14 @@ def recompose(prefix, episodes, target_top, max_inputs, sneak=None, contacts=Non
 def append_ladder_programs(prefix, column, wall, *, toward, max_inputs=200, max_entry=14,
                            max_programs=16, solids=(), max_contact_variants=16, max_events=3,
                            min_climb_inputs=0, deadline=None, cancel_event=None, entry_probe=None, entry_delay=5):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None and entry_probe is None:
+        return native.append_ladder_programs(prefix, column, wall, toward=toward, max_inputs=max_inputs,
+                                             max_entry=max_entry, max_programs=max_programs, solids=list(solids),
+                                             max_contact_variants=max_contact_variants, max_events=max_events,
+                                             min_climb_inputs=min_climb_inputs, deadline=deadline,
+                                             cancel_event=cancel_event)
     integer(max_inputs, 'maximum chain inputs', 1, 200)
     integer(max_entry, 'maximum entry inputs', 0, 199)
     integer(max_programs, 'maximum extension programs', 1, 200000)
@@ -133,6 +153,16 @@ def append_ladder_programs(prefix, column, wall, *, toward, max_inputs=200, max_
 
 def finish_programs(prefix, target_top, solids=(), *, max_inputs=200, max_contact_variants=16, max_events=3,
                     deadline=None, cancel_event=None, report=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        result = native.finish_programs(prefix, target_top, list(solids), max_inputs=max_inputs,
+                                        max_contact_variants=max_contact_variants, max_events=max_events,
+                                        deadline=deadline, cancel_event=cancel_event)
+        if report is not None:
+            report.update(result['report'])
+        yield from result['programs']
+        return
     finish = recompose(prefix, prefix['episodes'], target_top, max_inputs)
     if finish is not None:
         yield finish
@@ -159,6 +189,17 @@ def finish_programs(prefix, target_top, solids=(), *, max_inputs=200, max_contac
 def iter_chain_programs(first, regions, solids, target, *, max_inputs=200, max_entry=14, max_interactions=12,
                         max_programs=16, max_prefixes=64, max_pending=256, max_contact_variants=16, max_events=3,
                         min_climb_inputs=0, deadline=None, cancel_event=None, report=None, entry_probe=None, entry_delay=5):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None and entry_probe is None:
+        result = native.iter_chain_programs(first, list(regions), list(solids), target, max_inputs=max_inputs,
+            max_entry=max_entry, max_interactions=max_interactions, max_programs=max_programs, max_prefixes=max_prefixes,
+            max_pending=max_pending, max_contact_variants=max_contact_variants, max_events=max_events,
+            min_climb_inputs=min_climb_inputs, deadline=deadline, cancel_event=cancel_event)
+        if report is not None:
+            report.update(result['report'])
+        yield from result['programs']
+        return
     from parkour_solver.scene.ladders import movement_contexts
     integer(max_interactions, 'maximum ladder interactions', 1, 200)
     integer(max_prefixes, 'maximum chain prefixes', 1, 200000)

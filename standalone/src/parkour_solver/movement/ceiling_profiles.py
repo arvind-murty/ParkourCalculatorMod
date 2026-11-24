@@ -18,6 +18,11 @@ def ceiling_contact(option, tick):
 
 
 def ceiling_opportunities(solids, horizon):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        yield from native.ceiling_opportunities(list(solids), horizon)
+        return
     options = ceiling_options(solids)
     for tick in range(horizon):
         for option in options:
@@ -25,6 +30,10 @@ def ceiling_opportunities(solids, horizon):
 
 
 def ceiling_sequence(schedule, option, *, start=0):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.ceiling_sequence(schedule, option, start=start)
     n = schedule['ticks']
     config = copy.deepcopy(schedule['trace']['vertical'])
     config['contacts'] = [c for c in config['contacts'] if c['direction'] > 0 or c.get('step') or c.get('case')]

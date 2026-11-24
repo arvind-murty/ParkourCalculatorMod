@@ -9,6 +9,12 @@ from parkour_solver.movement.vertical_profiles import trace_ladder_schedule
 def contact_profile(source_top, target_top, events, *, max_inputs=200, ladder=None, sneak=None,
                     initial_velocity=REST_CARRY, initial_ground=True, jump_at_start=True,
                     min_landing_state=1):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.contact_profile(source_top, target_top, list(events), max_inputs=max_inputs, ladder=ladder,
+                                      sneak=sneak, initial_velocity=initial_velocity, initial_ground=initial_ground,
+                                      jump_at_start=jump_at_start, min_landing_state=min_landing_state)
     n = max_inputs
     ladder = list(ladder) if ladder is not None else [False] * (n + 1)
     sneak = list(sneak) if sneak is not None else [False] * n
@@ -51,6 +57,12 @@ def contact_profile(source_top, target_top, events, *, max_inputs=200, ladder=No
 
 def contact_opportunities(solids, horizon, *, block_ids=None, ceilings=True, horizontal=True):
     """One event per merged face and tick over every solid."""
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        yield from native.contact_opportunities(list(solids), horizon, block_ids=block_ids, ceilings=ceilings,
+                                                horizontal=horizontal)
+        return
     from parkour_solver.spatial.surfaces import scene_geometry
     geometry = scene_geometry(dict(solids=list(solids)))
     faces = [(a, d) for d in (1, -1) for a in ('X', 'Z', 'Y') if (a != 'Y' and horizontal) or a == 'Y' and ceilings and d > 0]
@@ -67,6 +79,13 @@ def contact_opportunities(solids, horizon, *, block_ids=None, ceilings=True, hor
 def generate_contact_profiles(source_top, target_top, opportunities, *, max_inputs=200,
                               max_events=3, limit=1000, ladder=None, sneak=None, ladder_windows=(), cancel_event=None,
                               max_horizontal=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.generate_contact_profiles(source_top, target_top, list(opportunities), max_inputs=max_inputs,
+                                                max_events=max_events, limit=limit, ladder=ladder, sneak=sneak,
+                                                ladder_windows=list(ladder_windows), cancel_event=cancel_event,
+                                                max_horizontal=max_horizontal)
     profiles, seen, attempts = [], set(), 0
     for chosen in contact_combinations(opportunities, max_events=max_events, limit=limit,
                                         ladder_windows=ladder_windows, cancel_event=cancel_event):

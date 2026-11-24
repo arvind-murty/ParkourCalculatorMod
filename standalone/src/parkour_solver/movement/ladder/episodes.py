@@ -10,6 +10,12 @@ from parkour_solver.movement.units import exit_matches, movement_program
 
 def compose_ladder_episodes(source_top, target_top, episodes, *, max_inputs=200, sneak=None,
                             contacts=(), initial_velocity=REST_CARRY, initial_ground=True, jump_at_start=True):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.compose_ladder_episodes(source_top, target_top, episodes, max_inputs=max_inputs, sneak=sneak,
+                                              contacts=list(contacts), initial_velocity=initial_velocity,
+                                              initial_ground=initial_ground, jump_at_start=jump_at_start)
     integer(max_inputs, 'maximum inputs', 1, 200)
     if not isinstance(episodes, list) or not episodes:
         raise ValueError('Supply ladder episodes')

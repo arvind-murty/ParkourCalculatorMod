@@ -17,7 +17,12 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/movement/contact_profiles.hpp"
+#include "pkc/movement/contacts.hpp"
 #include "pkc/movement/ladder/ceiling.hpp"
+#include "pkc/movement/ladder/choices.hpp"
+#include "pkc/movement/ladder/episodes.hpp"
+#include "pkc/movement/ladder/transfers.hpp"
 #include "pkc/movement/ladder/schedules.hpp"
 #include "pkc/movement/unit_generation.hpp"
 #include "pkc/movement/units.hpp"
@@ -262,6 +267,34 @@ pkc::Value request_value(py::handle request) {
     } catch (const py::type_error& error) {
         throw std::invalid_argument(error.what());
     }
+}
+
+// A spatial/surfaces.ContactOption (surface, plane, members, boxes, regions) as the native face option.
+pkc::FaceOption face_option(py::handle option) {
+    pkc::FaceOption out;
+    out.surface = option.attr("surface").cast<std::string>();
+    out.plane = convert(option.attr("plane"));
+    for (py::handle m : option.attr("members")) out.members.push_back(m.cast<std::int64_t>());
+    const pkc::Value boxes = convert(option.attr("boxes")), regions = convert(option.attr("regions"));
+    out.boxes = *std::get<std::shared_ptr<const pkc::Array>>(boxes.data);
+    out.regions = *std::get<std::shared_ptr<const pkc::Array>>(regions.data);
+    return out;
+}
+
+const pkc::Array& array_of(const pkc::Value& value) { return *std::get<std::shared_ptr<const pkc::Array>>(value.data); }
+const pkc::Object& object_of(const pkc::Value& value) { return *std::get<std::shared_ptr<const pkc::Object>>(value.data); }
+pkc::Value list_value(pkc::Array items) { return pkc::Value{std::make_shared<const pkc::Array>(std::move(items))}; }
+
+std::function<bool()> deadline_check(py::object deadline) {  // time.monotonic() >= deadline; None: no deadline
+    if (deadline.is_none()) return {};
+    py::object monotonic = py::module_::import("time").attr("monotonic");
+    const double at = deadline.cast<double>();
+    return [monotonic, at] { return monotonic().cast<double>() >= at; };
+}
+
+std::function<bool()> cancel_check(py::object cancel_event) {
+    if (cancel_event.is_none()) return {};
+    return [cancel_event] { return cancel_event.attr("is_set")().cast<bool>(); };
 }
 
 pkc::GenerationContext generation_context(py::dict context) {
@@ -912,6 +945,225 @@ PYBIND11_MODULE(_pkc_native, m) {
     m.def("own_schedule_ceilings", [](py::handle schedule, py::handle region_id) {
         return to_python(pkc::own_schedule_ceilings(convert(schedule), convert(region_id)));
     }, py::arg("schedule"), py::arg("region_id") = py::none(), "movement/ladder/ceiling.own_schedule_ceilings");
+    m.def("ceiling_opportunities", [](py::handle solids, std::int64_t horizon) {
+        const pkc::Value s = convert(solids);
+        return to_python(list_value(pkc::ceiling_opportunities(array_of(s), horizon)));
+    }, py::arg("solids"), py::arg("horizon"), "movement/ceiling_profiles.ceiling_opportunities, as a list");
+    m.def("ceiling_sequence", [](py::handle schedule, py::handle option, std::int64_t start) {
+        const pkc::Value s = convert(schedule);
+        return to_python(list_value(pkc::ceiling_sequence(object_of(s), face_option(option), start)));
+    }, py::arg("schedule"), py::arg("option"), py::kw_only(), py::arg("start") = 0, "movement/ceiling_profiles.ceiling_sequence");
+    m.def("predict_ceiling_sequences", [](py::handle schedule, py::handle option, std::int64_t start, py::object end) {
+        const pkc::Value s = convert(schedule);
+        return to_python(list_value(pkc::predict_ceiling_sequences(
+            object_of(s), face_option(option), start,
+            end.is_none() ? std::nullopt : std::optional<std::int64_t>(end.cast<std::int64_t>()))));
+    }, py::arg("schedule"), py::arg("option"), py::kw_only(), py::arg("start") = 0, py::arg("end") = py::none(),
+       "movement/ladder/ceiling.predict_ceiling_sequences");
+    m.def("contact_profile", [](py::handle source_top, py::handle target_top, py::handle events, std::int64_t max_inputs,
+                                py::handle ladder, py::handle sneak, py::handle initial_velocity, bool initial_ground,
+                                bool jump_at_start, std::int64_t min_landing_state) {
+        pkc::ContactProfileOptions options;
+        options.max_inputs = max_inputs;
+        if (!ladder.is_none()) options.ladder = array_of(convert(ladder));
+        if (!sneak.is_none()) options.sneak = array_of(convert(sneak));
+        options.initial_velocity = convert(initial_velocity);
+        options.initial_ground = initial_ground;
+        options.jump_at_start = jump_at_start;
+        options.min_landing_state = min_landing_state;
+        const pkc::Value e = convert(events);
+        return to_python(pkc::contact_profile(convert(source_top), convert(target_top), array_of(e), options));
+    }, py::arg("source_top"), py::arg("target_top"), py::arg("events"), py::kw_only(), py::arg("max_inputs") = 200,
+       py::arg("ladder") = py::none(), py::arg("sneak") = py::none(), py::arg("initial_velocity") = py::none(),
+       py::arg("initial_ground") = true, py::arg("jump_at_start") = true, py::arg("min_landing_state") = 1,
+       "movement/contact_profiles.contact_profile; initial_velocity None is REST_CARRY");
+    m.def("contact_opportunities", [](py::handle solids, std::int64_t horizon, py::handle block_ids, bool ceilings,
+                                      bool horizontal) {
+        const pkc::Value s = convert(solids);
+        std::optional<pkc::Array> ids;
+        if (!block_ids.is_none()) ids = array_of(convert(block_ids));
+        return to_python(list_value(pkc::contact_opportunities(array_of(s), horizon, ids, ceilings, horizontal)));
+    }, py::arg("solids"), py::arg("horizon"), py::kw_only(), py::arg("block_ids") = py::none(), py::arg("ceilings") = true,
+       py::arg("horizontal") = true, "movement/contact_profiles.contact_opportunities, as a list");
+    m.def("contact_combinations", [](py::handle opportunities, std::int64_t max_events, std::int64_t limit,
+                                     py::handle ladder_windows, py::object cancel_event, bool independent_events) {
+        const pkc::Value o = convert(opportunities), w = convert(ladder_windows);
+        pkc::ContactCombinations combinations(array_of(o), max_events, limit, array_of(w), cancel_check(cancel_event),
+                                              independent_events);
+        py::list out;
+        while (std::optional<pkc::Array> chosen = combinations.next()) out.append(to_python(list_value(*chosen)));
+        return out;
+    }, py::arg("opportunities"), py::kw_only(), py::arg("max_events") = 3, py::arg("limit") = 1000,
+       py::arg("ladder_windows") = py::list(), py::arg("cancel_event") = py::none(), py::arg("independent_events") = false,
+       "movement/contact_combinations.contact_combinations, as a list");
+    m.def("generate_contact_profiles", [](py::handle source_top, py::handle target_top, py::handle opportunities,
+                                          std::int64_t max_inputs, std::int64_t max_events, std::int64_t limit,
+                                          py::handle ladder, py::handle sneak, py::handle ladder_windows,
+                                          py::object cancel_event, py::object max_horizontal) {
+        const pkc::Value o = convert(opportunities), w = convert(ladder_windows);
+        std::optional<pkc::Array> l, s;
+        if (!ladder.is_none()) l = array_of(convert(ladder));
+        if (!sneak.is_none()) s = array_of(convert(sneak));
+        return to_python(pkc::generate_contact_profiles(
+            convert(source_top), convert(target_top), array_of(o), max_inputs, max_events, limit, l, s, array_of(w),
+            cancel_check(cancel_event),
+            max_horizontal.is_none() ? std::nullopt : std::optional<std::int64_t>(max_horizontal.cast<std::int64_t>())));
+    }, py::arg("source_top"), py::arg("target_top"), py::arg("opportunities"), py::kw_only(), py::arg("max_inputs") = 200,
+       py::arg("max_events") = 3, py::arg("limit") = 1000, py::arg("ladder") = py::none(), py::arg("sneak") = py::none(),
+       py::arg("ladder_windows") = py::list(), py::arg("cancel_event") = py::none(), py::arg("max_horizontal") = py::none(),
+       "movement/contact_profiles.generate_contact_profiles");
+    m.def("contact_variants", [](py::handle solids, std::int64_t horizon, py::handle schedules, std::int64_t start,
+                                 py::object end, py::handle existing, std::int64_t max_variants, std::int64_t max_events,
+                                 py::object deadline, py::object cancel_event, py::object box_allowed) {
+        const pkc::Value s = convert(solids), sc = convert(schedules), e = convert(existing);
+        pkc::ContactStops stops{deadline_check(deadline), cancel_check(cancel_event), {}};
+        if (!box_allowed.is_none())
+            stops.box_allowed = [box_allowed](const pkc::Array& box) {
+                return box_allowed(to_python(list_value(box))).cast<bool>();
+            };
+        return to_python(pkc::contact_variants(array_of(s), horizon, array_of(sc), start,
+                                               end.is_none() ? std::nullopt : std::optional<std::int64_t>(end.cast<std::int64_t>()),
+                                               array_of(e), max_variants, max_events, stops));
+    }, py::arg("solids"), py::arg("horizon"), py::kw_only(), py::arg("schedules") = py::list(), py::arg("start") = 0,
+       py::arg("end") = py::none(), py::arg("existing") = py::list(), py::arg("max_variants") = 16, py::arg("max_events") = 3,
+       py::arg("deadline") = py::none(), py::arg("cancel_event") = py::none(), py::arg("box_allowed") = py::none(),
+       "movement/contacts.contact_variants");
+    m.def("mixed_schedule_pool", [](py::handle request, py::handle solids, py::handle schedules, std::int64_t max_variants,
+                                    std::int64_t max_events, py::object deadline, py::object cancel_event,
+                                    py::object box_allowed) {
+        const pkc::Value s = convert(solids), sc = convert(schedules);
+        pkc::ContactStops stops{deadline_check(deadline), cancel_check(cancel_event), {}};
+        if (!box_allowed.is_none())
+            stops.box_allowed = [box_allowed](const pkc::Array& box) {
+                return box_allowed(to_python(list_value(box))).cast<bool>();
+            };
+        return to_python(pkc::mixed_schedule_pool(convert(request), array_of(s), array_of(sc), max_variants, max_events, stops));
+    }, py::arg("request"), py::arg("solids"), py::kw_only(), py::arg("schedules") = py::list(), py::arg("max_variants") = 16,
+       py::arg("max_events") = 3, py::arg("deadline") = py::none(), py::arg("cancel_event") = py::none(),
+       py::arg("box_allowed") = py::none(), "movement/contacts.mixed_schedule_pool");
+    m.def("climb_contacts", [](py::handle schedule, py::handle wall) {
+        const pkc::Value s = convert(schedule), w = convert(wall);
+        return to_python(list_value(pkc::climb_contacts(object_of(s), object_of(w))));
+    }, py::arg("schedule"), py::arg("wall"), "movement/ladder/contacts.climb_contacts");
+    m.def("with_contacts", [](py::handle schedule, py::handle extra, py::handle column, py::handle wall,
+                              py::handle target_top, std::int64_t max_inputs) {
+        const pkc::Value e = convert(extra), c = convert(column), w = convert(wall);
+        return to_python(pkc::with_contacts(convert(schedule), array_of(e), object_of(c), object_of(w), convert(target_top),
+                                            max_inputs));
+    }, py::arg("schedule"), py::arg("extra"), py::arg("column"), py::arg("wall"), py::arg("target_top"), py::kw_only(),
+       py::arg("max_inputs") = 200, "movement/ladder/contacts.with_contacts");
+    m.def("compose_ladder_episodes", [](py::handle source_top, py::handle target_top, py::handle episodes,
+                                        std::int64_t max_inputs, py::handle sneak, py::handle contacts,
+                                        py::handle initial_velocity, bool initial_ground, bool jump_at_start) {
+        pkc::EpisodeOptions options;
+        options.max_inputs = max_inputs;
+        options.sneak = convert(sneak);
+        options.contacts = array_of(convert(contacts));
+        options.initial_velocity = convert(initial_velocity);
+        options.initial_ground = initial_ground;
+        options.jump_at_start = jump_at_start;
+        return to_python(pkc::compose_ladder_episodes(convert(source_top), convert(target_top), convert(episodes), options));
+    }, py::arg("source_top"), py::arg("target_top"), py::arg("episodes"), py::kw_only(), py::arg("max_inputs") = 200,
+       py::arg("sneak") = py::none(), py::arg("contacts") = py::list(), py::arg("initial_velocity") = py::none(),
+       py::arg("initial_ground") = true, py::arg("jump_at_start") = true,
+       "movement/ladder/episodes.compose_ladder_episodes; initial_velocity None is REST_CARRY");
+    m.def("episode_from_event", [](py::handle event, std::int64_t offset) {
+        return to_python(pkc::episode_from_event(convert(event), offset));
+    }, py::arg("event"), py::arg("offset") = 0, "movement/ladder/transfers.episode_from_event");
+    m.def("open_program", [](py::handle event) { return to_python(pkc::open_program(convert(event))); }, py::arg("event"),
+          "movement/ladder/transfers.open_program");
+    m.def("recompose", [](py::handle prefix, py::handle episodes, py::handle target_top, std::int64_t max_inputs,
+                          py::handle sneak, py::handle contacts) {
+        return to_python(pkc::recompose(convert(prefix), convert(episodes), convert(target_top), max_inputs, convert(sneak),
+                                        convert(contacts)));
+    }, py::arg("prefix"), py::arg("episodes"), py::arg("target_top"), py::arg("max_inputs"), py::arg("sneak") = py::none(),
+       py::arg("contacts") = py::none(), "movement/ladder/transfers.recompose");
+    m.def("program_seed", [](py::handle program, std::int64_t horizon) {
+        return to_python(pkc::program_seed(convert(program), horizon));
+    }, py::arg("program"), py::arg("horizon"), "movement/contacts.program_seed");
+    m.def("append_ladder_programs", [](py::handle prefix, py::handle column, py::handle wall, py::handle toward,
+                                       std::int64_t max_inputs, std::int64_t max_entry, std::int64_t max_programs,
+                                       py::handle solids, std::int64_t max_contact_variants, std::int64_t max_events,
+                                       std::int64_t min_climb_inputs, py::object deadline, py::object cancel_event) {
+        pkc::AppendOptions options;
+        options.toward = convert(toward);
+        options.max_inputs = max_inputs;
+        options.max_entry = max_entry;
+        options.max_programs = max_programs;
+        options.solids = array_of(convert(solids));
+        options.max_contact_variants = max_contact_variants;
+        options.max_events = max_events;
+        options.min_climb_inputs = min_climb_inputs;
+        return to_python(pkc::append_ladder_programs(convert(prefix), convert(column), convert(wall), options,
+                                                     {deadline_check(deadline), cancel_check(cancel_event), {}}));
+    }, py::arg("prefix"), py::arg("column"), py::arg("wall"), py::kw_only(), py::arg("toward"), py::arg("max_inputs") = 200,
+       py::arg("max_entry") = 14, py::arg("max_programs") = 16, py::arg("solids") = py::list(),
+       py::arg("max_contact_variants") = 16, py::arg("max_events") = 3, py::arg("min_climb_inputs") = 0,
+       py::arg("deadline") = py::none(), py::arg("cancel_event") = py::none(),
+       "movement/ladder/transfers.append_ladder_programs without an entry probe");
+    m.def("finish_programs", [](py::handle prefix, py::handle target_top, py::handle solids, std::int64_t max_inputs,
+                                std::int64_t max_contact_variants, std::int64_t max_events, py::object deadline,
+                                py::object cancel_event) {
+        const pkc::Value s = convert(solids);
+        return to_python(pkc::finish_programs(convert(prefix), convert(target_top), array_of(s), max_inputs,
+                                              max_contact_variants, max_events,
+                                              {deadline_check(deadline), cancel_check(cancel_event), {}}));
+    }, py::arg("prefix"), py::arg("target_top"), py::arg("solids") = py::list(), py::kw_only(), py::arg("max_inputs") = 200,
+       py::arg("max_contact_variants") = 16, py::arg("max_events") = 3, py::arg("deadline") = py::none(),
+       py::arg("cancel_event") = py::none(),
+       "movement/ladder/transfers.finish_programs as {programs, report}");
+    m.def("iter_chain_programs", [](py::handle first, py::handle regions, py::handle solids, py::handle target,
+                                    std::int64_t max_inputs, std::int64_t max_entry, std::int64_t max_interactions,
+                                    std::int64_t max_programs, std::int64_t max_prefixes, std::int64_t max_pending,
+                                    std::int64_t max_contact_variants, std::int64_t max_events, std::int64_t min_climb_inputs,
+                                    py::object deadline, py::object cancel_event) {
+        pkc::ChainOptions options{max_inputs, max_entry, max_interactions, max_programs, max_prefixes, max_pending,
+                                  max_contact_variants, max_events, min_climb_inputs};
+        const pkc::Value r = convert(regions), s = convert(solids);
+        return to_python(pkc::iter_chain_programs(convert(first), array_of(r), array_of(s), convert(target), options,
+                                                  {deadline_check(deadline), cancel_check(cancel_event), {}}));
+    }, py::arg("first"), py::arg("regions"), py::arg("solids"), py::arg("target"), py::kw_only(), py::arg("max_inputs") = 200,
+       py::arg("max_entry") = 14, py::arg("max_interactions") = 12, py::arg("max_programs") = 16,
+       py::arg("max_prefixes") = 64, py::arg("max_pending") = 256, py::arg("max_contact_variants") = 16,
+       py::arg("max_events") = 3, py::arg("min_climb_inputs") = 0, py::arg("deadline") = py::none(),
+       py::arg("cancel_event") = py::none(),
+       "movement/ladder/transfers.iter_chain_programs without an entry probe, as {programs (in yield order), report}");
+    m.def("ladder_event_choice", [](py::handle event, std::int64_t start) {
+        return to_python(pkc::ladder_event_choice(convert(event), start));
+    }, py::arg("event"), py::kw_only(), py::arg("start") = 0, "movement/ladder/generation.ladder_event_choice");
+    py::class_<pkc::LadderPools, std::shared_ptr<pkc::LadderPools>>(m, "LadderPools")
+        .def(py::init<>(), "a ladder generator context's native schedule pool cache (context['ladderPools'])")
+        .def("__len__", [](const pkc::LadderPools& pools) { return pools.by_key.size(); });
+    m.def("ladder_choices", [](const std::string& kind, py::dict context, pkc::LadderPools& pools) {
+        pkc::LadderContext native;
+        native.scene = convert(context["scene"]);
+        if (context.contains("program")) native.program = convert(context["program"]);
+        else native.state = convert(context["state"]);
+        if (context.contains("maxInputs")) native.max_inputs = context["maxInputs"].cast<std::int64_t>();
+        if (context.contains("maxEntryInputs")) native.max_entry_inputs = context["maxEntryInputs"].cast<std::int64_t>();
+        if (context.contains("ladderRequest")) native.ladder_request = object_of(convert(context["ladderRequest"]));
+        if (context.contains("regionAllowed") && !context["regionAllowed"].is_none()) {
+            py::object allowed = context["regionAllowed"];
+            native.region_allowed = [allowed](const pkc::Value& region) { return allowed(to_python(region)).cast<bool>(); };
+        }
+        if (context.contains("checkBudget") && !context["checkBudget"].is_none()) {
+            py::object budget = context["checkBudget"];
+            native.check_budget = [budget] { budget(); };
+        }
+        native.stops.deadline_passed =
+            deadline_check(context.contains("deadline") ? py::object(context["deadline"]) : py::object(py::none()));
+        native.stops.cancelled =
+            cancel_check(context.contains("cancelEvent") ? py::object(context["cancelEvent"]) : py::object(py::none()));
+        if (context.contains("boxAllowed") && !context["boxAllowed"].is_none()) {
+            py::object allowed = context["boxAllowed"];
+            native.stops.box_allowed = [allowed](const pkc::Array& box) { return allowed(to_python(list_value(box))).cast<bool>(); };
+        }
+        pkc::Array records;
+        pkc::Array choices = pkc::ladder_choices(native, kind, pools, records);
+        return py::make_tuple(to_python(list_value(std::move(choices))), to_python(list_value(std::move(records))));
+    }, py::arg("kind"), py::arg("context"), py::arg("pools"),
+       "movement/ladder/generation.ladder_choices(context, kind) as (choices, new generation records); pools is the "
+       "context's LadderPools");
     m.def("exit_matches", [](std::string kind, double y, py::handle region) {
         const pkc::Value value = convert(region);
         return pkc::exit_matches(kind, y, *std::get<std::shared_ptr<const pkc::Object>>(value.data));

@@ -70,6 +70,7 @@ class MovementCompositionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             movement_program(s['ticks'],[event])
 
+    @patch.dict('os.environ', {'PKC_NATIVE_CORE': ''})  # patches the Python chain's append_ladder_programs
     def test_chain_cancellation_and_prefix_cap_are_explicit(self):
         _,episodes,p = airborne_case()
         first=p['ladderEvents'][0]
@@ -93,6 +94,7 @@ class MovementCompositionTests(unittest.TestCase):
         self.assertEqual(r['remainingPrefixes'],1)
         self.assertFalse(r['minimumTicksProven'])
 
+    @patch.dict('os.environ', {'PKC_NATIVE_CORE': ''})  # patches the Python chain's append_ladder_programs
     def test_chain_queue_can_extend_through_five_airborne_prefixes(self):
         evidence=json.loads((ROOT/'experiments/contact-combinations/five-airborne-ladders.json').read_text())
         episodes=evidence['episodes']

@@ -64,6 +64,10 @@ def own_schedule_ceilings(schedule, region_id=None):
 
 
 def predict_ceiling_sequences(schedule, option, *, start=0, end=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.predict_ceiling_sequences(schedule, option, start=start, end=end)
     sequence = ceiling_sequence(schedule, option, start=start)
     end = schedule['ticks'] if end is None else end
     phases = ladder_units(schedule) if 'entryState' in schedule else []
