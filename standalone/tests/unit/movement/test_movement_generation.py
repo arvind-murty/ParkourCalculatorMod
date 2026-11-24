@@ -13,6 +13,7 @@ def context(**options):
 
 
 class MovementGenerationTests(unittest.TestCase):
+    @patch.dict('os.environ', {'PKC_NATIVE_CORE': ''})  # checks the Python composer's registry; the native one has none
     def test_composer_uses_registered_generators_and_emits_exact_five_grammars(self):
         with patch.object(GENERATORS['normal'], 'generate', wraps=GENERATORS['normal'].generate) as normal, \
                 patch.object(GENERATORS['ladder_climb'], 'generate', wraps=GENERATORS['ladder_climb'].generate) as climb, \

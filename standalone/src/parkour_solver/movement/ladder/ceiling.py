@@ -46,6 +46,10 @@ def own_ceiling_contacts(contacts, units):
 
 
 def own_schedule_ceilings(schedule, region_id=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.own_schedule_ceilings(schedule, region_id)
     if not any(e['axis'] == 'Y' and e.get('role') == 'ceiling' for e in schedule.get('contactEvents', [])):
         return schedule
     result = copy.deepcopy(schedule)

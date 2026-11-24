@@ -1,10 +1,15 @@
-// Port of movement/ladder/ceiling.own_ceiling_contacts.
+// Port of movement/ladder/ceiling.own_ceiling_contacts and own_schedule_ceilings.
 #include "pkc/movement/ladder/ceiling.hpp"
 
 #include "../../schema.hpp"
+#include "pkc/movement/units.hpp"
 
 namespace pkc {
 namespace {
+
+bool is_text(const Value& value, const char* expected) {  // value == expected
+    return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
+}
 
 std::optional<std::size_t> unit_at(const std::vector<Object>& units, std::int64_t tick) {  // _unit_at
     for (std::size_t i = 0; i < units.size(); ++i)
@@ -85,6 +90,32 @@ std::pair<Array, Array> own_ceiling_contacts(const Array& contacts_value, const 
     Array out_units;
     for (auto& u : units) out_units.push_back(object(std::move(u)));
     return {std::move(contacts), std::move(out_units)};
+}
+
+Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
+    const Object& original = fields(schedule);
+    bool ceilings = false;
+    if (const Value* events = get(original, "contactEvents"))
+        for (const Value& e : items(*events)) {
+            const Object& event = fields(e);
+            ceilings = ceilings || (as_text(at(event, "axis")) == "Y" && is_text(get_or_null(event, "role"), "ceiling"));
+        }
+    if (!ceilings) return schedule;
+    Object result = original;
+    const Array phases = ladder_units(result, region_id);
+    const Array contacts = own_ceiling_contacts(items(at(result, "contactEvents")), phases).first;
+    put(result, "contactEvents", array(contacts));
+    Array owned;
+    for (const Value& e : contacts) {
+        if (is_text(get_or_null(fields(e), "effect"), "ladder_ceiling")) owned.push_back(e);
+    }
+    put(result, "ladderCeilingEvents", array(owned));
+    for (const char* key : {"generatedUnits", "movementUnits"})
+        if (const Value* units = get(result, key)) {
+            Array owned_units = own_ceiling_contacts(contacts, items(*units)).second;
+            put(result, key, array(std::move(owned_units)));
+        }
+    return object(std::move(result));
 }
 
 }  // namespace pkc

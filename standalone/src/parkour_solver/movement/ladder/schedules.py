@@ -11,6 +11,10 @@ from parkour_solver.movement.generation import generate_unit_programs, materiali
 
 
 def climb_variants(first, end, ticks):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.climb_variants(first, end, ticks)
     integer(ticks, 'ticks', 1, 200)
     integer(first, 'first climb input', 0, ticks - 1)
     integer(end, 'exclusive climb end', first + 1, ticks)
@@ -62,6 +66,10 @@ def sneak_patterns(ticks, eligible, first_clamped=None):
 
 
 def prepare_ladder_request(request):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.prepare_ladder_request(request)
     if not isinstance(request, dict):
         raise ValueError('Expected a ladder schedule request')
     config = copy.deepcopy(request)
@@ -234,6 +242,10 @@ def _mask_work(skeleton, config):
 
 
 def generate_ladder_schedules(request, *, cancel_event=None, deadline=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:
+        return native.generate_ladder_schedules(request, cancel_event=cancel_event, deadline=deadline)
     config = prepare_ladder_request(request)
     stats = {'skeletonOrigins': 0, 'duplicateSkeletons': 0, 'skeletons': 0, 'maskWork': 0,
              'verticalTraces': 0, 'generated': 0, 'rejected': defaultdict(int), 'entryDelayClipped': 0}

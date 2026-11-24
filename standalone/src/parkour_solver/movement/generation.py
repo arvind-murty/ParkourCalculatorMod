@@ -16,6 +16,20 @@ def register_movement_type(name, generator, *, ladder=False):
 
 # Open generators the interaction gate's native core runs (reachability/service.InteractionGate).
 NATIVE_TYPES = ('normal', 'stepping', 'ceiling')
+# Generators the native core runs outside open mode (movement/unit_generation.hpp), and the context keys they read.
+UNIT_TYPES = ('normal', 'ladder_fall', 'ladder_climb')
+UNIT_CONTEXT = ('ticks', 'entryState', 'exitState', 'exitKind', 'contactEvents', 'allowPrimaryClimb',
+                'firstHitLowerBound', 'regionId', 'ends')
+
+
+def _native():
+    """The native core under PKC_NATIVE_CORE; None otherwise."""
+    from parkour_solver import native_core
+    return native_core.from_environment()
+
+
+def _unit_context(context):
+    return {k: context[k] for k in UNIT_CONTEXT if k in context}
 
 
 def _shares_geometry(scene, gate_scene):
@@ -33,6 +47,10 @@ def generate_choices(kind, context, **options):
     if (core is not None and context.get('mode') == 'open' and kind in NATIVE_TYPES
             and _shares_geometry(context['scene'], context['interactionGate'].scene)):
         yield from core.generate_choices(kind, {k: v for k, v in context.items() if k not in ('scene', 'interactionGate')})
+        return
+    native = _native() if context.get('mode') != 'open' and kind in UNIT_TYPES else None
+    if native is not None:
+        yield from native.generate_unit_choices(kind, _unit_context(context), **options)
         return
     for choice in GENERATORS[kind].generate(context, **options):
         if choice['unit']['type'] != kind:
@@ -174,6 +192,10 @@ class LadderClimbGenerator:
 
 
 def generate_unit_programs(context):
+    native = _native()
+    if native is not None:
+        yield from native.generate_unit_programs(_unit_context(context))
+        return
     n, entry, leave = context['ticks'], context['entryState'], context['exitState']
     integer(n, 'movement generation ticks', 1, 200)
     first = max(0, entry - 1)
@@ -199,6 +221,9 @@ def generate_unit_programs(context):
 
 
 def materialize_generated_units(units, ticks, sneak):
+    native = _native()
+    if native is not None:
+        return native.materialize_generated_units(units, ticks, sneak)
     selected = []
     for template in units:
         if template['start'] >= ticks:
@@ -211,6 +236,9 @@ def materialize_generated_units(units, ticks, sneak):
 
 
 def sneak_domain(units, context, primary):
+    native = _native()
+    if native is not None:
+        return native.sneak_domain(units, _unit_context(context), sorted(primary))
     selected = set()
     for unit in units:
         generator = GENERATORS[unit['type']]

@@ -17,6 +17,9 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/movement/ladder/ceiling.hpp"
+#include "pkc/movement/ladder/schedules.hpp"
+#include "pkc/movement/unit_generation.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/numerics/builders.hpp"
@@ -251,6 +254,16 @@ py::object to_python(const pkc::Value& value) {
 
 // A generator context dict as the native gate and generators read it; its
 // feetAllowed and checkBudget callables are called back.
+// A request that must be JSON: a value JSON cannot hold (a non-str key) is the ValueError the Python's checks raise for
+// a malformed request.
+pkc::Value request_value(py::handle request) {
+    try {
+        return convert(request);
+    } catch (const py::type_error& error) {
+        throw std::invalid_argument(error.what());
+    }
+}
+
 pkc::GenerationContext generation_context(py::dict context) {
     pkc::GenerationContext out;
     py::object program = context["program"];
@@ -848,6 +861,57 @@ PYBIND11_MODULE(_pkc_native, m) {
         return to_python(pkc::Value{std::make_shared<const pkc::Array>(
             pkc::movement_program(ticks, *std::get<std::shared_ptr<const pkc::Array>>(value.data)))});
     });
+    m.def("generate_unit_choices", [](const std::string& kind, py::handle context, py::object start, py::object ends,
+                                      bool contact_only) {
+        pkc::UnitOptions options;
+        if (!start.is_none()) options.start = start.cast<std::int64_t>();
+        const pkc::Value ends_value = convert(ends);
+        if (!ends.is_none()) options.ends = *std::get<std::shared_ptr<const pkc::Array>>(ends_value.data);
+        options.contact_only = contact_only;
+        const pkc::Value value = convert(context);
+        return to_python(pkc::Value{std::make_shared<const pkc::Array>(pkc::generate_unit_choices(
+            kind, *std::get<std::shared_ptr<const pkc::Object>>(value.data), options))});
+    }, py::arg("kind"), py::arg("context"), py::kw_only(), py::arg("start") = py::none(), py::arg("ends") = py::none(),
+       py::arg("contact_only") = false,
+       "movement/generation.generate_choices outside open mode (normal, ladder_fall, ladder_climb), as a list");
+    m.def("generate_unit_programs", [](py::handle context) {
+        const pkc::Value value = convert(context);
+        return to_python(pkc::Value{std::make_shared<const pkc::Array>(
+            pkc::generate_unit_programs(*std::get<std::shared_ptr<const pkc::Object>>(value.data)))});
+    }, py::arg("context"), "movement/generation.generate_unit_programs(context), as a list");
+    m.def("climb_variants", [](py::handle first, py::handle end, py::handle ticks) {
+        return to_python(pkc::Value{std::make_shared<const pkc::Array>(
+            pkc::climb_variants(convert(first), convert(end), convert(ticks)))});
+    }, py::arg("first"), py::arg("end"), py::arg("ticks"), "movement/ladder/schedules.climb_variants");
+    m.def("materialize_generated_units", [](py::handle units, std::int64_t ticks, py::handle sneak) {
+        const pkc::Value units_value = convert(units), sneak_value = convert(sneak);
+        return to_python(pkc::Value{std::make_shared<const pkc::Array>(pkc::materialize_generated_units(
+            *std::get<std::shared_ptr<const pkc::Array>>(units_value.data), ticks,
+            *std::get<std::shared_ptr<const pkc::Array>>(sneak_value.data)))});
+    }, py::arg("units"), py::arg("ticks"), py::arg("sneak"), "movement/generation.materialize_generated_units");
+    m.def("sneak_domain", [](py::handle units, py::handle context, std::vector<std::int64_t> primary) {
+        const pkc::Value units_value = convert(units), context_value = convert(context);
+        return pkc::sneak_domain(*std::get<std::shared_ptr<const pkc::Array>>(units_value.data),
+                                 *std::get<std::shared_ptr<const pkc::Object>>(context_value.data), primary);
+    }, py::arg("units"), py::arg("context"), py::arg("primary"), "movement/generation.sneak_domain");
+    m.def("prepare_ladder_request", [](py::handle request) {
+        return to_python(pkc::prepare_ladder_request(request_value(request)));
+    }, py::arg("request"), "movement/ladder/schedules.prepare_ladder_request");
+    m.def("generate_ladder_schedules", [](py::handle request, py::object cancel_event, py::object deadline) {
+        pkc::ScheduleStops stops;
+        if (!deadline.is_none()) {
+            py::object monotonic = py::module_::import("time").attr("monotonic");
+            const double at = deadline.cast<double>();
+            stops.deadline_passed = [monotonic, at] { return monotonic().cast<double>() >= at; };
+        }
+        if (!cancel_event.is_none())
+            stops.cancelled = [cancel_event] { return cancel_event.attr("is_set")().cast<bool>(); };
+        return to_python(pkc::generate_ladder_schedules(request_value(request), stops));
+    }, py::arg("request"), py::kw_only(), py::arg("cancel_event") = py::none(), py::arg("deadline") = py::none(),
+       "movement/ladder/schedules.generate_ladder_schedules");
+    m.def("own_schedule_ceilings", [](py::handle schedule, py::handle region_id) {
+        return to_python(pkc::own_schedule_ceilings(convert(schedule), convert(region_id)));
+    }, py::arg("schedule"), py::arg("region_id") = py::none(), "movement/ladder/ceiling.own_schedule_ceilings");
     m.def("exit_matches", [](std::string kind, double y, py::handle region) {
         const pkc::Value value = convert(region);
         return pkc::exit_matches(kind, y, *std::get<std::shared_ptr<const pkc::Object>>(value.data));
