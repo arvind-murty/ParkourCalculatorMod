@@ -98,6 +98,10 @@ witness) gave 24 cells with median fitness 60 solver calls. Random generation in
 (8) and distractors (6) made most insertions; gap jitters were mostly dominated (39 of 57). Real11's physical-anchors case falls in
 the cell "3 techniques, 5-6 landings, 0 turns" with 39 solver calls, next to that cell's elite at 38.
 
+[results/launchpad-archive-400.md](results/launchpad-archive-400.md): 400 iterations (361 children, 76 inserted) gave
+26 cells with median fitness 214; random generation in the same 101.5 minutes (18 maps) gave 24 cells, median 42.5.
+Of the 23 cells both fill, the archive is higher in 18, equal in 4 and lower in 1.
+
 ## Automatic anchors
 
 `auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the

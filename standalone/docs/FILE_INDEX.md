@@ -59,8 +59,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 31574 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 325529 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 31818 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 325672 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1330,7 +1330,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2363 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 11438 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 11756 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 8862 |
@@ -1366,6 +1366,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/results/ip-seeds-1-50-auto-anchors.md](../research/learned-search/results/ip-seeds-1-50-auto-anchors.md) | 4138 |
 | [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | 4740 |
 | [research/learned-search/results/launchpad-archive-120.md](../research/learned-search/results/launchpad-archive-120.md) | 3708 |
+| [research/learned-search/results/launchpad-archive-400.md](../research/learned-search/results/launchpad-archive-400.md) | 3308 |
 | [research/learned-search/results/launchpad-seeds-1-50.md](../research/learned-search/results/launchpad-seeds-1-50.md) | 7025 |
 | [research/learned-search/solver_run.cpp](../research/learned-search/solver_run.cpp) | 3574 |
 | [research/learned-search/solver_run.hpp](../research/learned-search/solver_run.hpp) | 1218 |
