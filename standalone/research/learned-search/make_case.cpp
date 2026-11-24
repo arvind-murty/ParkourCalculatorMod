@@ -59,7 +59,7 @@ Value make_case(const CaseSpec& spec) {
         {"maxRunTicksPerJump", integer_value(64)},
         {"maxTotalRunTicks", integer_value(64)},
         {"movementSearch", object({{"types", names(spec.movement_types)},
-                                   {"maxInputs", integer_value(200)},
+                                   {"maxInputs", integer_value(spec.max_inputs)},
                                    {"maxPrefixes", integer_value(2048)},
                                    {"maxQueuedPrefixes", integer_value(384)},
                                    {"maxChoicesPerType", integer_value(16)}})},

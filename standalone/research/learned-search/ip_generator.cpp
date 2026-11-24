@@ -125,6 +125,7 @@ CaseSpec course_case(const std::vector<CourseBlock>& course, bool anchored, cons
     spec.movement_types = settings.movement_types;
     spec.seconds = settings.seconds;
     spec.max_solver_calls = settings.max_solver_calls;
+    spec.max_inputs = settings.max_inputs;
     spec.provenance = std::move(provenance);
     return spec;
 }

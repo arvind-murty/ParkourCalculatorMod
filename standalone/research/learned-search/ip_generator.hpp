@@ -63,6 +63,7 @@ struct CourseSettings {
     std::vector<std::string> movement_types{"normal"};
     std::int64_t seconds = 30;
     std::int64_t max_solver_calls = 1024;
+    std::int64_t max_inputs = 200;
 };
 
 // Every block after the start and before the goal is an anchor when `anchored`.

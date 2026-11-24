@@ -4,15 +4,13 @@
 // caller's environment (PKC_NATIVE_CORE, PKC_IPOPT_PYTHON).
 //
 // ip_generate --seed N --out DIR --standalone DIR --python PATH
-#include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <sstream>
 
 #include "ip_generator.hpp"
+#include "solver_run.hpp"
 #include "pkc/canonical.hpp"
 #include "value_ops.hpp"
 
@@ -30,60 +28,6 @@ namespace {
 constexpr int kAttempts = 8;
 constexpr int kMinBlocks = 3;
 constexpr int kMaxBlocks = 10;
-
-std::string quoted(const std::string& s) { return "'" + s + "'"; }
-
-std::string read_file(const fs::path& path) {
-    std::ifstream in(path);
-    std::stringstream text;
-    text << in.rdbuf();
-    if (!in) throw std::runtime_error("cannot read " + path.string());
-    return text.str();
-}
-
-std::string command_output(const std::string& command) {
-    std::string out;
-    FILE* pipe = popen(command.c_str(), "r");
-    if (!pipe) throw std::runtime_error("cannot run " + command);
-    char buffer[256];
-    while (fgets(buffer, sizeof buffer, pipe)) out += buffer;
-    pclose(pipe);
-    while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
-    return out;
-}
-
-struct Outcome {
-    bool accepted = false;
-    Object fields;
-};
-
-Outcome solve(const fs::path& standalone, const std::string& python, const fs::path& dir, const CaseSpec& spec) {
-    fs::create_directories(dir.parent_path());
-    fs::path input = dir.string() + ".json";
-    write_case(input.string(), spec);
-    std::string command = "cd " + quoted(standalone.string()) + " && " + quoted(python) +
-                          " -B -m tools.profiling.run --input " + quoted(input.string()) + " --output " +
-                          quoted(dir.string()) + " --seconds " + std::to_string(spec.seconds) +
-                          " --profile-mode none > " + quoted(dir.string() + ".log") + " 2>&1";
-    Outcome outcome;
-    if (std::system(command.c_str()) != 0) {
-        std::cerr << "solver failed, see " << dir.string() << ".log\n";
-        outcome.fields.emplace_back("outcome", text("solver_error"));
-        return outcome;
-    }
-    Value summary = pkc::loads(read_file(dir / "summary.json"));
-    const pkc::Object& s = pkc::fields(summary);
-    const Value& ticks = pkc::at(s, "ticks");
-    bool passed = std::get<bool>(pkc::at(s, "allReplaysPassed").data);
-    outcome.accepted = !pkc::is_null(ticks) && passed;
-    outcome.fields = {{"outcome", text(outcome.accepted ? "accepted" : "rejected")},
-                      {"ticks", ticks},
-                      {"termination", pkc::at(s, "termination")},
-                      {"solverCalls", pkc::at(pkc::fields(pkc::at(s, "work")), "solverCalls")},
-                      {"expandedPrefixes", pkc::at(s, "expandedPrefixes")},
-                      {"allReplaysPassed", pkc::at(s, "allReplaysPassed")}};
-    return outcome;
-}
 
 Value hop_value(const Hop& hop) {
     return object({{"distance", integer_value(hop.distance)},
@@ -134,10 +78,11 @@ int main(int argc, char** argv) {
             } else {
                 std::vector<CourseBlock> candidate = course;
                 candidate.push_back(next);
-                Outcome outcome = solve(standalone, args["--python"], out / "solves" / name,
+                Solve solve = run_solve(standalone, args["--python"], out / "solves" / name,
                                         course_case(candidate, true, settings, object({})));
-                for (auto& field : outcome.fields) record.push_back(std::move(field));
-                if (outcome.accepted) {
+                bool accepted = route_found(solve);
+                for (auto& field : solve_fields(solve, accepted ? "accepted" : "rejected")) record.push_back(std::move(field));
+                if (accepted) {
                     course.push_back(next);
                     hops.push_back(hop_value(hop));
                     witness = "solves/" + name;
@@ -157,8 +102,7 @@ int main(int argc, char** argv) {
                                {"status", text(status)},
                                {"hops", pkc::array(hops)},
                                {"witness", text(witness)},
-                               {"sourceRevision", text(command_output("git -C " + quoted(standalone.string()) +
-                                                                      " rev-parse HEAD"))}});
+                               {"sourceRevision", text(source_revision(standalone))}});
     write_case((out / "map.json").string(), course_case(course, true, settings, provenance));
     write_case((out / "map-open.json").string(), course_case(course, false, settings, provenance));
     std::cout << out.string() << ' ' << status << ' ' << course.size() << " blocks\n";

@@ -31,6 +31,7 @@ struct CaseSpec {
     std::vector<std::string> movement_types{"normal", "stepping", "ceiling"};
     std::int64_t seconds = 300;
     std::int64_t max_solver_calls = 1024;
+    std::int64_t max_inputs = 200;  // the course's tick horizon
     pkc::Value provenance;
 };
 

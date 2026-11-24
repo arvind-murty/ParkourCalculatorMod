@@ -24,7 +24,7 @@ int airtime(double dy);
 
 struct AnchorPlan {
     struct Node {
-        std::vector<std::string> blocks;  // blocks whose top faces touch at one height form one walkable node
+        std::vector<std::string> blocks;  // blocks whose tops at one height the solver merges form one node
         double top;
     };
     struct Edge {

@@ -21,6 +21,10 @@ constexpr double kExtraTickReach = .4;
 // Heights are compared slightly lower, so a landing on a tier boundary takes the longer tier.
 constexpr double kBoundaryShift = .01;
 constexpr double kHalfWidth = .3;
+// The solver joins two tops at one height when their player-space rectangles (each side widened by the player's
+// float half width, f32(0.6) / 2) are less than MIN_FREE_WIDTH apart (spatial/surfaces.py `_adjacent`).
+constexpr double kPlayerHalfWidth = 0.30000001192092896;
+constexpr double kMinFreeWidth = .012;
 
 struct Face {
     int node;
@@ -76,8 +80,8 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
         }
     for (const auto& a : faces)
         for (const auto& b : faces)
-            if (a.node != b.node && a.top == b.top && axis_gap(a.x0, a.x1, b.x0, b.x1) == 0 &&
-                axis_gap(a.z0, a.z1, b.z0, b.z1) == 0)
+            if (a.node != b.node && a.top == b.top && axis_gap(a.x0, a.x1, b.x0, b.x1) - 2 * kPlayerHalfWidth < kMinFreeWidth &&
+                axis_gap(a.z0, a.z1, b.z0, b.z1) - 2 * kPlayerHalfWidth < kMinFreeWidth)
                 parent[find(a.node)] = find(b.node);
 
     std::vector<int> node_of(blocks.size(), -1);

@@ -45,6 +45,36 @@ solved nodes lands on B1 or B2 (repeated hops along B2 up to depth 16, 16
 `mandatory_contacts_after_horizon` prunes) and none reaches B3. So an unanchored `exhausted` run
 is not evidence that no route exists.
 
+## Launchpad tier
+
+`launchpad_generate --seed N --out DIR --standalone DIR --python PATH [--techniques a,b]` builds one course as a
+rhythm of 3 to 8 hop templates, each tagged with the technique its witness must use: `jump` (flat, one up or one
+down), `momentum` (a four-cell run-up, then the gap), `head_hitter` (the run-up under a 2 or 2.5 block ceiling),
+`neo` (a wall across the straight line), `slab` (half a block up or down), `stepping` (a half block directly ahead) and
+`turnaround` (the landing two cells back and to one side). Movement types `normal`, `stepping` and `ceiling`;
+`maxInputs` 200, the solver schema's maximum. A template's gap is its difficulty dial: it is bisected (4 probes, 1/16
+grid) with the anchored solve of the course so far, then placed at the found edge less a sampled margin (0 to 8/16).
+A probe that ends at the deadline counts as failing, so the edge is the solver's best found within 30 s, not a proof.
+The placed hop's witness must use the technique (read from `routes.json`: a ceiling hit on the hop's ceiling, a
+passage or side row at the wall, a stepping case on the landing, three ticks on a momentum runway or two jumps from it);
+otherwise the widest passing probe whose witness did is placed, else the template is redrawn (up to four times, then
+the course ends). Per seed: `map.json` (anchored), `map-open.json`, `proposals.jsonl` (every probe) and `solves/`.
+
+`launchpad_batch.sh OUT FIRST LAST [JOBS] [ORACLE_SECONDS]` generates a seed range in parallel, then for each map
+writes `map-auto.json` with `auto_anchors` and runs that oracle one solve at a time, and writes `report.md` with
+`launchpad_report.py`.
+
+### Results: seeds 1 to 50
+
+[results/launchpad-seeds-1-50.md](results/launchpad-seeds-1-50.md): 37 complete, 6 ended early, 7 too short. Placed
+hops whose witness uses the technique: jump 69, neo 48, momentum 36, slab 30, turnaround 27, head hitter 25, stepping
+4; no bisection was non-monotone. Stepping fails its check 38 times: the solver finds slab boosts onto the step, but
+once a plain jump onto it finishes first, the solve-wide single-jump hard latch drops every stepping finish
+(`stepping_during_hard_transfer`), so the witness jumps. Head hitters account for 96 of the 220 probe deadlines: a
+head-hitter frame that is not the final one has no frame-best bound and keeps chaining hops under the ceiling.
+Auto-anchored oracle on the 47 maps the annotator can place: 38 `exhausted`, 9 `deadline` (7 of them with a head
+hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20).
+
 ## Automatic anchors
 
 `auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the
@@ -54,8 +84,8 @@ sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for th
 (`docs/reference/mcpk/05-status-effects-tiers-jumps.md`, by airtime; past 17 ticks 0.4 per extra tick)
 plus a margin (default 0.25). The graph ignores obstacles and over-approximates reach, so every anchor it
 finds is guaranteed and a larger margin only finds fewer: fewer anchors mean longer guide legs and a harder
-solve, never a wrong anchor. Blocks whose tops touch at one height form one
-node; such a node cannot be named as an anchor and is reported instead.
+solve, never a wrong anchor. Blocks whose tops at one height are less than 0.612 apart (the player's width plus
+the 0.012 free-width tolerance) form one node; such a node cannot be named as an anchor and is reported instead.
 
 Against the hand anchors (2026-11-23): Real11 `physical-anchors.json` (b2 b3 b4 b5) gives b2 b3 b4 at margin
 0.25 and all four at 0.1; `extended-anchors.json` (b2 b3 b4 b5 b7 b20) gives b2 b3 b4 b20 at 0.25 and 0.1,
@@ -85,7 +115,8 @@ ctest --test-dir build/learned-search --output-on-failure
 `make_case_test` rebuilds Real11 and every file in `calibration/` and compares them with the
 files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
-airtime and longest-jump tables and the dominator chain on small courses.
+airtime and longest-jump tables and the dominator chain on small courses. `launchpad_generator_test` checks the
+templates' geometry in every heading, the turnaround angle over its dial and the collision rules.
 
 ## Calibration cases
 

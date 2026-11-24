@@ -52,6 +52,11 @@ int main() {
     AnchorPlan skip = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[0,0,2,1,1,3]]},
         {"id":"b3","boxes":[[0,0,4,1,1,5]]})", "b1", "b3"));
     passed &= expect(skip.anchors.empty(), "a block a jump can skip is not an anchor");
+    // Tops half a block apart at one height are one face, which the anchor policy cannot name.
+    AnchorPlan merged = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[0,0,4,1,1,5]]},
+        {"id":"b3","boxes":[[1.5,0,4,2.5,1,5]]},{"id":"b4","boxes":[[0,0,8,1,1,9]]})", "b1", "b4"));
+    passed &= expect(merged.anchors.empty() && merged.skipped == std::vector<std::string>{"b2+b3"},
+                     "tops closer than the player's width merge into one face and are reported, not anchored");
     std::cout << (passed ? "PASSED" : "FAILED") << '\n';
     return passed ? 0 : 1;
 }
