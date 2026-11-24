@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 31105 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324104 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 323833 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1330,9 +1330,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 1634 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 6193 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 6570 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 8480 |
-| [research/learned-search/auto_anchors.hpp](../research/learned-search/auto_anchors.hpp) | 2052 |
+| [research/learned-search/auto_anchors.hpp](../research/learned-search/auto_anchors.hpp) | 2095 |
 | [research/learned-search/auto_anchors_main.cpp](../research/learned-search/auto_anchors_main.cpp) | 1513 |
 | [research/learned-search/auto_anchors_test.cpp](../research/learned-search/auto_anchors_test.cpp) | 3417 |
 | [research/learned-search/calibration/straight2-anchored.json](../research/learned-search/calibration/straight2-anchored.json) | 2250 |

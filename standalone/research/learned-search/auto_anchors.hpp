@@ -10,7 +10,7 @@
 
 namespace learned_search {
 
-// The wiki notes walled jumps that beat its longest-jump table.
+// The wiki's longest-jump table is flat momentum: walled jumps and ceiling (head hitter) momentum beat it.
 constexpr double kReachMargin = .25;
 
 // Upper bound on the horizontal jump distance (Minecraft Parkour Wiki form: sqrt(max(0, dx - 0.6)^2 +
