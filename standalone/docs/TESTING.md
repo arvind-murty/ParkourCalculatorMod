@@ -23,6 +23,7 @@ persistence without the removed 32/128 limits.
 
 | Source | Tests | Evidence |
 | --- | ---: | --- |
+| `pkc_ipopt` and the native capture attachment, both modes | 627 | [Python mode](../research/native-core/2026-11-24-ipopt/gate-python-mode-report.json), [native mode](../research/native-core/2026-11-24-ipopt/gate-native-mode-report.json) |
 | Work-only witness replay budgets, both modes | 627 | [Python mode](../research/native-core/2026-11-24-work-only/gate-python-mode-replay-report.json), [native mode](../research/native-core/2026-11-24-work-only/gate-native-mode-replay-report.json) |
 | `pkc_solve --resume` and the native report reader, both modes | 626 | [Python mode](../research/native-core/2026-11-24-resume/gate-python-mode-report.json), [native mode](../research/native-core/2026-11-24-resume/gate-native-mode-report.json) |
 | Work-only mode (case setting `work_only`), both modes | 626 | [Python mode](../research/native-core/2026-11-24-work-only/gate-python-mode-report.json), [native mode](../research/native-core/2026-11-24-work-only/gate-native-mode-report.json) |

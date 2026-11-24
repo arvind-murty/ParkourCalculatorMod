@@ -488,3 +488,40 @@ class SolveEntryTests(unittest.TestCase):
                 self.assertEqual(timeless(report['validation']), timeless(expected['validation']))
         self.assertEqual(other.returncode, 1)
         self.assertIn('Incompatible automatic event continuation', other.stderr)
+
+    @unittest.skipUnless(os.environ.get('PKC_IPOPT_PYTHON'), 'Set PKC_IPOPT_PYTHON for the solve')
+    def test_pkc_ipopt_reports_what_the_python_cli_reports(self):
+        import subprocess
+        import sys
+        import tempfile
+        from tests.support.checkpoint_guidance import timeless
+        from tests.support.paths import NUMERICAL_DATA
+        build = Path(native().__file__).parent
+        data = NUMERICAL_DATA/'fixtures'
+        ladder = ['--input', data/'real11-200.json.gz', '--seconds', '10',
+                  '--ladder-capture', data/'real11-ladder-evidence.json.gz']
+
+        def solve(cli, output, *arguments):
+            if cli == 'native':  # no Python and no PKC_* variables reach the executable
+                command, env = [str(build/'pkc_ipopt')], dict(PATH='/usr/bin:/bin')
+            else:  # the Python oracle: the Python CLI with the Python worker
+                command = [sys.executable, '-B', '-m', 'parkour_solver.cli.numerical',
+                           '--python', os.environ['PKC_IPOPT_PYTHON']]
+                env = {k: v for k, v in os.environ.items() if k != 'PKC_NATIVE_CORE'}
+                env['PYTHONPATH'] = f'{ROOT/"src"}:{ROOT}'
+            completed = subprocess.run([*command, *map(str, arguments), '--output', str(output)], env=env,
+                                       capture_output=True, text=True)
+            return completed.returncode, json.loads(completed.stdout), json.loads(output.read_text())
+
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            for name, arguments, code in (
+                    ('ladder', ladder, 0),
+                    ('warm', [*ladder, '--feasibility-only', '--initial-solution', directory/'ladder-python.json'], 0),
+                    ('misuse', ['--input', data/'real11-200.json.gz', '--capture-start', '3'], 3)):
+                with self.subTest(name):
+                    native_run = solve('native', directory/f'{name}-native.json', *arguments)
+                    python_run = solve('python', directory/f'{name}-python.json', *arguments)
+                    self.assertEqual(native_run[0], code, native_run[1])
+                    self.assertEqual(native_run[:2], python_run[:2])
+                    self.assertEqual(timeless(native_run[2]), timeless(python_run[2]))

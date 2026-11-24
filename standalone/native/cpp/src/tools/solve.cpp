@@ -13,11 +13,8 @@
 #include <string>
 #include <vector>
 
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-
 #include "../value_ops.hpp"
+#include "executable.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/application.hpp"
 
@@ -26,20 +23,6 @@ namespace {
 std::atomic<bool> cancel{false};
 
 extern "C" void on_signal(int) { cancel = true; }
-
-std::string executable_path(const char* argv0) {
-#ifdef __APPLE__
-    std::uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string path(size, '\0');
-    if (_NSGetExecutablePath(path.data(), &size) == 0) return std::filesystem::canonical(path.c_str()).string();
-#else
-    std::error_code error;
-    const auto path = std::filesystem::read_symlink("/proc/self/exe", error);
-    if (!error) return path.string();
-#endif
-    return std::filesystem::canonical(argv0).string();
-}
 
 int usage(const std::string& message) {
     std::cerr << "usage: pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] "
@@ -102,7 +85,7 @@ int main(int argc, char** argv) {
             if (!state || !pkc::py_truthy(*state)) return usage("Resume report has no saved automatic search state");
             options.resume_state = *state;
         }
-        options.worker = (std::filesystem::path(executable_path(argv[0])).parent_path() / "pkc_numerics_worker").string();
+        options.worker = pkc::worker_beside(argv[0]);
         options.cancelled = [] { return cancel.load(); };
         options.store = std::make_shared<pkc::CheckpointStore>(*output);
         options.metadata = pkc::object({{"fixture", fixture}, {"bridge", pkc::object({{"bridge", pkc::text("native")}})}});

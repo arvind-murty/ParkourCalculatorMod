@@ -30,6 +30,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/movement/settings.hpp"
 #include "pkc/io/search_checkpoint.hpp"
+#include "pkc/io/capture.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/application.hpp"
@@ -1082,6 +1083,13 @@ PYBIND11_MODULE(_pkc_native, m) {
             return to_python(report);
         },
         py::arg("path"), "io/checkpoint_store.read_report(path), natively (io/store.hpp)");
+    m.def(
+        "attach_capture",
+        [](py::handle request, py::handle capture, std::optional<std::int64_t> start) {
+            return to_python(pkc::attach_capture(convert(request), convert(capture), start));
+        },
+        py::arg("request"), py::arg("capture"), py::arg("start") = py::none(),
+        "io/capture.attach_capture(request, capture, start), natively (io/capture.hpp)");
     py::class_<pkc::CheckpointStore, std::shared_ptr<pkc::CheckpointStore>>(m, "CheckpointStore")
         .def(py::init<std::string>(), "io/store.hpp: opens or creates the store whose manifest is `path`")
         .def_property_readonly("identity", &pkc::CheckpointStore::identity)

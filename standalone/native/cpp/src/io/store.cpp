@@ -325,9 +325,13 @@ Value assign(const Value& node, const Array& path, std::size_t at_part, const Va
 
 }  // namespace
 
-Value read_report(const std::string& path) {
+Value read_json(const std::string& path) {
     const std::string raw = read_file(path);
-    const Value value = loads(gz(path) ? gunzip(raw) : raw);
+    return loads(gz(path) ? gunzip(raw) : raw);
+}
+
+Value read_report(const std::string& path) {
+    const Value value = read_json(path);
     if (!is_object(value)) return value;
     const Object& manifest = fields(value);
     const Value* format = get(manifest, "format");

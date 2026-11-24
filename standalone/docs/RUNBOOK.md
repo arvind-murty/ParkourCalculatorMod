@@ -205,13 +205,13 @@ either CLI wrote, as the Python CLI's `--resume` does, and the Python CLI resume
 `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it ignores its own
 `seconds`); it has no `--compiler`. It runs
 `pkc_numerics_worker` from its own directory. With `-DPKC_PYTHON_MODULE=OFF -DPKC_CASADI_ROOT=<casadi package
-directory>` CMake builds the core, the worker and `pkc_solve` without Python at configure time.
+directory>` CMake builds the core, the worker, `pkc_solve` and `pkc_ipopt` without Python at configure time.
 
 ```sh
 build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /path/to/report.json.gz \
   [--resume /path/to/earlier.json.gz] [--save-progress] [--seconds S] [--max-solver-calls N]
 cmake -S native/cpp -B /path/to/build -DPKC_PYTHON_MODULE=OFF -DPKC_CASADI_ROOT=/path/to/site-packages/casadi
-cmake --build /path/to/build --target pkc_solve pkc_numerics_worker
+cmake --build /path/to/build --target pkc_solve pkc_ipopt pkc_numerics_worker
 ```
 
 A report written from a bare solve report has no request numbers or IPOPT
@@ -324,6 +324,15 @@ This optimizes facings for a captured fixed-input problem:
 `parkour-ipopt` is equivalent. See the [numerical reference](reference/NUMERICAL_SOLVER.md)
 for formats, worker options, capture export and exit codes. Captured fixtures keep
 their original inertia/contact settings; decision search explicitly uses threshold0.
+
+`pkc_ipopt`, built beside the module, is the same CLI with no Python (`native/cpp/src/tools/ipopt.cpp`): the same
+flags, result file, status line and exit codes. It runs `pkc_numerics_worker` from its own directory, so it has no
+`--python`.
+
+```sh
+build/native/cpp/pkc_ipopt --input tests/fixtures/numerics/real11-200.json.gz \
+  --seconds 10 --output /tmp/fixed-ipopt-native.json
+```
 
 The [replay contract](reference/REPLAY.md) supplies the full Gradle command and
 TAS/export validation. The adapter is now `standalone/native/gradle/export.gradle`;

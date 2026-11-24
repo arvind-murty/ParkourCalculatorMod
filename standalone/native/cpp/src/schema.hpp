@@ -9,6 +9,7 @@
 
 namespace pkc {
 
+inline constexpr double kTolerance = 1e-7;  // schema.TOLERANCE
 // schema.SOLVER_MARGIN: how far inside what they plan the solver's rows keep; schema.REPLAY_TOLERANCE: the slack of
 // every replay comparison against the plan.
 inline constexpr double kSolverMargin = 1e-4;

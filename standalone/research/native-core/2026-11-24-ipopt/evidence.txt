@@ -1,0 +1,15 @@
+pkc_ipopt against the Python CLI (cli/numerical.py), 2026-11-24, source ffe87369 plus the pkc_ipopt change.
+
+Input tests/fixtures/numerics/real11-200.json.gz, --seconds 10, --ladder-capture
+tests/fixtures/numerics/real11-ladder-evidence.json.gz.
+
+native: env -i PATH=/usr/bin:/bin build/native/cpp/pkc_ipopt ... --output native.json
+  stdout {"status": "feasible", "feasible": true, "error": null}, exit 0, 0.379 s wall
+python: python -m parkour_solver.cli.numerical --python $PKC_IPOPT_PYTHON ... --output python.json (no PKC_NATIVE_CORE)
+  stdout {"status": "feasible", "feasible": true, "error": null}, exit 0, 0.548 s wall
+
+Result files: 6175 lines each; identical line for line apart from lines holding wall-clock fields (keys containing
+"econds" and "timings"); the parsed results without those fields are equal.
+
+The native attach_capture (io/capture.hpp) reproduces the stored Python attachments
+(tests/unit/numerics/test_capture.py fingerprints against real11-400-ladders.json.gz) in native mode.

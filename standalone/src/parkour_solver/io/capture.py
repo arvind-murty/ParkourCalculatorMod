@@ -17,6 +17,10 @@ def cell(state):
 
 
 def attach_capture(request, capture, start=None):
+    from parkour_solver import native_core
+    native = native_core.from_environment()
+    if native is not None:  # under PKC_NATIVE_CORE the native port (io/capture.hpp), which pkc_ipopt runs
+        return native.attach_capture(request, capture, start)
     if not isinstance(capture, dict) or not str(capture.get('mcVersion', '')).startswith('1.8.'):
         raise ValueError('Captured ladder physics currently requires Minecraft 1.8.x')
     result = prepare(request)

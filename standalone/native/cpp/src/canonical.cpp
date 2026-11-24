@@ -326,6 +326,38 @@ std::string dumps(const Value& value, bool sort_keys, bool compact) {
 
 std::string canonical_json(const Value& value) { return dumps(value, true, false); }
 
+namespace {
+
+void append_indented(std::string& out, const Value& value, int indent, int level) {
+    const auto* list = std::get_if<std::shared_ptr<const Array>>(&value.data);
+    const auto* dict = std::get_if<std::shared_ptr<const Object>>(&value.data);
+    const std::size_t size = list ? (*list)->size() : dict ? (*dict)->size() : 0;
+    if (!size) return append(out, value, false, false);
+    const std::string inner = "\n" + std::string(static_cast<std::size_t>(indent * (level + 1)), ' ');
+    out += list ? '[' : '{';
+    for (std::size_t i = 0; i < size; ++i) {
+        if (i) out += ',';
+        out += inner;
+        if (list) {
+            append_indented(out, (**list)[i], indent, level + 1);
+        } else {
+            append_string(out, (**dict)[i].first);
+            out += ": ";
+            append_indented(out, (**dict)[i].second, indent, level + 1);
+        }
+    }
+    out += "\n" + std::string(static_cast<std::size_t>(indent * level), ' ');
+    out += list ? ']' : '}';
+}
+
+}  // namespace
+
+std::string dumps_indented(const Value& value, int indent) {
+    std::string out;
+    append_indented(out, value, indent, 0);
+    return out;
+}
+
 std::string digest(const Value& value) { return sha256_hex(canonical_json(value)); }
 
 std::string sha256_hex(std::string_view data) {

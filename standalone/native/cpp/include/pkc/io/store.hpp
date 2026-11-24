@@ -57,6 +57,9 @@ private:
     std::shared_ptr<EncodeCache> cache_ = std::make_shared<EncodeCache>();
 };
 
+// cli/numerical.read_json(path): a plain or gzipped JSON file.
+Value read_json(const std::string& path);
+
 // read_report(path): a manifest's report decoded from its companion database (read only), or a legacy plain or
 // gzipped JSON report as it is; the Python reader's checks and messages (std::invalid_argument).
 Value read_report(const std::string& path);

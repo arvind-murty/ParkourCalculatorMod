@@ -1114,3 +1114,20 @@ bound and `resume.exact`). `pkc_solve --resume` takes either CLI's report.
   aborts) and the Python bridge (the JVM does not start with ASan inserted): `SolveEntryTests` and
   `test_cli_writes_structured_error_atomically`, which failed under the shared run for that reason since the first
   ASan checks, pass there.
+
+## `pkc_ipopt`, 2026-11-24
+Source: `ffe87369` plus a native `io/capture.attach_capture` (`io/capture.hpp`, the Python's checks and messages),
+which the Python function uses under `PKC_NATIVE_CORE`, and `pkc_ipopt` (`src/tools/ipopt.cpp`): `cli/numerical.py`
+(`parkour-ipopt`) over the native numerical solver, with the same flags (no `--python`), result file, status line and
+exit codes.
+
+- On the ladder-capture fixture (`real11-200`, 10 s) `pkc_ipopt` writes the same result as the Python CLI with the
+  Python worker, line for line apart from wall-clock fields, in 0.379 s against 0.548 s
+  ([log](2026-11-24-ipopt/evidence.txt)). `SolveEntryTests.test_pkc_ipopt_reports_what_the_python_cli_reports`
+  checks that run, a warm `--feasibility-only --initial-solution` run and a misused `--capture-start`; the capture
+  tests pass through the native port in native mode.
+- The suite passes in both modes (883 tests, 11 skipped) and the gate in both modes (627, no failures, errors or
+  skips; [Python mode](2026-11-24-ipopt/gate-python-mode-report.json),
+  [native mode](2026-11-24-ipopt/gate-native-mode-report.json)). AddressSanitizer runs clean on the capture tests and
+  `pkc_ipopt`; in the CLI-child run the Python oracle's IPOPT worker starts through a `/bin/sh` wrapper, because dyld
+  refuses the inserted runtime in the signed venv Python.

@@ -60,7 +60,7 @@ The parent validates the initial facings before launching the worker and retains
 
 The copied `real11-200-ladders.json.gz` and `real11-400-ladders.json.gz` fixtures already contain this schedule and can be passed directly to `--input`. The original fixtures retain their original physics.
 
-The result file is written atomically. Standard output contains one short JSON status. Exit codes are:
+The result file is written atomically. Standard output contains one short JSON status. `pkc_ipopt` (the same CLI with no Python, [runbook](../RUNBOOK.md#fixed-numerical-problem-and-replayexport)) writes the same result and status and exits with the same codes:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ if result["feasible"]:
 
 `solve` also accepts `stop_on_feasible`, a `threading.Event` as `cancel_event`, and an `on_incumbent(candidate)` callback. The callback receives a copy; keep it short. It is called for valid objective improvements, allowing a caller to save incumbents while a solve continues. Invalid API requests raise `ValueError` before starting a process. Caller orchestration chooses input patterns, stores multiple candidates and splices selected spans.
 
-`from parkour_solver.io.capture import attach_capture` (also `parkour_solver.api.attach_capture`) provides the same capture attachment through `attach_capture(request, capture, start=None)`. It returns a prepared copy without changing either input.
+`from parkour_solver.io.capture import attach_capture` (also `parkour_solver.api.attach_capture`) provides the same capture attachment through `attach_capture(request, capture, start=None)`. It returns a prepared copy without changing either input. Under `PKC_NATIVE_CORE` it runs the native port (`native/cpp/include/pkc/io/capture.hpp`), which `pkc_ipopt` uses.
 
 ## Problem format, version 1
 
