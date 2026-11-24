@@ -59,8 +59,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30874 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 323686 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 31105 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324104 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1329,8 +1329,12 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
-| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 1332 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 4326 |
+| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 1634 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 6193 |
+| [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 8480 |
+| [research/learned-search/auto_anchors.hpp](../research/learned-search/auto_anchors.hpp) | 2052 |
+| [research/learned-search/auto_anchors_main.cpp](../research/learned-search/auto_anchors_main.cpp) | 1513 |
+| [research/learned-search/auto_anchors_test.cpp](../research/learned-search/auto_anchors_test.cpp) | 3417 |
 | [research/learned-search/calibration/straight2-anchored.json](../research/learned-search/calibration/straight2-anchored.json) | 2250 |
 | [research/learned-search/calibration/straight2-open.json](../research/learned-search/calibration/straight2-open.json) | 2251 |
 | [research/learned-search/calibration/straight4-anchored.json](../research/learned-search/calibration/straight4-anchored.json) | 2638 |
@@ -1348,6 +1352,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/make_case.cpp](../research/learned-search/make_case.cpp) | 4159 |
 | [research/learned-search/make_case.hpp](../research/learned-search/make_case.hpp) | 1192 |
 | [research/learned-search/make_case_test.cpp](../research/learned-search/make_case_test.cpp) | 4129 |
+| [research/learned-search/results/ip-seeds-1-50-auto-anchors.md](../research/learned-search/results/ip-seeds-1-50-auto-anchors.md) | 4138 |
 | [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | 4740 |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | 4761 |
 | [research/linkcraft11-j0-j16/attempts.csv](../research/linkcraft11-j0-j16/attempts.csv) | 22997 |

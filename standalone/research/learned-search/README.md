@@ -45,6 +45,29 @@ solved nodes lands on B1 or B2 (repeated hops along B2 up to depth 16, 16
 `mandatory_contacts_after_horizon` prunes) and none reaches B3. So an unanchored `exhausted` run
 is not evidence that no route exists.
 
+## Automatic anchors
+
+`auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the
+user's convention, the next block every route is guaranteed to land on: the dominators of the goal in a
+block jump graph. An edge A to B exists when the gap between their tops (wiki form,
+sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height
+(`docs/reference/mcpk/05-status-effects-tiers-jumps.md`, by airtime; past 17 ticks 0.4 per extra tick)
+plus a margin (default 0.25). The graph ignores obstacles and over-approximates reach, so every anchor it
+finds is guaranteed and a looser bound only finds fewer. Blocks whose tops touch at one height form one
+node; such a node cannot be named as an anchor and is reported instead.
+
+Against the hand anchors (2026-11-23): Real11 `physical-anchors.json` (b2 b3 b4 b5) gives b2 b3 b4 at margin
+0.25 and all four at 0.1; `extended-anchors.json` (b2 b3 b4 b5 b7 b20) gives b2 b3 b4 b20 at 0.25 and 0.1,
+and at margin 0 its goal is unreachable (b20 to b22 is one block up over a 4-block gap, 3.400 against the
+table's 3.352). The missed b5 and b7 are bypassed by jumps past or through the 20-high pillar b6, which the
+graph does not model. No setting anchored a block the user did not.
+
+On seeds 1 to 50 ([results/ip-seeds-1-50-auto-anchors.md](results/ip-seeds-1-50-auto-anchors.md), margin
+0.25, 30 s): 188 anchors over 243 middle blocks; every solve `exhausted` with a route, 35 with the
+witness's ticks, 14 with fewer, 1 with more (seed 34, 83 against 80); the six open-oracle misses all solve.
+Three maps take 1 to 3 more ticks than the open oracle (seeds 27, 34, 40), whose routes land on every
+automatic anchor too.
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
@@ -58,7 +81,8 @@ ctest --test-dir build/learned-search --output-on-failure
 
 `make_case_test` rebuilds Real11 and every file in `calibration/` and compares them with the
 files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
-collision check and seed repeatability.
+collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
+airtime and longest-jump tables and the dominator chain on small courses.
 
 ## Calibration cases
 

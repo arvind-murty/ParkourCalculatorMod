@@ -13,12 +13,14 @@ set(PKC_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native/cpp")
 add_subdirectory("${PKC_NATIVE_DIR}" pkc_native EXCLUDE_FROM_ALL)
 add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
 
-add_library(learned_search STATIC make_case.cpp ip_generator.cpp)
+add_library(learned_search STATIC make_case.cpp ip_generator.cpp auto_anchors.cpp)
 target_include_directories(learned_search PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PKC_NATIVE_DIR}/src")
 target_link_libraries(learned_search PUBLIC pkc_core)
 
 add_executable(ip_generate ip_generate.cpp)
 target_link_libraries(ip_generate PRIVATE learned_search)
+add_executable(auto_anchors auto_anchors_main.cpp)
+target_link_libraries(auto_anchors PRIVATE learned_search)
 
 enable_testing()
 add_executable(make_case_test make_case_test.cpp)
@@ -29,3 +31,7 @@ add_test(NAME make_case COMMAND make_case_test)
 add_executable(ip_generator_test ip_generator_test.cpp)
 target_link_libraries(ip_generator_test PRIVATE learned_search)
 add_test(NAME ip_generator COMMAND ip_generator_test)
+
+add_executable(auto_anchors_test auto_anchors_test.cpp)
+target_link_libraries(auto_anchors_test PRIVATE learned_search)
+add_test(NAME auto_anchors COMMAND auto_anchors_test)
