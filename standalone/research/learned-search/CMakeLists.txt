@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.18)
+project(learned_search LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# The native core's own project, so pkc_core builds with its exact flags; only the targets linked here build.
+set(PKC_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native/cpp")
+add_subdirectory("${PKC_NATIVE_DIR}" pkc_native EXCLUDE_FROM_ALL)
+add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
+
+add_library(learned_search STATIC make_case.cpp)
+target_include_directories(learned_search PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PKC_NATIVE_DIR}/src")
+target_link_libraries(learned_search PUBLIC pkc_core)
+
+enable_testing()
+add_executable(make_case_test make_case_test.cpp)
+target_link_libraries(make_case_test PRIVATE learned_search)
+target_compile_definitions(make_case_test PRIVATE PKC_STANDALONE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+add_test(NAME make_case COMMAND make_case_test)

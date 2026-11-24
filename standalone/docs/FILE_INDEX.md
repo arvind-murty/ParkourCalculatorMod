@@ -59,8 +59,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30478 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314950 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30654 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 322807 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -369,7 +369,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [research/README.md](../research/README.md) | 5081 |
+| [research/README.md](../research/README.md) | 5250 |
 | [research/__init__.py](../research/__init__.py) | 65 |
 | [research/anchor-candidate-audit/.gitignore](../research/anchor-candidate-audit/.gitignore) | 109 |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | 10897 |
@@ -1329,6 +1329,19 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
+| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 1037 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 1860 |
+| [research/learned-search/calibration/straight2-anchored.json](../research/learned-search/calibration/straight2-anchored.json) | 2250 |
+| [research/learned-search/calibration/straight2-open.json](../research/learned-search/calibration/straight2-open.json) | 2251 |
+| [research/learned-search/calibration/straight4-anchored.json](../research/learned-search/calibration/straight4-anchored.json) | 2638 |
+| [research/learned-search/calibration/straight4-open.json](../research/learned-search/calibration/straight4-open.json) | 2611 |
+| [research/learned-search/calibration/straight6-anchored.json](../research/learned-search/calibration/straight6-anchored.json) | 3024 |
+| [research/learned-search/calibration/straight6-open.json](../research/learned-search/calibration/straight6-open.json) | 2973 |
+| [research/learned-search/calibration/straight8-anchored.json](../research/learned-search/calibration/straight8-anchored.json) | 3410 |
+| [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
+| [research/learned-search/make_case.cpp](../research/learned-search/make_case.cpp) | 4159 |
+| [research/learned-search/make_case.hpp](../research/learned-search/make_case.hpp) | 1192 |
+| [research/learned-search/make_case_test.cpp](../research/learned-search/make_case_test.cpp) | 4129 |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | 4761 |
 | [research/linkcraft11-j0-j16/attempts.csv](../research/linkcraft11-j0-j16/attempts.csv) | 22997 |
 | [research/linkcraft11-j0-j16/request.json](../research/linkcraft11-j0-j16/request.json) | 40591 |

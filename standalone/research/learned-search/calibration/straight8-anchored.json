@@ -1,0 +1,206 @@
+{
+  "request": {
+    "version": 1,
+    "sceneModel": "collision_boxes",
+    "geometryBounds": [
+      -8,
+      -200,
+      -8,
+      9,
+      24,
+      33
+    ],
+    "initial": {
+      "position": [
+        0.5,
+        1,
+        0.5
+      ],
+      "velocity": [
+        0,
+        -0.0784000015258789,
+        0
+      ],
+      "yaw": 0
+    },
+    "startBlock": "b1",
+    "goalBlock": "b8",
+    "blocks": [
+      {
+        "id": "b1",
+        "boxes": [
+          [
+            0,
+            0,
+            0,
+            1,
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "id": "b2",
+        "boxes": [
+          [
+            0,
+            0,
+            3,
+            1,
+            1,
+            4
+          ]
+        ]
+      },
+      {
+        "id": "b3",
+        "boxes": [
+          [
+            0,
+            0,
+            7,
+            1,
+            1,
+            8
+          ]
+        ]
+      },
+      {
+        "id": "b4",
+        "boxes": [
+          [
+            0,
+            0,
+            10,
+            1,
+            1,
+            11
+          ]
+        ]
+      },
+      {
+        "id": "b5",
+        "boxes": [
+          [
+            0,
+            0,
+            14,
+            1,
+            1,
+            15
+          ]
+        ]
+      },
+      {
+        "id": "b6",
+        "boxes": [
+          [
+            0,
+            0,
+            17,
+            1,
+            1,
+            18
+          ]
+        ]
+      },
+      {
+        "id": "b7",
+        "boxes": [
+          [
+            0,
+            0,
+            21,
+            1,
+            1,
+            22
+          ]
+        ]
+      },
+      {
+        "id": "b8",
+        "boxes": [
+          [
+            0,
+            0,
+            24,
+            1,
+            1,
+            25
+          ]
+        ]
+      }
+    ],
+    "inputs": {
+      "force45": true,
+      "sprint": true,
+      "incomingSprint": false
+    },
+    "objective": {
+      "axis": "Z",
+      "sense": "MAX"
+    },
+    "maxWallHits": 0,
+    "ceilingHits": true,
+    "maxContactCombinations": 0,
+    "maxRunTicksPerJump": 64,
+    "maxTotalRunTicks": 64,
+    "movementSearch": {
+      "types": [
+        "normal",
+        "stepping",
+        "ceiling"
+      ],
+      "maxInputs": 200,
+      "maxPrefixes": 2048,
+      "maxQueuedPrefixes": 384,
+      "maxChoicesPerType": 16
+    }
+  },
+  "settings": {
+    "seconds": 300,
+    "candidate_seconds": 2,
+    "max_solver_calls": 1024,
+    "max_candidates": 20,
+    "beam_width": 8,
+    "unknown_slots": 1,
+    "spatial_seconds": 5,
+    "spatial_calls": 6,
+    "spatial_candidates": 4,
+    "spatial_prefixes": 128,
+    "objective_gap": 0.25
+  },
+  "provenance": {
+    "purpose": "learned-search P0b calibration",
+    "course": "straight +Z, 8 full blocks, gaps 2,3 alternating",
+    "anchored": true,
+    "copiedFrom": "cases/real11/physical-anchors.json"
+  },
+  "terminalGoal": {
+    "kind": "landing",
+    "block": "b8"
+  },
+  "discoverySettings": {
+    "version": 1,
+    "maxGraphExpansions": 5000,
+    "maxGuideMaterializations": 50
+  },
+  "anchorSearch": {
+    "version": 1,
+    "anchors": [
+      "b2",
+      "b3",
+      "b4",
+      "b5",
+      "b6",
+      "b7"
+    ],
+    "turnaround": {
+      "degrees": 110,
+      "spatialMargin": 0.3
+    },
+    "solveEveryDecisionLevels": 1,
+    "feasibilityPolicy": "numerical_oracle",
+    "observability": true
+  }
+}
