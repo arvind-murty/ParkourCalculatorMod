@@ -1,5 +1,6 @@
 // The reach bound against the Minecraft Parkour Wiki tables (docs/reference/mcpk/05-status-effects-tiers-jumps.md)
 // and the dominator chain on small courses.
+#include <cmath>
 #include <iostream>
 
 #include "auto_anchors.hpp"
@@ -38,6 +39,12 @@ int main() {
     for (int t = 0; t < 11; ++t)
         passed &= expect(max_jump_distance(tier_heights[t]) >= longest[t],
                          "bound covers the longest jump at height " + std::to_string(tier_heights[t]));
+    // The closed form at the flat momentum limit is the wiki's table itself.
+    for (int ticks = 7; ticks <= 17; ++ticks)
+        passed &= expect(std::abs(jump_distance(limit_speed(12), ticks) - longest[ticks - 7]) < .001,
+                         "flat momentum reproduces the longest jump of " + std::to_string(ticks) + " ticks");
+    passed &= expect(hop_period(2.0) == 3 && hop_period(10) == 12, "a 2-block ceiling hops every 3 ticks, a high one 12");
+    passed &= expect(limit_speed(3) > limit_speed(12), "shorter hops build more speed");
 
     // A straight line of flat 1x1 blocks with 3-block gaps: no jump skips a block, so every middle one is guaranteed.
     AnchorPlan line = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[0,0,4,1,1,5]]},
@@ -57,6 +64,19 @@ int main() {
         {"id":"b3","boxes":[[1.5,0,4,2.5,1,5]]},{"id":"b4","boxes":[[0,0,8,1,1,9]]})", "b1", "b4"));
     passed &= expect(merged.anchors.empty() && merged.skipped == std::vector<std::string>{"b2+b3"},
                      "tops closer than the player's width merge into one face and are reported, not anchored");
+    // P2 seed 6: a runway under a ceiling 2 blocks up, then a 5.25-block gap, beyond flat momentum (4.65 against
+    // 4.3227 + 0.25). Without the ceiling the goal is out of reach; with it the runway is a guaranteed landing.
+    const std::string runway = R"({"id":"b1","boxes":[[0,0,0,1,1,3]]},{"id":"b2","boxes":[[0,0,4,1,1,8]]},
+        {"id":"b4","boxes":[[0,0,13.25,1,1,14.25]]})";
+    bool flat_fails = false;
+    try {
+        plan_anchors(course(runway, "b1", "b4"));
+    } catch (const std::exception&) {
+        flat_fails = true;
+    }
+    passed &= expect(flat_fails, "a gap past flat momentum is out of reach without a ceiling");
+    AnchorPlan hitter = plan_anchors(course(runway + R"(,{"id":"b3","boxes":[[0,3,5,1,4,8]]})", "b1", "b4"));
+    passed &= expect(hitter.anchors == std::vector<std::string>{"b2"}, "a head-hitter runway reaches past flat momentum");
     std::cout << (passed ? "PASSED" : "FAILED") << '\n';
     return passed ? 0 : 1;
 }

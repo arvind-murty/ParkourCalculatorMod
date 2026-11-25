@@ -1,4 +1,4 @@
-Generated 2026-11-24 by `launchpad_batch.sh` at `bbf54818` plus the uncommitted Launchpad generator (native core, 3 parallel generators, oracle 30 s one at a time, auto anchors at margin 0.25). "-" in the oracle columns of seeds 6, 17 and 26: the automatic-anchor graph finds the goal out of reach (each map is one head hitter whose 5.19 to 5.25 gap exceeds the flat-momentum table), so no oracle ran.
+Generated 2026-11-24 by `launchpad_batch.sh` at `bbf54818` plus the uncommitted Launchpad generator (native core, 3 parallel generators, oracle 30 s one at a time, auto anchors at margin 0.25). Seeds 6, 17 and 26 (one head hitter each, gaps 5.19 to 5.25) were out of reach for the flat-momentum graph, so no oracle ran in this batch; their rows show the re-run on 2026-11-24 with the momentum-aware graph (anchor b2, oracle at the 30 s deadline with the witness's 35 ticks).
 
 # Launchpad tier batch: seeds 1 to 50
 
@@ -25,7 +25,7 @@ Generated 2026-11-24 by `launchpad_batch.sh` at `bbf54818` plus the uncommitted 
 | seed3 | complete | 3 | slab jump turnaround | 70 | b2 | exhausted | 61 | -9 | 9 | 0.67 |
 | seed4 | ended_early | 3 | turnaround head_hitter head_hitter | 83 | b3 b5 b6 | deadline | 83 | 0 | 271 | 30.99 |
 | seed5 | too_short | 1 | stepping | 10 | - | exhausted | 10 | 0 | 4 | 0.15 |
-| seed6 | too_short | 1 | head_hitter | 35 | - | - | - | - | - | - |
+| seed6 | too_short | 1 | head_hitter | 35 | b2 | deadline | 35 | 0 | 257 | 30.39 |
 | seed7 | too_short | 2 | jump head_hitter | 65 | b2 b3 | deadline | 65 | 0 | 418 | 30.68 |
 | seed8 | complete | 6 | neo neo momentum momentum head_hitter head_hitter | 162 | b3 b5 b6 b7 b8 b9 b10 b12 b13 | deadline | 162 | 0 | 231 | 30.65 |
 | seed9 | too_short | 1 | stepping | 10 | - | exhausted | 10 | 0 | 4 | 0.16 |
@@ -36,7 +36,7 @@ Generated 2026-11-24 by `launchpad_batch.sh` at `bbf54818` plus the uncommitted 
 | seed14 | complete | 5 | jump turnaround turnaround jump turnaround | 123 | b2 | exhausted | 72 | -51 | 9 | 0.53 |
 | seed15 | complete | 6 | stepping neo jump momentum jump jump | 116 | b4 b5 b6 b7 b8 | deadline | - | - | 925 | 30.44 |
 | seed16 | complete | 5 | jump slab jump slab jump | 134 | b2 b3 b4 b5 | exhausted | 134 | 0 | 15 | 1.63 |
-| seed17 | too_short | 1 | head_hitter | 35 | - | - | - | - | - | - |
+| seed17 | too_short | 1 | head_hitter | 35 | b2 | deadline | 35 | 0 | 257 | 30.42 |
 | seed18 | complete | 3 | slab jump jump | 55 | b2 b3 | exhausted | 55 | 0 | 4 | 0.35 |
 | seed19 | complete | 7 | jump turnaround jump turnaround slab head_hitter momentum | 191 | b7 b9 b10 | deadline | - | - | 295 | 30.39 |
 | seed20 | complete | 4 | jump jump momentum momentum | 121 | b2 b3 b4 b5 b6 | exhausted | 121 | 0 | 15 | 1.46 |
@@ -45,7 +45,7 @@ Generated 2026-11-24 by `launchpad_batch.sh` at `bbf54818` plus the uncommitted 
 | seed23 | complete | 8 | neo neo jump neo head_hitter neo jump jump | 158 | b3 b5 b6 b8 b9 b11 b13 b14 | exhausted | 158 | 0 | 126 | 5.15 |
 | seed24 | complete | 7 | slab neo neo turnaround neo neo jump | 131 | - | deadline | - | - | 586 | 30.31 |
 | seed25 | complete | 6 | jump jump jump slab turnaround jump | 118 | b2 b3 | exhausted | 118 | 0 | 9 | 1.26 |
-| seed26 | too_short | 1 | head_hitter | 35 | - | - | - | - | - | - |
+| seed26 | too_short | 1 | head_hitter | 35 | b2 | deadline | 35 | 0 | 255 | 30.39 |
 | seed27 | complete | 6 | slab jump head_hitter neo momentum head_hitter | 157 | b2 b3 b4 b6 b8 b9 b10 b11 | exhausted | 157 | 0 | 50 | 3.36 |
 | seed28 | complete | 6 | slab neo head_hitter momentum neo momentum | 166 | b2 b4 b5 b7 b8 b9 b11 b12 | exhausted | 166 | 0 | 51 | 2.86 |
 | seed29 | complete | 7 | slab jump momentum jump neo jump head_hitter | 162 | b2 b3 b4 b5 b6 b8 b9 b10 | exhausted | 162 | 0 | 31 | 2.94 |

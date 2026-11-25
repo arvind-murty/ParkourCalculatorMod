@@ -1,7 +1,6 @@
 #include "auto_anchors.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <numeric>
 
@@ -11,13 +10,13 @@ namespace learned_search {
 
 namespace {
 
-// Longest jump per tier with flat momentum, 45 strafe and an optimal half angle, indexed by airtime 7..17 ticks
-// (tier = 12 - airtime), docs/reference/mcpk/05-status-effects-tiers-jumps.md:206-218.
-constexpr std::array<double, 11> kLongest{2.6861854, 3.0210507, 3.3517794, 3.6787438, 4.0022827, 4.3227043,
-                                          4.6402892, 4.9552927, 5.2679471, 5.5784640, 5.8870355};
-// Past the table, each extra airtime tick adds at most this much: the 45 strafe sprint air speed limit is
-// 0.026 / 0.98 / 0.09 = 0.295 m/t, and after 17 ticks little launch speed above it is left.
+constexpr double kJumpBonus = .3274, kMultiplier = 1.3;
+// The air speed limit 0.02 M / 0.09, which every speed decays toward in flight.
+constexpr double kAirLimit = .02 * kMultiplier / .09;
+// The formulas hold up to 17 ticks of air; past that each extra tick adds at most this much (the air limit plus
+// a little launch speed above it).
 constexpr double kExtraTickReach = .4;
+constexpr double kPlayerHeight = 1.8, kJumpRise = .42, kStepHeight = .6;
 // Heights are compared slightly lower, so a landing on a tier boundary takes the longer tier.
 constexpr double kBoundaryShift = .01;
 constexpr double kHalfWidth = .3;
@@ -29,6 +28,10 @@ constexpr double kMinFreeWidth = .012;
 struct Face {
     int node;
     double x0, z0, x1, z1, top;
+};
+
+struct Box {
+    double x0, y0, z0, x1, y1, z1;
 };
 
 double number(const pkc::Value& value) {
@@ -55,11 +58,39 @@ int airtime(double dy) {
     return 0;
 }
 
-double max_jump_distance(double dy, double margin) {
+double limit_speed(int period) {
+    const double keep = .6 * std::pow(.91, period);
+    return (.6 * std::pow(.91, period - 1) * kJumpBonus + .02 * kMultiplier * (1 - std::pow(.91, period - 1)) / .09) /
+           (1 - keep);
+}
+
+double landing_speed(double speed, int ticks) {
+    return kAirLimit + .6 * std::pow(.91, ticks) * (speed + kJumpBonus / .91 - kAirLimit / (.6 * .91));
+}
+
+double jump_distance(double speed, int ticks) {
+    return 1.91 * speed + kJumpBonus + kAirLimit * (ticks - 2) +
+           (.6 * .91 * .91 / .09) * (1 - std::pow(.91, ticks - 2)) * (speed + kJumpBonus / .91 - kAirLimit / (.6 * .91));
+}
+
+int hop_period(double headroom) {
+    const double room = headroom - kPlayerHeight;
+    double y = 0, vy = kJumpRise;
+    for (int tick = 1; tick < 1000; ++tick) {
+        double next = y + vy;
+        if (vy < 0 && next <= 0) return std::min(tick, 12);
+        if (next > room) next = room, vy = 0;
+        y = next;
+        vy = (vy - .08) * .98;
+    }
+    return 12;
+}
+
+double max_jump_distance(double dy, double speed, double margin) {
     int ticks = airtime(dy - kBoundaryShift);
     if (ticks < 7) return -1;
-    double longest = ticks <= 17 ? kLongest[ticks - 7] : kLongest.back() + (ticks - 17) * kExtraTickReach;
-    return longest + margin;
+    double reach = ticks <= 17 ? jump_distance(speed, ticks) : jump_distance(speed, 17) + (ticks - 17) * kExtraTickReach;
+    return reach + margin;
 }
 
 AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
@@ -73,10 +104,12 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
         while (parent[i] != i) i = parent[i] = parent[parent[i]];
         return i;
     };
+    std::vector<Box> boxes;
     for (std::size_t b = 0; b < blocks.size(); ++b)
         for (const auto& box : pkc::items(pkc::at(pkc::fields(blocks[b]), "boxes"))) {
             const pkc::Array& v = pkc::items(box);
             faces.push_back({static_cast<int>(b), number(v[0]), number(v[2]), number(v[3]), number(v[5]), number(v[4])});
+            boxes.push_back({number(v[0]), number(v[1]), number(v[2]), number(v[3]), number(v[4]), number(v[5])});
         }
     for (const auto& a : faces)
         for (const auto& b : faces)
@@ -99,27 +132,6 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
         plan.nodes[f.node].top = std::max(plan.nodes[f.node].top, f.top);
     }
 
-    std::size_t n = plan.nodes.size();
-    std::vector<std::vector<int>> preds(n);
-    for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t j = 0; j < n; ++j) {
-            if (i == j) continue;
-            double best = -1, bound = -1;
-            for (const auto& a : faces)
-                for (const auto& b : faces) {
-                    if (a.node != static_cast<int>(i) || b.node != static_cast<int>(j)) continue;
-                    double reach = max_jump_distance(b.top - a.top, margin);
-                    double dx = std::max(0., axis_gap(a.x0, a.x1, b.x0, b.x1) - 2 * kHalfWidth);
-                    double dz = std::max(0., axis_gap(a.z0, a.z1, b.z0, b.z1) - 2 * kHalfWidth);
-                    double distance = std::hypot(dx, dz);
-                    if (reach >= 0 && distance <= reach && (best < 0 || distance < best)) best = distance, bound = reach;
-                }
-            if (best >= 0) {
-                plan.edges.push_back({static_cast<int>(i), static_cast<int>(j), best, bound});
-                preds[j].push_back(static_cast<int>(i));
-            }
-        }
-
     auto node_named = [&](const char* key) {
         const std::string& id = pkc::as_text(pkc::at(r, key));
         for (std::size_t b = 0; b < blocks.size(); ++b)
@@ -127,6 +139,63 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
         pkc::fail(std::string("unknown ") + key);
     };
     int start = node_named("startBlock"), goal = node_named("goalBlock");
+
+    // A ceiling over a top (its bottom at least the player's height above it, overlapping the top widened by the
+    // player's half width) shortens the hops there; one less than a jump rise above standing height allows a grind,
+    // a 2-tick hop.
+    auto overlaps = [](double a0, double a1, double b0, double b1) { return std::max(b0 - a1, a0 - b1) < kHalfWidth; };
+    for (const auto& f : faces)
+        for (const auto& c : boxes) {
+            double headroom = c.y0 - f.top;
+            if (headroom < kPlayerHeight || !overlaps(f.x0, f.x1, c.x0, c.x1) || !overlaps(f.z0, f.z1, c.z0, c.z1)) continue;
+            int& period = plan.nodes[f.node].period;
+            period = std::min(period, headroom < kPlayerHeight + kJumpRise ? 2 : hop_period(headroom));
+        }
+    for (auto& node : plan.nodes) node.speed = limit_speed(node.period);
+    if (const pkc::Value* initial = pkc::get(r, "initial")) {
+        const pkc::Array& v0 = pkc::items(pkc::at(pkc::fields(*initial), "velocity"));
+        plan.nodes[start].speed = std::max(plan.nodes[start].speed, std::hypot(number(v0[0]), number(v0[2])));
+    }
+
+    // Edges and speeds grow together until neither changes: a node's speed bound is its own hop limit or the speed a
+    // jump carries in, and a faster launch reaches further. The carried speed takes the shortest airtime the jump
+    // could have (a hop cut short by a ceiling over its launch, or a 2-tick slab or stair boost onto a top up to a step
+    // above), since a shorter flight keeps more of the jump's boost.
+    std::size_t n = plan.nodes.size();
+    std::vector<std::vector<int>> preds(n);
+    for (bool grew = true; grew;) {
+        grew = false;
+        plan.edges.clear();
+        for (auto& p : preds) p.clear();
+        std::vector<double> speed(n);
+        for (std::size_t k = 0; k < n; ++k) speed[k] = plan.nodes[k].speed;
+        for (std::size_t i = 0; i < n; ++i)
+            for (std::size_t j = 0; j < n; ++j) {
+                if (i == j) continue;
+                double best = -1, bound = -1;
+                for (const auto& a : faces)
+                    for (const auto& b : faces) {
+                        if (a.node != static_cast<int>(i) || b.node != static_cast<int>(j)) continue;
+                        double dy = b.top - a.top;
+                        double reach = max_jump_distance(dy, plan.nodes[i].speed, margin);
+                        double dx = std::max(0., axis_gap(a.x0, a.x1, b.x0, b.x1) - 2 * kHalfWidth);
+                        double dz = std::max(0., axis_gap(a.z0, a.z1, b.z0, b.z1) - 2 * kHalfWidth);
+                        double distance = std::hypot(dx, dz);
+                        if (reach < 0 || distance > reach) continue;
+                        if (best < 0 || distance < best) best = distance, bound = reach;
+                        int ticks = airtime(dy - kBoundaryShift);
+                        if (plan.nodes[i].period < 12) ticks = std::min(ticks, plan.nodes[i].period);
+                        if (dy > 0 && dy <= kStepHeight) ticks = std::min(ticks, 2);
+                        speed[j] = std::max(speed[j], landing_speed(plan.nodes[i].speed, ticks));
+                    }
+                if (best >= 0) {
+                    plan.edges.push_back({static_cast<int>(i), static_cast<int>(j), best, bound});
+                    preds[j].push_back(static_cast<int>(i));
+                }
+            }
+        for (std::size_t k = 0; k < n; ++k)
+            if (speed[k] > plan.nodes[k].speed + 1e-12) plan.nodes[k].speed = speed[k], grew = true;
+    }
 
     // Iterative dominator sets over the nodes reachable from the start.
     std::vector<bool> reached(n, false);
@@ -192,7 +261,11 @@ pkc::Value plan_value(const AnchorPlan& plan) {
         for (const auto& name : plan.nodes[k].blocks) joined += (joined.empty() ? "" : "+") + name;
         return pkc::text(joined);
     };
-    pkc::Array edges, dominators;
+    pkc::Array nodes, edges, dominators;
+    for (std::size_t k = 0; k < plan.nodes.size(); ++k)
+        nodes.push_back(pkc::object({{"node", label(static_cast<int>(k))},
+                                     {"period", pkc::integer_value(plan.nodes[k].period)},
+                                     {"speed", pkc::real(plan.nodes[k].speed)}}));
     for (const auto& e : plan.edges)
         edges.push_back(pkc::object({{"from", label(e.from)}, {"to", label(e.to)},
                                      {"distance", pkc::real(e.distance)}, {"bound", pkc::real(e.bound)}}));
@@ -200,6 +273,7 @@ pkc::Value plan_value(const AnchorPlan& plan) {
     return pkc::object({{"anchors", names(plan.anchors)},
                         {"skippedMergedFaces", names(plan.skipped)},
                         {"dominators", pkc::array(std::move(dominators))},
+                        {"nodes", pkc::array(std::move(nodes))},
                         {"edges", pkc::array(std::move(edges))}});
 }
 

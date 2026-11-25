@@ -72,8 +72,9 @@ hops whose witness uses the technique: jump 69, neo 48, momentum 36, slab 30, tu
 once a plain jump onto it finishes first, the solve-wide single-jump hard latch drops every stepping finish
 (`stepping_during_hard_transfer`), so the witness jumps. Head hitters account for 96 of the 220 probe deadlines: a
 head-hitter frame that is not the final one has no frame-best bound and keeps chaining hops under the ceiling.
-Auto-anchored oracle on the 47 maps the annotator can place: 38 `exhausted`, 9 `deadline` (7 of them with a head
-hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20).
+Auto-anchored oracle on the 47 maps the annotator could place then: 38 `exhausted`, 9 `deadline` (7 of them with a head
+hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20). The momentum-aware graph (below)
+also places seeds 6, 17 and 26; their oracles end at the deadline with the witness's 35 ticks.
 
 ## Archive (MAP-Elites)
 
@@ -107,20 +108,41 @@ Of the 23 cells both fill, the archive is higher in 18, equal in 4 and lower in 
 `auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the
 user's convention, the next block every route is guaranteed to land on: the dominators of the goal in a
 block jump graph. An edge A to B exists when the gap between their tops (wiki form,
-sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height
-(`docs/reference/mcpk/05-status-effects-tiers-jumps.md`, by airtime; past 17 ticks 0.4 per extra tick)
-plus a margin (default 0.25). The graph ignores obstacles and over-approximates reach, so every anchor it
-finds is guaranteed and a larger margin only finds fewer: fewer anchors mean longer guide legs and a harder
-solve, never a wrong anchor. Blocks whose tops at one height are less than 0.612 apart (the player's width plus
-the 0.012 free-width tolerance) form one node; such a node cannot be named as an anchor and is reported instead.
+sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height from A's launch-speed
+bound, plus a margin (default 0.25). Distances and speeds come from the wiki's closed forms
+(`docs/reference/mcpk/01-movement-formulas.md`, largest jump bonus and multiplier), which reproduce the
+longest-jump-per-tier table at flat momentum to within 0.001; past 17 ticks each tick adds 0.4.
 
-Against the hand anchors (2026-11-23): Real11 `physical-anchors.json` (b2 b3 b4 b5) gives b2 b3 b4 at margin
-0.25 and all four at 0.1; `extended-anchors.json` (b2 b3 b4 b5 b7 b20) gives b2 b3 b4 b20 at 0.25 and 0.1,
-and at margin 0 its goal is unreachable: b20 to b22 is one block up over a 4-block gap, 3.400 against the
-table's 3.352, which the route makes with momentum from the 2bc head hitters above b20. The table is flat
-momentum only, so ceilings are not covered: the 0.25 margin happens to cover this jump, but a map with head
-hitters needs a ceiling-momentum term before its anchors are guaranteed (deferred with obstacles). The missed b5 and b7 are bypassed by jumps past or through the 20-high pillar b6, which the
-graph does not model. No setting anchored a block the user did not.
+A node's speed bound is the speed limit of hopping on it or the speed a jump carries in, whichever is larger:
+- hopping: every 12 ticks on open ground; under a ceiling, the shortened hop (every 3 ticks under a ceiling 2 above);
+  a ceiling less than a jump rise above standing height also allows a grind, a 2-tick hop;
+- carried in: the speed after the shortest flight the jump could have (a hop cut short by the launch's ceiling, or a
+  2-tick slab or stair boost onto a top up to 0.6 above), from the launch's own bound; the start also keeps the
+  case's initial speed.
+
+Edges and speed bounds grow together until neither changes. The graph ignores obstacles and over-approximates
+reach, so every anchor it finds is guaranteed and a larger margin only finds fewer: fewer anchors mean longer guide
+legs and a harder solve, never a wrong anchor. Blocks whose tops at one height are less than 0.612 apart (the
+player's width plus the 0.012 free-width tolerance) form one node; such a node cannot be named as an anchor and is
+reported instead. `--plan` also writes each node's hop period and speed bound.
+
+**Soundness check** (`reach_check.py`, 2026-11-24). Every feasible route in the P1, P2 (seeds 1 to 50), P3 archive
+and random-baseline runs, the latch experiment, the head-hitter and step cases and the long-course regenerations
+must move between landing blocks only along graph edges. Touches through stepping cases count; a grind names its
+ceiling, so it does not.
+- Momentum-aware graph: 2839 cases, 20,180 routes, 81,125 block-to-block steps, 0 off the graph.
+- The previous flat-momentum table: 11 steps off the graph in 4 solves, all head-hitter maps.
+- 14 probe cases have their goal out of reach; none of those probes found a route.
+
+Anchors against the previous table: identical on all 50 P1 maps and 47 P2 maps; P2 seeds 6, 17 and 26 (one head
+hitter each) go from "goal out of reach" to anchor b2.
+
+Against the hand anchors: Real11 `physical-anchors.json` (b2 b3 b4 b5) gives b2 b3 b4 at margins 0.25, 0.1 and 0.
+The flat table had all four at 0.1 and 0. A slab boost onto b4 can carry 0.3684 blocks per tick, which puts b7 in reach
+of b4. `extended-anchors.json` (b2 b3 b4 b5 b7 b20) gives b2 b3 b4 b20 at every margin. At margin 0 the flat table
+had its goal out of reach: b20 to b22 is one block up over a 4-block gap, which the route makes with momentum from
+the head hitters above b20, now in the bound. The missed b5 and b7 are bypassed by jumps past or through the
+20-high pillar b6, which the graph does not model. No setting anchored a block the user did not.
 
 On seeds 1 to 50 ([results/ip-seeds-1-50-auto-anchors.md](results/ip-seeds-1-50-auto-anchors.md), margin
 0.25, 30 s): 188 anchors over 243 middle blocks; every solve `exhausted` with a route, 35 with the
@@ -142,7 +164,7 @@ ctest --test-dir build/learned-search --output-on-failure
 `make_case_test` rebuilds Real11 and every file in `calibration/` and compares them with the
 files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
-airtime and longest-jump tables and the dominator chain on small courses. `launchpad_generator_test` checks the
+airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
 distractor.
 
