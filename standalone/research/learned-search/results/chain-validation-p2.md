@@ -68,9 +68,10 @@ positions from its report:
 
 - **Openings from rest, 9 to 15 ticks faster than the oracle (11 maps).** On seed 1 the chain finds a 25-tick opening
   (one run tick, a hop to b1's edge with the boost turned about 37 degrees, then the jump) against the oracle's 36
-  (hop back, hop forward, jump). An exact tick-by-tick check along the course says it lands 0.048 past b2's edge,
-  ignoring the sideways drift of the turned boost. Not settled: either the oracle's search misses this opening or
-  the drift makes it infeasible.
+  (hop back, hop forward, jump). An exact horizontal simulation with every tick's facing optimized (Minecraft's tick
+  order, sideways drift included) lands it at z 7.631, 0.056 past b2's edge, at x 1.015 inside b2's width
+  (`runs/learned-search/chain-eval/opening/opening2d.py`). So the oracle's 36 is not the fastest opening on seed 1:
+  why its exhausted search did not find this one is not traced. The other ten maps are not checked one by one.
 - **Unreached, 18 spans.** Momentum spans (three hops on a 1x1 block then a jump, 6 maps), head hitters (a 6-tick
   ceiling hop then a jump, 4), openings with three or four hops from rest (3), and turning spans of 96 to 104
   degrees (5). The momentum and head-hitter hops sit at the closed form's exact reach (the generator places hops at

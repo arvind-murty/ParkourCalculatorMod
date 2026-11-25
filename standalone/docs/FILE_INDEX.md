@@ -1369,7 +1369,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/make_case.hpp](../research/learned-search/make_case.hpp) | 1257 |
 | [research/learned-search/make_case_test.cpp](../research/learned-search/make_case_test.cpp) | 4129 |
 | [research/learned-search/reach_check.py](../research/learned-search/reach_check.py) | 3811 |
-| [research/learned-search/results/chain-validation-p2.md](../research/learned-search/results/chain-validation-p2.md) | 5484 |
+| [research/learned-search/results/chain-validation-p2.md](../research/learned-search/results/chain-validation-p2.md) | 5673 |
 | [research/learned-search/results/ip-seeds-1-50-auto-anchors.md](../research/learned-search/results/ip-seeds-1-50-auto-anchors.md) | 4138 |
 | [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | 4740 |
 | [research/learned-search/results/launchpad-archive-120.md](../research/learned-search/results/launchpad-archive-120.md) | 3708 |
