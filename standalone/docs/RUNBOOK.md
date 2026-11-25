@@ -77,8 +77,8 @@ checked-in core/Forge sources. This does not launch Minecraft or run mod tests:
 
 The JDK path is machine-specific. Outputs live under `standalone/build/native/`;
 `compiler.json` embeds a machine-specific classpath and is ignored. Do not rebuild
-while another numerical job uses that classpath. Four bridge sources live under
-`native/java/`; [mod references](MOD_REFERENCES.md) identifies reused APIs.
+while another numerical job uses that classpath. Four bridge sources and the Java
+table generator live under `native/java/`; [mod references](MOD_REFERENCES.md) identifies reused APIs.
 
 After changing a Java source listed in `SOURCES` of
 [the generated coefficient tables](../src/parkour_solver/physics/_coefficient_tables.py),
@@ -89,6 +89,16 @@ afterwards); `--check` fails when either checked-in file differs:
 ```sh
 "$PKC_IPOPT_PYTHON" -B -m tools.generate_coefficient_tables --compiler build/native/compiler.json
 "$PKC_IPOPT_PYTHON" -B -m tools.generate_coefficient_tables --compiler build/native/compiler.json --check
+```
+
+Without Python, `generateCoefficientTables` (`native/java/autonomy/GenerateCoefficientTables.java`) writes
+the same C++ file byte for byte from the same rows, from the repository root. `--output PATH` writes or checks
+another path; `--check` also fails when a listed source's digest differs from the Python module's `SOURCES`:
+
+```sh
+./gradlew --configure-on-demand --max-workers=2 \
+  -Dorg.gradle.java.home=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home \
+  -I standalone/native/gradle/compiler.gradle :core:generateCoefficientTables [--args='--check']
 ```
 
 ## Tests and layout checks
