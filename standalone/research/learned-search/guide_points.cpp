@@ -490,24 +490,21 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
             if (p.x >= a.x0 - 1e-6 && p.x <= a.x1 + 1e-6 && p.z >= a.z0 - 1e-6 && p.z <= a.z1 + 1e-6) return true;
         return false;
     };
-    auto run_up = [&](const ChainState& s0, const Point& p0, const Point& aim, std::size_t k,
-                      int runs) -> std::optional<RunUp> {
-        RunUp r{p0, s0};
-        for (int t = 0; t < runs; ++t) {
-            ChainState& s = r.state;
-            const Point start{r.at.x + s.speed * s.dx, r.at.z + s.speed * s.dz};
-            if (!supported(start, k)) return std::nullopt;
-            double ex = aim.x - start.x, ez = aim.z - start.z, el = std::hypot(ex, ez);
-            if (el > 1e-9) ex /= el, ez /= el;
-            else ex = s.dx, ez = s.dz;
-            const double wx = .91 * s.speed * s.dx + kSprintAccel * ex, wz = .91 * s.speed * s.dz + kSprintAccel * ez;
-            const double w = std::hypot(wx, wz);
-            r.at = {start.x + .4 * wx, start.z + .4 * wz};
-            s.speed = .6 * w;
-            if (w > 1e-9) s.dx = wx / w, s.dz = wz / w;
-            ++s.ticks, ++s.runs;
-        }
-        return r;
+    // One run tick toward `aim`; false when the tick would start off the top.
+    auto run_tick = [&](RunUp& r, const Point& aim, std::size_t k) {
+        ChainState& s = r.state;
+        const Point start{r.at.x + s.speed * s.dx, r.at.z + s.speed * s.dz};
+        if (!supported(start, k)) return false;
+        double ex = aim.x - start.x, ez = aim.z - start.z, el = std::hypot(ex, ez);
+        if (el > 1e-9) ex /= el, ez /= el;
+        else ex = s.dx, ez = s.dz;
+        const double wx = .91 * s.speed * s.dx + kSprintAccel * ex, wz = .91 * s.speed * s.dz + kSprintAccel * ez;
+        const double w = std::hypot(wx, wz);
+        r.at = {start.x + .4 * wx, start.z + .4 * wz};
+        s.speed = .6 * w;
+        if (w > 1e-9) s.dx = wx / w, s.dz = wz / w;
+        ++s.ticks, ++s.runs;
+        return true;
     };
     // Takeoffs for a move from p to q, fewest run ticks first: running toward q or, when the straight line is
     // blocked, toward an obstacle's corner to get past it (as the solver runs out beside a wall). `attempt` returns
@@ -521,10 +518,15 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
                         const Area w = widen(b);
                         aims.insert(aims.end(), {{w.x0, w.z0}, {w.x0, w.z1}, {w.x1, w.z0}, {w.x1, w.z1}});
                     }
+        std::vector<std::optional<RunUp>> ups(aims.size(), RunUp{p, s});
         for (int runs = 0; runs <= kMaxRunUp; ++runs)
             for (std::size_t a = 0; a < (runs ? aims.size() : 1); ++a) {
-                const auto from = run_up(s, p, aims[a], k, runs);
-                if (from && !blocked(from->at, q, k) && attempt(*from, runs)) return;
+                auto& up = ups[a];
+                if (!up || (runs && !run_tick(*up, aims[a], k))) {
+                    up.reset();
+                    continue;
+                }
+                if (!blocked(up->at, q, k) && attempt(*up, runs)) return;
             }
     };
     // Progress before a jump: from grid point i, or from where a run-up leaves.

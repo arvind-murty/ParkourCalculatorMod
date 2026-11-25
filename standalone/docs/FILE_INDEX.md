@@ -1349,7 +1349,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
-| [research/learned-search/guide_points.cpp](../research/learned-search/guide_points.cpp) | 31351 |
+| [research/learned-search/guide_points.cpp](../research/learned-search/guide_points.cpp) | 31396 |
 | [research/learned-search/guide_points.hpp](../research/learned-search/guide_points.hpp) | 5326 |
 | [research/learned-search/guide_points_main.cpp](../research/learned-search/guide_points_main.cpp) | 8429 |
 | [research/learned-search/guide_points_test.cpp](../research/learned-search/guide_points_test.cpp) | 4277 |
