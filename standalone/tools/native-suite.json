@@ -9,7 +9,6 @@
     "tests.unit.movement.test_movement_generation",
     "tests.unit.movement.test_obstacles",
     "tests.integration.test_orchestrator_continuation",
-    "tests.integration.test_repair_resume",
     "tests.unit.reachability.test_screen",
     "tests.unit.search.test_search_fixes",
     "tests.unit.movement.test_stepping_cases",

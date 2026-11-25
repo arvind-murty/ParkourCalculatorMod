@@ -587,7 +587,7 @@ today.
   switch ticks share a family and differ in `switches`; with
   `required_alternatives` of two landing rectangles, variants with different
   rectangles have different families.
-- `tests/integration/test_repair_resume.py` (use `RepairHarness.invoke`, which runs
+- `native/cpp/tests/search/repair_test.cpp` (ported from the Python `RepairHarness.invoke`, which runs
   with `rank_equal_cost=True`, passing `initial_variants=` a list of variant dicts
   with `rows`, `selectedPassages=[]`, `family`, `switches`, `score`, and a stub
   `find` whose objective depends on the switch tick):

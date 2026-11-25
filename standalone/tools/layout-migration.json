@@ -6878,7 +6878,8 @@
       "old": "autonomy/tests/test_repair_resume.py",
       "new": "tests/integration/test_repair_resume.py",
       "originalSha256": "67b0b1cc80b8aabc10bcc9ac6a549625d71cf5f195531549fc1610bb1b55599e",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_route_guards.py",
