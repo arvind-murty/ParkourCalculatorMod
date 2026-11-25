@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 
 #include "pkc/program.hpp"
-#include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
@@ -50,13 +49,11 @@ Program empty_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// open_ceiling_choices(dict(scene=scene, state=state, maxInputs=20, threshold=0., ...)) through a native gate on the
-// scene, which the decision moved these tests to from interactionGate=None.
+// open_ceiling_choices(dict(scene=scene, state=state, maxInputs=20, threshold=0., interactionGate=None, ...)): a
+// context with no gate reads its own scene.
 struct Ceiling {
-    Value scene;
-    InteractionGate gate;
-    explicit Ceiling(const Value& solids)
-        : scene(scene_of(solids)), gate(scene) {}
+    std::shared_ptr<const GenerationScene> scene;
+    explicit Ceiling(const Value& solids) : scene(std::make_shared<const GenerationScene>(scene_of(solids))) {}
     static Value scene_of(const Value& solids) {
         Array blocks;
         for (std::size_t i = 0; i < items(solids).size(); ++i)
@@ -65,13 +62,13 @@ struct Ceiling {
         return object({{"collisionScene", object({{"solids", solids}})}, {"ceilingHits", boolean(true)},
                        {"blocks", array(blocks)}});
     }
-    GenerationContext context() {
+    GenerationContext context() const {
         GenerationContext c;
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
         c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
         c.max_inputs = 20;
         c.threshold = Num{0., false};
-        c.gate = &gate;
+        c.scene = scene;
         return c;
     }
 };

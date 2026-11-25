@@ -107,15 +107,14 @@ Program scalar_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// normal_choices(dict(scene=scene, state=state, maxInputs=30, threshold=0., ...)) through `gate`, a native gate on the
-// scene (the decision that replaced interactionGate=None).
-GenerationContext landing_context(InteractionGate& gate) {
+// normal_choices(dict(scene=scene, state=state, maxInputs=30, threshold=0., interactionGate=None)).
+GenerationContext landing_context(const Value& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
     c.state = ScalarState{true, Num{1.2, false}, false, Num{kRestCarry, false}};
     c.max_inputs = 30;
     c.threshold = Num{0., false};
-    c.gate = &gate;
+    c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
 
@@ -128,8 +127,7 @@ std::vector<MovementChoice> floor_landings(GenerationContext c) {
 
 // ExposedTopTests.landings with no extra context keys.
 std::vector<MovementChoice> landings(const Value& scene) {
-    InteractionGate gate(scene);
-    return floor_landings(landing_context(gate));
+    return floor_landings(landing_context(scene));
 }
 
 Value l_scene() {
@@ -139,8 +137,7 @@ Value l_scene() {
 TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     // floor and pad are flush at one height: one face, named for both, carrying both boxes.
     const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 4, 1, 2]]"), {{"floor", integer_value(1)}, {"pad", integer_value(1)}});
-    InteractionGate gate(scene);
-    const std::vector<MovementChoice> choices = generate_choices("normal", landing_context(gate));
+    const std::vector<MovementChoice> choices = generate_choices("normal", landing_context(scene));
     Array supports;
     for (const MovementChoice& c : choices) supports.push_back(c.terminal_support.value ? text(*c.terminal_support.value) : kNull);
     EXPECT_TRUE(py_eq(json(R"(["floor+pad", "floor+pad"])"), array(supports)));
@@ -155,8 +152,7 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
 
 TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
     const Value scene = l_scene();
-    InteractionGate gate(scene);
-    GenerationContext c = landing_context(gate);
+    GenerationContext c = landing_context(scene);
     c.region_items = true;
     const std::vector<MovementChoice> walk = floor_landings(c);
     EXPECT_FALSE(walk.empty());
@@ -190,8 +186,7 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     EXPECT_TRUE(pairs);
     // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5.
     const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, Num{.3, false}};
-    InteractionGate gate(scene);
-    GenerationContext c = landing_context(gate);
+    GenerationContext c = landing_context(scene);
     c.forward = forward;
     c.region_items = true;
     const std::vector<MovementChoice> walk = floor_landings(c);
@@ -206,18 +201,15 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     EXPECT_TRUE(py_eq(array(firsts), array(walked)));
     EXPECT_TRUE(no_items);
     // At z 3 the whole face is more than 0.3 behind.
-    InteractionGate far_gate(scene);
-    GenerationContext far = landing_context(far_gate);
+    GenerationContext far = landing_context(scene);
     far.forward = Forward{{1., 3.}, forward.allowed, forward.margin};
     EXPECT_TRUE(floor_landings(far).empty());
 }
 
-// The missing interactionGate key is the native context with no gate.
 TEST(ExposedTopTests, GenerationWithoutAGateKeyIsAnErrorAndNoneOptsOut) {
     const Value scene = l_scene();
-    InteractionGate gate(scene);
-    GenerationContext c = landing_context(gate);
-    c.gate = nullptr;
+    GenerationContext c = landing_context(scene);
+    c.gate_key = false;
     EXPECT_THROW(generate_choices("normal", c), std::invalid_argument);
     EXPECT_FALSE(landings(scene).empty());
 }
@@ -225,32 +217,31 @@ TEST(ExposedTopTests, GenerationWithoutAGateKeyIsAnErrorAndNoneOptsOut) {
 TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
     const Value scene = l_scene();
     EXPECT_FALSE(landings(scene).empty());
-    InteractionGate floor_gate(scene);
-    GenerationContext no_floor = landing_context(floor_gate);
+    GenerationContext no_floor = landing_context(scene);
     no_floor.feet_allowed_fn = [](const std::string& name) { return name != "floor"; };
     EXPECT_TRUE(floor_landings(no_floor).empty());
-    InteractionGate pillar_gate(scene);
-    GenerationContext no_pillar = landing_context(pillar_gate);
+    GenerationContext no_pillar = landing_context(scene);
     no_pillar.feet_allowed_fn = [](const std::string& name) { return name != "pillar"; };
     EXPECT_FALSE(floor_landings(no_pillar).empty());
 }
 
-GenerationContext program_context(const Program& program, InteractionGate& gate, std::int64_t max_inputs) {
+// A context at the program's boundary state; a null `gate` is interactionGate=None, reading `scene`.
+GenerationContext program_context(const Program& program, InteractionGate* gate, const Value& scene, std::int64_t max_inputs) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = max_inputs;
     c.threshold = Num{0., false};
-    c.gate = &gate;
+    c.gate = gate;
+    if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
 
-// The first b1() of the Python ran with interactionGate=None; it gets its own native gate, apart from the test's.
 TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program program = empty_program(key(scene, "initial"), false);
-    auto b1 = [&](InteractionGate& gate) {
-        GenerationContext c = program_context(program, gate, 8);
+    auto b1 = [&](InteractionGate* gate) {
+        GenerationContext c = program_context(program, gate, scene, 8);
         c.region_items = true;
         std::vector<MovementChoice> found;
         for (MovementChoice& choice : generate_choices("normal", c))
@@ -262,12 +253,11 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
         const Value* given = get(fields(profile), "regionChoices");
         return std::make_pair(key(events[0], "regions"), given ? *given : array({}));
     };
-    InteractionGate first_gate(scene);
-    const auto [regions, first_items] = b1(first_gate);
+    const auto [regions, first_items] = b1(nullptr);
     EXPECT_TRUE(py_eq(json("[2, 1]"), array({integer_value(static_cast<std::int64_t>(items(regions).size())),
                                              integer_value(static_cast<std::int64_t>(items(first_items).size()))})));
     InteractionGate gate(scene);
-    const auto [reached, reached_items] = b1(gate);
+    const auto [reached, reached_items] = b1(&gate);
     EXPECT_TRUE(py_eq(json("[]"), reached_items));
     EXPECT_EQ(1u, items(reached).size());
     EXPECT_TRUE(contains(items(regions), items(reached).at(0)));
@@ -416,8 +406,6 @@ std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std
     return out;
 }
 
-// In these tests the Python's interactionGate=None calls run through `ungated`, a second native gate on the scene, so
-// the test gate's exclusion log is only what the Python's gate saw.
 TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     const Value scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 4, 0, 2]")},
@@ -429,10 +417,10 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
             break;
         }
     ASSERT_TRUE(start);
-    InteractionGate gate(scene), ungated(scene);
+    InteractionGate gate(scene);
     auto choices = [&](const Program& program, bool gated, const std::string& support) {
         std::vector<MovementChoice> out;
-        for (MovementChoice& c : generate_choices("normal", program_context(program, gated ? gate : ungated, 30)))
+        for (MovementChoice& c : generate_choices("normal", program_context(program, gated ? &gate : nullptr, scene, 30)))
             if (c.terminal_support.value == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
@@ -479,17 +467,17 @@ TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     for (const Value& b : items(key(scene, "blocks")))
         if (as_text(key(b, "id")) == "start" || as_text(key(b, "id")) == "ext") standing.push_back(as_int(key(b, "solidIndex")));
     std::sort(standing.begin(), standing.end());
-    InteractionGate gate(scene), ungated(scene);
+    InteractionGate gate(scene);
     const Program program = empty_program(key(scene, "initial"));
-    auto runoffs = [&](InteractionGate& g) {
+    auto runoffs = [&](InteractionGate* g) {
         std::vector<std::optional<Program>> out;
-        for (const MovementChoice& c : generate_choices("normal", program_context(program, g, 30)))
+        for (const MovementChoice& c : generate_choices("normal", program_context(program, g, scene, 30)))
             if (c.terminal_support.value == std::string("middle") && !c.profile.jump.at(0)) out.push_back(append_choice(program, c));
         return out;
     };
-    EXPECT_TRUE(runoffs(gate).empty());
+    EXPECT_TRUE(runoffs(&gate).empty());
     EXPECT_EQ((std::vector<std::int64_t>{0}), excluded_inputs(gate));
-    const std::vector<std::optional<Program>> found = runoffs(ungated);
+    const std::vector<std::optional<Program>> found = runoffs(nullptr);
     ASSERT_EQ(1u, found.size());
     Program ungated_runoff = found[0].value();
     const Value proof = check_program(gate, ungated_runoff);
@@ -505,20 +493,20 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
     put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
     const Value scene = prepare_scene(object(request));
-    InteractionGate gate(scene), ungated(scene);
+    InteractionGate gate(scene);
     Program program = empty_program(key(scene, "initial"));
     std::vector<std::vector<bool>> offered;
     for (int k = 0; k < 4; ++k) {
         std::vector<bool> row;
-        for (InteractionGate* g : {&ungated, &gate}) {
+        for (InteractionGate* g : {static_cast<InteractionGate*>(nullptr), &gate}) {
             bool any = false;
-            for (const MovementChoice& c : generate_choices("stepping", program_context(program, *g, 30)))
+            for (const MovementChoice& c : generate_choices("stepping", program_context(program, g, scene, 30)))
                 any = any || !c.profile.jump.at(0);
             row.push_back(any);
         }
         offered.push_back(row);
         std::optional<MovementChoice> next;
-        for (MovementChoice& c : generate_choices("normal", program_context(program, ungated, 30)))
+        for (MovementChoice& c : generate_choices("normal", program_context(program, nullptr, scene, 30)))
             if (c.terminal_support.value == std::string("start") && c.profile.duration == 1) {
                 next = std::move(c);
                 break;
@@ -535,11 +523,11 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     const Value scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 1]")}, {"corner", json("[1.5, -1, 1.5, 4, 0, 4]")},
                                                      {"goal", json("[7, -1, 7, 8, 0, 8]")}}));
-    InteractionGate gate(scene), ungated(scene);
+    InteractionGate gate(scene);
     Program program = empty_program(key(scene, "initial"));
     auto choices = [&](const std::string& support) {
         std::vector<MovementChoice> out;
-        for (MovementChoice& c : generate_choices("normal", program_context(program, ungated, 30)))
+        for (MovementChoice& c : generate_choices("normal", program_context(program, nullptr, scene, 30)))
             if (c.terminal_support.value == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };

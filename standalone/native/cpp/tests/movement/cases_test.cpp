@@ -84,6 +84,17 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     return c;
 }
 
+// The same context with interactionGate=None: no gate, the context's own scene.
+GenerationContext ungated_context(const Program& program, const Value& scene) {
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(program);
+    c.state = boundary_state(program);
+    c.max_inputs = 40;
+    c.threshold = Num{0., false};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    return c;
+}
+
 bool has_case(const Program& p, const std::string& kind) {
     for (const CaseEvent& e : p.profile.case_events)
         if (e.movement_case == kind) return true;
@@ -190,7 +201,7 @@ Program scalar_program(const Value& scalar) {
 using Row = std::tuple<std::string, std::string, double>;
 using Side = std::vector<Row>;
 
-// ExposureTests.sides, generating through a native gate on the scene (the decision that replaced interactionGate=None).
+// ExposureTests.sides (interactionGate=None).
 std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
     Array blocks;
     for (std::size_t i = 0; i < items(solids).size(); ++i)
@@ -198,7 +209,6 @@ std::vector<Side> sides(const Value& solids, const std::string& kind, const std:
                                  {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
                                  {"top", items(items(solids)[i]).at(4)}}));
     const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
-    InteractionGate gate(scene);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
@@ -206,7 +216,7 @@ std::vector<Side> sides(const Value& solids, const std::string& kind, const std:
     c.threshold = Num{0., false};
     c.cases = std::set<std::string>{kind};
     c.forward = forward;
-    c.gate = &gate;
+    c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
     for (const MovementChoice& choice : generate_choices("stepping", c)) {
         const Value profile = to_value(choice.profile);
@@ -341,10 +351,9 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
         {"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]}, {"id": "lower", "boxes": [[2, 2, -1, 3, 2.5, 1]]},
         {"id": "higher", "boxes": [[3, 2.5, -1, 3.125, 2.625, 1]]}, {"id": "goal", "boxes": [[5, 2, -1, 6, 3.5, 1]]}])")));
     const Value scene = prepare_scene(request);
-    InteractionGate gate(scene);
     const Program root = empty_program(key(scene, "initial"));
     std::set<std::string> cases;
-    for (const MovementChoice& c : generate_choices("stepping", context(root, gate)))
+    for (const MovementChoice& c : generate_choices("stepping", ungated_context(root, scene)))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
     EXPECT_TRUE(cases.count("blip_up"));
 }
@@ -429,17 +438,16 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
 }
 
 
-// SideVariantTests.choices: the stepping choices of a side-variants fixture through a native gate on its scene.
+// SideVariantTests.choices: the stepping choices of a side-variants fixture (interactionGate=None).
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");
     const Value meta = key(raw, "sideVariant");
     const Value scene = prepare_scene(key(raw, "request"));
-    InteractionGate gate(scene);
     const Program program = empty_program(key(scene, "initial"));
     const Value* given = get(fields(meta), "decisionPoint");
     const Array& position = items(key(key(scene, "initial"), "position"));
     const Value point = given ? *given : array({position.at(0), position.at(2)});
-    GenerationContext c = context(program, gate);
+    GenerationContext c = ungated_context(program, scene);
     c.decision_point = point;
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
