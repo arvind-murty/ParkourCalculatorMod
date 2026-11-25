@@ -738,7 +738,8 @@ Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasib
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, "cancelled", kNull, "cancelled", kNull, kNull);
-    const Value solved_value = disk_cached_solve(content, seconds, "candidate", services.limits);
+    const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
+                                                        : disk_cached_solve(content, seconds, "candidate", services.limits);
     const Object& solved = fields(solved_value);
     Object relaxed;
     for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));

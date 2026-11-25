@@ -111,6 +111,8 @@ struct RelaxedServices {
     // The cached answer of a kind ('confirmation', 'frameEnd') for a fingerprint, or null.
     std::function<const Value*(const std::string& kind, const std::string& fingerprint)> answer;
     std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
+    // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
+    std::function<Value(const Value& content, double seconds)> candidate_solve;
     DiskLimits limits;
     double alarm_fraction = 0.1, material_gap = 1e-4;  // the module's ALARM_FRACTION and MATERIAL_GAP in force
     bool pipeline = true;  // RelaxedDispatch(post_alarm='pipeline'); false is post_alarm='ipopt'
