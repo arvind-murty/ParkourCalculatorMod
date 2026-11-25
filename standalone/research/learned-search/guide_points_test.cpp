@@ -2,6 +2,7 @@
 // graph.
 #include <cmath>
 #include <iostream>
+#include <string>
 
 #include "guide_points.hpp"
 #include "pkc/canonical.hpp"
@@ -37,6 +38,32 @@ int main() {
     for (const auto& r : routes)
         for (const auto& step : steps_of(plan, r)) through_b7 = through_b7 || step == std::vector<std::string>{"b7"};
     passed &= expect(!routes.empty() && through_b7, "routes from b5 to b11 include the one over b7");
+
+    // Spans of Launchpad seeds 1 and 3 (runs/learned-search/p2-batch1), each started where the oracle's best route
+    // lands on its first block, with that landing tick's move; the oracle's ticks are the reference.
+    auto chain = [](const char* blocks, const std::vector<std::vector<std::string>>& steps, Point at, Point move) {
+        const pkc::Value request = pkc::loads(std::string(R"({"blocks": )") + blocks + "}");
+        const double speed = std::hypot(move.x, move.z);
+        return natural_chain(guide_path(request, steps), speed, at, Point{move.x / speed, move.z / speed});
+    };
+    // Seed 1, b12 to b13: four run ticks, then a 12-tick jump.
+    ChainEstimate run_up = chain(R"([{"id": "b12", "boxes": [[0, -0.5, 39, 1, 0.5, 40]]},
+        {"id": "b13", "boxes": [[0, -0.5, 44, 1, 0.5, 45]]}])", {{"b12"}, {"b13"}}, {1.2998997316197778, 38.785803670693824},
+        {1.2998705194027804 - 1.2998997316197778, 39.08381611715404 - 38.785803670693824});
+    passed &= expect(run_up.reached && run_up.ticks == 16 && run_up.run_ticks == 4, "seed 1 b12 to b13: 4 run ticks, 16 ticks");
+    // Seed 1, b8 to b10: a 6-tick hop under b9 to b8's far edge, then a 12-tick jump.
+    ChainEstimate cut = chain(R"([{"id": "b8", "boxes": [[0, -0.5, 25.375, 1, 0.5, 29.375]]},
+        {"id": "b9", "boxes": [[0, 3, 26.375, 1, 4, 29.375]]}, {"id": "b10", "boxes": [[0, -0.5, 34.3125, 1, 0.5, 35.3125]]}])",
+        {{"b8"}, {"b10"}}, {1.2998999294074918, 27.336904952821655},
+        {1.299806517085065 - 1.2998999294074918, 27.65208432452773 - 27.336904952821655});
+    passed &= expect(cut.reached && cut.ticks == 18 && cut.hops == 1, "seed 1 b8 to b10: a ceiling hop, 18 ticks");
+    // Seed 3, b1 to b2 from rest: the oracle hops back first (to z 0.05) for room and lands moving forward, hops to b1's
+    // edge, then jumps (36 ticks; the chain counts its first jump a tick late from rest).
+    const pkc::Value seed3 = pkc::loads(R"({"blocks": [{"id": "b1", "boxes": [[0, 0, 0, 1, 1, 3]]},
+        {"id": "b2", "boxes": [[0, 0, 7.9375, 1, 0.5, 8.9375]]}]})");
+    ChainEstimate opening = natural_chain(guide_path(seed3, {{"b1"}, {"b2"}}), 0, Point{0.5, 0.5});
+    passed &= expect(opening.reached && opening.ticks == 37 && !opening.landings.empty() && opening.landings[0].z < 0.5,
+                     "seed 3 opening: a hop back, then forward, 37 ticks");
     std::cout << (passed ? "PASSED" : "FAILED") << '\n';
     return passed ? 0 : 1;
 }

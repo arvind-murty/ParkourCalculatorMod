@@ -14,8 +14,8 @@ namespace learned_search {
 
 namespace {
 
-constexpr double kPlayerHeight = 1.8, kJumpPeak = 1.25;
-constexpr double kInside = 1e-7;
+constexpr double kPlayerHeight = 1.8, kJumpPeak = 1.25, kJumpRise = .42;
+constexpr double kInside = 1e-3;  // the solver passes obstacle edges within float noise of them
 
 struct Rect {
     double x0, z0, x1, z1;
@@ -212,18 +212,18 @@ GuidePath guide_path(const pkc::Value& request, const std::vector<std::vector<st
     best.blockers.assign(n, {});
     for (std::size_t j = 1; j < n; ++j)
         for (const auto& r : blockers[j]) best.blockers[j].push_back({r.x0, r.z0, r.x1, r.z1});
-    best.flight_headroom.assign(n, 0);
-    for (std::size_t j = 1; j < n; ++j) {
+    best.ceilings.assign(n, {});
+    for (std::size_t k = 0; k < n; ++k) {
         Rect span{1e300, 1e300, -1e300, -1e300};
-        for (std::size_t k : {j - 1, j})
-            for (const auto& r : regions[k])
+        for (std::size_t j = k; j <= std::min(k + 1, n - 1); ++j)
+            for (const auto& r : regions[j])
                 span = {std::min(span.x0, r.x0), std::min(span.z0, r.z0), std::max(span.x1, r.x1), std::max(span.z1, r.z1)};
         for (const auto& b : boxes) {
-            if (in_step(b, j - 1) || in_step(b, j)) continue;
-            double headroom = b.y0 - height[j - 1];
+            if (in_step(b, k) || (k + 1 < n && in_step(b, k + 1))) continue;
+            double headroom = b.y0 - height[k];
             if (headroom < kPlayerHeight || headroom >= kPlayerHeight + kJumpPeak) continue;
             if (std::max(b.x0 - span.x1, span.x0 - b.x1) >= 0 || std::max(b.z0 - span.z1, span.z0 - b.z1) >= 0) continue;
-            if (best.flight_headroom[j] == 0 || headroom < best.flight_headroom[j]) best.flight_headroom[j] = headroom;
+            best.ceilings[k].push_back({{b.x0, b.z0, b.x1, b.z1}, headroom});
         }
     }
     for (const auto& rs : regions) {
@@ -243,6 +243,8 @@ namespace {
 struct ChainState {
     int ticks = 0, jumps = 0, hops = 0, boosts = 0, runs = 0;
     double lost = 0, score_min = 1, speed = 0, dx = 0, dz = 1;
+    long serial = 0;
+    int trail = -1;  // the last landing, in the chain's trail
 };
 
 bool covers(const ChainState& a, const ChainState& b) {
@@ -266,10 +268,12 @@ bool offer(std::vector<ChainState>& set, const ChainState& s) {
 
 }  // namespace
 
-ChainEstimate natural_chain(const GuidePath& path, const std::vector<int>& periods, double speed) {
+ChainEstimate natural_chain(const GuidePath& path, double speed, const std::optional<Point>& at,
+                            const std::optional<Point>& heading) {
     constexpr double kHalf = .3, kGrid = .125, kStepHeight = .6, kBoundaryShift = .01;
-    constexpr double kGroundKeep = .6 * .91, kSprintAccel = .1274;
-    constexpr int kMaxStepTicks = 24;
+    constexpr double kSprintAccel = .13;  // a sprint 45 ground tick (0.1274 is sprint without strafe)
+    constexpr double kAirLimit = .02 * 1.3 / .09;  // the air speed sprint 45 converges to
+    constexpr int kMaxStepTicks = 48, kMaxRunUp = 8;
     ChainEstimate out;
     const std::size_t n = path.areas.size();
     if (n < 2 || path.points.size() < 2) return out;
@@ -287,107 +291,304 @@ ChainEstimate natural_chain(const GuidePath& path, const std::vector<int>& perio
     std::vector<double> rest(path.points.size(), 0);
     for (std::size_t i = path.points.size() - 1; i-- > 0;)
         rest[i] = rest[i + 1] + std::hypot(path.points[i + 1].x - path.points[i].x, path.points[i + 1].z - path.points[i].z);
+    struct Ahead {
+        double left;
+        Point dir;  // the direction of progress: toward the vertex the distance goes through
+    };
     auto dtg = [&](const Point& q) {
-        double best = 1e300;
+        Ahead best{1e300, {0, 1}};
+        std::size_t via = 0;
+        auto consider = [&](std::size_t i) {
+            const double d = std::hypot(q.x - path.points[i].x, q.z - path.points[i].z) + rest[i];
+            if (d < best.left) best.left = d, via = i;
+        };
         for (std::size_t i = 0; i < path.points.size(); ++i) {
             const Point& v = path.points[i];
             bool clear = true;
             for (std::size_t k = 1; k < n && clear; ++k)
                 for (const auto& b : path.blockers[k])
                     if (crosses_interior(q, v, Rect{b.x0, b.z0, b.x1, b.z1})) clear = false;
-            if (clear) best = std::min(best, std::hypot(q.x - v.x, q.z - v.z) + rest[i]);
+            if (clear) consider(i);
         }
         // A point that sees no vertex (inside an obstacle's shadow) measures to the nearest one regardless.
-        if (best == 1e300)
-            for (std::size_t i = 0; i < path.points.size(); ++i)
-                best = std::min(best, std::hypot(q.x - path.points[i].x, q.z - path.points[i].z) + rest[i]);
+        if (best.left == 1e300)
+            for (std::size_t i = 0; i < path.points.size(); ++i) consider(i);
+        Point to{path.points[via].x - q.x, path.points[via].z - q.z};
+        if (std::hypot(to.x, to.z) < 1e-9 && via + 1 < path.points.size())
+            to = {path.points[via + 1].x - q.x, path.points[via + 1].z - q.z};
+        if (const double l = std::hypot(to.x, to.z); l > 1e-9) best.dir = {to.x / l, to.z / l};
         return best;
     };
+    const Point last_dir = [&] {
+        const Point &a = path.points[path.points.size() - 2], &b = path.points.back();
+        const double l = std::hypot(b.x - a.x, b.z - a.z);
+        return l > 1e-9 ? Point{(b.x - a.x) / l, (b.z - a.z) / l} : Point{0, 1};
+    }();
     std::vector<std::vector<Point>> grid(n);
     std::vector<std::vector<double>> left(n);
+    std::vector<std::vector<Point>> ahead(n);
     for (std::size_t k = 0; k < n; ++k) {
         for (const auto& a0 : path.areas[k]) {
             Area a = widen(a0);
-            for (double x = a.x0; x <= a.x1 + 1e-9; x += kGrid)
-                for (double z = a.z0; z <= a.z1 + 1e-9; z += kGrid) grid[k].push_back({x, z});
+            // Evenly spaced at most kGrid apart, both edges included: routes hug edges.
+            const int nx = std::max(1, static_cast<int>(std::ceil((a.x1 - a.x0) / kGrid - 1e-9)));
+            const int nz = std::max(1, static_cast<int>(std::ceil((a.z1 - a.z0) / kGrid - 1e-9)));
+            for (int ix = 0; ix <= nx; ++ix)
+                for (int iz = 0; iz <= nz; ++iz)
+                    grid[k].push_back({a.x0 + (a.x1 - a.x0) * ix / nx, a.z0 + (a.z1 - a.z0) * iz / nz});
         }
-        for (const auto& q : grid[k]) left[k].push_back(dtg(q));
+        // Any point on the last step has arrived; the path ends where it enters that step.
+        if (k == 0 && at) grid[k].push_back(*at);
+        for (const auto& q : grid[k]) {
+            const Ahead a = k + 1 == n ? Ahead{0, last_dir} : dtg(q);
+            left[k].push_back(a.left), ahead[k].push_back(a.dir);
+        }
     }
-    // A jump of `ticks` from p at state s to q: the largest launch speed (at most s.speed) that lands q, or -1.
-    auto launch = [&](const Point& p, const ChainState& s, const Point& q, int ticks) {
-        const double r = jump_distance(0, ticks), c = jump_distance(1, ticks) - r;
+    struct Trail {
+        int parent;
+        ChainLanding landing;
+    };
+    std::vector<Trail> trails;
+    auto record = [&](ChainState& s, int parent, std::size_t step, const Point& q) {
+        trails.push_back({parent, {static_cast<int>(step), q.x, q.z, s.ticks}});
+        s.trail = static_cast<int>(trails.size()) - 1;
+    };
+    // The launch speeds (at most s.speed, along the state's heading) that land q: shedding speed lands nearer.
+    using Range = std::pair<double, double>;
+    auto launch = [&](const Point& p, const ChainState& s, const Point& q, int ticks) -> std::optional<Range> {
+        // The closed forms match the solver's jumps to about 3 decimals; a jump at the full reach must count.
+        const double r = jump_distance(0, ticks) + 1e-3, c = jump_distance(1, ticks) - jump_distance(0, ticks);
         const double wx = q.x - p.x, wz = q.z - p.z, along = wx * s.dx + wz * s.dz, w2 = wx * wx + wz * wz;
-        if (c <= 1e-12) return w2 <= r * r ? s.speed : -1.;
+        if (c <= 1e-12) return w2 <= r * r ? std::optional<Range>(Range{s.speed, s.speed}) : std::nullopt;
         double disc = along * along - (w2 - r * r);
-        if (disc < 0) return -1.;
+        if (disc < 0) return std::nullopt;
         double low = (along - std::sqrt(disc)) / c, high = (along + std::sqrt(disc)) / c;
         low = std::max(low, 0.), high = std::min(high, s.speed);
-        return low <= high ? high : -1.;
+        return low <= high ? std::optional<Range>(Range{low, high}) : std::nullopt;
     };
-    auto land = [&](const ChainState& s, const Point& p, const Point& q, int ticks, double used, double gained) {
+    // Where the landing velocity points. A jump's displacement is its launch drift c(t) u plus a free part from the
+    // jump tick's boost (up to Db) and the air ticks' sprint (up to Da); its landing velocity is A(t) times the launch
+    // speed plus those parts' share (up to Vb and Va), all from the closed forms. Early pushes move the player more,
+    // late ones leave more speed, so the air sprint is aimed to leave the most speed along the direction of progress
+    // at the landing and the boost makes up the displacement: a hop back can land with speed forward.
+    auto landing_velocity = [&](const ChainState& s, const Point& p, const Point& q, int ticks, double used,
+                                const Point& d) {
+        const double r = jump_distance(0, ticks), c = jump_distance(1, ticks) - r;
+        const double A = landing_speed(1, ticks) - landing_speed(0, ticks);
+        const double Da = kAirLimit * ((ticks - 2) - (.91 / .09) * (1 - std::pow(.91, ticks - 2)));
+        const double Va = kAirLimit * (1 - std::pow(.91, ticks - 1)), Db = r - Da, Vb = landing_speed(0, ticks) - Va;
+        const Point f{q.x - p.x - c * used * s.dx, q.z - p.z - c * used * s.dz};
+        Point a = d;
+        if (Da > 1e-9) {
+            const double rho = Db / Da;
+            const Point m{f.x / Da, f.z / Da};
+            if (std::hypot(d.x - m.x, d.z - m.z) > rho) {
+                const Point edge{m.x + rho * d.x, m.z + rho * d.z};
+                if (std::hypot(edge.x, edge.z) <= 1) {
+                    a = edge;
+                } else {
+                    // Where the sprint's unit disc meets the disc the boost can still make up.
+                    const double L = std::hypot(m.x, m.z), x = (1 + L * L - rho * rho) / (2 * L);
+                    const double h = std::sqrt(std::max(0., 1 - x * x));
+                    const Point u{m.x / L, m.z / L}, w{-u.z, u.x};
+                    const Point a1{x * u.x + h * w.x, x * u.z + h * w.z}, a2{x * u.x - h * w.x, x * u.z - h * w.z};
+                    a = a1.x * d.x + a1.z * d.z >= a2.x * d.x + a2.z * d.z ? a1 : a2;
+                }
+            }
+        }
+        const Point b{Db > 1e-9 ? (f.x - Da * a.x) / Db : 0, Db > 1e-9 ? (f.z - Da * a.z) / Db : 0};
+        return Point{A * used * s.dx + Vb * b.x + Va * a.x, A * used * s.dz + Vb * b.z + Va * a.z};
+    };
+    auto land = [&](const ChainState& s, const Point& p, const Point& q, int ticks, const Range& range, double gained,
+                    const Point& d) {
         ChainState next = s;
         // Progress is at most the distance moved; the visibility in DTG can make a single move gain more.
         const double moved = std::hypot(q.x - p.x, q.z - p.z);
         gained = std::max(-moved, std::min(moved, gained));
         const double natural = jump_distance(s.speed, ticks), score = natural > 0 ? gained / natural : 0;
         next.ticks += ticks, ++next.jumps, next.lost += natural - gained, next.score_min = std::min(next.score_min, score);
-        next.speed = landing_speed(used, ticks);
-        double l = std::hypot(q.x - p.x, q.z - p.z);
-        if (l > 1e-9) next.dx = (q.x - p.x) / l, next.dz = (q.z - p.z) / l;
+        // The launch speed that leaves the most speed along progress (the ends and the middle of the range).
+        Point v{0, 0};
+        double best = -1e300;
+        for (double used : {range.first, (range.first + range.second) / 2, range.second}) {
+            const Point w = landing_velocity(s, p, q, ticks, used, d);
+            if (w.x * d.x + w.z * d.z > best) best = w.x * d.x + w.z * d.z, v = w;
+        }
+        next.speed = std::hypot(v.x, v.z);
+        if (next.speed > 1e-9) next.dx = v.x / next.speed, next.dz = v.z / next.speed;
         return next;
+    };
+    // Flight of a jump from step k landing dy higher at q (0 when it cannot): the jump's rise, stopped at a ceiling's
+    // height on the ticks the player is under it (the player's position along p -> q taken as proportional to the
+    // tick). A ceiling hit on the first tick under less than a jump's first rise is a grind (as the annotator).
+    struct Flight {
+        double floor;
+        int full;
+        struct Cut {
+            Rect w;
+            double room, headroom, f0, f1;  // f0..f1: the part of the move where an uncut jump is above the room
+        };
+        std::vector<Cut> cuts;
+    };
+    auto flight_of = [&](std::size_t k, double dy) {
+        Flight out{dy - kBoundaryShift, airtime(dy - kBoundaryShift), {}};
+        if (out.full <= 0) return out;
+        for (const auto& c : path.ceilings[k]) {
+            const Area w = widen(c.area);
+            Flight::Cut cut{{w.x0, w.z0, w.x1, w.z1}, c.headroom - kPlayerHeight, c.headroom, 2, -1};
+            double y = 0, vy = kJumpRise;
+            for (int t = 1; t <= out.full; ++t) {
+                y += vy, vy = (vy - .08) * .98;
+                if (y > cut.room) cut.f0 = std::min(cut.f0, double(t) / out.full), cut.f1 = double(t) / out.full;
+            }
+            if (cut.f0 <= cut.f1) out.cuts.push_back(cut);
+        }
+        return out;
+    };
+    auto flight = [&](const Point& p, const Point& q, const Flight& fl) {
+        if (fl.full <= 0) return fl.full;
+        bool under = false;
+        for (const auto& c : fl.cuts) {
+            double enter, exit;
+            under = under || (clip(p, q, c.w, enter, exit) && enter <= c.f1 && exit >= c.f0);
+        }
+        if (!under) return fl.full;
+        double y = 0, vy = kJumpRise;
+        for (int t = 1; t <= fl.full; ++t) {
+            double next = y + vy;
+            if (vy < 0) {
+                if (y < fl.floor) return 0;
+                if (next <= fl.floor) return t;
+            }
+            const double f = static_cast<double>(t) / fl.full, x = p.x + f * (q.x - p.x), z = p.z + f * (q.z - p.z);
+            for (const auto& c : fl.cuts) {
+                if (next <= c.room || x <= c.w.x0 || x >= c.w.x1 || z <= c.w.z0 || z >= c.w.z1) continue;
+                if (t == 1 && c.headroom < kPlayerHeight + kJumpRise) return fl.floor <= 0 ? 2 : 0;
+                next = c.room, vy = 0;
+            }
+            y = next;
+            vy = (vy - .08) * .98;
+        }
+        return fl.full;
+    };
+
+    // Run ticks before a jump or hop, toward its landing q, as Minecraft orders them. A state at p with speed s is a
+    // landing: p is where the landing tick starts and s its move, the convention of jump_distance and landing_speed.
+    // The landing tick moves s; a ground tick then carries 0.91 of the last move (the landing tick's friction is the
+    // air's) and every later one 0.546, each plus 0.13 of sprint. After a run tick the state is re-expressed as a
+    // landing a tick earlier with move s' = 0.6 w (w the run tick's move), placed so that it reaches where the run
+    // tick ended: the same carry (0.91 s' = 0.546 w) and the same position. Every ground tick must start on a top.
+    struct RunUp {
+        Point at;
+        ChainState state;
+    };
+    std::vector<std::vector<Area>> support(n);
+    for (std::size_t k = 0; k < n; ++k)
+        for (const auto& a : path.areas[k]) support[k].push_back(widen(a));
+    auto supported = [&](const Point& p, std::size_t k) {
+        for (const auto& a : support[k])
+            if (p.x >= a.x0 - 1e-6 && p.x <= a.x1 + 1e-6 && p.z >= a.z0 - 1e-6 && p.z <= a.z1 + 1e-6) return true;
+        return false;
+    };
+    auto run_up = [&](const ChainState& s0, const Point& p0, const Point& aim, std::size_t k,
+                      int runs) -> std::optional<RunUp> {
+        RunUp r{p0, s0};
+        for (int t = 0; t < runs; ++t) {
+            ChainState& s = r.state;
+            const Point start{r.at.x + s.speed * s.dx, r.at.z + s.speed * s.dz};
+            if (!supported(start, k)) return std::nullopt;
+            double ex = aim.x - start.x, ez = aim.z - start.z, el = std::hypot(ex, ez);
+            if (el > 1e-9) ex /= el, ez /= el;
+            else ex = s.dx, ez = s.dz;
+            const double wx = .91 * s.speed * s.dx + kSprintAccel * ex, wz = .91 * s.speed * s.dz + kSprintAccel * ez;
+            const double w = std::hypot(wx, wz);
+            r.at = {start.x + .4 * wx, start.z + .4 * wz};
+            s.speed = .6 * w;
+            if (w > 1e-9) s.dx = wx / w, s.dz = wz / w;
+            ++s.ticks, ++s.runs;
+        }
+        return r;
+    };
+    // Takeoffs for a move from p to q, fewest run ticks first: running toward q or, when the straight line is
+    // blocked, toward an obstacle's corner to get past it (as the solver runs out beside a wall). `attempt` returns
+    // whether the move landed.
+    auto takeoffs = [&](const ChainState& s, const Point& p, const Point& q, std::size_t k, auto&& attempt) {
+        std::vector<Point> aims{q};
+        if (blocked(p, q, k))
+            for (std::size_t j : {k, k + 1})
+                if (j < n)
+                    for (const auto& b : path.blockers[j]) {
+                        const Area w = widen(b);
+                        aims.insert(aims.end(), {{w.x0, w.z0}, {w.x0, w.z1}, {w.x1, w.z0}, {w.x1, w.z1}});
+                    }
+        for (int runs = 0; runs <= kMaxRunUp; ++runs)
+            for (std::size_t a = 0; a < (runs ? aims.size() : 1); ++a) {
+                const auto from = run_up(s, p, aims[a], k, runs);
+                if (from && !blocked(from->at, q, k) && attempt(*from, runs)) return;
+            }
+    };
+    // Progress before a jump: from grid point i, or from where a run-up leaves.
+    auto progress = [&](std::size_t k, std::size_t i, const RunUp& from, int runs) {
+        return runs == 0 ? left[k][i] : dtg(from.at).left;
     };
 
     std::vector<std::vector<ChainState>> states(grid[0].size());
     ChainState start;
     start.speed = speed;
-    {
+    if (heading) {
+        start.dx = heading->x, start.dz = heading->z;
+    } else {
         double l = std::hypot(path.points[1].x - path.points[0].x, path.points[1].z - path.points[0].z);
         if (l > 1e-9) start.dx = (path.points[1].x - path.points[0].x) / l, start.dz = (path.points[1].z - path.points[0].z) / l;
     }
-    for (auto& set : states) set.push_back(start);
+    if (at) states.back().push_back(start);
+    else
+        for (auto& set : states) set.push_back(start);
     for (std::size_t k = 0; k + 1 < n; ++k) {
         const double dy = path.heights[k + 1] - path.heights[k];
-        std::vector<int> kinds;
-        if (dy > 0 && dy <= kStepHeight) kinds.push_back(2);
-        int full = airtime(dy - kBoundaryShift);
-        if (full > 0 && path.flight_headroom[k + 1] > 0) full = std::min(full, hop_period(path.flight_headroom[k + 1]));
-        if (full > 0 && periods[k] < full) kinds.push_back(periods[k]);
-        if (full > 0) kinds.push_back(full);
+        const bool boost = dy > 0 && dy <= kStepHeight;
+        const Flight hop_flight = flight_of(k, 0), jump_flight = flight_of(k, dy);
         // Moves on this top first (hops, run ticks), in tick order, so later jumps can reach further.
-        using Item = std::pair<int, std::pair<std::size_t, std::size_t>>;
+        // Each queued state carries a serial; a state that a later offer evicted is skipped when popped.
+        using Item = std::tuple<int, long, std::size_t>;
         std::priority_queue<Item, std::vector<Item>, std::greater<Item>> queue;
+        long serial = 0;
         for (std::size_t i = 0; i < states.size(); ++i)
-            for (std::size_t s = 0; s < states[i].size(); ++s) queue.push({states[i][s].ticks, {i, s}});
+            for (auto& s : states[i]) s.serial = ++serial, queue.push({s.ticks, s.serial, i});
+        auto live = [&](std::size_t i, long id) -> const ChainState* {
+            for (const auto& s : states[i])
+                if (s.serial == id) return &s;
+            return nullptr;
+        };
+        auto push = [&](std::size_t j, ChainState next) {
+            next.serial = ++serial;
+            if (offer(states[j], next)) queue.push({next.ticks, next.serial, j});
+        };
         int first = std::numeric_limits<int>::max();
         for (const auto& set : states)
             for (const auto& s : set) first = std::min(first, s.ticks);
         while (!queue.empty()) {
-            auto [ticks, at] = queue.top();
+            const auto [ticks, id, i] = queue.top();
             queue.pop();
-            auto [i, si] = at;
-            if (si >= states[i].size() || states[i][si].ticks != ticks) continue;
-            const ChainState s = states[i][si];
+            const ChainState* found = live(i, id);
+            if (!found) continue;
+            const ChainState s = *found;
             if (s.ticks - first > kMaxStepTicks) continue;
             const Point p = grid[k][i];
             for (std::size_t j = 0; j < grid[k].size(); ++j) {
-                if (j == i || left[k][j] >= left[k][i]) continue;  // moves on a top go forward along progress
+                // A hop may land where it started: hopping in place builds speed (boost back, air sprint forward).
                 const Point& q = grid[k][j];
-                double used = launch(p, s, q, periods[k]);
-                if (used >= 0 && !blocked(p, q, k)) {
-                    ChainState hop = land(s, p, q, periods[k], used, left[k][i] - left[k][j]);
+                takeoffs(s, p, q, k, [&](const RunUp& from, int runs) {
+                    const int period = flight(from.at, q, hop_flight);
+                    const auto range = launch(from.at, from.state, q, period);
+                    if (!range) return false;
+                    ChainState hop =
+                        land(from.state, from.at, q, period, *range, progress(k, i, from, runs) - left[k][j], ahead[k][j]);
                     ++hop.hops;
-                    if (offer(states[j], hop)) queue.push({hop.ticks, {j, states[j].size() - 1}});
-                }
-                // A run tick: ground friction keeps 0.546 of the speed, sprint adds 0.1274 in any direction.
-                const double cx = p.x + kGroundKeep * s.speed * s.dx, cz = p.z + kGroundKeep * s.speed * s.dz;
-                if (std::hypot(q.x - cx, q.z - cz) <= kSprintAccel + 1e-9) {
-                    ChainState run = s;
-                    ++run.ticks, ++run.runs;
-                    double vx = q.x - p.x, vz = q.z - p.z, l = std::hypot(vx, vz);
-                    run.speed = l;
-                    if (l > 1e-9) run.dx = vx / l, run.dz = vz / l;
-                    if (offer(states[j], run)) queue.push({run.ticks, {j, states[j].size() - 1}});
-                }
+                    record(hop, s.trail, k, q);
+                    push(j, hop);
+                    return true;
+                });
             }
         }
         std::vector<std::vector<ChainState>> next(grid[k + 1].size());
@@ -395,15 +596,21 @@ ChainEstimate natural_chain(const GuidePath& path, const std::vector<int>& perio
             for (const auto& s : states[i])
                 for (std::size_t j = 0; j < grid[k + 1].size(); ++j) {
                     const Point &p = grid[k][i], &q = grid[k + 1][j];
-                    if (blocked(p, q, k)) continue;
-                    for (int ticks : kinds) {
-                        double used = launch(p, s, q, ticks);
-                        if (used < 0) continue;
-                        ChainState l = land(s, p, q, ticks, used, left[k][i] - left[k + 1][j]);
-                        l.boosts += ticks == 2 && dy > 0 && dy <= kStepHeight;
-                        offer(next[j], l);
-                        break;
-                    }
+                    takeoffs(s, p, q, k, [&](const RunUp& from, int runs) {
+                        const int full = flight(from.at, q, jump_flight);
+                        for (int ticks : {boost ? 2 : 0, full}) {
+                            if (ticks <= 0) continue;
+                            const auto range = launch(from.at, from.state, q, ticks);
+                            if (!range) continue;
+                            ChainState l = land(from.state, from.at, q, ticks, *range,
+                                                progress(k, i, from, runs) - left[k + 1][j], ahead[k + 1][j]);
+                            l.boosts += ticks == 2 && boost;
+                            record(l, s.trail, k + 1, q);
+                            offer(next[j], l);
+                            return true;
+                        }
+                        return false;
+                    });
                 }
         states = std::move(next);
         bool any = false;
@@ -418,6 +625,8 @@ ChainEstimate natural_chain(const GuidePath& path, const std::vector<int>& perio
     out.reached = true;
     out.ticks = best->ticks, out.jumps = best->jumps, out.hops = best->hops, out.boosts = best->boosts;
     out.run_ticks = best->runs, out.lost = best->lost, out.score_min = best->score_min, out.speed = best->speed;
+    for (int t = best->trail; t >= 0; t = trails[t].parent) out.landings.push_back(trails[t].landing);
+    std::reverse(out.landings.begin(), out.landings.end());
     return out;
 }
 

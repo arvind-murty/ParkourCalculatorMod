@@ -181,18 +181,28 @@ ranking routes needs the natural-jump chain, not path length.
 - Progress is the distance left along the route's guide path.
 - A jump's score is progress over its full natural distance; a chain is ranked by fewest ticks, then least lost
   distance (natural distance minus progress), then end speed.
-- Landing points are searched over a grid on each top, with hops and run ticks on a top when the next is out of
-  reach.
+- Landing points are searched over a grid on each top. On a top the player may hop in any direction, and run up to
+  8 ticks before a jump or hop, with Minecraft's tick order.
+- Landing speed comes from splitting the jump into its boost and its air sprint: a shortened jump keeps less speed,
+  and a hop back can land moving forward.
+- A ceiling cuts a jump only on the ticks the head is under it.
 
-Checks (2026-11-25):
-- **Real11 b1 to b7 from rest:** the solver's route (b1 b2 b3 b4 b5 b7) ranks first and is reached in 53 ticks; the
-  solver's own route takes 52 after its opening hop. Skipping b5 is unreachable.
-- **Real11 b7 to b20:** 36 of 424 routes are reachable, all through b11; the direct jump is unreachable. The
-  user's curve at face level (b7 b11 b12 b13a b13b+b18 b19 b20) is reached in 13 ticks and ranks 6th, behind
-  12-tick routes that skip b12, b13a or b19.
-- **The user's reason for the full curve is downstream:** momentum and the forward strat for b20 to b22. The chain
-  cannot reach b22 at all: that turnaround needs backward momentum, and moves on a top only go forward along
-  progress (allowing any direction did not reach it either). Turnaround spans are outside the chain for now.
+Checks on Real11 (2026-11-25):
+- **b1 to b7 from rest:** the solver's route (b1 b2 b3 b4 b5 b7) is reached in 53 ticks; the solver's own takes 52
+  after its opening hop. A route takes about 5 s, so ranking all routes between these anchors takes minutes.
+- **b20 to b22, the turnaround after the user's b7 to b20 curve:** from b20's edge with at least 0.36 speed toward
+  b22 the chain lands it in 9 ticks, passing beside b21, but it cannot build that speed on b20's runway under the
+  b16 and b17 ceilings, nor on routes that revisit b19.
+
+**Against the oracle on P2 maps** ([results/chain-validation-p2.md](results/chain-validation-p2.md)):
+`guide_points ... --rank B1,B2,...` prints one JSON line with that route's rank among the enumerated routes, its chain
+and landings; `--start-at X,Z --start-velocity VX,VZ` starts every chain there.
+`python research/learned-search/chain_eval.py [--forced] GUIDE_POINTS OUT.json ROOT...` runs it on every span between
+automatic anchors of each solved map, starting each span at the solver's own landing state with `--forced` (needs
+the solver's Python environment to read the report); `chain_eval.py --summarize OUT.json` prints the rates. Forced,
+on 294 spans of 68 maps: the solver's sequence is reached on 276, ranks first on 23 of the 25 spans with several
+routes, takes the solver's exact ticks on 175, and lands within 0.25 of the solver's landing along its last jump
+on 229.
 
 ## Build and test
 
@@ -210,7 +220,7 @@ files field for field (provenance excluded). `ip_generator_test` checks hop plac
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
 airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
-distractor. `guide_points_test` checks the bend at a pillar corner and route enumeration.
+distractor. `guide_points_test` checks the bend at a pillar corner, route enumeration, and the natural-jump chain against three spans of the oracle's own solves (a run-up, a hop under a ceiling, and a hop back from rest).
 
 ## Calibration cases
 
