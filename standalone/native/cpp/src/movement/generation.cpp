@@ -51,7 +51,7 @@ struct Face {
 
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
-    const SolidOwners& owners = context.gate->owners();
+    const SolidOwners& owners = context_owners(context);
     for (const auto& [jumping, trace] : choice_approaches(context)) {
         for (const auto& face : candidate_faces(context, "landing")) {
             context.budget();
@@ -96,8 +96,13 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             const std::string key = dumps(array({at(event, "case"), array(rows)}), true, false);
             auto found = sequenced.find(key);
             if (found == sequenced.end()) {
-                auto common = named(context, "stepping", event, jumping, rows, {}, support, {});
-                found = sequenced.emplace(key, common && is_null(context.gate->sequence(context, *common))).first;
+                // stepping._sequence_allowed: no gate, no screen.
+                bool allowed = true;
+                if (context.gate) {
+                    auto common = named(context, "stepping", event, jumping, rows, {}, support, {});
+                    allowed = common && is_null(context.gate->sequence(context, *common));
+                }
+                found = sequenced.emplace(key, allowed).first;
             }
             return found->second;
         };
@@ -109,7 +114,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         };
         const Array bounding = items(bounding_region(higher.regions));
         for (const Object* block : members) {
-            const Value& box_value = items(at(fields(at(fields(context.gate->scene()), "collisionScene")), "solids"))
+            const Value& box_value = items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
                                          .at(as_int(at(*block, "solidIndex")));
             const Array& box = items(box_value);
             const std::string id = as_text(at(*block, "id"));
@@ -219,12 +224,12 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 
 std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {  // open_stepping_choices
     std::vector<MovementChoice> out;
-    const Value& scene = context.gate->scene();
+    const Value& scene = context_scene(context);
     const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
     const double y0 = context.state.position.value;
     std::vector<Face> faces;
     for (auto& face : candidate_faces(context, "stepping")) {
-        Face f{face, face_name(face, context.gate->owners()), {}};
+        Face f{face, face_name(face, context_owners(context)), {}};
         for (const auto& b : items(at(fields(scene), "blocks")))
             if (std::count(face.members.begin(), face.members.end(), as_int(at(fields(b), "solidIndex"))))
                 f.members.push_back(&fields(b));
@@ -326,7 +331,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
 
 std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) {  // open_ceiling_choices
     std::vector<MovementChoice> out;
-    const Value& scene = context.gate->scene();
+    const Value& scene = context_scene(context);
     const Object& s = fields(scene);
     if (const Value* hits = get(s, "ceilingHits"); hits && !py_truthy(*hits)) return out;
     std::map<std::int64_t, std::string> names;  // {solidIndex: id}: the last block on a solid names it
@@ -343,7 +348,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         for (const auto& id : ids) joined += (joined.empty() ? "" : "+") + id;
         return joined;
     };
-    const auto undersides = scene_contact_options(scene, context.gate->geometry(), 1, -1);
+    const auto undersides = scene_contact_options(scene, context_geometry(context), 1, -1);
     for (const auto& option : undersides) {
         context.budget();
         if (!candidate_option(context, option, "ceilingSolids")) continue;
@@ -428,6 +433,34 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
 }
 
 }  // namespace
+
+GenerationScene::GenerationScene(Value scene_value)
+    : scene(std::move(scene_value)),
+      geometry(at(fields(at(fields(scene), "collisionScene")), "solids")),
+      top_faces(scene_contact_options(scene, geometry, 1, 1)),
+      owners(solid_owners(scene)) {}
+
+namespace {
+
+const GenerationScene& own_scene(const GenerationContext& context) {
+    if (!context.scene) fail("KeyError: 'scene'");
+    return *context.scene;
+}
+
+}  // namespace
+
+const Value& context_scene(const GenerationContext& context) {
+    return context.gate ? context.gate->scene() : own_scene(context).scene;
+}
+const SceneGeometry& context_geometry(const GenerationContext& context) {
+    return context.gate ? context.gate->geometry() : own_scene(context).geometry;
+}
+const std::vector<FaceOption>& context_top_faces(const GenerationContext& context) {
+    return context.gate ? context.gate->top_faces() : own_scene(context).top_faces;
+}
+const SolidOwners& context_owners(const GenerationContext& context) {
+    return context.gate ? context.gate->owners() : own_scene(context).owners;
+}
 
 std::vector<MovementChoice> generate_choices(const std::string& kind, const GenerationContext& context) {
     if (kind == "normal") return normal_choices(context);

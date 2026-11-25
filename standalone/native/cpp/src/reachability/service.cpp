@@ -516,31 +516,37 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
 
 namespace {
 
-InteractionGate& gate_of(const GenerationContext& context) {
-    if (!context.gate) fail("Native generation needs an interactionGate");
-    return *context.gate;
+// context['interactionGate']: the gate, or nullptr for None; a context without the key raises `missing`.
+InteractionGate* gate_of(const GenerationContext& context, const char* missing = "KeyError: 'interactionGate'") {
+    if (!context.gate_key) fail(missing);
+    return context.gate;
 }
+
+// bounds_allowed / walk_off_allowed's error for a context without the key (reachability/service.py:85-86, 134-135).
+constexpr const char* kNoGateKey = "Generation needs an interactionGate; set it to None to run without reachability";
 
 }  // namespace
 
 std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind) {
-    InteractionGate& gate = gate_of(context);
-    if (!context.launch_face) return gate.top_faces();
-    const std::set<std::string>& kept = gate.reachable_faces(*context.launch_face).of(kind);
+    if (!context.launch_face) return context_top_faces(context);
+    InteractionGate* gate = gate_of(context);
+    if (!gate) return context_top_faces(context);
+    const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
     std::set<std::int64_t> solids;
-    for (const auto& b : items(at(fields(gate.scene()), "blocks")))
+    for (const auto& b : items(at(fields(gate->scene()), "blocks")))
         if (kept.count(as_text(at(fields(b), "id")))) solids.insert(as_int(at(fields(b), "solidIndex")));
     std::vector<FaceOption> out;
-    for (const auto& f : gate.top_faces())
+    for (const auto& f : gate->top_faces())
         if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))
             out.push_back(f);
     return out;
 }
 
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind) {
-    InteractionGate& gate = gate_of(context);
     if (!context.launch_face) return true;
-    const FaceTable& table = gate.reachable_faces(*context.launch_face);
+    InteractionGate* gate = gate_of(context);
+    if (!gate) return true;
+    const FaceTable& table = gate->reachable_faces(*context.launch_face);
     const std::set<std::int64_t>& solids = kind == "ceilingSolids" ? table.ceiling_solids : table.solids;
     return std::any_of(option.members.begin(), option.members.end(), [&](std::int64_t m) { return solids.count(m); });
 }
@@ -549,8 +555,10 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
                                       std::int64_t tick, const Object& label, bool jumping,
                                       const std::vector<std::string>& phases) {
     if (bounds.empty()) return {};
+    InteractionGate* gate = gate_of(context, kNoGateKey);
+    if (!gate) return std::vector<bool>(bounds.size(), true);
     std::vector<bool> out;
-    for (const auto& proof : gate_of(context).query_many(context, bounds, tick, label, jumping, phases))
+    for (const auto& proof : gate->query_many(context, bounds, tick, label, jumping, phases))
         out.push_back(!py_truthy(at(fields(proof), "ruledOut")));
     return out;
 }
@@ -569,9 +577,9 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
                      const Object& label) {
     if (!context.forward) return false;
     const Forward& forward = *context.forward;
-    InteractionGate& gate = gate_of(context);
+    InteractionGate* gate = gate_of(context);
     const std::int64_t at_tick = context.program->profile.duration + tick;
-    const Value envelope = gate.approach(context, tick, jumping);
+    const Value envelope = gate ? gate->approach(context, tick, jumping) : Value{nullptr};
     const Object* reach = nullptr;
     if (!is_null(envelope)) {
         const Array& states = items(at(fields(envelope), "states"));
@@ -597,31 +605,35 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
             if (!worst || candidate > *worst) worst = std::move(candidate);
         }
     if (worst->first <= forward.margin.value) return false;
+    if (!gate) return true;
     Object exclusion = label;
     exclusion.emplace_back("frame", context.frame_id);
     exclusion.emplace_back("horizontal", array(region));
     exclusion.emplace_back("input", integer_value(at_tick));
     exclusion.emplace_back("proof", object({{"reason", text("behind_decision_point")}, {"side", text(worst->second)},
                                             {"need", real(worst->first)}, {"margin", value(forward.margin)}}));
-    gate.exclusions.push_back(object(std::move(exclusion)));
+    gate->exclusions.push_back(object(std::move(exclusion)));
     return true;
 }
 
 bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Array& region,
                     const Object& label) {
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
+    InteractionGate* gate = gate_of(context);
+    if (!gate) return true;
     Object exclusion = label;
     exclusion.emplace_back("frame", context.frame_id);
     exclusion.emplace_back("horizontal", array(region));
     exclusion.emplace_back("input", integer_value(context.program->profile.duration));
     exclusion.emplace_back("proof", object({{"reason", text("entry_against_guide")},
                                             {"side", text(axis + (sign > 0 ? "+" : "-"))}}));
-    gate_of(context).exclusions.push_back(object(std::move(exclusion)));
+    gate->exclusions.push_back(object(std::move(exclusion)));
     return true;
 }
 
 bool walk_off_allowed(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
-    return gate_of(context).walk_off(context, landing_boxes, label);
+    InteractionGate* gate = gate_of(context, kNoGateKey);
+    return !gate || gate->walk_off(context, landing_boxes, label);
 }
 
 }  // namespace pkc
