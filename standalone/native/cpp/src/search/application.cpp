@@ -562,6 +562,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     };
     h.accepted = [work](const Value&) { work->accepted(); };
     h.work_summary = [scoped] { return scoped->local.summary(); };
+    h.observe_variants = run.options.observe_variants;
     return out;
 }
 

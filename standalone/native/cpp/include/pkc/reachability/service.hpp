@@ -87,6 +87,13 @@ public:
     const Object& metrics() const { return metrics_; }
     std::int64_t checked = 0;
     Array exclusions;
+    // Test seam: builds an approach's choice in place of event_choice(context, 'normal', context.state, inputs,
+    // jumping); empty calls event_choice.
+    std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
+        approach_choice;
+    // Test seam: given a query_many or walk_off call's label and jumping flag, a proof answers every box of it in place
+    // of the real check; empty, or nullopt, runs the real check.
+    std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
 
 private:
     template <class T>

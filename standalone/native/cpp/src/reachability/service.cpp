@@ -301,7 +301,8 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
     auto approach_at = [&](std::int64_t inputs) {
         return remember(prefix + std::to_string(inputs), [&]() -> Value {
             count("approachBuilds");
-            auto choice = event_choice(context, "normal", context.state, inputs, jumping, {});
+            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
+                                          : event_choice(context, "normal", context.state, inputs, jumping, {});
             if (!choice) return Value{nullptr};
             auto child = append_choice(*context.program, *choice);
             if (!child) return Value{nullptr};
@@ -331,6 +332,8 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
 Array InteractionGate::query_many(const GenerationContext& context, const std::vector<Array>& bounds,
                                   std::int64_t tick, const Object& label, bool jumping,
                                   const std::vector<std::string>& phases) {
+    if (answer_query)
+        if (std::optional<Value> proof = answer_query(label, jumping)) return Array(bounds.size(), *proof);
     struct Prepared {
         Value envelope;
         Array box;
@@ -393,6 +396,8 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
 }
 
 bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
+    if (answer_query)
+        if (std::optional<Value> proof = answer_query(label, false)) return !py_truthy(at(fields(*proof), "ruledOut"));
     const Value envelope = approach(context, 0, false);
     if (is_null(envelope)) return true;
     const std::int64_t cut = context.program->profile.duration;

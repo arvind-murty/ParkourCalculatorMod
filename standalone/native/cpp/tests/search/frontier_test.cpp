@@ -1,7 +1,9 @@
 // tests/unit/search/test_anchor_search.py: AnchorSearchTests' restore_alternatives cases. The Python state dict
-// becomes the typed Continuation with only the fields restore_alternatives reads.
+// becomes the typed Continuation with only the fields restore_alternatives reads. The persistent_programs cases run
+// the native Frontier with the hooks the Python passes and a NodeSearch whose screen is the Python's (none here).
 #include "pkc/search/frontier.hpp"
 
+#include <chrono>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -11,7 +13,16 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/normal.hpp"
+#include "pkc/movement/settings.hpp"
+#include "pkc/reachability/service.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/scene/static_collision.hpp"
+#include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs_state.hpp"
+#include "schema.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -189,5 +200,158 @@ TEST(AnchorSearchTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     EXPECT_TRUE(py_eq(programs({node("hop")}), programs(s.pending)));
 }
 
+
+// tests/support/checkpoint_guidance.flat_scene().
+Value flat_scene() {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
+        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
+                           "maxChoicesPerType": 16}})"));
+}
+
+// movement/program.empty_program(initial, threshold=0.) for a scene's vector initial state, as the Python's dict (the
+// native one is private to search/application.cpp).
+Object empty_program(const Value& initial) {
+    const Object& i = fields(initial);
+    const Value* ground = get(i, "onGround");
+    const Value* hit = get(i, "previousHorizontalCollision");
+    const Value scalar = object({{"position", items(at(i, "position")).at(1)},
+                                 {"velocity", items(at(i, "velocity")).at(1)},
+                                 {"onGround", ground ? *ground : boolean(true)},
+                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
+    const Object& s = fields(scalar);
+    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
+        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
+        "composition": "movement_program", "landingPhase": "post"})"));
+    put(profile, "position", array({at(s, "position")}));
+    put(profile, "velocity", array({at(s, "velocity")}));
+    put(profile, "grounded", array({at(s, "onGround")}));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
+        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
+    put(program, "initial", scalar);
+    put(program, "profile", object(profile));
+    return program;
+}
+
+// persistent_programs(scene, settings, report, initial_programs, threshold=0., node_evaluator, policy_context,
+// deadline) with no screen, program filter, run policy or context adapter: the native Frontier's hooks are those
+// defaults (every program eligible, no live programs, no ordinary decision, no DFS state changes) and its NodeSearch
+// has a neutral frame (no incumbent, latch, anchor or guide leg) whose screen passes every proposal.
+struct FrontierRun {
+    Value scene;
+    InteractionGate gate;
+    AnchorScene anchors;
+    std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)> choices;
+    std::function<Value(Value& program, OrderedMap<Value>& nodes)> evaluate;
+    double seconds = 2;
+
+    explicit FrontierRun(const Value& s) : scene(s), gate(s), anchors(s) {}
+
+    NodeSearch node_search() {
+        NodeSearch search;
+        NodeFrame& f = search.frame;
+        f.scene = scene;
+        f.goal_block = as_text(key(scene, "goalBlock"));
+        f.goal_blocks = {f.goal_block};
+        f.task_block = f.goal_block;
+        f.hard_latches = json("{}");
+        f.transfers = json("{}");
+        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");  // hard_bound names the start→goal pair
+        f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));
+        for (const Value& t : items(key(movement_settings(scene), "types"))) f.types.push_back(as_text(t));
+        f.policy_context = json(R"({"version": 1})");
+        search.gate = &gate;
+        search.anchors = &anchors;
+        search.choices_fn = choices;
+        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        return search;
+    }
+
+    Frontier frontier(Generation& generation, const Value& settings, std::vector<Value> initial) {
+        FrontierOptions options;
+        options.scene = scene;
+        options.settings = settings;
+        options.initial_programs = std::move(initial);
+        options.policy_context = json(R"({"version": 1})");
+        options.threshold = 0.;
+        options.comparison_policy = kComparisonPolicyVersion;
+        FrontierHooks hooks;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        hooks.budget = [deadline] {
+            if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
+        };
+        hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
+            return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+        };
+        hooks.eligible = [](Value&) { return true; };
+        hooks.live_programs = [] { return std::vector<Value>{}; };
+        hooks.evaluate_node = evaluate;
+        hooks.node_search = [this](Value&) { return node_search(); };
+        hooks.apply = [](const NodeEffects&, const Value&) {};
+        hooks.ordinary = [](const Value&) { return false; };
+        hooks.termination = [] { return Value{nullptr}; };
+        return Frontier(generation, std::move(options), std::move(hooks));
+    }
+};
+
+TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
+    const Value s = flat_scene();
+    Object root = empty_program(key(s, "initial"));
+    put(root, "terminalSupport", text("start"));
+    Value goal{nullptr};
+    for (const Value& b : items(key(s, "blocks")))
+        if (as_text(key(b, "id")) == "goal") {
+            goal = b;
+            break;
+        }
+    ASSERT_FALSE(is_null(goal));  // next(...) raises StopIteration
+    const Value solids = key(key(s, "collisionScene"), "solids");
+    const Array& box = items(items(solids).at(static_cast<std::size_t>(as_int(key(goal, "solidIndex")))));
+    Box typed;
+    for (std::size_t i = 0; i < 6; ++i) typed[i] = num(box.at(i));
+    const Value expanded = expanded_face(box, 1, Num{1e-6, false});
+    const Array& face = items(expanded);
+    Region region;
+    for (std::size_t i = 0; i < 4; ++i) region[i] = num(face.at(i));
+    GenerationContext threshold;
+    threshold.threshold = Num{0., false};
+    ChoiceParts parts;
+    parts.vertical = {VerticalContact{12, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
+    ContactEvent finite;
+    finite.offset = 11;
+    finite.axis = "Y";
+    finite.direction = -1;
+    finite.boxes = std::vector<Box>{typed};
+    finite.surface = Nullable<std::string>{};
+    finite.regions = std::vector<Region>{region};
+    parts.finite = {finite};
+    parts.constraints = {PositionConstraint{"GE", "X", std::string("future-owned"), Num{100., false}, 13, std::nullopt}};
+    std::optional<MovementChoice> choice =
+        event_choice(threshold, "normal", boundary_state(program_from_value(object(root))), 13, true, parts);
+    ASSERT_TRUE(choice.has_value());
+    // The future row belongs to a later event, not the achieved landing.
+    choice->profile.constraint_owners = std::vector<std::int64_t>{13};
+    FrontierRun run(s);
+    bool generated = false;  // patch(generate_choices, return_value=iter([choice])): one iterator for every call
+    run.choices = [&](const std::string&, const GenerationContext&) {
+        if (generated) return std::vector<MovementChoice>{};
+        generated = true;
+        return std::vector<MovementChoice>{*choice};
+    };
+    run.evaluate = [](Value&, OrderedMap<Value>&) -> Value {
+        ADD_FAILURE() << "Arrival should use mandatory anchor solve";
+        throw std::runtime_error("Arrival should use mandatory anchor solve");
+    };
+    Generation generation;
+    Frontier source = run.frontier(generation, movement_settings(s), {object(root)});
+    const std::optional<Value> p = source.next();
+    source.close();
+    ASSERT_TRUE(p.has_value());  // next(source) raises StopIteration
+    EXPECT_TRUE(py_eq(integer_value(12), key(key(*p, "profile"), "duration")));
+    EXPECT_TRUE(py_eq(text("goal"), key(*p, "terminalSupport")));
+    EXPECT_TRUE(py_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
+}
 }  // namespace
 }  // namespace pkc

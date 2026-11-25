@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -13,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/constraints/variants.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "schema.hpp"
@@ -62,10 +64,13 @@ Object flat_request() {
 
 Value flat_scene() { return prepare_scene(object(flat_request())); }
 
-Value run_case(const Value& fixture, const Value& resume_state = kNull) {
+using VariantObserver = std::function<void(const ConstraintVariants& variants)>;
+
+Value run_case(const Value& fixture, const Value& resume_state = kNull, const VariantObserver& observe_variants = {}) {
     SolveCaseOptions options;
     options.worker = worker();
     options.resume_state = resume_state;
+    options.observe_variants = observe_variants;
     return solve_case(fixture, options);
 }
 
@@ -142,10 +147,10 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
 // anchor_search={}, seconds=20, max_solver_calls=40) and its checks; the incumbent.
-Value solve_relaxed(const Value& request) {
+Value solve_relaxed(const Value& request, const VariantObserver& observe_variants = {}) {
     const Value fixture = object({{"request", prepare_scene(request)}, {"anchorSearch", json("{}")},
                                   {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
-    const Value result = key(run_case(fixture), "result");
+    const Value result = key(run_case(fixture, kNull, observe_variants), "result");
     const Value best = key(result, "best");
     EXPECT_FALSE(is_null(best)) << dumps(key(result, "termination"), false, false);
     if (is_null(best)) return best;
@@ -244,6 +249,50 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
     const Value positions = key(key(best, "candidate"), "positions");
     ASSERT_FALSE(items(positions).empty());
     EXPECT_GT(number(items(items(positions).back()).at(1)), 4.2);
+}
+
+// The Python test forces Python mode to patch ConstraintVariants.__init__; natively the solve's variant observer sees
+// each generator a node solve builds, with its checks (inputs) and items (state).
+TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
+    REQUIRE_WORKER();
+    std::vector<std::pair<Array, Value>> built;
+    const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
+                                                               {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
+                                                               {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
+                                     [&built](const ConstraintVariants& variants) {
+                                         built.emplace_back(variants.inputs().checks, key(variants.state(), "items"));
+                                     });
+    ASSERT_FALSE(is_null(best));
+    const Value plan = key(best, "plan");
+    const Array& grounded = items(key(plan, "grounded"));
+    const Array& jump = items(key(plan, "jump"));
+    const auto airborne = std::find_if(grounded.begin(), grounded.end(), [](const Value& g) { return !py_truthy(g); });
+    ASSERT_NE(grounded.end(), airborne);  // grounded.index(False)
+    const std::int64_t left = airborne - grounded.begin();
+    const auto before = jump.begin() + std::min<std::int64_t>(left, static_cast<std::int64_t>(jump.size()));
+    EXPECT_FALSE(std::any_of(jump.begin(), before, [](const Value& j) { return py_truthy(j); }));
+    std::int64_t jumps = 0;
+    for (const Value& j : jump) jumps += py_truthy(j);
+    EXPECT_EQ(1, jumps);
+    // The run-off's node solve leaves start by the face its screen carried, not by start's floor checks.
+    const std::int64_t walk = left - 1;
+    std::vector<const Array*> solves;
+    for (const auto& [checks, variant_items] : built) {
+        bool walked = false;
+        for (const Value& i : items(variant_items)) {
+            const Value* role = get(fields(i), "role");
+            walked = walked || (role && py_equal(*role, text("walk_off")) && py_equal(key(i, "offset"), integer_value(walk)) &&
+                                items(key(i, "rows")).size() == 1);
+        }
+        if (walked) solves.push_back(&checks);
+    }
+    EXPECT_FALSE(solves.empty());
+    Array start_checks;
+    for (const Array* checks : solves)
+        for (const Value& c : *checks)
+            if (py_equal(key(c, "offset"), integer_value(walk)) && py_equal(key(key(c, "block"), "id"), text("start")))
+                start_checks.push_back(c);
+    EXPECT_TRUE(py_eq(json("[]"), array(start_checks)));
 }
 
 // The Python patched RelaxedDispatch.solve and .full_strength and, under the native core, set the request observer;

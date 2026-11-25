@@ -1,6 +1,12 @@
-// tests/integration/test_orchestrator_continuation's ported tests. They test envelopes.cpp and constraints/variants.cpp,
-// whose test files (envelopes_test.cpp, constraints/variants_test.cpp) this port may not edit.
+// tests/integration/test_orchestrator_continuation's ported tests. They test envelopes.cpp, constraints/variants.cpp and
+// search/frontier.cpp, whose test files (envelopes_test.cpp, constraints/variants_test.cpp, search/frontier_test.cpp)
+// this port may not edit.
 #include <cstddef>
+#include <functional>
+#include <optional>
+#include <memory>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -9,7 +15,15 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/movement/normal.hpp"
+#include "pkc/movement/settings.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/reachability/service.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/comparison.hpp"
+#include "pkc/search/dfs_state.hpp"
+#include "pkc/search/frontier.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
@@ -169,6 +183,187 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
             put(model, "walls", array(walls));
             EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), object({}), true)));
         }
+    }
+}
+
+// tests/support/checkpoint_guidance.flat_scene().
+Value flat_scene() {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
+        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
+                           "maxChoicesPerType": 16}})"));
+}
+
+// movement/program.empty_program(initial, threshold=0.) as the Python's dict (the native one is private to
+// search/application.cpp).
+Value empty_program(const Value& initial) {
+    const Object& i = fields(initial);
+    const Value* ground = get(i, "onGround");
+    const Value* hit = get(i, "previousHorizontalCollision");
+    const Value scalar = object({{"position", items(at(i, "position")).at(1)},
+                                 {"velocity", items(at(i, "velocity")).at(1)},
+                                 {"onGround", ground ? *ground : boolean(true)},
+                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
+    const Object& s = fields(scalar);
+    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
+        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
+        "composition": "movement_program", "landingPhase": "post"})"));
+    put(profile, "position", array({at(s, "position")}));
+    put(profile, "velocity", array({at(s, "velocity")}));
+    put(profile, "grounded", array({at(s, "onGround")}));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
+        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
+    put(program, "initial", scalar);
+    put(program, "profile", object(profile));
+    return object(program);
+}
+
+// json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
+Continuation saved_and_resumed(const Continuation& continuation) {
+    DfsState state;
+    auto frame = std::make_shared<Frame>();
+    frame->generation.report.emplace();
+    frame->generation.report->continuation = continuation;
+    state.frames.push_back(frame);
+    const DfsState resumed = dfs_state_from_value(loads(dumps(to_value(state), false, true)));
+    return resumed.frames.at(0)->generation.report.value().continuation;
+}
+
+// persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=...) with no node evaluator, screen,
+// filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are the defaults
+// (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every child here
+// is complete) and its NodeSearch has a neutral frame whose screen passes every proposal; `choices` replaces
+// generate_choices.
+Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
+                             const AnchorScene& anchors,
+                             const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices) {
+    FrontierOptions options;
+    options.scene = scene;
+    options.settings = settings;
+    options.initial_programs = {empty_program(key(scene, "initial"))};
+    options.policy_context = kNull;
+    options.threshold = 0.;
+    options.comparison_policy = kComparisonPolicyVersion;
+    FrontierHooks hooks;
+    hooks.budget = [] {};
+    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    };
+    hooks.eligible = [](Value&) { return true; };
+    hooks.live_programs = [] { return std::vector<Value>{}; };
+    hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
+        ADD_FAILURE() << "no node evaluator";
+        throw std::runtime_error("no node evaluator");
+    };
+    hooks.node_search = [scene, settings, &gate, &anchors, choices](Value&) {
+        NodeSearch search;
+        NodeFrame& f = search.frame;
+        f.scene = scene;
+        f.goal_block = as_text(key(scene, "goalBlock"));
+        f.goal_blocks = {f.goal_block};
+        f.task_block = f.goal_block;
+        f.hard_latches = json("{}");
+        f.transfers = json("{}");
+        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");  // hard_bound names the start→goal pair
+        f.max_inputs = as_int(key(settings, "maxInputs"));
+        for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
+        f.policy_context = kNull;
+        search.gate = &gate;
+        search.anchors = &anchors;
+        search.choices_fn = choices;
+        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        return search;
+    };
+    hooks.apply = [](const NodeEffects&, const Value&) {};
+    hooks.ordinary = [](const Value&) { return false; };
+    hooks.termination = [] { return Value{nullptr}; };
+    return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+Value with_settings(const Value& base, const char* overrides) {
+    Object out = fields(base);
+    const Value given = json(overrides);
+    for (const auto& [k, v] : fields(given)) put(out, k, v);
+    return object(std::move(out));
+}
+
+std::vector<Value> drain(Frontier& source) {
+    std::vector<Value> out;
+    while (std::optional<Value> p = source.next()) out.push_back(*p);
+    return out;
+}
+
+// The marker the Python's patched append_choice set: the rhs of the child's one position constraint.
+Value marker(const Value& program) {
+    const Value rows = key(key(program, "profile"), "positionConstraints");
+    if (items(rows).size() != 1) throw std::invalid_argument("expected one marker row");
+    return key(items(rows).at(0), "rhs");
+}
+
+TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfterReload) {
+    Value scene = flat_scene();
+    Value cfg = with_settings(movement_settings(scene),
+                              R"({"maxInputs": 1, "maxPrefixes": 1, "maxQueuedPrefixes": 2, "maxChoicesPerType": 2, "types": ["normal"]})");
+    scene = object(with(fields(scene), "movementSearch", cfg));
+    InteractionGate gate(scene);
+    const AnchorScene anchors(scene);
+    // patch(generate_choices) yields 0..29 and patch(append_choice) makes each a one-tick child on goal marked by its
+    // number; natively append_choice retraces the physics, so each choice is the context's real one-tick run on the
+    // floor it stands on (the fake child's grounded [True, True] at y 1), relabelled as ending on goal, with an
+    // X >= number row.
+    const auto generated = [](const std::string&, const GenerationContext& context) {
+        ChoiceParts floor;
+        floor.vertical = {VerticalContact{1, -1, context.state.position, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
+        const std::optional<MovementChoice> tick = event_choice(context, "normal", context.state, 1, false, floor);
+        if (!tick) throw std::invalid_argument("no one-tick choice");
+        std::vector<MovementChoice> out;
+        for (int i = 0; i < 30; ++i) {
+            MovementChoice c = *tick;
+            c.terminal_support = Nullable<std::string>{std::string("goal")};
+            c.profile.position_constraints = {PositionConstraint{"GE", "X", std::nullopt, Num{double(i), false}, 1, std::nullopt}};
+            out.push_back(std::move(c));
+        }
+        return out;
+    };
+    Generation report;
+    std::optional<Value> first;
+    Continuation saved;
+    {
+        Frontier gen = persistent_programs(report, scene, cfg, gate, anchors, generated);
+        first = gen.next();
+        ASSERT_TRUE(first.has_value());  // next(gen) raises StopIteration
+        saved = saved_and_resumed(report.report.value().continuation);
+        gen.close();
+    }
+    // The automatic route queue shrinks a route's final allocation.
+    // Allocation fields can appear in both settings and the scene.
+    cfg = with_settings(cfg, R"({"maxPrefixes": 2, "maxQueuedPrefixes": 1, "maxChoicesPerType": 3})");
+    scene = object(with(fields(scene), "movementSearch", cfg));
+    Generation resumed;
+    resumed.report.emplace().continuation = saved;
+    Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
+    const std::vector<Value> rest = drain(again);
+    Array markers{marker(*first)};
+    for (const Value& p : rest) markers.push_back(marker(p));
+    std::set<double> found;
+    for (const Value& m : markers) found.insert(num(m).value);
+    std::set<double> expected;
+    for (int i = 0; i < 30; ++i) expected.insert(i);
+    EXPECT_EQ(expected, found);
+    EXPECT_EQ(29u, rest.size());
+    EXPECT_EQ(0, resumed.report.value().queue_drops);
+    EXPECT_TRUE(resumed.report.value().continuation.exhausted);
+    const Value changed = object(with(fields(scene), "movementSearch", with_settings(cfg, R"({"maxInputs": 2})")));
+    Generation incompatible;
+    incompatible.report.emplace().continuation = saved;
+    try {
+        Frontier source = persistent_programs(incompatible, changed, movement_settings(changed), gate, anchors, generated);
+        drain(source);
+        ADD_FAILURE() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string::npos, std::string(error.what()).find("Incompatible movement generation")) << error.what();
     }
 }
 

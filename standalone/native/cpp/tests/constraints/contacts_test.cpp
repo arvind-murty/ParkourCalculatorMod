@@ -18,6 +18,7 @@
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/geometry.hpp"
@@ -262,6 +263,67 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     EXPECT_EQ(1u, items(reached).size());
     EXPECT_TRUE(contains(items(regions), items(reached).at(0)));
     EXPECT_GE(num(items(items(reached).at(0)).at(0)).value, 742.3);
+}
+
+TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
+    const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+    const Program root = empty_program(key(scene, "initial"));
+    const std::int64_t horizon = 24;
+    InteractionGate gate(scene);
+    std::optional<MovementChoice> landed;
+    for (MovementChoice& c : generate_choices("normal", program_context(root, nullptr, scene, horizon)))
+        if (c.terminal_support.value == std::string("b1")) {
+            landed = std::move(c);
+            break;
+        }
+    ASSERT_TRUE(landed.has_value());
+    const std::optional<Program> first = append_choice(root, *landed);
+    ASSERT_TRUE(first.has_value());
+    for (const Program& prefix : {root, *first}) {
+        const std::int64_t start = prefix.profile.duration;
+        for (const bool jumping : {false, true}) {
+            const GenerationContext ctx = program_context(prefix, nullptr, scene, horizon);
+            auto envelope = [&](std::int64_t inputs) {
+                const std::optional<MovementChoice> choice = event_choice(ctx, "normal", ctx.state, inputs, jumping, {});
+                if (!choice) throw std::invalid_argument("append_choice(prefix, None)");
+                std::optional<Program> child = append_choice(prefix, *choice);
+                if (!child) throw std::invalid_argument("gate.envelopes(None)");
+                const auto analysis = gate.analysis(std::make_shared<const Program>(std::move(*child)));
+                if (!analysis) throw std::invalid_argument("TypeError: None is not subscriptable");
+                return analysis->envelopes;
+            };
+            auto prefix_of = [](const Value& list, std::int64_t n) {
+                const Array& all = items(list);
+                return array(Array(all.begin(), all.begin() + std::min<std::int64_t>(n, static_cast<std::int64_t>(all.size()))));
+            };
+            const Value long_envelope = envelope(horizon);
+            for (const std::int64_t inputs : std::vector<std::int64_t>{1, 5, 12, horizon - 1}) {
+                const Value short_envelope = envelope(inputs);
+                const std::int64_t end = start + inputs;
+                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "states"), end + 1), key(short_envelope, "states")));
+                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "phases"), end), key(short_envelope, "phases")));
+                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "radii"), end + 1), key(short_envelope, "radii")));
+            }
+        }
+    }
+    const Array far = items(json("[10000.0, 0.0, 10000.0, 10001.0, 1.0, 10001.0]"));
+    const Object label = fields(json(R"({"owner": "far", "role": "test"})"));
+    const std::vector<std::string> phases{"Y", "X", "Z"};
+    const GenerationContext ctx = program_context(root, &gate, scene, horizon);
+    EXPECT_TRUE(py_truthy(key(gate.query_many(ctx, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_EQ(nullptr, get(gate.metrics(), "approachFallbacks"));
+    const Value builds = at(gate.metrics(), "approachBuilds");
+    const GenerationContext other = program_context(root, &gate, scene, horizon);
+    EXPECT_TRUE(py_truthy(key(gate.query_many(other, {far}, 5, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(py_eq(builds, at(gate.metrics(), "approachBuilds")));
+    // patch('normal.event_choice', side_effect=no_long) is the gate's approach-choice seam.
+    InteractionGate fresh_gate(scene);
+    fresh_gate.approach_choice = [](const GenerationContext& context, std::int64_t inputs, bool jumping) {
+        return inputs == 4 ? event_choice(context, "normal", context.state, inputs, jumping, {}) : std::nullopt;
+    };
+    const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
+    EXPECT_TRUE(py_truthy(key(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(py_eq(integer_value(1), at(fresh_gate.metrics(), "approachFallbacks")));
 }
 
 TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {

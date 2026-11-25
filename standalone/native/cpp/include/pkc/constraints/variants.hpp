@@ -66,6 +66,7 @@ public:
     const Object& profile() const;
     State& mutable_state() { return *state_; }
     const Value& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
+    const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
     Value analyze(const Array& rows);  // ConstraintVariants.analyze(rows); public for the C++ tests
     Value prepare_item(Value item);    // ConstraintVariants.prepare_item(item); public for the C++ tests
     // ConstraintVariants.option(item, cursor); public for the C++ tests
