@@ -50,6 +50,129 @@ double number(const Value& v) { return num(v).value; }
 const Value& at2(const Value& rows, std::size_t i, std::size_t j) { return items(items(rows)[i])[j]; }
 bool almost_equal(double a, double b) { return std::round((a - b) * 1e7) == 0; }  // assertAlmostEqual, places=7
 
+// ---- ModelTests
+
+TEST(ModelTests, ContinuousCarryAndInertiaAreDistinct) {
+    Object request = problem();
+    put(request, "velocity", json("[0.004, 0.2]"));
+    const Value free = check(request, json("[0, 0]"));
+    put(request, "threshold", real(0.005));
+    const Value zeroed = check(request, json("[0, 0]"));
+    EXPECT_TRUE(almost_equal(number(at2(key(free, "positions"), 2, 0)), 0.006));
+    EXPECT_TRUE(py_eq(integer_value(0), at2(key(zeroed, "positions"), 2, 0)));
+    EXPECT_TRUE(py_eq(at2(key(free, "positions"), 2, 1), at2(key(zeroed, "positions"), 2, 1)));
+}
+
+TEST(ModelTests, ContactResetsOnlyNormalVelocity) {
+    Object request = problem();
+    put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.05, "direction": 1}])"));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_TRUE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(py_eq(real(0.05), at2(key(result, "positions"), 1, 0)));
+    EXPECT_TRUE(py_eq(real(0.05), at2(key(result, "positions"), 2, 0)));
+    EXPECT_TRUE(py_eq(integer_value(0), at2(key(result, "velocity"), 1, 0)));
+    EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 2, 1)), 0.3));
+}
+
+TEST(ModelTests, SubtoleranceMissedContactNeverResetsVelocity) {
+    Object request = problem();
+    put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.100000001, "direction": 1}])"));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_EQ(1u, items(key(result, "missedContacts")).size());
+    EXPECT_TRUE(almost_equal(number(at2(key(result, "velocity"), 1, 0)), 0.05));
+    EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 2, 0)), 0.15));
+}
+
+TEST(ModelTests, ContactFromWrongSideIsRejected) {
+    Object request = problem();
+    put(request, "position", json("[0.2, 0.0]"));
+    put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.1, "direction": 1}])"));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_EQ(1u, items(key(result, "wrongSideContacts")).size());
+}
+
+TEST(ModelTests, FixedPatternIsCheckedAgainstAutomaticThreshold) {
+    Object request = problem();
+    put(request, "threshold", real(0.005));
+    put(request, "velocity", json("[0.004, 0.2]"));
+    put(request, "inertiaPattern", json("[[0, 1], [0, 1]]"));
+    EXPECT_TRUE(py_truthy(key(check(request, json("[0, 0]")), "feasible")));
+    put(request, "inertiaPattern", json("[[1, 1], [0, 1]]"));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(py_eq(integer_value(0), key(items(key(result, "patternMismatches"))[0], "tick")));
+}
+
+TEST(ModelTests, FacingRelativeAndCrossAxisRows) {
+    Object request = problem();
+    put(request, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 179},
+                                   {"mode": "F", "t1": 1, "t2": 0, "op": "MINUS", "cmp": "EQ", "rhs": 2},
+                                   {"mode": "Z", "t1": 2, "t2": 0, "op": "MINUS", "cmp": "EQ", "rhs": 0.3},
+                                   {"mode": "DXZ", "t1": 2, "t2": 0, "cmp": "LE", "rhs": -0.1},
+                                   {"mode": "DZX", "t1": 2, "t2": 0, "cmp": "GE", "rhs": 0.1}])"));
+    EXPECT_TRUE(py_truthy(key(check(request, json("[179, -179]")), "feasible")));
+    EXPECT_FALSE(py_truthy(key(check(request, json("[179, -178]")), "feasible")));
+    // Not ported: assertEqual(wrap(-180), 180). The native wrap is private to src/validation/numerical.cpp.
+}
+
+TEST(ModelTests, SumOfWorldPositionsKeepsBothOffsets) {
+    Object request = problem();
+    put(request, "position", json("[10, 0.0]"));
+    put(request, "walls", json(R"([{"mode": "X", "t1": 2, "t2": 0, "op": "PLUS", "cmp": "EQ", "rhs": 20.15}])"));
+    EXPECT_TRUE(py_truthy(key(check(request, json("[0, 0]")), "feasible")));
+}
+
+TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
+    Object request = problem();
+    put(request, "objective", updated(at(request, "objective"), {{"customYaw", integer_value(-90)},
+                                                                 {"type", text("MOTION")}}));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_TRUE(almost_equal(number(key(result, "objective")), 0.05));
+}
+
+TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
+    const Value request = prepare_problem(object(problem()));
+    const Value yaws[] = {json("[0]"), array({integer_value(0), real(NAN)}), array({integer_value(0), real(INFINITY)}),
+                          json("[0, true]")};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const Value& yaw = yaws[i];
+        SCOPED_TRACE("yaw " + std::to_string(i));
+        EXPECT_THROW(validate(request, yaw), std::invalid_argument);
+    }
+}
+
+TEST(ModelTests, MalformedRequestsFailBeforeStartingWorker) {
+    const std::pair<const char*, Value> mutations[] = {
+        {"ticks", boolean(true)},           {"magnitude", json("[-1, 0]")},       {"friction", json("[1.1, 0.5]")},
+        {"threshold", real(-0.1)},          {"walls", text("wrong")},             {"contacts", json("[null]")},
+        {"seconds", real(INFINITY)},        {"fallbackYaw", json("[0]")},
+        {"fallbackYaw", array({integer_value(0), real(NAN)})},                    {"warmYaw", json("[]")},
+        {"warmYaw", json("[0, 0, 0]")}};
+    for (const auto& [name, value] : mutations) {
+        SCOPED_TRACE(name);
+        Object request = problem();
+        put(request, name, value);
+        EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+    }
+}
+
+TEST(ModelTests, PrepareCopiesRequestAndHashExcludesExecutionSettings) {
+    const Value original = object(problem());
+    const Value snapshot = object(problem());
+    const Value ready = prepare_problem(original);
+    EXPECT_TRUE(py_eq(snapshot, original));
+    Object other = fields(ready);
+    const Value settings = json(R"({"seconds": 8, "yaw": [20, 30], "fallbackYaw": [10, 15],
+                                     "stopOnFeasible": true, "warmYaw": [20]})");
+    for (const auto& [name, value] : fields(settings)) put(other, name, value);
+    prepare_problem(object(other));
+    EXPECT_EQ(fingerprint(ready), fingerprint(object(other)));
+    put(other, "threshold", real(0.005));
+    EXPECT_NE(fingerprint(ready), fingerprint(object(other)));
+}
+
 // ---- LadderModelTests
 
 Value vertical(std::int64_t ticks) {
