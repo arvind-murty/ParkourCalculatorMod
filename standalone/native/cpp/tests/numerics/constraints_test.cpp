@@ -1,7 +1,6 @@
 #include "pkc/numerics/constraints.hpp"
 
 #include <cmath>
-#include <random>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -9,6 +8,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/py_random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -102,8 +102,8 @@ TEST(NumericalConstraintTests, OperatorDefaultsAndFloatPrecision) {
 }
 
 TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTrajectories) {
-    std::mt19937 rng(12661);
-    auto uniform = [&](double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(rng); };
+    test::PyRandom rng(12661);
+    auto uniform = [&](double lo, double hi) { return rng.uniform(lo, hi); };
     auto random_yaw = [&](std::size_t n) {
         Array yaw;
         for (std::size_t i = 0; i < n; ++i) yaw.push_back(real(uniform(-180, 180)));

@@ -7,7 +7,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <random>
 #include <set>
 #include <string>
 #include <utility>
@@ -26,6 +25,7 @@
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/py_random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -411,16 +411,15 @@ TEST(BlockTableTests, TableKeepsEverySteppingFixtureChoice) {
     }
 }
 
-// tests/support/block_table.random_box_request on std::mt19937: the scenes differ from Python's random ones.
-Value random_box_request(std::mt19937& rng) {
-    auto randint = [&](std::int64_t lo, std::int64_t hi) { return std::uniform_int_distribution<std::int64_t>(lo, hi)(rng); };
-    const std::int64_t start = randint(0, 10);
-    std::vector<std::pair<std::int64_t, std::int64_t>> cells;
+// tests/support/block_table.random_box_request, drawing what the Python draws.
+Value random_box_request(test::PyRandom& rng) {
+    const std::int64_t start = rng.randint(0, 10);
+    std::vector<std::pair<std::int64_t, std::int64_t>> all;
     for (std::int64_t x = -18; x < 20; x += 3)
         for (std::int64_t z = -18; z < 20; z += 3)
-            if (x != 0 || z != 0) cells.emplace_back(x, z);
-    std::shuffle(cells.begin(), cells.end(), rng);
-    cells.resize(15);
+            if (x != 0 || z != 0) all.emplace_back(x, z);
+    std::vector<std::pair<std::int64_t, std::int64_t>> cells;
+    for (std::size_t i : rng.sample(all.size(), 15)) cells.push_back(all[i]);
     auto box = [](std::int64_t x0, std::int64_t y0, std::int64_t z0, std::int64_t x1, std::int64_t y1, std::int64_t z1) {
         return array({integer_value(x0), integer_value(y0), integer_value(z0), integer_value(x1), integer_value(y1),
                       integer_value(z1)});
@@ -428,7 +427,7 @@ Value random_box_request(std::mt19937& rng) {
     Array blocks{object({{"id", text("start")}, {"boxes", array({box(0, start - 1, 0, 2, start, 2)})}})};
     for (std::size_t k = 0; k < cells.size(); ++k) {
         const auto [x, z] = cells[k];
-        const std::int64_t top = randint(0, 10), size = randint(1, 2);
+        const std::int64_t top = rng.randint(0, 10), size = rng.choice(std::vector<std::int64_t>{1, 2});
         blocks.push_back(object({{"id", text("b" + std::to_string(k))},
                                  {"boxes", array({box(x, top - 1, z, x + size, top, z + size)})}}));
     }
@@ -444,7 +443,7 @@ Value random_box_request(std::mt19937& rng) {
 }
 
 TEST(BlockTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {
-    std::mt19937 rng(20261118);
+    test::PyRandom rng(20261118);
     std::int64_t removed = 0;
     for (int index = 0; index < 20; ++index) {
         SCOPED_TRACE(index);

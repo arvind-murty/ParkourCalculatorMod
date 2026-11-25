@@ -199,12 +199,13 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         ASSERT_TRUE(found);
         const std::size_t hit = static_cast<std::size_t>(*found);
         const bool jumping = name.size() >= 4 && name.compare(name.size() - 4, 4, "jump") == 0;
-        EXPECT_TRUE(py_eq(value(p.position[hit - 1]), value(p.position[hit])));
-        EXPECT_TRUE(p.grounded[hit]);
-        EXPECT_TRUE(py_eq(real(kRestCarry), value(p.velocity[hit])));
-        EXPECT_TRUE(jumping ? p.jump[hit] : !p.jump[hit]);
-        EXPECT_FALSE(p.grounded[hit + 1]);
-        EXPECT_TRUE(almost_equal(p.position[hit + 1].value - p.position[hit].value, jumping ? f32(.42) : kRestCarry));
+        EXPECT_TRUE(py_eq(value(p.position.at(hit - 1)), value(p.position.at(hit))));
+        EXPECT_TRUE(p.grounded.at(hit));
+        EXPECT_TRUE(py_eq(real(kRestCarry), value(p.velocity.at(hit))));
+        EXPECT_TRUE(jumping ? p.jump.at(hit) : !p.jump.at(hit));
+        EXPECT_FALSE(p.grounded.at(hit + 1));
+        EXPECT_TRUE(almost_equal(p.position.at(hit + 1).value - p.position.at(hit).value, jumping ? f32(.42) : kRestCarry));
+        ASSERT_FALSE(program.movement_units.empty());
         EXPECT_EQ("normal", program.movement_units.back().type);
     }
 }
@@ -249,6 +250,7 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
     for (std::int64_t direction : {-1, 1})
         for (std::int64_t escape : {-1, 1}) {
             const Array rows = corner_rows(box, 4, 5, direction, escape, {});
+            ASSERT_GE(rows.size(), 2u);
             EXPECT_EQ("X", as_text(key(rows[0], "mode")));
             EXPECT_TRUE(py_eq(json("4"), key(rows[0], "t1")));
             EXPECT_EQ("Z", as_text(key(rows[1], "mode")));
@@ -263,8 +265,7 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     auto tangent = [](const Array& rows) {
         std::vector<std::pair<std::string, double>> found;
         for (const Value& r : rows) {
-            const Value* name = get(fields(r), "name");
-            if (name && as_text(*name) == "case:finite" && as_text(key(r, "mode")) == "Z")
+            if (as_text(key(r, "name")) == "case:finite" && as_text(key(r, "mode")) == "Z")
                 found.emplace_back(as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
         }
         std::sort(found.begin(), found.end());

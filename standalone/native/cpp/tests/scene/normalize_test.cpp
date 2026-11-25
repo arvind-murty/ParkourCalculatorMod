@@ -64,7 +64,7 @@ TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
     const Value result = prepare_scene(request);
     Array parts;
     for (const Value& b : items(key(result, "blocks")))
-        if (const Value* source = get(fields(b), "sourceBlock"); source && py_equal(*source, text("wall")))
+        if (py_equal(key(b, "sourceBlock"), text("wall")))
             parts.push_back(b);
     Array ids;
     for (const Value& b : parts) ids.push_back(key(b, "id"));

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <map>
-#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -13,6 +12,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/py_random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -105,10 +105,10 @@ TEST(CellGeometryTests, RandomPointsAndDisjointInteriorsMatchObstacleUnion) {
     const NumBox bounds = box_of(key(d, "bounds"));
     std::vector<NumBox> expanded;
     for (const Value& s : items(solids)) expanded.push_back(expanded_box(box_of(s)));
-    std::mt19937 rng(42);  // the Python test draws from random.Random(42); same count and distribution
+    test::PyRandom rng(42);
     for (int i = 0; i < 1500; ++i) {
         std::array<double, 3> point;
-        for (int a = 0; a < 3; ++a) point[a] = std::uniform_real_distribution<double>(bounds[a].value, bounds[a + 3].value)(rng);
+        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a].value, bounds[a + 3].value);
         const bool occupied = std::any_of(expanded.begin(), expanded.end(), [&](const NumBox& b) {
             for (int a = 0; a < 3; ++a)
                 if (!(b[a].value < point[a] && point[a] < b[a + 3].value)) return false;

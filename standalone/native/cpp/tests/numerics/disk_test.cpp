@@ -169,6 +169,7 @@ void assert_parity(const Value& p, const Value& yaw) {
         if (name != "yaw" && name != "controls") EXPECT_TRUE(py_eq(key(expected, name), key(actual, name))) << name;
     double worst = 0.;
     const Array &a = items(key(actual, "yaw")), &b = items(key(expected, "yaw"));
+    ASSERT_FALSE(a.empty() || b.empty());  // Python's max() of no yaws raises
     for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
         worst = std::max(worst, std::fabs(wrap(number(a[i]) - number(b[i]))));
     EXPECT_LE(worst, 1e-9);

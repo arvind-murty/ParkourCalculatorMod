@@ -2,18 +2,22 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace pkc::test {
 
 struct Completed {
-    int code;
+    int code;  // -1 when killed at the timeout
     std::string out, err;
+    bool timed_out = false;
 };
 
-// The program with these arguments under PATH=/usr/bin:/bin only; stdout and stderr captured.
-Completed run(const std::string& program, const std::vector<std::string>& arguments);
+// The program with these arguments under PATH=/usr/bin:/bin only; stdout and stderr captured. With a timeout, the
+// program is killed once it has run that many seconds (subprocess.run's timeout).
+Completed run(const std::string& program, const std::vector<std::string>& arguments,
+              std::optional<double> timeout_seconds = std::nullopt);
 
 // A fresh directory removed with the object.
 class TemporaryDirectory {

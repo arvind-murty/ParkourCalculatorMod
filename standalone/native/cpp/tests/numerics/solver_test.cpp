@@ -1,6 +1,5 @@
 #include "pkc/numerics/solver.hpp"
 
-#include <sys/wait.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -19,6 +18,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/process.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -236,22 +236,18 @@ TEST(IntegrationTests, Real11LaddersAndVerticalReplay) {
 TEST(IntegrationTests, CliAttachesLadderCapture) {
     REQUIRE_WORKER();
     // cli/numerical's native port is pkc_ipopt, which runs the worker beside it (no --python).
-    const std::filesystem::path cli = build_dir() / "pkc_ipopt";
-    if (!std::filesystem::exists(cli)) GTEST_SKIP() << "No pkc_ipopt beside the tests";
-    const std::filesystem::path target = std::filesystem::temp_directory_path() /
-                                         ("pkc-cli-" + std::to_string(::getpid()));
-    std::filesystem::create_directories(target);
-    const std::filesystem::path output = target / "result.json", log = target / "log.txt";
+    test::TemporaryDirectory target;
+    const std::string output = (target.path() / "result.json").string();
     const std::string fixtures = std::string(PKC_TEST_FIXTURES) + "/numerics/";
-    const std::string command = "'" + cli.string() + "' --input '" + fixtures + "real11-200.json.gz' --seconds 10" +
-                                " --ladder-capture '" + fixtures + "real11-ladder-evidence.json.gz' --output '" +
-                                output.string() + "' > '" + log.string() + "' 2>&1";
-    const int status = std::system(command.c_str());
-    EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
-    const Value result = read_json(output.string());
+    const test::Completed completed =
+        test::run(PKC_IPOPT_BINARY, {"--input", fixtures + "real11-200.json.gz", "--seconds", "10", "--ladder-capture",
+                                     fixtures + "real11-ladder-evidence.json.gz", "--output", output},
+                  15.);
+    ASSERT_FALSE(completed.timed_out);
+    ASSERT_EQ(0, completed.code) << completed.out << completed.err;
+    const Value result = read_json(output);
     EXPECT_EQ(201u, items(key(key(result, "candidate"), "y")).size());
     EXPECT_TRUE(py_eq(json("[]"), key(key(result, "candidate"), "verticalFailures")));
-    std::filesystem::remove_all(target);
 }
 
 }  // namespace

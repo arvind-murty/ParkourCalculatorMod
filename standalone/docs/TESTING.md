@@ -160,8 +160,11 @@ Porting a Python test file:
   `test::fixture` reads `tests/fixtures/`.
 - A `tests/support/` builder becomes a helper in the test file, named after the Python one. It moves to
   `native/cpp/tests/support/` once two files share it.
-- Random property checks draw from `std::mt19937` with the Python seed and sample count: the sequence differs from
-  Python's `random`, and the property is what is checked.
+- Random property checks draw from `test::PyRandom` seeded like the Python test. It reproduces CPython's `random`
+  (seeding, `random`, `uniform`, `randint`, `randrange`, `choice`, `shuffle`, `sample`), so the C++ test checks the
+  samples the Python test checked; call it in the Python's order, never inside one function call's arguments (their
+  order is unspecified). The standard library's distributions differ between libc++ and libstdc++: do not use them.
+- A Python `subprocess.run(..., timeout=...)` becomes `test::run(program, arguments, timeout)`.
 - Where the Python test passes a partial dict that the strict converters (`program_from_value`) reject, build the
   typed value with only the fields the contract reads (`search/bounds/remaining_test.cpp`).
 - A test of a Python-only function with no native counterpart is not ported; list it for a decision (drop it, or port

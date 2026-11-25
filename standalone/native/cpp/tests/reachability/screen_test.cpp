@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <optional>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -13,6 +12,7 @@
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "support/py_random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -43,13 +43,13 @@ double d(const Value& v) {
     return out;
 }
 
-// Random property checks draw from std::mt19937 with the Python seed: the sequence differs from Python's random.
+// random.Random(seed) with the uniforms helper the Python tests build their lists with.
 struct Rng {
-    std::mt19937 engine;
+    test::PyRandom engine;
     explicit Rng(unsigned seed) : engine(seed) {}
-    std::int64_t randint(std::int64_t a, std::int64_t b) { return std::uniform_int_distribution<std::int64_t>(a, b)(engine); }
-    double uniform(double a, double b) { return std::uniform_real_distribution<double>(a, b)(engine); }
-    double random() { return uniform(0., 1.); }
+    std::int64_t randint(std::int64_t a, std::int64_t b) { return engine.randint(a, b); }
+    double uniform(double a, double b) { return engine.uniform(a, b); }
+    double random() { return engine.random(); }
     Value uniforms(std::int64_t n, double a, double b) {
         Array out;
         for (std::int64_t i = 0; i < n; ++i) out.push_back(real(uniform(a, b)));

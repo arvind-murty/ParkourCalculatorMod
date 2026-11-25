@@ -85,6 +85,7 @@ TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
     std::vector<std::string> kinds;
     for (const auto& c : calls) kinds.push_back(std::get<0>(c));
     EXPECT_EQ((std::vector<std::string>{"carry", "zero_events", "incumbent_polish"}), kinds);
+    ASSERT_FALSE(events.empty());
     EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
@@ -105,7 +106,9 @@ TEST(ContinuationTests, FallbackIsExploredAfterSuccessfulIncumbentPolish) {
     EXPECT_EQ((std::vector<std::pair<std::string, std::string>>{
                   {"incumbent_polish", "initial"}, {"carry", "fallback"}, {"zero_events", "fallback"}}),
               kinds);
+    ASSERT_FALSE(calls.empty());
     EXPECT_LE(std::get<2>(calls[0]), std::get<double>(at(r, "seconds").data) * 0.4);
+    ASSERT_FALSE(events.empty());
     EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
@@ -146,6 +149,7 @@ TEST(ContinuationTests, ZeroThresholdUsesFallbackWithoutInertiaInference) {
     EXPECT_EQ((std::vector<std::string>{"initial", "fallback"}), seeds);
     EXPECT_TRUE(almost_equal(total, 1.)) << total;
     EXPECT_TRUE(free);
+    ASSERT_FALSE(events.empty());
     EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
