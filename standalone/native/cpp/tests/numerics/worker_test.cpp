@@ -80,15 +80,18 @@ void fixed_phase(bool stop, bool pure) {
     Object prepared = fields(prepare_problem(object(raw)));
     put(prepared, "stopOnFeasible", boolean(stop));
     put(prepared, "objectiveMode", text(pure ? "constant_zero" : "configured"));
-    put(prepared, "seconds", real(3.0));  // fixed_phase's 3 s budget is the worker run's wall limit
+    // fixed_phase's 3 s argument: the worker's only budget input is the request's seconds (the run's deadline, which its
+    // one phase gets whole); the Python request's 2.0 is read by neither fixed_phase nor the validator.
+    put(prepared, "seconds", real(3.0));
     const Value request = object(prepared);
     const Value original = request;
     EXPECT_FALSE(py_truthy(key(validate(request, key(request, "yaw")), "feasible")));
-    // The nlpsol inspection (a constant zero objective exactly when PURE) reads the CasADi graph; the phase message's
-    // objectiveMode below is what the native worker reports of it.
+    // Not ported: the nlpsol inspection (a constant zero objective exactly when PURE). No protocol message reports the
+    // cost (phase fields worker.cpp:386-400), and the objectiveMode check below only echoes the request.
     const Output out = run_worker(request);
     ASSERT_EQ(0, out.code);
-    // fixed_phase's returned yaw is the monitor's best accepted point: the worker's last candidate message.
+    // fixed_phase's returned yaw (monitor.best_yaw) is not in the protocol; the last candidate message is the worker's
+    // incumbent, the yaw the parent solve takes.
     ASSERT_FALSE(out.candidates.empty());
     EXPECT_TRUE(py_truthy(key(validate(request, out.last_yaw), "feasible")));
     if (stop)

@@ -3,12 +3,15 @@
 #include "pkc/search/frontier.hpp"
 
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "pkc/canonical.hpp"
+#include "pkc/search/dfs_state.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -66,6 +69,18 @@ Value value_of(const HeldAlternative& h) {
     return object(out);
 }
 
+// json.loads(json.dumps(state)): the continuation saved and read back inside a DfsState (frames -> generation ->
+// report -> continuation), the only codec the headers expose, through JSON text.
+Continuation saved_and_resumed(const Continuation& continuation) {
+    DfsState state;
+    auto frame = std::make_shared<Frame>();
+    frame->generation.report.emplace();
+    frame->generation.report->continuation = continuation;
+    state.frames.push_back(frame);
+    const DfsState resumed = dfs_state_from_value(loads(dumps(to_value(state), false, true)));
+    return resumed.frames.at(0)->generation.report.value().continuation;
+}
+
 TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
@@ -85,8 +100,7 @@ TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     EXPECT_TRUE(restore(s));
     EXPECT_TRUE(py_eq(programs({node("a0")}), programs(s.pending)));
     // The restored alternative's own subtree keeps the next one held, also across a saved resume.
-    // json.loads(json.dumps(state)): the typed state has no codec in reach (dfs_state.cpp's is file-local), so it
-    // carries on as it is.
+    s = saved_and_resumed(s);
     s.pending = {node("x")};
     EXPECT_FALSE(restore(s));
     s.pending.clear();
