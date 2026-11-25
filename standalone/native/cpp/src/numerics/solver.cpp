@@ -274,6 +274,17 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
             });
             const std::string payload = dumps(problem, false, true) + "\n";
             writer = std::thread([&, payload] {
+                // A worker killed at the deadline closes the pipe: get EPIPE (Python's BrokenPipeError, as CPython
+                // ignores SIGPIPE) instead of the process-killing signal. macOS raises it on the process, Linux on
+                // the writing thread.
+#ifdef F_SETNOSIGPIPE
+                fcntl(worker.in, F_SETNOSIGPIPE, 1);
+#else
+                sigset_t pipe_signal;
+                sigemptyset(&pipe_signal);
+                sigaddset(&pipe_signal, SIGPIPE);
+                pthread_sigmask(SIG_BLOCK, &pipe_signal, nullptr);
+#endif
                 std::size_t written = 0;
                 while (written < payload.size()) {
                     const ssize_t n = write(worker.in, payload.data() + written, payload.size() - written);
