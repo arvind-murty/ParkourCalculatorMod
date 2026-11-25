@@ -333,5 +333,77 @@ TEST(LadderModelTests, MalformedLadderAndVerticalFieldsAreRejected) {
     }
 }
 
+// ---- MovementTests
+
+Value movement(std::int64_t ticks) {
+    return object({{"profile", text("minecraft-1.8.9")}, {"compiler", text("mod-input-state-v1")},
+                   {"horizontalCollision", array(repeated(ticks + 1, boolean(false)))},
+                   {"ground", array(repeated(ticks, boolean(false)))},
+                   {"sprinting", array(repeated(ticks, boolean(false)))},
+                   {"airSprinting", array(repeated(ticks, boolean(false)))},
+                   {"moveForward", array(repeated(ticks, real(0.0)))},
+                   {"moveStrafe", array(repeated(ticks, real(0.0)))}});
+}
+
+Value collision_at(const Value& m, std::size_t tick) {
+    Array hits = items(key(m, "horizontalCollision"));
+    hits[tick] = boolean(true);
+    return updated(m, {{"horizontalCollision", array(hits)}});
+}
+
+TEST(MovementTests, BoundaryTouchCannotClaimTheCompiledWallHit) {
+    Object request = problem(1);
+    put(request, "velocity", json("[0.1, 0]"));
+    put(request, "movement", movement(1));
+    put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.1, "direction": 1}])"));
+    put(request, "movement", collision_at(at(request, "movement"), 1));
+    Value result = check(request, json("[0]"));
+    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(py_eq(json("[]"), key(result, "missedContacts")));
+    EXPECT_TRUE(py_eq(json(R"([{"state": 1, "reason": "horizontal_collision_schedule"}])"),
+                      key(result, "movementMismatches")));
+    put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.05, "direction": 1}])"));
+    result = check(request, json("[0]"));
+    EXPECT_TRUE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(py_eq(json("[]"), key(result, "movementMismatches")));
+}
+
+TEST(MovementTests, GroundChangesCannotSilentlyKeepOldAcceleration) {
+    Object request = problem(2);
+    put(request, "movement", updated(movement(2), {{"ground", json("[true, true]")}}));
+    put(request, "vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0,
+                                      "onGround": true, "previousHorizontalCollision": false,
+                                      "sneak": [false, false], "jumpVelocity": [null, null]})"));
+    const Value result = check(request, json("[0, 0]"));
+    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(contains(items(key(result, "movementMismatches")), json(R"({"state": 1, "reason": "ground_schedule"})")));
+}
+
+TEST(MovementTests, CollisionAssumptionsMustMatchDeclaredSchedule) {
+    Object request = problem(2);
+    put(request, "movement", collision_at(movement(2), 1));
+    try {
+        prepare_problem(object(request));
+        ADD_FAILURE() << "no std::invalid_argument";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string::npos, std::string(error.what()).find("collision schedule")) << error.what();
+    }
+}
+
+TEST(MovementTests, MalformedMovementMetadataIsRejected) {
+    Object original = problem(2);
+    put(original, "movement", movement(2));
+    const std::pair<const char*, Value> changes[] = {
+        {"profile", text("minecraft-1.12.2")}, {"compiler", text("invented")},
+        {"ground", json("[false]")},           {"sprinting", json("[false, 0]")},
+        {"moveForward", array({integer_value(0), real(NAN)})}, {"horizontalCollision", json("[]")}};
+    for (const auto& [name, value] : changes) {
+        SCOPED_TRACE(name);
+        Object request = original;
+        put(request, "movement", updated(at(original, "movement"), {{name, value}}));
+        EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+    }
+}
+
 }  // namespace
 }  // namespace pkc
