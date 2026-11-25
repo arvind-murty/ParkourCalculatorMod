@@ -200,9 +200,13 @@ and landings; `--start-at X,Z --start-velocity VX,VZ` starts every chain there.
 `python research/learned-search/chain_eval.py [--forced] GUIDE_POINTS OUT.json ROOT...` runs it on every span between
 automatic anchors of each solved map, starting each span at the solver's own landing state with `--forced` (needs
 the solver's Python environment to read the report); `chain_eval.py --summarize OUT.json` prints the rates. Forced,
-on 294 spans of 68 maps: the solver's sequence is reached on 276, ranks first on 23 of the 25 spans with several
+on 294 spans of 68 maps: the solver's sequence is reached on 276, ranks first on 22 of the 25 spans with several
 routes, takes the solver's exact ticks on 175, and lands within 0.25 of the solver's landing along its last jump
-on 229.
+on 229. 269 of the 277 chain plans exist in the exact replay below.
+`python research/learned-search/plan_check.py FORCED.json OUT.json [--faster N]` replays each chain plan (its run
+ticks and flights per jump, from the landings) exactly in the horizontal plane with every tick's direction free
+and reports the best support slack: positive means the plan exists, walls and vertical motion aside. On seed 1's
+opening it gives 0.026; without the run tick, or with the last flight a tick shorter, -0.126 and -0.115.
 
 ## Build and test
 

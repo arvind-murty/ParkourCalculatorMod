@@ -110,6 +110,10 @@ def main(*argv):
                 if forced:
                     row['solverLandings'] = solver_landings
                     row['startAt'] = track[start_tick - solver_ticks] if k else [x0, z0]
+                    # The move of the landing tick the span starts on; none from rest, whose first tick is a ground tick.
+                    t0 = start_tick - solver_ticks
+                    row['startMove'] = ([track[t0 + 1][0] - track[t0][0], track[t0 + 1][1] - track[t0][1]] if k else
+                                        None if math.hypot(v[0], v[2]) == 0 else [v[0], v[2]])
                 rows.append(row)
                 speed = row['speed'] if row['chainReached'] else None
             print(seed, len(parts), 'spans', flush=True)

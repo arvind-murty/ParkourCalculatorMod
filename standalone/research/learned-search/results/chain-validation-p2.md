@@ -21,16 +21,24 @@ Spans whose solver route turns more than 110 degrees (the generator's turnaround
 | measure | result |
 |---|---|
 | solver's sequence reached by the chain | 276 / 294 |
-| rank 1 among enumerated routes (spans with more than one route) | 23 / 25 |
+| rank 1 among enumerated routes (spans with more than one route) | 22 / 25 |
 | top 5 | 25 / 25 |
 | chain ticks equal to the solver's | 175 / 276 |
-| chain faster | 17 (11 openings from rest, 9 to 15 ticks; 6 by 1 tick) |
-| chain slower | 84 (37 by 1 tick, 27 by 2 to 8, 20 by 10 to 14) |
-| end landing within 0.25 of the solver's, along the solver's last jump | 229 / 276 (median 0.076) |
-| end landing within 0.25, straight-line distance | 80 / 276 (median 0.583) |
+| chain faster | 16 (11 openings from rest, 9 to 15 ticks; 5 by 1 tick) |
+| chain slower | 85 (37 by 1 tick, 27 by 2 to 8, 21 by 10 to 17) |
+| end landing within 0.25 of the solver's, along the solver's last jump | 229 / 276 (median 0.070) |
+| end landing within 0.25, straight-line distance | 79 / 276 (median 0.601) |
+| chain plan exists in the exact horizontal replay (`plan_check.py`) | 269 / 277 |
 
 The straight-line distance is large because either side of a straight path is the same landing for progress, and
 the chain breaks such ties to the low edge while the solver often hugs the high one.
+
+`plan_check.py` replays each chain plan (run ticks and flight per jump) with Minecraft's tick order and every
+tick's direction free, and reports the best slack of its support constraints (walls and vertical motion aside;
+controls: seed 1's opening without its run tick, or with its last flight a tick shorter, give -0.126 and -0.115).
+Of the 8 plans that do not exist, 5 are the chain's one-tick-faster claims, short by 0.007 to 0.019; 3 are turning
+spans short by 0.07 to 0.14, where the chain sheds the first jump's launch speed, which the real landing tick's
+move cannot (replaying seed 22 and 70 with the start move scaled to 0.4 and 0.7 makes them exist).
 
 ## Free (294 spans)
 
@@ -56,7 +64,7 @@ positions from its report:
   solver's moves show 0.3265 to 0.327). Run-ups are tried before every jump and hop, aimed at the landing or, when
   the line is blocked, at an obstacle corner (the solver runs out beside a wall before jumping past it).
 - **Landing speed depends on how the jump was shortened.** The disc's free part is split into the jump tick's boost
-  and the air ticks' sprint (their displacement and landing velocity shares come from the same closed forms). The air
+  (its direction free, its size fixed) and the air ticks' sprint (their displacement and landing velocity shares come from the same closed forms). The air
   sprint is aimed to leave the most speed along the direction of progress, and the launch speed is chosen in the
   reachable range for the same reason. This reproduces seed 3's opening: a hop back to z 0.07 that lands moving
   forward, a hop to the block's edge, then the jump (the solver: z 0.05, then the edge).
@@ -68,10 +76,9 @@ positions from its report:
 
 - **Openings from rest, 9 to 15 ticks faster than the oracle (11 maps).** On seed 1 the chain finds a 25-tick opening
   (one run tick, a hop to b1's edge with the boost turned about 37 degrees, then the jump) against the oracle's 36
-  (hop back, hop forward, jump). An exact horizontal simulation with every tick's facing optimized (Minecraft's tick
-  order, sideways drift included) lands it at z 7.631, 0.056 past b2's edge, at x 1.015 inside b2's width
-  (`runs/learned-search/chain-eval/opening/opening2d.py`). So the oracle's 36 is not the fastest opening on seed 1:
-  why its exhausted search did not find this one is not traced. The other ten maps are not checked one by one.
+  (hop back, hop forward, jump). All 11 of these plans exist in the exact horizontal replay (slack 0.026 to 0.293),
+  so the oracle's exhausted searches missed faster openings on these maps, walls and vertical motion aside. Why its
+  search did not find them is not traced.
 - **Unreached, 18 spans.** Momentum spans (three hops on a 1x1 block then a jump, 6 maps), head hitters (a 6-tick
   ceiling hop then a jump, 4), openings with three or four hops from rest (3), and turning spans of 96 to 104
   degrees (5). The momentum and head-hitter hops sit at the closed form's exact reach (the generator places hops at

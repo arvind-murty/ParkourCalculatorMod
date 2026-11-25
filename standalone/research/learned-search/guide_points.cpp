@@ -347,10 +347,12 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
     struct Trail {
         int parent;
         ChainLanding landing;
+        int total_runs;
     };
     std::vector<Trail> trails;
     auto record = [&](ChainState& s, int parent, std::size_t step, const Point& q) {
-        trails.push_back({parent, {static_cast<int>(step), q.x, q.z, s.ticks}});
+        const int before = parent >= 0 ? trails[parent].total_runs : 0;
+        trails.push_back({parent, {static_cast<int>(step), q.x, q.z, s.ticks, s.runs - before}, s.runs});
         s.trail = static_cast<int>(trails.size()) - 1;
     };
     // The launch speeds (at most s.speed, along the state's heading) that land q: shedding speed lands nearer.
@@ -378,26 +380,27 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
         const double Da = kAirLimit * ((ticks - 2) - (.91 / .09) * (1 - std::pow(.91, ticks - 2)));
         const double Va = kAirLimit * (1 - std::pow(.91, ticks - 1)), Db = r - Da, Vb = landing_speed(0, ticks) - Va;
         const Point f{q.x - p.x - c * used * s.dx, q.z - p.z - c * used * s.dz};
+        // The boost's direction is free but its size is not (a sprint jump always adds 0.3274), so a lies on the circle
+        // |f - Da a| = Db; the air sprint's ticks can point different ways, so |a| <= 1.
         Point a = d;
         if (Da > 1e-9) {
             const double rho = Db / Da;
             const Point m{f.x / Da, f.z / Da};
-            if (std::hypot(d.x - m.x, d.z - m.z) > rho) {
-                const Point edge{m.x + rho * d.x, m.z + rho * d.z};
-                if (std::hypot(edge.x, edge.z) <= 1) {
-                    a = edge;
-                } else {
-                    // Where the sprint's unit disc meets the disc the boost can still make up.
-                    const double L = std::hypot(m.x, m.z), x = (1 + L * L - rho * rho) / (2 * L);
-                    const double h = std::sqrt(std::max(0., 1 - x * x));
-                    const Point u{m.x / L, m.z / L}, w{-u.z, u.x};
-                    const Point a1{x * u.x + h * w.x, x * u.z + h * w.z}, a2{x * u.x - h * w.x, x * u.z - h * w.z};
-                    a = a1.x * d.x + a1.z * d.z >= a2.x * d.x + a2.z * d.z ? a1 : a2;
-                }
+            const double L = std::hypot(m.x, m.z);
+            if (std::abs(L - rho) > 1 + 1e-3 / Da) return std::optional<Point>();  // the reach's tolerance
+            const Point edge{m.x + rho * d.x, m.z + rho * d.z};
+            if (std::hypot(edge.x, edge.z) <= 1) {
+                a = edge;
+            } else {
+                // The ends of the circle's arc inside the unit disc.
+                const double x = (1 + L * L - rho * rho) / (2 * L), h = std::sqrt(std::max(0., 1 - x * x));
+                const Point u{m.x / L, m.z / L}, w{-u.z, u.x};
+                const Point a1{x * u.x + h * w.x, x * u.z + h * w.z}, a2{x * u.x - h * w.x, x * u.z - h * w.z};
+                a = a1.x * d.x + a1.z * d.z >= a2.x * d.x + a2.z * d.z ? a1 : a2;
             }
         }
         const Point b{Db > 1e-9 ? (f.x - Da * a.x) / Db : 0, Db > 1e-9 ? (f.z - Da * a.z) / Db : 0};
-        return Point{A * used * s.dx + Vb * b.x + Va * a.x, A * used * s.dz + Vb * b.z + Va * a.z};
+        return std::optional<Point>(Point{A * used * s.dx + Vb * b.x + Va * a.x, A * used * s.dz + Vb * b.z + Va * a.z});
     };
     auto land = [&](const ChainState& s, const Point& p, const Point& q, int ticks, const Range& range, double gained,
                     const Point& d) {
@@ -407,16 +410,19 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
         gained = std::max(-moved, std::min(moved, gained));
         const double natural = jump_distance(s.speed, ticks), score = natural > 0 ? gained / natural : 0;
         next.ticks += ticks, ++next.jumps, next.lost += natural - gained, next.score_min = std::min(next.score_min, score);
-        // The launch speed that leaves the most speed along progress (the ends and the middle of the range).
+        // The launch speed that leaves the most speed along progress, over five speeds across the range; none when the
+        // boost cannot be spent at any of them.
         Point v{0, 0};
         double best = -1e300;
-        for (double used : {range.first, (range.first + range.second) / 2, range.second}) {
-            const Point w = landing_velocity(s, p, q, ticks, used, d);
-            if (w.x * d.x + w.z * d.z > best) best = w.x * d.x + w.z * d.z, v = w;
+        for (int i = 0; i <= 4; ++i) {
+            const double used = range.first + (range.second - range.first) * i / 4;
+            const auto w = landing_velocity(s, p, q, ticks, used, d);
+            if (w && w->x * d.x + w->z * d.z > best) best = w->x * d.x + w->z * d.z, v = *w;
         }
+        if (best == -1e300) return std::optional<ChainState>();
         next.speed = std::hypot(v.x, v.z);
         if (next.speed > 1e-9) next.dx = v.x / next.speed, next.dz = v.z / next.speed;
-        return next;
+        return std::optional<ChainState>(next);
     };
     // Flight of a jump from step k landing dy higher at q (0 when it cannot): the jump's rise, stopped at a ceiling's
     // height on the ticks the player is under it (the player's position along p -> q taken as proportional to the
@@ -584,8 +590,10 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
                     const int period = flight(from.at, q, hop_flight);
                     const auto range = launch(from.at, from.state, q, period);
                     if (!range) return false;
-                    ChainState hop =
+                    auto landed =
                         land(from.state, from.at, q, period, *range, progress(k, i, from, runs) - left[k][j], ahead[k][j]);
+                    if (!landed) return false;
+                    ChainState hop = *landed;
                     ++hop.hops;
                     record(hop, s.trail, k, q);
                     push(j, hop);
@@ -604,8 +612,10 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
                             if (ticks <= 0) continue;
                             const auto range = launch(from.at, from.state, q, ticks);
                             if (!range) continue;
-                            ChainState l = land(from.state, from.at, q, ticks, *range,
-                                                progress(k, i, from, runs) - left[k + 1][j], ahead[k + 1][j]);
+                            auto landed = land(from.state, from.at, q, ticks, *range,
+                                               progress(k, i, from, runs) - left[k + 1][j], ahead[k + 1][j]);
+                            if (!landed) continue;
+                            ChainState l = *landed;
                             l.boosts += ticks == 2 && boost;
                             record(l, s.trail, k + 1, q);
                             offer(next[j], l);
