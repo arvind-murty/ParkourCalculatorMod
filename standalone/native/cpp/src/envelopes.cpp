@@ -2,6 +2,7 @@
 // Python's, including int/float kinds (positions and planes can be ints), so
 // bounds use Num with Python's max/min tie rules.
 #include "pkc/envelopes.hpp"
+#include "envelopes_internal.hpp"
 
 
 #include <algorithm>
@@ -24,7 +25,6 @@ namespace pkc {
 namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
-constexpr std::int64_t kParentWindow = 10;  // intervals.PARENT_WINDOW
 
 using Interval = std::array<Num, 2>;
 using StateBox = std::array<Interval, 3>;  // X, Z, Y
@@ -50,6 +50,17 @@ Value reason(std::int64_t state, int axis, const char* why) {
 }
 
 }  // namespace
+
+// reachability/intervals.travel_radii(speed, magnitudes, frictions, margin=margin).
+std::vector<double> travel_radii(double speed, const Array& magnitudes, const Array& frictions, double margin) {
+    std::vector<double> radii = {0.};
+    for (std::size_t t = 0; t < std::min(magnitudes.size(), frictions.size()); ++t) {
+        double move = speed + num(magnitudes[t]).value + margin;
+        radii.push_back(radii.back() + move);
+        speed = num(frictions[t]).value * move;
+    }
+    return radii;
+}
 
 Value reachable_envelopes(const Value& problem_value, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
     const Object& problem = fields(problem_value);
@@ -207,12 +218,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
     } else {
         speed = python_hypot(num(velocity[0]).value, num(velocity[1]).value);
     }
-    std::vector<double> radii = {0.};  // travel_radii(speed, magnitude, friction, margin=1e-8)
-    for (std::size_t t = 0; t < std::min(magnitudes.size(), frictions.size()); ++t) {
-        double move = speed + num(magnitudes[t]).value + 1e-8;
-        radii.push_back(radii.back() + move);
-        speed = num(frictions[t]).value * move;
-    }
+    std::vector<double> radii = travel_radii(speed, magnitudes, frictions, 1e-8);
     std::int64_t constrained = 0;
     for (const auto& [key, range] : bounds) constrained = std::max(constrained, key.first);
     for (const auto& [key, contact] : contacts) constrained = std::max(constrained, key.first);
