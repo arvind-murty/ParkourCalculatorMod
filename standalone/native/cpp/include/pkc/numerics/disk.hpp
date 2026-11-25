@@ -35,6 +35,10 @@ struct DiskLevel {
 
 using Controls = std::vector<std::array<double, 2>>;
 
+// DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
+// 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
+std::string disk_outcome(const std::string& status, bool finite);
+
 // _build: a spec's Clarabel problem, built and set up but not solved, with the cut and level rows. `run` (_run) solves
 // it and decodes its verdict: a feasible point is 'feasible', a time or iteration limit 'limit', every other status
 // 'infeasible'. `update_q` replaces the linear cost for another solve. Malformed content throws std::invalid_argument.
