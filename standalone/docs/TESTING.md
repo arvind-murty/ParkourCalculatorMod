@@ -189,6 +189,15 @@ inputs, fails on the first difference and only then writes `tests/golden/native_
   the Python tests compared: int and float distinct, floats bit for bit).
 - An intended native change that alters a set means re-recording it. While Python exists, the recorder still checks
   both implementations.
+- The `java` set (`tests/golden/java/bridge.json.gz`) holds every message a gate run sends the Java bridge, with Java's
+  reply, once per canonical request. It needs `PKC_RUN_TICKS_COMPILER`, runs the `tools/native-suite.json` modules in
+  Python mode and checks each reply against the Python bridge and the native core before writing. It skips only the
+  table generator's legacy probes whose forward lies outside the bridge's accepted domain (Java answers, both others
+  refuse with the out-of-domain forward error) and stores their count as `skippedOutOfDomainForwards`.
+  `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
+  `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
+  `route_footprints` (the reply's `geometryModel` is a constant bridge label). Java's error text names the Java
+  exception, so an error reply only requires the native call to throw `std::invalid_argument`.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

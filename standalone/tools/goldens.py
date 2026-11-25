@@ -1,9 +1,10 @@
 """Record the Python oracle's outputs as golden files for the C++ tests, while Python lives (docs/TESTING.md).
 
 Each set runs the Python implementation and the native core on the same inputs, as tests/integration/test_native_core
-did, fails on the first difference, and only then writes tests/golden/native_core/<set>.json.gz. Golden files are
-canonical JSON; a non-finite float is written as {"$float": "inf" | "-inf" | "nan"}. Fuzz inputs come from `splitmix`,
-which native/cpp/tests/support reimplements, so only the outputs are stored.
+did, fails on the first difference, and only then writes tests/golden/native_core/<set>.json.gz. The `java` set records
+the Java bridge's replies instead (tests/golden/java/bridge.json.gz). Golden files are canonical JSON; a non-finite float
+is written as {"$float": "inf" | "-inf" | "nan"}. Fuzz inputs come from `splitmix`, which native/cpp/tests/support
+reimplements, so only the outputs are stored.
 """
 import argparse
 import copy
@@ -21,7 +22,7 @@ import tempfile
 
 from tools.paths import STANDALONE_ROOT
 
-OUTPUT = STANDALONE_ROOT / 'tests/golden/native_core'
+OUTPUT = STANDALONE_ROOT / 'tests/golden'
 MASK = (1 << 64) - 1
 
 
@@ -437,18 +438,88 @@ def ipopt_set(module):
     return out
 
 
-SETS = ('canonical', 'programs', 'gate', 'coefficients', 'envelopes', 'transfers', 'solve', 'ipopt')
+def java_set(module):
+    """Every Java bridge exchange of a gate run (tools/native-suite.json) under PKC_RUN_TICKS_COMPILER, once per
+    canonical request, after checking that the Python bridge and the native core reply the same."""
+    import unittest
+    from parkour_solver.bridge.compiler import JavaCompiler
+    from parkour_solver.bridge.python_compiler import PythonCompiler
+    if not os.environ.get('PKC_RUN_TICKS_COMPILER') or os.environ.get('PKC_NATIVE_CORE'):
+        raise SystemExit('java: set PKC_RUN_TICKS_COMPILER and unset PKC_NATIVE_CORE (the gate in Python mode)')
+    exchanges = {}
+    exchange = JavaCompiler._exchange
+
+    def recorded(self, message, seconds):
+        request = json.loads(json.dumps(message))
+        try:
+            outcome = dict(reply=exchange(self, message, seconds))
+        except ValueError as error:
+            outcome = dict(error=str(error))
+        row, key = dict(request=request, **json.loads(json.dumps(outcome))), canonical(request)
+        if canonical(exchanges.setdefault(key, row)) != canonical(row):
+            raise SystemExit(f'java: two replies to one request: {key[:2000]}')
+        if 'error' in outcome:
+            raise ValueError(outcome['error'])
+        return outcome['reply']
+    modules = json.loads((STANDALONE_ROOT/'tools/native-suite.json').read_text())['modules']
+    JavaCompiler._exchange = recorded
+    try:
+        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(
+            unittest.defaultTestLoader.loadTestsFromNames(modules))
+    finally:
+        JavaCompiler._exchange = exchange
+    if not result.wasSuccessful() or result.skipped:
+        raise SystemExit(f'java: the gate run did not pass ({len(result.failures)} failures, {len(result.errors)} errors, '
+                         f'{len(result.skipped)} skips)')
+
+    def native_reply(request):
+        action = request.get('action')
+        if action == 'sceneCheck':
+            return module.check_scene(request, None)
+        if action in ('footprints', 'standingFootprints'):
+            return dict(footprints=module.route_footprints(request['blocks'], action == 'standingFootprints'),
+                        geometryModel='ConstraintDeriver.deriveFootprint:legacy')
+        return module.compile_coefficients(request)
+    python = PythonCompiler()
+    python.native = None
+    kept, skipped = [], 0
+    for row in exchanges.values():
+        expected = canonical(row['reply']) if 'reply' in row else 'error'
+        actual = {}
+        for name, reply in (('Python bridge', lambda r: python._exchange(r, 30)), ('native core', native_reply)):
+            try:
+                actual[name] = canonical(reply(copy.deepcopy(row['request'])))
+            except ValueError as error:
+                actual[name] = 'error' if 'reply' not in row else f'error: {error}'
+        # The table generator probes forwards up to the float32 bits just beyond f32(.98) +- 1e-7, which Java answers
+        # but the bridge's consumers refuse by contract (physics/coefficients.py, native coefficients.cpp).
+        if 'action' not in row['request'] and 'reply' in row and all(
+                outcome == f'error: {OUT_OF_DOMAIN_FORWARD}' for outcome in actual.values()):
+            skipped += 1
+            continue
+        for name, outcome in actual.items():
+            if outcome != expected:
+                raise SystemExit(f'java: the {name} differs from Java: request {canonical(row["request"])[:2000]}\n'
+                                 f'java {expected[:2000]}\n{name} {outcome[:2000]}')
+        kept.append(row)
+    return dict(exchanges=kept, skippedOutOfDomainForwards=skipped)
+
+
+OUT_OF_DOMAIN_FORWARD = 'Legacy coefficients cover forward movement without strafe'
+
+
+SETS = ('canonical', 'programs', 'gate', 'coefficients', 'envelopes', 'transfers', 'solve', 'ipopt', 'java')
+PATHS = dict(java='java/bridge')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sets', nargs='*', choices=SETS, help='default: every set')
-    parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--output', type=Path, default=OUTPUT, help='golden root (default: tests/golden)')
     args = parser.parse_args()
     module = native()
     from parkour_solver.io.provenance import source_revision
     corpus = None
-    args.output.mkdir(parents=True, exist_ok=True)
     for name in args.sets or SETS:
         if name in ('programs', 'gate', 'envelopes') and corpus is None:
             corpus = real11_corpus()
@@ -456,8 +527,10 @@ def main():
         value = build(module, corpus) if name in ('programs', 'gate', 'envelopes') else build(module)
         text = json.dumps(dict(sourceRevision=source_revision(), recorder=f'python -m tools.goldens {name}',
                                golden=encoded(value)), sort_keys=True, allow_nan=False, separators=(',', ':'))
-        (args.output / f'{name}.json.gz').write_bytes(gzip.compress(text.encode(), mtime=0))
-        print(json.dumps(dict(set=name, bytes=(args.output / f'{name}.json.gz').stat().st_size)), flush=True)
+        path = args.output / f'{PATHS.get(name, "native_core/" + name)}.json.gz'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(gzip.compress(text.encode(), mtime=0))
+        print(json.dumps(dict(set=name, bytes=path.stat().st_size)), flush=True)
 
 
 if __name__ == '__main__':
