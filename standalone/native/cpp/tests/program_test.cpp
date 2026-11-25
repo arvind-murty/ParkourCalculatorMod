@@ -1,10 +1,19 @@
 #include "pkc/program.hpp"
 
+#include <memory>
+#include <optional>
 #include <regex>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
+#include "pkc/movement/generation.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "program_internal.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -12,7 +21,9 @@ namespace {
 
 using test::golden;
 using test::identical;
+using test::json;
 using test::key;
+using test::py_eq;
 
 // Typed native programs must hold everything Python's program dicts hold, and reject what they don't know.
 // Opaque search data may hold tuples, so the JSON form is the contract, as for identity.
@@ -95,6 +106,88 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
             EXPECT_TRUE(std::regex_search(error.what(), std::regex(c.message))) << error.what();
         }
     }
+}
+
+// ---- tests/unit/movement/test_block_contacts.py: ParentExtensionTests
+
+using Named = std::vector<std::pair<std::string, Value>>;
+
+// test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
+Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks) {
+    Array list;
+    for (const auto& [id, box] : blocks) list.push_back(object({{"id", text(id)}, {"boxes", array({box})}}));
+    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -6, -10, 20, 12, 10], "startBlock": "start", "goalBlock": "goal",
+        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
+    put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
+    put(request, "blocks", array(list));
+    return object(request);
+}
+
+Value program_or_none(const std::optional<Program>& program) { return program ? to_value(*program) : kNull; }
+
+// Python's patch.object(module, '_extend', module._rebuild) is append_choice_rebuilt; the context's
+// interactionGate=None is the native null gate (GenerationContext::gate unset, the context's own scene).
+TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltAndKeepsItsKey) {
+    Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
+                                           {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
+    const Value scene = prepare_scene(object(request));
+    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
+    int compared = 0;
+    std::set<std::string> kinds;
+    const auto choices = [&](const Program& program) {
+        GenerationContext context;
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = 30;
+        context.threshold = Num{0., false};
+        context.scene = generation_scene;
+        const std::vector<MovementChoice> normal = generate_choices("normal", context);
+        const std::vector<MovementChoice> stepping = generate_choices("stepping", context);
+        std::vector<MovementChoice> out;
+        for (std::size_t i = 0; i < normal.size(); i += 7) out.push_back(normal[i]);
+        for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
+        return out;
+    };
+    std::vector<Program> level = {program_from_value(empty_program(key(scene, "initial"), 0.))};
+    for (int depth = 0; depth < 3; ++depth) {
+        std::vector<Program> parents = level;
+        for (const Program& p : level)
+            if (p.profile.duration > 1) parents.push_back(truncate_program(p, p.profile.duration - 1));
+        level.clear();
+        for (const Program& parent : parents) {
+            const Value before = to_value(parent);
+            for (const MovementChoice& choice : choices(parent)) {
+                const std::optional<Program> child = append_choice(parent, choice);
+                if (child) {
+                    // A child resumes its parent's identity chain; folding from scratch gives the same key.
+                    Program without_chain = *child;
+                    without_chain.prefix_chain.reset();
+                    EXPECT_EQ(program_physics_key(*child), program_physics_key(without_chain));
+                }
+                if (parent.trace.value) {
+                    // The rebuild path traces and copies the whole program from scratch.
+                    EXPECT_TRUE(py_eq(program_or_none(child), program_or_none(append_choice_rebuilt(parent, choice))));
+                    ++compared;
+                    if (child) {
+                        const Value profile = to_value(child->profile);
+                        for (const char* events : {"caseEvents", "contactEvents"})
+                            for (const Value& e : items(key(profile, events))) {
+                                const Value* kind = get(fields(e), "case");
+                                kinds.insert(kind ? as_text(*kind) : "contact");
+                            }
+                    }
+                }
+                if (child && level.size() < 12) level.push_back(*child);
+            }
+            // Passes by construction: append_choice takes the parent by const reference.
+            EXPECT_TRUE(identical(before, to_value(parent)));
+        }
+    }
+    EXPECT_GT(compared, 40);
+    EXPECT_FALSE(kinds.empty());
 }
 
 }  // namespace
