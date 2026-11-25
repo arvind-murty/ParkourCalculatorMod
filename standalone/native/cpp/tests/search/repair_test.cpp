@@ -409,6 +409,54 @@ Value checked_vertical() {
                        json(R"({"threshold": 0.005, "jumpVelocity": [null, null], "sneak": [false, false]})")));
 }
 
+// The real RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall) in place of the
+// patched factory; the wall moves from [0,0,0,1,3,1] to [1.5,0,0,2.5,3,1], because the Python one contains the route's
+// start, where the real source yields no variant; SolveHooks::check_scene answers as the patched check_geometry and SolveHooks::compile gives the
+// coefficients for_plan reads. The fake source's cursor == 1 becomes a third resume whose one request is a new variant.
+TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingCompletedRoot) {
+    Object response = fields(outcome());
+    Object response_best = fields(at(response, "best"));
+    put(response_best, "plan", json(R"({"ticks": 2, "events": [{"jump": 0, "landed": 0, "landing": 2, "runTicks": 0}],
+                                        "walls": [], "contacts": []})"));
+    put(response, "best", object(std::move(response_best)));
+    const Value answer = object(std::move(response));
+    std::vector<Value> requests;
+    const Answer solve = [&](const Value& request, bool) {
+        requests.push_back(key(request, "constraints"));
+        return answer;
+    };
+    Sourced o;
+    o.geometry = json(R"({"solids": [[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]})");
+    o.vertical = checked_vertical();
+    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
+        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
+                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
+    };
+    o.compile = [](const Value&, const Value&, double) { return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9]})"); };
+    const Value first = invoke_source(o, nullptr, solve);
+
+    const Value saved = round_trip(key(first, "repairState"));
+    EXPECT_EQ(1u, length(key(saved, "repairSources")));
+    EXPECT_EQ(1u, length(key(saved, "completed")));
+    EXPECT_TRUE(py_eq(text("suspended"), key(outcome(first, "model", json(R"({"oracleRejection": true})")), "status")));
+    Sourced resumed = o;
+    resumed.work = std::make_shared<SearchWork>(1);
+    resumed.resume_state = saved;
+    const Value second = invoke_source(resumed, nullptr, solve);
+    ASSERT_EQ(2u, requests.size());
+    EXPECT_TRUE(py_eq(json("[]"), requests[0]));
+    EXPECT_FALSE(items(requests[1]).empty());
+    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(py_truthy(key(key(second, "repairResume"), "exact")));
+    Sourced again = o;
+    again.work = std::make_shared<SearchWork>(1);
+    again.resume_state = round_trip(key(second, "repairState"));
+    invoke_source(again, nullptr, solve);
+    ASSERT_EQ(3u, requests.size());
+    EXPECT_FALSE(items(requests[2]).empty());
+    EXPECT_FALSE(py_equal(requests[1], requests[2]));
+}
+
 // RepairResumeTests.conflict_driven(repeat_hit) on two real thin walls: the first generator is conflict-driven on wall 0
 // (obstacle_key(0, 0)); a hit on wall 1 restarts it with both walls. Requests are named by twins of the two generators.
 struct Conflict {
@@ -423,6 +471,7 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
     out.owner = two_walls(4, Obstacles{wall0});
     Sourced o;
     o.work = std::make_shared<SearchWork>(solves);
+    o.seconds = 30;
     o.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
@@ -446,39 +495,52 @@ std::size_t first_new(const Twin& restarted, const Value& solved) {
     throw std::out_of_range("StopIteration: the restarted generator emits nothing new");
 }
 
-// Python's literal rhs lists become the twins' rows: requests[0] is the wall-0 generator's first variant, requests[1]
-// the restarted generator's first new variant. SearchWork(2) stands in for the fake restarted source's single branch
-// (budget 10 there), so the request list is exact.
+// The whole request list once the restarted generator runs out (budget 1000, seconds 30; Python's 10 was not binding
+// either; the restarted generator emits 164 variants):
+// [old V0] then the restarted generator's variants, its re-emitted bare branch skipped as seen. Python's best (the one
+// solve after the restart, 10 - 1) becomes the best over the solves after the restart (fewest rows).
+std::vector<Value> after_restart(const Twin& restarted, const Value& solved) {
+    std::vector<Value> out{solved};
+    for (std::size_t i = first_new(restarted, solved); i < restarted.variants.size(); ++i)
+        if (!py_equal(restarted.rows(i), solved)) out.push_back(restarted.rows(i));
+    return out;
+}
+
 TEST(RepairResumeTests, AHitObstacleRestartsGenerationWithItAndTheOldBranchesAreNotSolved) {
     const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0),
                                       wall1 = two_walls(4, std::nullopt)->obstacle_key(1, 0);
     const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
     ASSERT_GE(old_twin.variants.size(), 2u);
-    const std::size_t restarted = first_new(new_twin, old_twin.rows(0));
-    ASSERT_FALSE(py_equal(old_twin.rows(1), new_twin.rows(restarted)));
-    const Conflict c = conflict_driven(false, 2);
-    EXPECT_TRUE(py_eq(array({old_twin.rows(0), new_twin.rows(restarted)}), array(Array(c.requests.begin(), c.requests.end()))));
-    ASSERT_EQ(2u, c.requests.size());
-    EXPECT_EQ(10. - static_cast<double>(items(c.requests[1]).size()), objective_of(c.result));
+    const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
+    ASSERT_FALSE(std::any_of(expected.begin(), expected.end(), [&](const Value& r) { return py_equal(r, old_twin.rows(1)); }));
+    const Conflict c = conflict_driven(false, 1000);
+    EXPECT_TRUE(py_eq(text("contact_search_exhausted"), key(c.result, "termination")));
+    EXPECT_TRUE(py_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
+    ASSERT_GE(c.requests.size(), 2u);
+    std::size_t fewest = items(c.requests[1]).size();
+    for (std::size_t i = 1; i < c.requests.size(); ++i) fewest = std::min(fewest, items(c.requests[i]).size());
+    EXPECT_EQ(10. - static_cast<double>(fewest), objective_of(c.result));
     EXPECT_TRUE(py_eq(array({array({integer_value(wall0[0]), integer_value(wall0[1])}),
                              array({integer_value(wall1[0]), integer_value(wall1[1])})}),
                       key(key(key(c.result, "repairState"), "constraintGeneration"), "obstacles")));
     EXPECT_EQ("obstacle_added", as_text(key(first_of(key(c.result, "contactAttempts")), "termination")));
 }
 
-// As above with every request hitting wall 1; SearchWork(2) stops after the two requests (Python's fake generator
-// emitted one branch).
+// As above with every request hitting wall 1: after the restart every hit is on an enumerated obstacle, so no further
+// repair ever happens (Python's restarted source had one branch, so its list ended there).
 TEST(RepairResumeTests, AHitOnAnEnumeratedObstacleHasNoRepair) {
     const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0),
                                       wall1 = two_walls(4, std::nullopt)->obstacle_key(1, 0);
     const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
-    const Conflict c = conflict_driven(true, 2);
-    EXPECT_TRUE(py_eq(array({old_twin.rows(0), new_twin.rows(first_new(new_twin, old_twin.rows(0)))}),
-                      array(Array(c.requests.begin(), c.requests.end()))));
+    const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
+    const Conflict c = conflict_driven(true, 1000);
+    EXPECT_TRUE(py_eq(text("contact_search_exhausted"), key(c.result, "termination")));
+    EXPECT_TRUE(py_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
     EXPECT_TRUE(is_null(key(c.result, "best")));
-    Array terminations;
+    Array terminations, enumerated{text("obstacle_added")};
     for (const Value& a : items(key(c.result, "contactAttempts"))) terminations.push_back(key(a, "termination"));
-    EXPECT_TRUE(py_eq(json(R"(["obstacle_added", "enumerated_obstacle_hit"])"), array(terminations)));
+    for (std::size_t i = 1; i < expected.size(); ++i) enumerated.push_back(text("enumerated_obstacle_hit"));
+    EXPECT_TRUE(py_eq(array(enumerated), array(terminations)));
 }
 
 TEST(RepairResumeTests, WorkerInterruptionRestoresTheInflightBranch) {
