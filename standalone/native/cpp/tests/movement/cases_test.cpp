@@ -401,6 +401,67 @@ TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
     EXPECT_TRUE(all);
 }
 
+TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
+    // The Python duck-typed Gate is a real gate whose query hook answers every query allowed and records its owner.
+    auto run = [](const std::string& name, const std::string& block, bool reject) {
+        const Value scene = prepare_scene(key(fixture(name), "request"));
+        const Program program = empty_program(key(scene, "initial"));
+        InteractionGate gate(scene);
+        std::vector<std::string> owners;
+        gate.answer_query = [&owners](const Object& label, bool) -> std::optional<Value> {
+            owners.push_back(as_text(at(label, "owner")));
+            return object({{"ruledOut", boolean(false)}});
+        };
+        GenerationContext c = context(program, gate);
+        c.max_inputs = 20;
+        if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
+        std::optional<Box> solid;
+        for (const Value& b : items(key(scene, "blocks")))
+            if (as_text(key(b, "id")) == block) {
+                const Value solids = key(key(scene, "collisionScene"), "solids");
+                const Array& s = items(items(solids).at(static_cast<std::size_t>(as_int(key(b, "solidIndex")))));
+                solid.emplace();
+                for (std::size_t i = 0; i < 6; ++i) (*solid)[i] = num(s.at(i));
+                break;
+            }
+        if (!solid) throw std::runtime_error("StopIteration: no block " + block);
+        auto same = [&](const Box& box) {
+            for (std::size_t i = 0; i < 6; ++i)
+                if (box[i].value != (*solid)[i].value) return false;
+            return true;
+        };
+        std::set<std::string> touched;
+        for (const MovementChoice& choice : generate_choices("stepping", c))
+            for (const CaseEvent& event : choice.profile.case_events) {
+                std::vector<Box> boxes = event.boxes;
+                if (event.lower_boxes) boxes.insert(boxes.end(), event.lower_boxes->begin(), event.lower_boxes->end());
+                if (std::any_of(boxes.begin(), boxes.end(), same)) touched.insert(event.movement_case);
+            }
+        return std::make_pair(touched, owners);
+    };
+    const std::vector<std::tuple<std::string, std::string, std::set<std::string>>> rows{
+        {"blip", "goal", {"normal_step", "slab_boost", "corner_jump_cancel", "blip", "corner_blip"}},
+        // The blip-up's higher block lands 0.1 above its top, so its exposed corners give corner blip-ups too.
+        {"blip_up", "higher", {"blip_up", "corner_blip_up"}},
+        {"blip_up", "goal", {"blip_up", "corner_blip_up"}},
+        {"corner_blip", "higher", {"blip", "corner_blip"}},
+        {"corner_blip_up", "higher", {"blip_up", "corner_blip_up"}}};
+    for (const auto& [name, block, cases] : rows) {
+        EXPECT_EQ(cases, run(name, block, false).first) << name << " " << block;
+        const auto [touched, owners] = run(name, block, true);
+        EXPECT_EQ(std::set<std::string>{}, touched) << name << " " << block;
+        EXPECT_EQ(owners.end(), std::find(owners.begin(), owners.end(), block)) << name << " " << block;
+    }
+    const Value scene = prepare_scene(key(fixture("grind"), "request"));
+    GenerationContext grind = ungated_context(empty_program(key(scene, "initial")), scene);
+    grind.max_inputs = 20;
+    grind.feet_allowed_fn = [](const std::string&) { return false; };
+    std::set<std::string> grinds;
+    for (const MovementChoice& c : generate_choices("ceiling", grind))
+        for (const CaseEvent& e : c.profile.case_events) grinds.insert(e.movement_case);
+    EXPECT_EQ(std::set<std::string>{"grind"}, grinds);
+}
+
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
     // wall is flush with target's Z+ side: the merged face's corners are its outline's, none at the seam.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
