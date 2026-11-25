@@ -83,8 +83,8 @@ class Monitor(ca.Callback):
         name = self.get_name_in(i)
         if name in ('x', 'lam_x'):
             return ca.Sparsity.dense(self.nx, 1)
-        if name in ('g', 'lam_g'):
-            return ca.Sparsity.dense(self.ng, 1)
+        # g and lam_g stay empty (record re-evaluates the original constraints): with detect_simple_bounds, casadi
+        # 3.7 checks them against the original g size but passes Ipopt's reduced g, and copying it over-reads.
         return ca.Sparsity.dense(1, 1) if name == 'f' else ca.Sparsity(0, 1)
 
     def record(self, x, g, f):

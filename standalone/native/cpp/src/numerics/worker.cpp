@@ -166,10 +166,10 @@ std::vector<double> dense(const DM& value) { return casadi::DM::densify(value).n
 
 class Monitor : public casadi::Callback {
 public:
-    Monitor(casadi_int nx, casadi_int ng, casadi::Function decode, casadi::Function constraints,
+    Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints,
             std::vector<double> lower, std::vector<double> upper, bool stop,
             const std::function<bool(const Value&)>& on_candidate)
-        : nx_(nx), ng_(ng), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
+        : nx_(nx), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
           upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate) {
         construct("monitor", casadi::Dict());
     }
@@ -181,7 +181,8 @@ public:
     casadi::Sparsity get_sparsity_in(casadi_int i) override {
         const std::string name = get_name_in(i);
         if (name == "x" || name == "lam_x") return casadi::Sparsity::dense(nx_, 1);
-        if (name == "g" || name == "lam_g") return casadi::Sparsity::dense(ng_, 1);
+        // g and lam_g stay empty (record re-evaluates the original constraints): with detect_simple_bounds, casadi
+        // 3.7 checks them against the original g size but passes Ipopt's reduced g, and copying it over-reads.
         return name == "f" ? casadi::Sparsity::dense(1, 1) : casadi::Sparsity(0, 1);
     }
 
@@ -223,7 +224,7 @@ public:
     mutable std::optional<Value> best_yaw;
 
 private:
-    casadi_int nx_, ng_;
+    casadi_int nx_;
     casadi::Function decode_, constraints_;
     std::vector<double> lower_, upper_;
     bool stop_;
@@ -361,7 +362,7 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});
     casadi::Function constraints("original_constraints", {x}, {g});
-    Monitor monitor(x.numel(), g.numel(), decode, constraints, lower, upper, stop, on_candidate);
+    Monitor monitor(x.numel(), decode, constraints, lower, upper, stop, on_candidate);
     casadi::Dict options{{"print_time", false}, {"error_on_fail", false}, {"iteration_callback", monitor},
                          {"detect_simple_bounds", true}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"},
                          {"ipopt.max_iter", problem.max_iterations},
