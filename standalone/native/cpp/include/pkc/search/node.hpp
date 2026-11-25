@@ -60,8 +60,9 @@ struct NodeSearch {
     const AnchorScene* anchors = nullptr;
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
     std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)> choices_fn;
-    // Test seam: a proposal's screen proof (null passes it) in place of screen's own checks and the full program's
-    // unused-extension check, as the Python's screen with no gate; empty runs them.
+    // Test seam: a proposal's screen proof (null passes it) in place of screen's own checks. Setting it also skips the
+    // full program's unused-extension check, as Python's check_child does without a screen and gate; a test with a real
+    // gate that relies on those exclusions cannot use it. Empty runs both.
     std::function<Value(Program& program, NodeEffects& effects)> screen_fn;
 
     std::string candidate_key(const Program& program) const;

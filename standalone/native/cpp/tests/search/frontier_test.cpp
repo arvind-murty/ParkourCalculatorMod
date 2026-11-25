@@ -23,6 +23,7 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -211,30 +212,6 @@ Value flat_scene() {
                            "maxChoicesPerType": 16}})"));
 }
 
-// movement/program.empty_program(initial, threshold=0.) for a scene's vector initial state, as the Python's dict (the
-// native one is private to search/application.cpp).
-Object empty_program(const Value& initial) {
-    const Object& i = fields(initial);
-    const Value* ground = get(i, "onGround");
-    const Value* hit = get(i, "previousHorizontalCollision");
-    const Value scalar = object({{"position", items(at(i, "position")).at(1)},
-                                 {"velocity", items(at(i, "velocity")).at(1)},
-                                 {"onGround", ground ? *ground : boolean(true)},
-                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
-    const Object& s = fields(scalar);
-    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
-        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
-    put(profile, "position", array({at(s, "position")}));
-    put(profile, "velocity", array({at(s, "velocity")}));
-    put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
-    put(program, "initial", scalar);
-    put(program, "profile", object(profile));
-    return program;
-}
-
 // persistent_programs(scene, settings, report, initial_programs, threshold=0., node_evaluator, policy_context,
 // deadline) with no screen, program filter, run policy or context adapter: the native Frontier's hooks are those
 // defaults (every program eligible, no live programs, no ordinary decision, no DFS state changes) and its NodeSearch
@@ -258,7 +235,7 @@ struct FrontierRun {
         f.task_block = f.goal_block;
         f.hard_latches = json("{}");
         f.transfers = json("{}");
-        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");  // hard_bound names the start→goal pair
+        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");
         f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));
         for (const Value& t : items(key(movement_settings(scene), "types"))) f.types.push_back(as_text(t));
         f.policy_context = json(R"({"version": 1})");
@@ -298,7 +275,7 @@ struct FrontierRun {
 
 TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
     const Value s = flat_scene();
-    Object root = empty_program(key(s, "initial"));
+    Object root = fields(empty_program(key(s, "initial"), 0.));
     put(root, "terminalSupport", text("start"));
     Value goal{nullptr};
     for (const Value& b : items(key(s, "blocks")))

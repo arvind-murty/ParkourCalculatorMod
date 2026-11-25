@@ -1,6 +1,5 @@
-// tests/integration/test_orchestrator_continuation's ported tests. They test envelopes.cpp, constraints/variants.cpp and
-// search/frontier.cpp, whose test files (envelopes_test.cpp, constraints/variants_test.cpp, search/frontier_test.cpp)
-// this port may not edit.
+// tests/integration/test_orchestrator_continuation's ported tests, across envelopes.cpp, constraints/variants.cpp and
+// search/frontier.cpp.
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -27,6 +26,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -196,30 +196,6 @@ Value flat_scene() {
                            "maxChoicesPerType": 16}})"));
 }
 
-// movement/program.empty_program(initial, threshold=0.) as the Python's dict (the native one is private to
-// search/application.cpp).
-Value empty_program(const Value& initial) {
-    const Object& i = fields(initial);
-    const Value* ground = get(i, "onGround");
-    const Value* hit = get(i, "previousHorizontalCollision");
-    const Value scalar = object({{"position", items(at(i, "position")).at(1)},
-                                 {"velocity", items(at(i, "velocity")).at(1)},
-                                 {"onGround", ground ? *ground : boolean(true)},
-                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
-    const Object& s = fields(scalar);
-    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
-        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
-    put(profile, "position", array({at(s, "position")}));
-    put(profile, "velocity", array({at(s, "velocity")}));
-    put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
-    put(program, "initial", scalar);
-    put(program, "profile", object(profile));
-    return object(program);
-}
-
 // json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation) {
     DfsState state;
@@ -242,7 +218,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = {empty_program(key(scene, "initial"))};
+    options.initial_programs = {empty_program(key(scene, "initial"), 0.)};
     options.policy_context = kNull;
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
@@ -266,7 +242,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         f.task_block = f.goal_block;
         f.hard_latches = json("{}");
         f.transfers = json("{}");
-        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");  // hard_bound names the start→goal pair
+        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");
         f.max_inputs = as_int(key(settings, "maxInputs"));
         for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
         f.policy_context = kNull;
