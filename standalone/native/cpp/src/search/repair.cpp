@@ -193,8 +193,6 @@ Array contact_conflicts(const Array& checks, const Object& plan, const Object& c
     return conflicts;
 }
 
-namespace {
-
 // avoidance.gate_timeline(passages, events) and blockage_usage(passages).
 Array gate_timeline(const Array& passages, const Array& events) {
     static const char* kPhases[3] = {"Y", "X", "Z"};
@@ -264,6 +262,8 @@ Array gate_timeline(const Array& passages, const Array& events) {
     for (auto& g : timeline) out.push_back(object(std::move(g)));
     return out;
 }
+
+namespace {
 
 Array blockage_usage(const Array& passages) {
     std::vector<std::pair<std::pair<std::string, Value>, std::array<std::int64_t, 3>>> usage;
