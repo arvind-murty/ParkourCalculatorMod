@@ -482,30 +482,54 @@ def java_set(module):
         return module.compile_coefficients(request)
     python = PythonCompiler()
     python.native = None
-    kept, skipped = [], 0
+    out_of_domain = 0
     for row in exchanges.values():
-        expected = canonical(row['reply']) if 'reply' in row else 'error'
-        actual = {}
+        request, actual = row['request'], {}
         for name, reply in (('Python bridge', lambda r: python._exchange(r, 30)), ('native core', native_reply)):
             try:
-                actual[name] = canonical(reply(copy.deepcopy(row['request'])))
+                actual[name] = dict(reply=reply(copy.deepcopy(request)))
             except ValueError as error:
-                actual[name] = 'error' if 'reply' not in row else f'error: {error}'
+                actual[name] = dict(error=str(error))
         # The table generator probes forwards up to the float32 bits just beyond f32(.98) +- 1e-7, which Java answers
         # but the bridge's consumers refuse by contract (physics/coefficients.py, native coefficients.cpp).
-        if 'action' not in row['request'] and 'reply' in row and all(
-                outcome == f'error: {OUT_OF_DOMAIN_FORWARD}' for outcome in actual.values()):
-            skipped += 1
+        if 'reply' in row and out_of_domain_forward(request) and all(
+                outcome == dict(error=OUT_OF_DOMAIN_FORWARD) for outcome in actual.values()):
+            row.update(outOfDomainForward=True, nativeError=OUT_OF_DOMAIN_FORWARD)
+            out_of_domain += 1
             continue
+        if 'reply' in row:
+            expected = dict(reply=row['reply'])
+        elif row['error'] in JAVA_ONLY_ERRORS:
+            row['nativeError'] = JAVA_ONLY_ERRORS[row['error']]
+            expected = dict(error=row['nativeError'])
+        elif row['error'].startswith(JAVA_ARGUMENT_ERROR):
+            expected = dict(error=row['error'][len(JAVA_ARGUMENT_ERROR):])
+        else:
+            raise SystemExit(f'java: an error without a shared text: {row["error"]}: {canonical(request)[:2000]}')
         for name, outcome in actual.items():
-            if outcome != expected:
-                raise SystemExit(f'java: the {name} differs from Java: request {canonical(row["request"])[:2000]}\n'
-                                 f'java {expected[:2000]}\n{name} {outcome[:2000]}')
-        kept.append(row)
-    return dict(exchanges=kept, skippedOutOfDomainForwards=skipped)
+            if canonical(outcome) != canonical(expected):
+                raise SystemExit(f'java: the {name} differs from Java: request {canonical(request)[:2000]}\n'
+                                 f'java {canonical(expected)[:2000]}\n{name} {canonical(outcome)[:2000]}')
+    return dict(exchanges=list(exchanges.values()), outOfDomainForwards=out_of_domain)
 
 
 OUT_OF_DOMAIN_FORWARD = 'Legacy coefficients cover forward movement without strafe'
+JAVA_ARGUMENT_ERROR = 'java.lang.IllegalArgumentException: '
+# test_python_compiler's invalid 'empty' and 'short_sneak' shared requests: Java fails at a later check than the Python
+# bridge and the native core, which share their own text.
+JAVA_ONLY_ERRORS = {
+    'java.lang.IllegalArgumentException: Compiled span outside TAS rows': 'Invalid movement schedule',
+    'java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1':
+        'sneak is shorter than the movement schedule',
+}
+
+
+def out_of_domain_forward(request):
+    from parkour_solver.physics import _coefficient_tables as tables
+    inputs = request.get('inputs')
+    forward = inputs.get('forward') if isinstance(inputs, dict) else None
+    return ('action' not in request and isinstance(forward, (int, float)) and not isinstance(forward, bool)
+            and inputs.get('strafe', 0.) == 0 and abs(forward - tables.LEGACY_FORWARD) > tables.LEGACY_FORWARD_TOLERANCE)
 
 
 SETS = ('canonical', 'programs', 'gate', 'coefficients', 'envelopes', 'transfers', 'solve', 'ipopt', 'java')

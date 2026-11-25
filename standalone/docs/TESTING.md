@@ -191,13 +191,15 @@ inputs, fails on the first difference and only then writes `tests/golden/native_
   both implementations.
 - The `java` set (`tests/golden/java/bridge.json.gz`) holds every message a gate run sends the Java bridge, with Java's
   reply, once per canonical request. It needs `PKC_RUN_TICKS_COMPILER`, runs the `tools/native-suite.json` modules in
-  Python mode and checks each reply against the Python bridge and the native core before writing. It skips only the
-  table generator's legacy probes whose forward lies outside the bridge's accepted domain (Java answers, both others
-  refuse with the out-of-domain forward error) and stores their count as `skippedOutOfDomainForwards`.
+  Python mode and checks each reply against the Python bridge and the native core before writing; an error matches
+  on its text after Java's `java.lang.IllegalArgumentException: ` prefix. Rows where Java differs carry the refusal
+  the other two share as `nativeError`: the table generator's legacy probes whose forward lies outside the bridge's
+  accepted domain (Java answers; marked `outOfDomainForward`, counted in `outOfDomainForwards`) and the two invalid
+  requests Java rejects at a later check (`JAVA_ONLY_ERRORS` in `tools/goldens.py`).
   `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
   `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
-  `route_footprints` (the reply's `geometryModel` is a constant bridge label). Java's error text names the Java
-  exception, so an error reply only requires the native call to throw `std::invalid_argument`.
+  `route_footprints` (the reply's `geometryModel` is a constant bridge label); an error row requires
+  `std::invalid_argument` with that text.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

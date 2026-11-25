@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -19,16 +22,28 @@ using test::golden;
 using test::identical;
 using test::key;
 
-// The Java bridge's replies to every message a gate run sent it (tools/goldens.py java), once per request. Java's
-// error text names the Java exception, so an error reply is matched by the native std::invalid_argument alone.
-const Value& exchanges() {
-    static const Value recorded = golden("java/bridge");
-    return key(recorded, "exchanges");
+// The Java bridge's replies to every message a gate run sent it (tools/goldens.py java), once per request.
+const Value& recorded() {
+    static const Value set = golden("java/bridge");
+    return set;
 }
+
+const Value& exchanges() { return key(recorded(), "exchanges"); }
 
 std::string action(const Value& request) {
     const Value* name = get(fields(request), "action");
     return name == nullptr ? std::string() : as_text(*name);
+}
+
+// Java's error text is the Java exception's toString(); the shared text follows the IllegalArgumentException class
+// name. `nativeError` names the refusal where Java differs: an out-of-domain forward Java answers, or a request Java
+// rejects at a later check.
+std::string native_error(const Value& row) {
+    if (const Value* text = get(fields(row), "nativeError")) return as_text(*text);
+    constexpr std::string_view prefix = "java.lang.IllegalArgumentException: ";
+    const std::string& java = as_text(key(row, "error"));
+    EXPECT_EQ(0U, java.rfind(prefix, 0)) << java;
+    return java.substr(std::min(java.size(), prefix.size()));
 }
 
 int replies_like_java(const std::string& kind, const std::function<Value(const Value&)>& native) {
@@ -38,8 +53,14 @@ int replies_like_java(const std::string& kind, const std::function<Value(const V
         const Value& request = key(row, "request");
         if (action(request) != kind) continue;
         SCOPED_TRACE("exchange " + std::to_string(index));
-        if (const Value* error = get(fields(row), "error")) {
-            EXPECT_THROW(native(request), std::invalid_argument) << "Java replied " << as_text(*error);
+        if (get(fields(row), "error") != nullptr || get(fields(row), "nativeError") != nullptr) {
+            const std::string expected = native_error(row);
+            try {
+                native(request);
+                ADD_FAILURE() << "no error; expected " << expected;
+            } catch (const std::invalid_argument& raised) {
+                EXPECT_EQ(expected, raised.what());
+            }
         } else {
             EXPECT_TRUE(identical(key(row, "reply"), native(request)));
         }
@@ -62,6 +83,13 @@ TEST(JavaBridgeTests, EveryRecordedMessageHasANativeCounterpart) {
         known += kind.empty() || kind == "sceneCheck" || kind == "footprints" || kind == "standingFootprints";
     }
     EXPECT_EQ(items(exchanges()).size(), known);
+}
+
+TEST(JavaBridgeTests, OutOfDomainForwardsAreTheMarkedRows) {
+    std::int64_t marked = 0;
+    for (const Value& row : items(exchanges())) marked += get(fields(row), "outOfDomainForward") != nullptr;
+    EXPECT_GT(marked, 0);
+    EXPECT_TRUE(identical(key(recorded(), "outOfDomainForwards"), integer_value(marked)));
 }
 
 TEST(JavaBridgeTests, CoefficientsReplyLikeJava) {
