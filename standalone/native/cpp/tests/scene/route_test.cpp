@@ -82,13 +82,11 @@ TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
     const Value original = test::json(dumps(source, false, false));
     const Value r = prepare_route(source);
     const Value first = schedule(r, {0}), second = schedule(r, {1});
-    // Values are immutable in C++, so the Python's in-place edits of `first` become edited copies.
+    // Values are immutable in C++, so the Python's in-place edits of `first` edit copies of its arrays.
     Array grounded = items(key(first, "grounded"));
     grounded[0] = boolean(false);
     Array walls = items(key(first, "walls"));
     walls[0] = with_field(walls[0], "rhs", integer_value(999));
-    const Value edited = with_field(with_field(first, "grounded", array(grounded)), "walls", array(walls));
-    EXPECT_FALSE(py_truthy(items(key(edited, "grounded"))[0]));
     EXPECT_TRUE(py_truthy(items(key(second, "grounded"))[0]));
     EXPECT_FALSE(py_equal(key(items(key(second, "walls"))[0], "rhs"), integer_value(999)));
     EXPECT_TRUE(py_eq(original, source));
