@@ -14,12 +14,17 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
+#include "pkc/numerics/model.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "pkc/scene/normalize.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
+#include "search/application_internal.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
@@ -295,6 +300,133 @@ TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings
     EXPECT_TRUE(py_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
                       key(result, "validationLevel")));
     EXPECT_TRUE(py_eq(json(R"("not_run")"), key(result, "gameReplay")));
+}
+
+// PythonCompiler.check_scene with the scene contract, as validation/scene.check_geometry calls it.
+SolveHooks geometry_compiler() {
+    SolveHooks hooks = python_compiler();
+    hooks.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
+                           double seconds, const Value& contacts, const Object& contract) {
+        for (const auto& [name, _] : contract)
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+                throw std::invalid_argument("Unsupported scene contract");
+        const auto deadline = deadline_after(seconds);
+        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
+                       {"movement", movement},         {"expectedGround", ground},
+                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+        for (const auto& [name, v] : contract) put(message, name, v);
+        const Value result = check_scene(object(message), seconds);
+        check_budget(deadline);
+        return result;
+    };
+    return hooks;
+}
+
+// anchor_route(name, compiler, **changes): find_checkpoint_route(request, compiler, anchor_search={}, seconds=60,
+// python_executable=RUNTIME) with ceiling hits and intentional wall hits off.
+Value anchor_route(const std::string& name, const std::function<Value(const Value&)>& change = nullptr) {
+    Object request = fields(movement_fixture(name));
+    put(request, "ceilingHits", boolean(false));
+    put(request, "maxWallHits", integer_value(0));
+    Value changed = object(request);
+    if (change) changed = change(changed);
+    SolveCaseOptions options;
+    options.worker = worker();
+    Run run{options};
+    Settings settings;
+    settings.seconds = 60;
+    return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
+}
+
+TEST(IntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
+    REQUIRE_WORKER();
+    const Value result = anchor_route("obstacle-interleaved.json");
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(key(result, "termination"));
+    const Value best = key(result, "best");
+    EXPECT_TRUE(py_eq(json("12"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+}
+
+TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothModels) {
+    REQUIRE_WORKER();
+    // wide_goal: the goal's first box narrowed to z .4 to .6 and the initial x velocity .1.
+    const auto wide_goal = [](const Value& request_value) {
+        Object request = fields(request_value);
+        Array blocks = items(at(request, "blocks"));
+        bool found = false;
+        for (Value& b : blocks) {
+            if (!py_equal(key(b, "id"), at(request, "goalBlock"))) continue;
+            Object target = fields(b);
+            Array boxes = items(at(target, "boxes"));
+            Array box = items(boxes.at(0));
+            box.at(2) = real(.4);
+            box.at(5) = real(.6);
+            boxes.at(0) = array(box);
+            put(target, "boxes", array(boxes));
+            b = object(target);
+            found = true;
+            break;
+        }
+        if (!found) throw std::runtime_error("StopIteration: no goal block");
+        put(request, "blocks", array(blocks));
+        Object initial = fields(at(request, "initial"));
+        Array velocity = items(at(initial, "velocity"));
+        velocity.at(0) = real(.1);
+        put(initial, "velocity", array(velocity));
+        put(request, "initial", object(initial));
+        return object(request);
+    };
+    const SolveHooks compiler = geometry_compiler();
+    const std::vector<std::pair<std::string, std::function<Value(const Value&)>>> cases = {
+        {"obstacle-cross-neo.json", nullptr}, {"obstacle-wide-neo.json", wide_goal}};
+    for (const auto& [fixture, change] : cases) {
+        SCOPED_TRACE(fixture);
+        const Value result = anchor_route(fixture, change);
+        // assertEqual ends the subTest: the next fixture still runs.
+        if (!py_equal(text("feasible"), key(result, "status"))) {
+            ADD_FAILURE() << "status " << canonical_json(key(result, "status")) << ": "
+                          << canonical_json(key(result, "termination"));
+            continue;
+        }
+        const Value best = key(result, "best");
+        const Value plan = key(best, "plan");
+        EXPECT_TRUE(py_eq(json("12"), key(plan, "ticks")));
+        EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+        const Value scene = prepare_scene(key(result, "effectiveRequest"));
+        const Value coefficients = compile(key(best, "route"), plan, 2);
+        const Value candidate = key(best, "candidate");
+        const Value initial = key(scene, "initial");
+        Object request = fields(coefficients);
+        put(request, "version", integer_value(1));
+        put(request, "ticks", key(plan, "ticks"));
+        put(request, "position", every_other(key(initial, "position")));
+        put(request, "velocity", every_other(key(initial, "velocity")));
+        put(request, "yaw", key(candidate, "yaw"));
+        put(request, "walls", key(plan, "walls"));
+        put(request, "vertical", key(best, "vertical"));
+        put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
+        const Value problem = prepare_problem(object(request));
+        EXPECT_TRUE(py_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
+        const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profiles"), plan);
+        EXPECT_TRUE(py_truthy(key(check_geometry(key(scene, "collisionScene"), fields(plan), fields(candidate),
+                                                 fields(vertical), compiler, 3),
+                                  "feasible")));
+        bool f_wall = false;
+        for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || py_equal(key(w, "mode"), text("F"));
+        EXPECT_FALSE(f_wall);
+    }
+}
+
+TEST(IntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
+    REQUIRE_WORKER();
+    const Value under = anchor_route("obstacle-under-ceiling.json");
+    const Value blocked = anchor_route("obstacle-blocked.json");
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(under, "status"))) << canonical_json(key(under, "termination"));
+    const Value best = key(under, "best");
+    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(py_eq(json("12"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(py_eq(json(R"("unknown")"), key(blocked, "status")));
+    EXPECT_TRUE(is_null(key(blocked, "best")));
 }
 
 // ---- tests.unit.search.test_search (SearchTests; ScheduleTests are in scene/route_test.cpp)
