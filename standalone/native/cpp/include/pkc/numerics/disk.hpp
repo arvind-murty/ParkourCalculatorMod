@@ -113,6 +113,9 @@ struct RelaxedServices {
     std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
     // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
     std::function<Value(const Value& content, double seconds)> candidate_solve;
+    // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('push', 'probes', 'quadrant',
+    // 'race', 'decay'), asked on entering it and at every deadline check; empty leaves the deadline to the clock.
+    std::function<bool(const std::string& step)> deadline_at;
     DiskLimits limits;
     double alarm_fraction = 0.1, material_gap = 1e-4;  // the module's ALARM_FRACTION and MATERIAL_GAP in force
     bool pipeline = true;  // RelaxedDispatch(post_alarm='pipeline'); false is post_alarm='ipopt'
