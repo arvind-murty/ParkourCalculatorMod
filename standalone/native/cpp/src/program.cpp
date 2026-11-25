@@ -17,6 +17,7 @@
 #include "pkc/scene/ladders.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
+#include "program_internal.hpp"
 #include "schema.hpp"
 #include "value_ops.hpp"
 
@@ -954,9 +955,8 @@ Value prefix_chain(const Program& program) {
     return array({integer_value(n - 1), text(hex(bytes))});
 }
 
-}  // namespace
-
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
+std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
+                              bool rebuild) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
     if (size < 1 || size > 200) pkc::fail("movement choice duration is out of range");
@@ -969,7 +969,7 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
     };
     std::optional<std::pair<Profile, Trace>> built;
     std::vector<Value> ladder_events;
-    if (!program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
+    if (rebuild || !program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
         any_true(tail.ladder_ticks)) {
         auto rebuilt = ladder_rebuild(program, choice);
         if (!rebuilt) return std::nullopt;
@@ -1005,6 +1005,17 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
     return result;
+}
+
+}  // namespace
+
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
+    return append(program, choice, max_inputs, false);
+}
+
+std::optional<Program> append_choice_rebuilt(const Program& program, const MovementChoice& choice,
+                                             std::int64_t max_inputs) {
+    return append(program, choice, max_inputs, true);
 }
 
 std::string program_physics_key(const Program& program) {
