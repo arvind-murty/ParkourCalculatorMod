@@ -44,7 +44,7 @@ using Ids = std::vector<std::int64_t>;
 // SceneGeometry.clusters(indices): each cluster's members.
 std::vector<Ids> clusters(const SceneGeometry& geometry, const Ids& indices) { return geometry.cluster_groups(indices); }
 
-// SceneGeometry.active(cluster, y_lo, y_hi): the positions of the cluster's boxes overlapping the open Y range.
+// SceneGeometry.active(cluster, y_lo, y_hi), which the Python sides() helper uses to pick its boxes: Python-only.
 Ids active(const SceneGeometry& geometry, const Ids& members, double y_lo, double y_hi) {
     Ids out;
     for (std::size_t k = 0; k < members.size(); ++k) {
@@ -54,7 +54,7 @@ Ids active(const SceneGeometry& geometry, const Ids& members, double y_lo, doubl
     return out;
 }
 
-// spatial/surfaces.nested(a, b) on two (x_lo, z_lo, x_hi, z_hi) regions.
+// spatial/surfaces.nested(a, b) on two (x_lo, z_lo, x_hi, z_hi) regions; the native one is private to encounters.cpp.
 bool nested(const Value& a, const Value& b) {
     auto contains = [](const Value& outer, const Value& inner) {
         auto v = [](const Value& r, std::size_t i) {
@@ -142,8 +142,7 @@ TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
                          {array({bound("X", -1, e(e6, 0))}), json("[1]")},
                          {array({bound("Z", 1, e(e6, 5))}), json("[1]")}},
                         sides(geometry, cluster, 7.5)));
-    EXPECT_EQ((Ids{1}), active(geometry, cluster, 7., 7.2));
-    EXPECT_EQ((Ids{0, 1, 2}), active(geometry, cluster, 5.5, 6.));
+    // The Python test also checks SceneGeometry.active, a Python-only one-line method (dropped, user 2026-11-25).
 }
 
 TEST(ClusterTests, LowerAndUpperSidesOnOneSideAreNested) {
