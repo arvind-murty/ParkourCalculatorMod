@@ -99,8 +99,8 @@ struct Real11 {
     Value s, g, table;
 };
 
-// TransferTimeBoundTests.real11, without the counting Coefficients compiler: the native transfer_bounds builds its
-// own gate over the native compiler.
+// TransferTimeBoundTests.real11: the native transfer_bounds builds its own gate over its own compiler, so the test
+// counts compiles through transfer_bound instead.
 Real11 real11() {
     const Value& x = data();
     Value s = prepare_scene(key(x, "request"));
