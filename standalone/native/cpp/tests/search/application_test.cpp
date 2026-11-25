@@ -2,13 +2,18 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
@@ -239,6 +244,64 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
     const Value positions = key(key(best, "candidate"), "positions");
     ASSERT_FALSE(items(positions).empty());
     EXPECT_GT(number(items(items(positions).back()).at(1)), 4.2);
+}
+
+// The Python patched RelaxedDispatch.solve and .full_strength and, under the native core, set the request observer;
+// natively every leg solve dispatches natively, so SolveCaseOptions::request_observer sees every request.
+TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNothingElseIs) {
+    REQUIRE_WORKER();
+    const Value fixture =
+        object({{"request", boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
+                                                      {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
+                                                      {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])")},
+                {"anchorSearch", json(R"({"anchors": []})")},
+                {"settings", json(R"({"seconds": 20, "score_seconds": 4, "max_solver_calls": 40})")}});
+    std::vector<std::string> requests, frame_ends;
+    std::vector<std::shared_ptr<bool>> cancel_next;
+    const auto request_key = [](const Value& problem, double seconds) {
+        return fingerprint(prepare_problem(object(with(fields(problem), "seconds", real(seconds)))));
+    };
+    const auto frame_end_started = [&](const Value& problem, double seconds) {
+        frame_ends.push_back(request_key(problem, seconds));
+        if (!cancel_next.empty()) {
+            *cancel_next.back() = true;
+            cancel_next.pop_back();
+        }
+    };
+    const auto observed = [&](const std::string& mode, const Value& problem, double seconds, bool, const Value* result) {
+        if (!result && mode == "solve")
+            requests.push_back(request_key(problem, seconds));
+        else if (!result && mode == "full_strength")
+            frame_end_started(problem, seconds);
+    };
+    const auto session = [&](const Value& saved, bool interrupt = false) {
+        auto cancel = std::make_shared<bool>(false);
+        if (interrupt) cancel_next.push_back(cancel);
+        SolveCaseOptions options;
+        options.worker = worker();
+        options.resume_state = is_null(saved) ? kNull : json(dumps(saved, false, false));
+        options.cancelled = [cancel] { return *cancel; };
+        options.request_observer = observed;
+        return solve_case(fixture, options);
+    };
+    const Value interrupted = key(session(kNull, true), "result");
+    const Value rerun_run = session(key(interrupted, "searchState"));
+    const Value rerun = key(rerun_run, "result"), validation = key(rerun_run, "validation");
+    const std::pair<std::size_t, std::size_t> published{requests.size(), frame_ends.size()};
+    const Value complete = key(session(key(rerun, "searchState")), "result");
+    EXPECT_TRUE(py_eq(json(R"(["cancelled", "cancelled", null])"),
+                      array({key(interrupted, "status"), key(interrupted, "termination"), key(interrupted, "best")})));
+    EXPECT_TRUE(py_eq(integer_value(0), key(key(interrupted, "work"), "frameEnds")));
+    // The cancelled frame-end solve runs again exactly; no other request repeats.
+    ASSERT_GE(frame_ends.size(), 2u);
+    EXPECT_EQ(frame_ends[0], frame_ends[1]);
+    EXPECT_EQ(frame_ends.size() - 1, std::set<std::string>(frame_ends.begin(), frame_ends.end()).size());
+    EXPECT_EQ(requests.size(), std::set<std::string>(requests.begin(), requests.end()).size());
+    ASSERT_FALSE(items(validation).empty());
+    EXPECT_TRUE(py_truthy(key(items(validation)[0], "passed")));
+    EXPECT_EQ(nullptr, get(fields(key(key(rerun, "best"), "candidate")), "model"));
+    EXPECT_EQ(published, (std::pair<std::size_t, std::size_t>{requests.size(), frame_ends.size()}));
+    EXPECT_TRUE(py_eq(key(key(rerun, "best"), "candidate"), key(key(complete, "best"), "candidate")));
 }
 
 }  // namespace
