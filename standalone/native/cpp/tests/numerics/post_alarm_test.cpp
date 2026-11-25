@@ -170,8 +170,6 @@ TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
                       seq({key(result, "status"), key(result, "termination"), key(key(result, "confirmation"), "method")})));
     EXPECT_LT(number(key(key(result, "candidate"), "objective")), kStudy.at("probe"));
 }
-// Not ported: test_post_alarm_is_ipopt_or_pipeline checks the Python RelaxedDispatch constructor's string argument;
-// natively the choice is the bool RelaxedServices::pipeline, which has no invalid value.
 
 const std::pair<double, double>& sector(const Sectors& sectors, std::int64_t tick) {
     for (const auto& [t, bounds] : sectors)
