@@ -6796,7 +6796,8 @@
       "old": "autonomy/tests/test_ladder_schedules.py",
       "new": "tests/unit/movement/test_ladder_schedules.py",
       "originalSha256": "b44cd9c14dfed79d76499c2557e80850edecd10b213c925f02fcfd09c37592c2",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_linkcraft.py",
