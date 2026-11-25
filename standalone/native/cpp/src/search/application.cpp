@@ -482,6 +482,8 @@ struct WorkOnlyMode {
 
 Value replay_witness(const Value& scene, const Value& best, Compiler& compiler);  // defined with the public one
 
+}  // namespace
+
 // RouteDomain.from_dict(value)'s checks on a saved domain.
 void check_route_domain(const Value& domain) {
     const Object& d = fields(domain);
@@ -491,23 +493,7 @@ void check_route_domain(const Value& domain) {
         throw std::invalid_argument("Event domain content does not match domainId");
 }
 
-// One solve's environment: the services every session's search shares.
-struct Run {
-    const SolveCaseOptions& options;
-    Compiler counted{true};
-    GateCache gate_cache;
-    std::shared_ptr<InteractionGate> core;
-    std::shared_ptr<SearchSaver> saver;  // the current search's, when the run saves progress
-    std::vector<std::string> windows;    // the windows the run's saves stored, in order
-    bool cancelled() const { return options.cancelled && options.cancelled(); }
-    NumericalSolve full_solve() const {
-        return [this](const Value& problem, double seconds, bool stop_on_feasible,
-                      const std::function<void(const Value&)>& on_incumbent) {
-            return solve_numerical(problem, seconds, stop_on_feasible, options.worker,
-                                   [this] { return cancelled(); }, on_incumbent);
-        };
-    }
-};
+namespace {
 
 // search/engine.solve_services(None, program, work, gate, numerical, seconds=seconds, cancel_event=...) as the native
 // search's node solve: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
@@ -866,14 +852,6 @@ Object discovery_settings(const Value& settings) {
     return limits;
 }
 
-struct Settings {
-    double seconds = 30, candidate_seconds = 1;
-    std::int64_t max_solver_calls = 128, max_candidates = 24;
-    bool minimum_run_pruning = true;
-    std::string post_alarm = "pipeline";
-    bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
-};
-
 std::int64_t max_index(const Array& frames) {
     std::int64_t out = -1;
     for (const Value& f : frames) out = std::max(out, as_int(at(fields(f), "index")));
@@ -1195,6 +1173,8 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
     return out;
 }
 
+}  // namespace
+
 // search/engine.find_checkpoint_route(request, compiler, ...) for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const Value& initial_jump_inputs, const Value& checkpoint_identity) {
@@ -1239,8 +1219,6 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
         return unfinished(error.what());
     }
 }
-
-}  // namespace
 
 Value transfer_bounds(const Value& scene, const Value& guides, const Value& motion, const Value& saved) {
     Compiler compiler(true);

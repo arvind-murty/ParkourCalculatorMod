@@ -19,12 +19,15 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/io/search_checkpoint.hpp"
 #include "pkc/numerics/disk.hpp"
+#include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/screen.hpp"
+#include "pkc/search/application.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
 
@@ -295,6 +298,33 @@ private:
     Value relaxation_start_;
 };
 
+// One solve's environment: the services every session's search shares.
+struct Run {
+    const SolveCaseOptions& options;
+    Compiler counted{true};
+    GateCache gate_cache;
+    std::shared_ptr<InteractionGate> core;
+    std::shared_ptr<SearchSaver> saver;  // the current search's, when the run saves progress
+    std::vector<std::string> windows;    // the windows the run's saves stored, in order
+    bool cancelled() const { return options.cancelled && options.cancelled(); }
+    NumericalSolve full_solve() const {
+        return [this](const Value& problem, double seconds, bool stop_on_feasible,
+                      const std::function<void(const Value&)>& on_incumbent) {
+            return solve_numerical(problem, seconds, stop_on_feasible, options.worker,
+                                   [this] { return cancelled(); }, on_incumbent);
+        };
+    }
+};
+
+// search/engine.find_checkpoint_route's keyword settings.
+struct Settings {
+    double seconds = 30, candidate_seconds = 1;
+    std::int64_t max_solver_calls = 128, max_candidates = 24;
+    bool minimum_run_pruning = true;
+    std::string post_alarm = "pipeline";
+    bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
+};
+
 // movement/program.empty_program(initial, threshold=threshold) for a scene's vector initial state.
 Value empty_program(const Value& initial_value, double threshold);
 // movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold): (duration, positions) or none.
@@ -308,5 +338,10 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
                      const Object& motion, Gate& gate, const std::function<void()>& check);
 // observability/turns.summary(state), from the state's observations.
 Value turns_summary(const Value& observations);
+// spatial/event_routes.RouteDomain.from_dict(value)'s checks on a saved domain.
+void check_route_domain(const Value& domain);
+// search/engine.find_checkpoint_route(request, compiler, ...) for a run with an initial-jump domain.
+Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
+                            const Value& initial_jump_inputs, const Value& checkpoint_identity);
 
 }  // namespace pkc
