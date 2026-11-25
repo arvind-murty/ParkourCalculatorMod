@@ -1,4 +1,5 @@
 #include "pkc/search/repair.hpp"
+#include "repair_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -173,6 +174,8 @@ bool compatible(const Value& previous_value, const Value& current_value) {
     return subset(row_keys(listed(old, "positionConstraints")), row_keys(listed(now, "positionConstraints")));
 }
 
+}  // namespace
+
 // constraints/contacts.contact_conflicts(checks, plan, candidate).
 Array contact_conflicts(const Array& checks, const Object& plan, const Object& candidate) {
     Array conflicts;
@@ -189,6 +192,8 @@ Array contact_conflicts(const Array& checks, const Object& plan, const Object& c
     }
     return conflicts;
 }
+
+namespace {
 
 // avoidance.gate_timeline(passages, events) and blockage_usage(passages).
 Array gate_timeline(const Array& passages, const Array& events) {
