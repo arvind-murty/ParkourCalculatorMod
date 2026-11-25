@@ -7,6 +7,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -17,6 +19,7 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
+#include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -297,6 +300,139 @@ TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings
     EXPECT_TRUE(py_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
                       key(result, "validationLevel")));
     EXPECT_TRUE(py_eq(json(R"("not_run")"), key(result, "gameReplay")));
+}
+
+// ---- tests.unit.search.test_search (SearchTests; ScheduleTests are in scene/route_test.cpp)
+
+// tests/support/ordered_route.route (also in scene/route_test.cpp).
+Value route(int jumps = 2) {
+    Array blocks, airtimes, run_bounds;
+    for (int i = 0; i < jumps + 1; ++i)
+        blocks.push_back(object({{"bounds", array({integer_value(3 * i), integer_value(3 * i + 1), integer_value(0),
+                                                   integer_value(1)})},
+                                 {"top", integer_value(1)}}));
+    for (int i = 0; i < jumps; ++i) {
+        airtimes.push_back(integer_value(12));
+        run_bounds.push_back(json("[0, 2]"));
+    }
+    return object({{"version", integer_value(1)},
+                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90})")},
+                   {"blocks", array(blocks)},
+                   {"airtimes", array(airtimes)},
+                   {"runBounds", array(run_bounds)},
+                   {"maxTotalRunTicks", integer_value(4)}});
+}
+
+using Allocation = std::vector<std::int64_t>;
+using Evaluate = std::function<Value(const Allocation&, const std::string&, const Value&, double)>;
+
+// test_search.outcome(status).
+Value outcome(const std::string& status) {
+    return object({{"status", text(status)}, {"candidate", json(R"({"yaw": [], "positions": [[0.5, 0.5]]})")}});
+}
+
+// search_allocations(route, evaluate, improve=..., rank_equal_cost=..., cancel_event=...) with the default 60 s.
+Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false, bool rank_equal_cost = false,
+                  bool cancelled = false) {
+    SolveHooks hooks;
+    if (cancelled) hooks.cancelled = [] { return true; };
+    return search_allocations(r, evaluate, 60, improve, rank_equal_cost, hooks);
+}
+
+TEST(SearchTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
+    const Evaluate evaluate = [](const Allocation& allocation, const std::string& stage, const Value&, double) {
+        if (allocation == Allocation{0, 0} && stage == "jump") return outcome("unknown");
+        const std::int64_t value = allocation == Allocation{1, 0} ? 10 : 1;
+        std::int64_t sum = 0;
+        for (std::int64_t a : allocation) sum += a;
+        return object({{"status", text("feasible")},
+                       {"candidate", object({{"yaw", json("[]")}, {"positions", json("[]")}, {"objective", integer_value(value)}})},
+                       {"plan", object({{"ticks", integer_value(24 + sum)}})}});
+    };
+    const Value result = allocations(route(), evaluate, true, true);
+    EXPECT_TRUE(py_eq(json("1"), key(key(result, "best"), "cost")));
+    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
+    EXPECT_TRUE(py_eq(json("10"), key(key(key(result, "best"), "candidate"), "objective")));
+}
+
+TEST(SearchTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
+    std::vector<std::pair<Allocation, std::string>> calls;
+    const Evaluate evaluate = [&](const Allocation& allocation, const std::string& stage, const Value&, double) {
+        calls.emplace_back(allocation, stage);
+        if (stage == "run") return outcome(allocation == Allocation{0, 2} ? "blocked" : "feasible");
+        if (allocation == Allocation{0} || allocation == Allocation{1} || allocation == Allocation{1, 0})
+            return outcome("feasible");
+        return outcome("unknown");
+    };
+    const Value result = allocations(route(), evaluate);
+    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
+    const std::vector<std::pair<Allocation, std::string>> expected{
+        {{0}, "jump"}, {{0, 0}, "jump"}, {{0, 1}, "run"}, {{0, 1}, "jump"},
+        {{0, 2}, "run"}, {{1}, "run"}, {{1}, "jump"}, {{1, 0}, "jump"}};
+    EXPECT_EQ(expected, calls);
+    EXPECT_TRUE(py_eq(json("1"), key(result, "backtracks")));
+    EXPECT_FALSE(py_truthy(key(result, "minimumProven")));
+    EXPECT_TRUE(py_truthy(key(result, "unresolved")));
+}
+
+TEST(SearchTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
+    const Evaluate evaluate = [](const Allocation& allocation, const std::string& stage, const Value&, double) {
+        if (allocation == Allocation{0}) return outcome("unknown");
+        return outcome(stage == "run" ? "unknown" : "feasible");
+    };
+    const Value result = allocations(route(1), evaluate);
+    EXPECT_TRUE(py_eq(json(R"("unknown")"), key(result, "status")));
+    Array tried;
+    for (const Value& a : items(key(result, "attempts"))) tried.push_back(key(a, "allocation"));
+    EXPECT_TRUE(py_eq(json("[[0], [1]]"), array(tried)));
+    EXPECT_EQ(2u, items(key(result, "unresolved")).size());
+    EXPECT_FALSE(py_truthy(key(result, "minimumProven")));
+}
+
+TEST(SearchTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
+    Value r = route();
+    Array bounds = items(key(r, "runBounds"));
+    bounds[1] = json("[0, 3]");
+    r = object(with(fields(r), "runBounds", array(bounds)));
+    const Evaluate evaluate = [](const Allocation& allocation, const std::string& stage, const Value&, double) {
+        if (stage == "run" || allocation.size() == 1) return outcome("feasible");
+        return outcome(allocation == Allocation{0, 3} || allocation == Allocation{1, 0} ? "feasible" : "unknown");
+    };
+    const Value first = allocations(r, evaluate);
+    const Value better = allocations(r, evaluate, true);
+    EXPECT_TRUE(py_eq(json("[0, 3]"), key(key(first, "best"), "allocation")));
+    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(better, "best"), "allocation")));
+}
+
+TEST(SearchTests, ZeroRunWitnessAttainsNonnegativeLowerBound) {
+    const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
+        return outcome("feasible");
+    });
+    EXPECT_TRUE(py_eq(json("[0, 0]"), key(key(result, "best"), "allocation")));
+    EXPECT_TRUE(py_truthy(key(result, "minimumProven")));
+}
+
+TEST(SearchTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
+    const Value r = object(with(fields(route()), "maxTotalRunTicks", integer_value(0)));
+    Value result = allocations(r, [](const Allocation&, const std::string&, const Value&, double) { return outcome("unknown"); });
+    EXPECT_TRUE(is_null(key(result, "best")));
+    EXPECT_EQ(1u, items(key(result, "attempts")).size());
+    result = allocations(
+        r,
+        [](const Allocation&, const std::string&, const Value&, double) {
+            ADD_FAILURE() << "cancelled search evaluated";
+            return outcome("unknown");
+        },
+        false, false, true);
+    EXPECT_TRUE(py_eq(json(R"("cancelled")"), key(result, "status")));
+}
+
+TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
+    const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
+        return json(R"({"status": "error", "error": "missing runtime"})");
+    });
+    EXPECT_TRUE(py_eq(json(R"("error")"), key(result, "status")));
+    EXPECT_TRUE(py_eq(json("[]"), key(result, "unresolved")));
 }
 
 }  // namespace
