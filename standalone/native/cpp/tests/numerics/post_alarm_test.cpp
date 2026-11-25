@@ -12,11 +12,13 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
+using test::alarmed;
 using test::json;
 using test::key;
 using test::py_eq;
@@ -30,12 +32,6 @@ const std::map<std::string, double> kStudy = {
 const std::map<std::string, double> kIpopt = {
     {"prodSeed", -385.96199530132577}, {"polish", 496.51754119429324}, {"shortTick", 754.6119201657268}};
 const double kG = 1e-2;  // post_alarm.G; the native G is private to src/numerics/post_alarm.cpp
-
-// tests/support/post_alarm.alarmed: one alarmed fixture request, prepared.
-Value alarmed(const std::string& kind) {
-    static const Value requests = key(test::fixture("post_alarm/alarmed-requests.json.gz"), "requests");
-    return prepare_problem(object(with(fields(key(key(requests, kind), "problem")), "objectiveMode", text("configured"))));
-}
 
 double number(const Value& v) { return num(v).value; }
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }

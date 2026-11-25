@@ -18,15 +18,20 @@
 #include "pkc/work.hpp"
 #include "py_math.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
+#include "validation/numerical_internal.hpp"
 
 namespace pkc {
 namespace {
 
+using test::alarmed;
 using test::json;
 using test::key;
+using test::problem;
 using test::py_eq;
+using test::repeated;
 
 const std::set<std::string> kPrimalInfeasible = {"PrimalInfeasible", "AlmostPrimalInfeasible"};
 const DiskLimits kDefaults;                                   // CAP, MAX_ITER, RETRY_CAP, RETRY_MAX_ITER
@@ -34,38 +39,6 @@ const double kAlarmFraction = RelaxedServices{}.alarm_fraction;  // ALARM_FRACTI
 const double kMaterialGap = RelaxedServices{}.material_gap;      // MATERIAL_GAP
 
 Value read(const std::string& name) { return test::fixture("numerics/" + name); }
-
-Array repeated(std::int64_t n, const Value& item) { return Array(static_cast<std::size_t>(n), item); }
-
-Object problem(std::int64_t ticks = 2) {
-    return {{"version", integer_value(1)},
-            {"ticks", integer_value(ticks)},
-            {"position", json("[0.0, 0.0]")},
-            {"velocity", json("[0.1, 0.2]")},
-            {"magnitude", array(repeated(ticks, real(0.0)))},
-            {"friction", array(repeated(ticks, real(0.5)))},
-            {"base", array(repeated(ticks, real(M_PI / 2)))},
-            {"yaw", array(repeated(ticks, real(0.0)))},
-            {"threshold", real(0.0)},
-            {"contacts", json("[]")},
-            {"walls", json("[]")},
-            {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(ticks)}})},
-            {"seconds", real(2.0)}};
-}
-
-// tests/support/post_alarm.alarmed: one alarmed fixture request, prepared.
-Value alarmed(const std::string& kind) {
-    static const Value requests = key(test::fixture("post_alarm/alarmed-requests.json.gz"), "requests");
-    return prepare_problem(object(with(fields(key(key(requests, kind), "problem")), "objectiveMode", text("configured"))));
-}
-
-// physics/angles.wrap; the native one is private to src/validation/numerical.cpp.
-double wrap(double value) {
-    value = std::fmod(value, 360);
-    if (value > 180) value -= 360;
-    if (value <= -180) value += 360;
-    return value;
-}
 
 double number(const Value& v) { return num(v).value; }
 bool flag(const Value& v) { return std::get<bool>(v.data); }
