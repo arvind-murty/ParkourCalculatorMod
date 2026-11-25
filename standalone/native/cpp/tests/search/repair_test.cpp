@@ -1,7 +1,7 @@
 // search/repair: tests/integration/test_repair_resume.py's cases that need no variant source, and the repair cases of
-// tests/unit/search/test_search_fixes.py. The Python patches of repair.find_route and
-// repair.validate_vertical_schedule are RepairOptions::route_search and vertical_check; the Python's `work` keyword is
-// the SolveHooks work hooks over a SearchWork, as solve_case wires them.
+// tests/unit/search/test_search_fixes.py and tests/unit/search/test_anchor_search.py. The Python patches of
+// repair.find_route and repair.validate_vertical_schedule are RepairOptions::route_search and vertical_check; the
+// Python's `work` keyword is the SolveHooks work hooks over a SearchWork, as solve_case wires them.
 #include "pkc/search/repair.hpp"
 
 #include <functional>
@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
 #include "support/values.hpp"
 
@@ -346,6 +347,107 @@ TEST(SearchFixTests, InvalidSeedIsNeverRetained) {
 TEST(SearchFixTests, OuterIncumbentSurvivesLaterSolverError) { exercise_incumbent(true, false, true); }
 
 TEST(SearchFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incumbent(true, false, false, true); }
+
+// ---- tests/unit/search/test_anchor_search.py: AnchorSearchTests' repair cases
+
+// solve_contact_branches(route(), [], [], object(), seconds=1, candidate_seconds=.1, retries=0, ...) with find_route
+// patched; vertical_check is set only where the Python patched validate_vertical_schedule too.
+RepairOptions anchor_options(const Find& find, bool patch_vertical) {
+    RepairOptions o;
+    o.seconds = 1;
+    o.candidate_seconds = .1;
+    o.retries = 0;
+    o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) { return find(r, search); };
+    if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    return o;
+}
+
+TEST(AnchorSearchTests, StopPolicyKeepsNativeValidationAndCannotReusePolishedContext) {
+    Array requested;
+    const Find solve = [&](const Value&, const RouteSearch& search) {
+        requested.push_back(search.stop_on_feasible ? boolean(*search.stop_on_feasible) : kNull);
+        return outcome();
+    };
+    const auto invoke_with = [&](bool stop_on_feasible, const Value& resume_state) {
+        RepairOptions o = anchor_options(solve, true);
+        o.optimize_goal = true;
+        o.rank_equal_cost = false;
+        o.candidate_filter = accepts(true);
+        o.stop_on_feasible = stop_on_feasible;
+        o.resume_state = resume_state;
+        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    };
+    const Value first = invoke_with(true, kNull);
+    const Value second = invoke_with(false, key(first, "repairState"));
+    EXPECT_TRUE(py_eq(json("[true, false]"), array(requested)));
+    EXPECT_FALSE(py_truthy(key(key(second, "repairResume"), "compatible")));
+}
+
+TEST(AnchorSearchTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
+    const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
+        const Value scope = object({{"solvePolicy", policy_spec(object({{"numerical", text(backend)}}), false)}});
+        RepairOptions o = anchor_options(returns(outcome()), true);
+        o.repair_scope = scope;
+        o.candidate_filter = accepts(true);
+        o.resume_state = resume_state;
+        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    };
+    const Value relaxed = invoke_with("relaxed");
+    EXPECT_TRUE(py_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
+    EXPECT_FALSE(py_truthy(key(key(invoke_with("ipopt", key(relaxed, "repairState")), "repairResume"), "compatible")));
+    EXPECT_FALSE(
+        py_truthy(key(key(invoke_with("relaxed_pipeline", key(relaxed, "repairState")), "repairResume"), "compatible")));
+    EXPECT_THROW(policy_spec(object({{"numerical", text("gurobi")}}), false), std::invalid_argument);
+}
+
+TEST(AnchorSearchTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPending) {
+    const auto invoke_with = [](const char* worker_status, const char* termination = "worker_finished") {
+        const Value diagnostic = object({{"status", text("unknown")}, {"termination", text(termination)},
+                                         {"workerStatus", text(worker_status)}});
+        const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text("search_exhausted")},
+                                       {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
+        RepairOptions o = anchor_options(returns(response), false);
+        o.oracle_rejection = true;
+        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    };
+    const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
+    const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
+    EXPECT_TRUE(py_truthy(key(first_of(key(rejected, "completed")), "oracleRejected")));
+    EXPECT_TRUE(py_eq(json("[]"), key(rejected, "unresolved")));
+    EXPECT_FALSE(py_truthy(key(first_of(key(limited, "completed")), "oracleRejected")));
+    EXPECT_EQ(1u, length(key(limited, "unresolved")));
+    // Every unsolved relaxed request is an infeasible verdict, a primal-infeasible one or not.
+    for (const char* status : {"PrimalInfeasible", "NumericalError", "MaxIterations"}) {
+        const Value completed = key(key(invoke_with(status, "disk_finished"), "repairState"), "completed");
+        EXPECT_TRUE(py_truthy(key(first_of(completed), "oracleRejected"))) << status;
+    }
+    // So is a relaxed point the scalar validator rejects.
+    const Value completed = key(key(invoke_with("Solved", "disk_rejected"), "repairState"), "completed");
+    EXPECT_TRUE(py_truthy(key(first_of(completed), "oracleRejected")));
+}
+
+TEST(AnchorSearchTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
+    const Value certificate = json(R"({"reason": "disk_control_relaxation_infeasible"})");
+    const auto invoke_with = [&](const char* termination) {
+        const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text(termination)},
+                                       {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
+        RepairOptions o = anchor_options(returns(response), false);
+        o.oracle_rejection = true;
+        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    };
+    const Value proven = invoke_with("search_exhausted");
+    const Value& completed_list = key(key(proven, "repairState"), "completed");
+    ASSERT_EQ(1u, length(completed_list));  // completed, = ...
+    const Value& completed = items(completed_list)[0];
+    EXPECT_TRUE(py_eq(array({boolean(true), boolean(false), array({certificate})}),
+                      array({key(completed, "proven"), key(completed, "oracleRejected"), key(completed, "certificates")})));
+    EXPECT_TRUE(py_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
+    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    EXPECT_TRUE(py_eq(text("oracle_rejected"), key(pkc::outcome(proven, "model", policy), "status")));
+    const Value interrupted = key(invoke_with("deadline"), "repairState");
+    EXPECT_FALSE(py_truthy(key(first_of(key(interrupted, "completed")), "proven")));
+    EXPECT_EQ(1u, length(key(interrupted, "unresolved")));
+}
 
 }  // namespace
 }  // namespace pkc
