@@ -116,7 +116,7 @@ Every standalone workstream verifies in two tiers:
 
 - **Each change:** only what the change can affect: the focused modules for the touched
   area (table below) and the test modules that import the touched files. Native core
-  changes add the release build, that unit's corpus replay, `test_native_core` and the
+  changes add the release build, that unit's corpus replay, `ctest` and the
   unit's live `tools.native_cpp verify-*` check on the release build; C++ changes add
   the UBSan build.
 - **Milestones:** the full gate (rerun with `PKC_NATIVE_CORE` when native units are
@@ -137,7 +137,7 @@ Every standalone workstream verifies in two tiers:
 | Full acceptance | `test_acceptance`, `test_full_route_witness`, `test_integration` |
 | Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_climbable_search`, `test_hanging_vines`, `test_long_ladder_chains` |
-| C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_native_core` (the gate-preparation parity still in Python; skips until `tools.native_cpp build`; outside the gate), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
+| C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
 
 `tests/unit/numerics/` separates `test_model` (scalar equations/constraints), `test_solver` (worker lifecycle, independent validation and failure handling), `test_continuation` (incumbents/inertia phases), `test_capture`, `test_ladder_model`, `test_movement` and real-worker `test_integration`. Reuse these instead of creating a second acceptance oracle.
 
@@ -173,7 +173,7 @@ Porting a Python test file:
 
 ### Golden files
 
-Where a Python test compares the native core with the Python implementation (`test_native_core`), the C++ test
+Where a Python test compared the native core with the Python implementation (the former `test_native_core`), the C++ test
 compares it with the Python oracle's recorded output instead. `python -m tools.goldens [SET ...]` runs both on the same
 inputs, fails on the first difference and only then writes `tests/golden/native_core/<set>.json.gz`.
 

@@ -59,13 +59,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43166 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9808 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 48053 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 48337 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 26902 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40184 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 315701 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 316545 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5578 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 23770 |
-| [docs/TESTING.md](TESTING.md) | 27386 |
+| [docs/TESTING.md](TESTING.md) | 27264 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -304,7 +304,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4256 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1428 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1294 |
+| [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2024 |
 | [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 4381 |
+| [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 5058 |
 | [native/cpp/tests/search/application_test.cpp](../native/cpp/tests/search/application_test.cpp) | 772 |
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2686 |
 | [native/cpp/tests/search/comparison_test.cpp](../native/cpp/tests/search/comparison_test.cpp) | 7432 |
@@ -2301,7 +2303,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/golden/native_core/canonical.json.gz](../tests/golden/native_core/canonical.json.gz) | 352179 |
 | [tests/golden/native_core/coefficients.json.gz](../tests/golden/native_core/coefficients.json.gz) | 173306 |
 | [tests/golden/native_core/envelopes.json.gz](../tests/golden/native_core/envelopes.json.gz) | 54279 |
-| [tests/golden/native_core/gate.json.gz](../tests/golden/native_core/gate.json.gz) | 42980 |
+| [tests/golden/native_core/gate.json.gz](../tests/golden/native_core/gate.json.gz) | 48859 |
 | [tests/golden/native_core/ipopt.json.gz](../tests/golden/native_core/ipopt.json.gz) | 36881 |
 | [tests/golden/native_core/programs.json.gz](../tests/golden/native_core/programs.json.gz) | 467265 |
 | [tests/golden/native_core/solve.json.gz](../tests/golden/native_core/solve.json.gz) | 12490 |
@@ -2314,7 +2316,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/integration/test_geometry_bounds.py](../tests/integration/test_geometry_bounds.py) | 4077 |
 | [tests/integration/test_integration.py](../tests/integration/test_integration.py) | 10053 |
 | [tests/integration/test_movement_contacts.py](../tests/integration/test_movement_contacts.py) | 11263 |
-| [tests/integration/test_native_core.py](../tests/integration/test_native_core.py) | 5567 |
 | [tests/integration/test_orchestrator_continuation.py](../tests/integration/test_orchestrator_continuation.py) | 11427 |
 | [tests/integration/test_package_layout.py](../tests/integration/test_package_layout.py) | 5628 |
 | [tests/integration/test_profiling.py](../tests/integration/test_profiling.py) | 41515 |
@@ -2412,7 +2413,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/docs_index.py](../tools/docs_index.py) | 6731 |
 | [tools/generate_coefficient_tables.py](../tools/generate_coefficient_tables.py) | 11126 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
-| [tools/goldens.py](../tools/goldens.py) | 24449 |
+| [tools/goldens.py](../tools/goldens.py) | 24474 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 365597 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |

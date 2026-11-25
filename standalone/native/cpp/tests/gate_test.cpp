@@ -1,0 +1,51 @@
+#include "pkc/gate.hpp"
+
+#include <regex>
+
+#include <gtest/gtest.h>
+
+#include "support/values.hpp"
+
+namespace pkc {
+namespace {
+
+using test::golden;
+using test::identical;
+using test::key;
+
+// Native InteractionGate.prepare's build must return exactly what the Python gate prepares (without its key).
+TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
+    const Value g = golden("native_core/gate");
+    int checked = 0;
+    for (const Value& scene : items(key(g, "scenes")))
+        for (const Value& node : items(key(scene, "nodes"))) {
+            const Value* build = get(fields(node), "build");
+            if (!build) continue;
+            const std::optional<Value> prepared = gate_prepare(key(scene, "scene"), program_from_value(key(node, "program")), false);
+            ASSERT_TRUE(prepared.has_value());
+            EXPECT_TRUE(identical(*build, *prepared));
+            ++checked;
+        }
+    EXPECT_GT(checked, 0);
+}
+
+TEST(GatePreparationTests, CompleteRoutesAndPythonErrorsCarryOver) {
+    const Value g = golden("native_core/gate");
+    // real11_inputs()[1]: the clock64 orchestrator scene, whose first node is its root prefix.
+    const Value& entry = items(key(g, "scenes")).at(1);
+    const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
+    const auto raises = [&](const Value& program, bool complete, const char* message) {
+        try {
+            gate_prepare(key(entry, "scene"), program_from_value(program), complete);
+            ADD_FAILURE() << "no error";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_TRUE(std::regex_search(error.what(), std::regex(message))) << error.what();
+        }
+    };
+    raises(prefix, true, "An open prefix is not a completed goal route");
+    const Value empty = object(with(fields(prefix), "profile", object(with(fields(key(prefix, "profile")), "duration", integer_value(0)))));
+    raises(empty, false, "An empty prefix is not a complete movement route");
+}
+
+}  // namespace
+}  // namespace pkc

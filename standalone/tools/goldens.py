@@ -212,7 +212,7 @@ def gate_set(module, corpus):
             rows = []
             for node in entry['nodes']:
                 program = node['program']
-                row = dict(program=program, sequences=[])
+                row = dict(program=program, choices=node['choices'], sequences=[])
                 for choice in node['choices']:
                     row['sequences'].append(python.sequence(dict(program=program), choice))
                     check('gate sequence', row['sequences'][-1], native_gate.sequence(dict(program=program), choice))
