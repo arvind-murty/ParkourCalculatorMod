@@ -1,5 +1,6 @@
 // Port of search/anchors/policy.py's program readers.
 #include "pkc/search/anchors/policy.hpp"
+#include "policy_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -390,6 +391,10 @@ LegClass leg_class(double dx, double dz) {
     return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
 }
 
+Value direction_objective(double x, double z) {
+    return object({{"axis", text("X")}, {"sense", text("MAX")}, {"customYaw", real(degrees(std::atan2(-x, z)))}});
+}
+
 namespace {
 
 // direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
@@ -397,8 +402,7 @@ namespace {
 Value toward(double dx, double dz, const Value& fallback) {
     const double length = python_hypot(dx, dz);
     if (length <= 1e-12) return fallback;
-    return object({{"axis", text("X")}, {"sense", text("MAX")},
-                   {"customYaw", real(degrees(std::atan2(-(dx / length), dz / length)))}});
+    return direction_objective(dx / length, dz / length);
 }
 
 }  // namespace
@@ -448,6 +452,8 @@ double dist(const Array& p, const Array& point) {  // math.dist(p, point)
     return python_norm(d, 3);
 }
 
+}  // namespace
+
 Value nearest(const Array& cover, const Value& point_value) {
     if (cover.empty()) fail("Anchor has no exposed landing region");
     const Array& point = items(point_value);
@@ -473,6 +479,8 @@ Value nearest(const Array& cover, const Value& point_value) {
     }
     return best;
 }
+
+namespace {
 
 const Object& block_named(const Object& scene, const Value& id) {
     for (const auto& b : items(at(scene, "blocks")))
