@@ -65,12 +65,13 @@ public:
     const SceneGeometry& geometry() const { return *geometry_; }
     const Object& profile() const;
     State& mutable_state() { return *state_; }
+    Value analyze(const Array& rows);  // ConstraintVariants.analyze(rows); public for the C++ tests
+    Value prepare_item(Value item);    // ConstraintVariants.prepare_item(item); public for the C++ tests
+    // ConstraintVariants.option(item, cursor); public for the C++ tests
+    std::optional<Value> option(const Value& item, VariantCursor& cursor);
 
 private:
-    Value analyze(const Array& rows);
     void excluded(const Array& rows, const Value& proof, const Value* item = nullptr, const Value* option = nullptr);
-    Value prepare_item(Value item);
-    std::optional<Value> option(const Value& item, VariantCursor& cursor);
     void choose_item(VariantNode& node);
     Value branch_choice(const Object& item, const Object& option, const Object& choice) const;
     std::optional<Value> next_variant();
