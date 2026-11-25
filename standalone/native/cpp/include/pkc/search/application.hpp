@@ -29,6 +29,11 @@ struct SolveCaseOptions {
     Value metadata;
     bool save_progress = false;
     Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
+    // Test seam, the Python binding's set_request_observer: called before (result null) and after each relaxed request a
+    // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
+    std::function<void(const std::string& mode, const Value& problem, double seconds, bool stop_on_feasible,
+                       const Value* result)>
+        request_observer;
 };
 
 // application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.

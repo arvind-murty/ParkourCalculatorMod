@@ -35,6 +35,10 @@ struct DiskLevel {
 
 using Controls = std::vector<std::array<double, 2>>;
 
+// DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
+// 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
+std::string disk_outcome(const std::string& status, bool finite);
+
 // _build: a spec's Clarabel problem, built and set up but not solved, with the cut and level rows. `run` (_run) solves
 // it and decodes its verdict: a feasible point is 'feasible', a time or iteration limit 'limit', every other status
 // 'infeasible'. `update_q` replaces the linear cost for another solve. Malformed content throws std::invalid_argument.
@@ -107,6 +111,11 @@ struct RelaxedServices {
     // The cached answer of a kind ('confirmation', 'frameEnd') for a fingerprint, or null.
     std::function<const Value*(const std::string& kind, const std::string& fingerprint)> answer;
     std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
+    // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
+    std::function<Value(const Value& content, double seconds)> candidate_solve;
+    // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('push', 'probes', 'quadrant',
+    // 'race', 'decay'), asked on entering it and at every deadline check; empty leaves the deadline to the clock.
+    std::function<bool(const std::string& step)> deadline_at;
     DiskLimits limits;
     double alarm_fraction = 0.1, material_gap = 1e-4;  // the module's ALARM_FRACTION and MATERIAL_GAP in force
     bool pipeline = true;  // RelaxedDispatch(post_alarm='pipeline'); false is post_alarm='ipopt'

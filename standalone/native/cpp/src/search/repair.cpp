@@ -561,6 +561,13 @@ private:
     Value finish_best(const Object& updates);
     std::unique_ptr<ConstraintVariants> for_plan(const Object& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
+    Value route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
+        return o_.route_search ? o_.route_search(branch, hooks_, search, confirmation) : find_route(branch, hooks_, search);
+    }
+    Value vertical_check(const Value& route, const Value& plan) const {
+        return o_.vertical_check ? o_.vertical_check(route, profiles_, plan)
+                                 : validate_vertical_schedule(route, profiles_, plan);
+    }
 
     Object route_;
     Value profiles_;
@@ -909,7 +916,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
     const Array conflicts = contact_conflicts(checks_, plan, candidate);
     Object checked{{"conflicts", array(conflicts)}, {"accepted", boolean(false)}};
     if (!conflicts.empty()) return checked;
-    const Value vertical = validate_vertical_schedule(branch, profiles_, at(best, "plan"));
+    const Value vertical = vertical_check(branch, at(best, "plan"));
     put(checked, "vertical", vertical);
     if (!py_truthy(at(fields(vertical), "feasible"))) {
         put(checked, "reason", text("vertical_schedule_mismatch"));
@@ -1044,7 +1051,7 @@ Value RepairLoop::examine(std::size_t index) {
     search.optimize_goal = o_.optimize_goal;
     search.stop_on_feasible = o_.stop_on_feasible;
     search.numerical = o_.confirm;
-    const Object result = fields(find_route(branch, hooks_, search));
+    const Object result = fields(route_search(branch, search, true));
     for (const auto& a : items(at(result, "attempts"))) inner_attempts_.push_back(a);
     const std::string& status = as_text(at(result, "status"));
     if (status == "cancelled" || status == "error") return Value{nullptr};
@@ -1317,7 +1324,7 @@ Value RepairLoop::run() {
     }
     if (best_result_) {
         const Object& saved = fields(at(*best_result_, "best"));
-        const Value valid = validate_vertical_schedule(object(route_), profiles_, at(saved, "plan"));
+        const Value valid = vertical_check(object(route_), at(saved, "plan"));
         bool accepted = py_truthy(at(fields(valid), "feasible"));
         if (accepted && o_.candidate_filter)
             accepted = py_truthy(at(fields(o_.candidate_filter(at(saved, "plan"), at(saved, "candidate"), valid)), "accepted"));
@@ -1558,7 +1565,7 @@ Value RepairLoop::run() {
         search.stop_on_feasible = o_.stop_on_feasible;
         search.numerical = o_.numerical;
         search.on_candidate = retain;
-        Object result = fields(find_route(branch, hooks_, search));
+        Object result = fields(route_search(branch, search, false));
         const Array tried = listed(result, "attempts");
         for (const auto& a : tried) inner_attempts_.push_back(a);
         const bool has_best = py_truthy(get_or_null(result, "best"));

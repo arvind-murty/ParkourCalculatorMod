@@ -524,17 +524,21 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
             core->remember_answer(kind, fingerprint, result);
         };
         relaxed.pipeline = numerical == "relaxed_pipeline";
-        const auto entry = [relaxed](DispatchMode mode) -> NumericalSolve {
-            return [relaxed, mode](const Value& problem, double s, bool stop_on_feasible,
-                                   const std::function<void(const Value&)>& on_incumbent) {
-                return relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
+        const auto& observer = run.options.request_observer;
+        const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
+            return [relaxed, &observer, mode, name](const Value& problem, double s, bool stop_on_feasible,
+                                                    const std::function<void(const Value&)>& on_incumbent) {
+                if (observer) observer(name, problem, s, stop_on_feasible, nullptr);
+                Value result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
+                if (observer) observer(name, problem, s, stop_on_feasible, &result);
+                return result;
             };
         };
         if (numerical == "full_strength") {
-            h.numerical = entry(DispatchMode::full_strength);
+            h.numerical = entry(DispatchMode::full_strength, "full_strength");
         } else {
-            h.numerical = entry(DispatchMode::solve);
-            h.confirm = entry(DispatchMode::confirmed);
+            h.numerical = entry(DispatchMode::solve, "solve");
+            h.confirm = entry(DispatchMode::confirmed, "confirmed");
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;

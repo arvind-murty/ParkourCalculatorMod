@@ -161,8 +161,15 @@ TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
     EXPECT_TRUE(gate.cache.empty());
 }
 
-// Not ported: test_the_deadline_keeps_the_answer_found_before_it patches post_alarm._Pipeline.probes to raise the
-// deadline; the native pipeline's steps are private to src/numerics/post_alarm.cpp, with no seam to substitute one.
+TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
+    // The Python patched _Pipeline.probes to raise _Stop('time_limit'); natively the deadline passes on entering probes.
+    Gate gate;
+    gate.services.deadline_at = [](const std::string& step) { return step == "probes"; };
+    const Value result = confirm(alarmed("probe"), gate).first;
+    EXPECT_TRUE(py_eq(json(R"(["feasible", "post_alarm_push", "push"])"),
+                      seq({key(result, "status"), key(result, "termination"), key(key(result, "confirmation"), "method")})));
+    EXPECT_LT(number(key(key(result, "candidate"), "objective")), kStudy.at("probe"));
+}
 // Not ported: test_post_alarm_is_ipopt_or_pipeline checks the Python RelaxedDispatch constructor's string argument;
 // natively the choice is the bool RelaxedServices::pipeline, which has no invalid value.
 

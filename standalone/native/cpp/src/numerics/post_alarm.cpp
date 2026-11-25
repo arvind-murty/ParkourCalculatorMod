@@ -106,9 +106,16 @@ public:
     std::optional<std::string> quadrant_verdict;
 
 private:
+    bool step_deadline() const { return services_.deadline_at && services_.deadline_at(step_); }
+
     void check() const {
         if (services_.cancelled && services_.cancelled()) throw Stop{"cancelled"};
-        if (seconds_now() >= deadline_) throw Stop{"time_limit"};
+        if (seconds_now() >= deadline_ || step_deadline()) throw Stop{"time_limit"};
+    }
+
+    void enter(const char* step) {
+        step_ = step;
+        if (step_deadline()) throw Stop{"time_limit"};
     }
 
     std::pair<Value, std::shared_ptr<DiskProblem>> decide(const Value& content, const std::vector<DiskCut>& cuts = {},
@@ -228,6 +235,7 @@ private:
     // 'infeasible' when every full-strength completion is excluded, else 'open': branch on the worst tick's direction
     // (4 quadrants, then halves), each sector relaxed to its chord, diving on the parent's peak shortfall.
     std::string quadrant() {
+        enter("quadrant");
         const Value free = without_objective(content_);
         const Value& magnitude = at(fields(problem_), "magnitude");
         using Entry = std::tuple<double, std::int64_t, Sectors>;
@@ -260,6 +268,7 @@ private:
     // Objective-cut probes: push inside objective >= best+LEVEL_STEP (MAX) while best is more than G below the bound.
     // The level row holds the objective, so the probe push decays.
     Value probes(const Node& plain, Value found_best) {
+        enter("probes");
         while (probes_made < LEVEL_PROBES && sense * (plain.bound - objective_of(found_best)) > G) {
             ++probes_made;
             const DiskLevel level{at(fields(content_), "objective"), objective_of(found_best) + sense * LEVEL_STEP};
@@ -278,6 +287,7 @@ private:
     // node's bound until no remaining bound can beat the answer; only when no screen answers does the best-bound
     // candidate's push go on, to RACE_FINISH_CAP steps.
     Value race(const Node& plain) {
+        enter("race");
         const Object& p = fields(problem_);
         const std::int64_t ticks = as_int(at(p, "ticks"));
         const Value& vertical = get_or_null(p, "vertical");
@@ -339,6 +349,7 @@ private:
     const RelaxedServices& services_;
     double deadline_;
     Value content_, exact_;
+    std::string step_;  // the step deadline_at is asked about
 };
 
 // The best accepted candidate or None, and the termination.
@@ -363,6 +374,7 @@ std::pair<Value, std::string> Pipeline::answer() {
         for (std::size_t t = yaw.size(); t < start.size(); ++t) warmed.push_back(start[t]);
         start = std::move(warmed);
     }
+    enter("push");
     Pushed pushed = push(plain, &start, PUSH_CAP);
     push_steps = pushed.steps;
     Value found = pushed.best;
@@ -384,6 +396,7 @@ std::pair<Value, std::string> Pipeline::answer() {
         return {found, termination_for(method)};
     }
     // A restart, not the first push's state: continuing a stalled push answers fewer requests.
+    enter("decay");
     pushed = push(plain, &plain.central, DECAY_CAP, true);
     if (!is_null(pushed.best)) {
         best = pushed.best;

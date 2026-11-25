@@ -314,6 +314,12 @@ std::optional<Controls> DiskProblem::solve_controls() {
     return controls;
 }
 
+std::string disk_outcome(const std::string& status, bool finite) {
+    if ((status == "Solved" || status == "AlmostSolved") && finite) return "feasible";
+    // Every status but a limit is a verdict: no undecided result reaches IPOPT.
+    return status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
+}
+
 Value DiskProblem::run() {
     const double started = seconds_now();
     clarabel_DefaultSolver_f64_solve(solver_->solver);
@@ -322,9 +328,8 @@ Value DiskProblem::run() {
     const std::string status = status_name(solution.status);
     const bool finite = std::all_of(solution.x, solution.x + solution.x_length, [](double v) { return std::isfinite(v); });
     Value controls{nullptr}, score{nullptr};
-    std::string outcome;
-    if ((status == "Solved" || status == "AlmostSolved") && finite) {
-        outcome = "feasible";
+    const std::string outcome = disk_outcome(status, finite);
+    if (outcome == "feasible") {
         Array rows;
         for (const auto& tick : columns_) rows.push_back(array({real(solution.x[tick[0]]), real(solution.x[tick[1]])}));
         controls = array(std::move(rows));
@@ -333,9 +338,6 @@ Value DiskProblem::run() {
             for (std::size_t i = 0; i < cost_.size(); ++i) dot += cost_[i] * solution.x[i];
             score = real(offset_ + sense_ * dot);
         }
-    } else {
-        // Every status but a limit is a verdict: no undecided result reaches IPOPT.
-        outcome = status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
     }
     return object({{"status", text(status)},
                    {"outcome", text(outcome)},
@@ -736,7 +738,8 @@ Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasib
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, "cancelled", kNull, "cancelled", kNull, kNull);
-    const Value solved_value = disk_cached_solve(content, seconds, "candidate", services.limits);
+    const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
+                                                        : disk_cached_solve(content, seconds, "candidate", services.limits);
     const Object& solved = fields(solved_value);
     Object relaxed;
     for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));
