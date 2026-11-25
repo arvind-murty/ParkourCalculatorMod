@@ -59,7 +59,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43166 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9808 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 57200 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 58224 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 26902 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40877 |
@@ -325,6 +325,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2024 |
 | [native/cpp/tests/integration/orchestrator_continuation_test.cpp](../native/cpp/tests/integration/orchestrator_continuation_test.cpp) | 12142 |
 | [native/cpp/tests/io/capture_test.cpp](../native/cpp/tests/io/capture_test.cpp) | 6062 |
+| [native/cpp/tests/io/search_checkpoint_test.cpp](../native/cpp/tests/io/search_checkpoint_test.cpp) | 5756 |
+| [native/cpp/tests/io/store_test.cpp](../native/cpp/tests/io/store_test.cpp) | 8273 |
 | [native/cpp/tests/movement/cases_test.cpp](../native/cpp/tests/movement/cases_test.cpp) | 29777 |
 | [native/cpp/tests/movement/contact_combinations_test.cpp](../native/cpp/tests/movement/contact_combinations_test.cpp) | 26933 |
 | [native/cpp/tests/movement/contacts_test.cpp](../native/cpp/tests/movement/contacts_test.cpp) | 17360 |
@@ -343,7 +345,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/numerics/disk_test.cpp](../native/cpp/tests/numerics/disk_test.cpp) | 38430 |
 | [native/cpp/tests/numerics/model_test.cpp](../native/cpp/tests/numerics/model_test.cpp) | 19977 |
 | [native/cpp/tests/numerics/post_alarm_test.cpp](../native/cpp/tests/numerics/post_alarm_test.cpp) | 9201 |
-| [native/cpp/tests/numerics/solver_test.cpp](../native/cpp/tests/numerics/solver_test.cpp) | 12452 |
+| [native/cpp/tests/numerics/solver_test.cpp](../native/cpp/tests/numerics/solver_test.cpp) | 20605 |
+| [native/cpp/tests/numerics/worker_test.cpp](../native/cpp/tests/numerics/worker_test.cpp) | 5808 |
 | [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 4381 |
 | [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 16089 |
 | [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 5058 |
@@ -352,12 +355,16 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/scene/route_test.cpp](../native/cpp/tests/scene/route_test.cpp) | 14033 |
 | [native/cpp/tests/scene/static_collision_test.cpp](../native/cpp/tests/scene/static_collision_test.cpp) | 14597 |
 | [native/cpp/tests/search/anchors/policy_test.cpp](../native/cpp/tests/search/anchors/policy_test.cpp) | 59608 |
-| [native/cpp/tests/search/application_test.cpp](../native/cpp/tests/search/application_test.cpp) | 772 |
+| [native/cpp/tests/search/application_test.cpp](../native/cpp/tests/search/application_test.cpp) | 12857 |
 | [native/cpp/tests/search/bounds/flight_test.cpp](../native/cpp/tests/search/bounds/flight_test.cpp) | 12756 |
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2686 |
 | [native/cpp/tests/search/comparison_test.cpp](../native/cpp/tests/search/comparison_test.cpp) | 7432 |
 | [native/cpp/tests/search/dfs_state_test.cpp](../native/cpp/tests/search/dfs_state_test.cpp) | 1319 |
-| [native/cpp/tests/search/ordered_route_test.cpp](../native/cpp/tests/search/ordered_route_test.cpp) | 22128 |
+| [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 4987 |
+| [native/cpp/tests/search/feasibility_test.cpp](../native/cpp/tests/search/feasibility_test.cpp) | 2630 |
+| [native/cpp/tests/search/frontier_test.cpp](../native/cpp/tests/search/frontier_test.cpp) | 7891 |
+| [native/cpp/tests/search/ordered_route_test.cpp](../native/cpp/tests/search/ordered_route_test.cpp) | 23984 |
+| [native/cpp/tests/search/repair_test.cpp](../native/cpp/tests/search/repair_test.cpp) | 2201 |
 | [native/cpp/tests/spatial/cells_test.cpp](../native/cpp/tests/spatial/cells_test.cpp) | 9699 |
 | [native/cpp/tests/spatial/event_routes_test.cpp](../native/cpp/tests/spatial/event_routes_test.cpp) | 7906 |
 | [native/cpp/tests/spatial/regions_test.cpp](../native/cpp/tests/spatial/regions_test.cpp) | 10987 |
@@ -371,7 +378,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/support/py_random_test.cpp](../native/cpp/tests/support/py_random_test.cpp) | 1161 |
 | [native/cpp/tests/support/values.cpp](../native/cpp/tests/support/values.cpp) | 5668 |
 | [native/cpp/tests/support/values.hpp](../native/cpp/tests/support/values.hpp) | 1627 |
-| [native/cpp/tests/tools/ipopt_test.cpp](../native/cpp/tests/tools/ipopt_test.cpp) | 2261 |
+| [native/cpp/tests/tools/ipopt_test.cpp](../native/cpp/tests/tools/ipopt_test.cpp) | 3486 |
 | [native/cpp/tests/tools/solve_test.cpp](../native/cpp/tests/tools/solve_test.cpp) | 4213 |
 | [native/cpp/tests/validation/numerical_test.cpp](../native/cpp/tests/validation/numerical_test.cpp) | 9233 |
 | [native/cpp/third_party/clarabel/Cargo.lock](../native/cpp/third_party/clarabel/Cargo.lock) | 11461 |
