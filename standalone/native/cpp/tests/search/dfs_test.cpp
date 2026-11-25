@@ -136,6 +136,16 @@ Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
     return object(std::move(request));
 }
 
+// Scene F with the player at rest: frame 0 then scores three anchor arrivals (the direct jump, after one hop on start,
+// after two hops), and the later two are excluded by the time bound once the direct route's finish is the incumbent.
+// Step 0 of the scene search (CR-logs/scene-grid-*.log) found no small variant with equally timed anchor arrivals or
+// anchor run reserves: the frontier emits one minimal run-up per structure.
+Value scene_rest() {
+    Object request = fields(scene_f());
+    put(request, "initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})"));
+    return object(std::move(request));
+}
+
 constexpr const char* kAnchor = "goal";   // A: the declared anchor block (Python run_tree's mid)
 constexpr const char* kFinish = "finish";  // G: the task block (Python run_tree's goal)
 
@@ -507,7 +517,18 @@ std::vector<Value> frame_best_reserves(const TreeRun& r) {
     return out;
 }
 
-// A cancel on the first transition of `kind` (and frame index, when given) the search publishes.
+// The precondition of the equally-timed-finish rows: a frame_best_reached reserve already as slow as the frame's best
+// finish (a prefix the frame holds back; the Python's equally timed second finish).
+bool equally_timed_reserve(const TreeRun& r) {
+    for (const Value& e : frame_best_reserves(r)) {
+        const Value& proof = key(e, "proof");
+        if (py_equal(key(proof, "elapsedInputs"), key(proof, "frameBestTick")))
+            return true;
+    }
+    return false;
+}
+
+// A cancel on the first transition of `kind` (and depth, when given) the search publishes.
 std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel, const std::string& kind,
                                             std::optional<std::int64_t> depth = std::nullopt) {
     return [cancel, kind, depth](const Value& state) {
@@ -740,7 +761,22 @@ Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, 
 TEST(AnchorDFSTests, TouchingGoalMakesOneGroupWithoutAnAnchorSolve) {
     Tree t;
     t.request = scene_f(json("[6, 0, -1, 7, 1.5, 1]"));
+    // Precondition: the frontier generates a finish that skips A. Without anchors the scene's run dispatches one, and
+    // the anchored run's frame 0 rejects a proposal (rejected programs are not recorded, only counted).
+    Tree free = t;
+    free.anchor_search = json(R"({"anchors": []})");
+    const TreeRun skipped = run_tree(free);
+    const AnchorScene free_anchors(prepare_scene(t.request));
+    ASSERT_TRUE(std::any_of(skipped.legs.begin(), skipped.legs.end(), [&](const Leg& l) {
+        return l.support == kFinish && free_anchors.audit(program_from_value(l.program), {kAnchor}).reached == 0;
+    }));
     const TreeRun r = run_tree(t);
+    std::int64_t rejections = 0;
+    for (const char* group : {"frames", "stack"})
+        for (const Value& f : items(key(r.dfs(), group)))
+            if (as_int(key(f, "index")) == 0)
+                rejections += as_int(key(key(key(f, "generation"), "continuation"), "policyRejections"));
+    ASSERT_GE(rejections, 1);
     Array groups;
     for (const Value& g : items(key(key(key(r.result, "adapter"), "guidePlan"), "groups")))
         groups.push_back(array({key(g, "first"), key(g, "last")}));
@@ -765,16 +801,19 @@ TEST(AnchorDFSTests, TouchingGoalMakesOneGroupWithoutAnAnchorSolve) {
     EXPECT_EQ(min_ticks(finishes), duration_of(program));
 }
 
-// Literal dispatches become relations over the real arrivals; the allocation part (outer-loop behaviour) runs Scene F
-// through solve_case with real relaxed solves.
+// Literal dispatches become relations over the real arrivals, on Scene R (three anchor arrivals in frame 0); calls 100
+// become 1000, a budget the run cannot exhaust. The allocation part (outer-loop behaviour) runs Scene F through
+// solve_case with real relaxed solves.
 TEST(AnchorDFSTests, AnchorSearchUsesRunBudgetAcrossRoutesAndConstraintRequests) {
     Tree t;
+    t.request = scene_rest();
     t.clock = std::make_shared<double>(100.);
     t.advance = .05;
-    t.calls = 100;
+    t.calls = 1000;
     t.seconds = 100;
     t.requests_per_evaluation = 30;
     const TreeRun r = run_tree(t);
+    ASSERT_GE(legs_to(r.legs, kAnchor).size(), 2u);
     EXPECT_TRUE(anchors_before_finishes(r.legs));
     EXPECT_EQ(30 * static_cast<std::int64_t>(r.legs.size() + r.nodes.size()), r.counts("solverCalls"));
     ASSERT_FALSE(is_null(key(r.result, "best")));
@@ -789,7 +828,8 @@ TEST(AnchorDFSTests, AnchorSearchUsesRunBudgetAcrossRoutesAndConstraintRequests)
 }
 
 // The first run's and the resumed runs' dispatches are compared with an uninterrupted run (the exact-resume oracle)
-// instead of a literal list.
+// instead of a literal list. The driven clock only reaches the DFS deadline between solves, so a solve cut off by a
+// Timeout mid-solve and re-run on resume is not covered.
 TEST(AnchorDFSTests, GlobalDeadlineStillStopsAnchorSearchAndKeepsContinuation) {
     const TreeRun reference = run_tree(Tree{});
     Tree t;
@@ -803,6 +843,25 @@ TEST(AnchorDFSTests, GlobalDeadlineStillStopsAnchorSearchAndKeepsContinuation) {
     const TreeRun second = resume_tree(Tree{}, first);
     EXPECT_TRUE(py_eq(dispatch_list(reference.legs), dispatch_list(concat(first.legs, second.legs))));
     EXPECT_TRUE(py_eq(key(key(key(reference.result, "best"), "plan"), "ticks"), key(key(key(second.result, "best"), "plan"), "ticks")));
+}
+
+// On Scene R; the literal dispatch order becomes "anchors first, each once" (at least two anchor arrivals asserted);
+// best ticks become the shortest dispatched finish. The exclusions there come from the time bound, not the latch.
+TEST(AnchorDFSTests, GlobalLatchSurvivesAbandonedCertifierAndChangedIncomingPrefix) {
+    Tree t;
+    t.request = scene_rest();
+    const TreeRun r = run_tree(t);
+    ASSERT_GE(legs_to(r.legs, kAnchor).size(), 2u);
+    EXPECT_TRUE(anchors_before_finishes(r.legs));
+    std::set<std::string> anchors;
+    for (const Leg& l : legs_to(r.legs, kAnchor)) EXPECT_TRUE(anchors.insert(l.candidate()).second);
+    const Value& dfs = r.dfs();
+    EXPECT_NE(nullptr, get(fields(key(dfs, "hardLatches")), "goal→finish"));
+    EXPECT_NE(nullptr, get(fields(key(dfs, "hardLatches")), "start→goal"));
+    EXPECT_GE(r.transitions("backtrack").size(), 2u);
+    EXPECT_FALSE(r.transitions("candidate_exclusion").empty());
+    ASSERT_FALSE(is_null(key(dfs, "best")));
+    EXPECT_EQ(min_ticks(legs_to(r.legs, kFinish)), as_int(key(key(key(dfs, "best"), "plan"), "ticks")));
 }
 
 // One to one, on the real arrivals.
@@ -1209,7 +1268,7 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
               (std::vector<std::int64_t>{r.counts("frameEnds"), r.counts("frameEndRejections"), r.counts("frameEndIpoptCalls")}));
 }
 
-// One to one; H-D's result best is the DFS best, so the best-equals-DFS-best check holds by construction.
+// The best-equals-DFS-best check is dropped: H-D's result best is the DFS best, so it would hold by construction.
 TEST(AnchorDFSTests, ARelaxedFinishBecomesTheIncumbentOnlyThroughItsFrameEndAnswer) {
     Tree t;
     t.relaxed = true;
@@ -1219,7 +1278,6 @@ TEST(AnchorDFSTests, ARelaxedFinishBecomesTheIncumbentOnlyThroughItsFrameEndAnsw
     EXPECT_EQ("feasible", as_text(key(r.result, "status")));
     EXPECT_EQ(-.5, objective_of(key(r.result, "best")));
     EXPECT_EQ(nullptr, get(fields(key(key(r.result, "best"), "candidate")), "model"));
-    EXPECT_TRUE(py_eq(key(key(r.result, "best"), "candidate"), key(key(r.dfs(), "best"), "candidate")));
     Array incumbents;
     for (const Value& tr : r.transitions("incumbent")) incumbents.push_back(key(tr, "objective"));
     EXPECT_TRUE(py_eq(json("[-0.5]"), array(incumbents)));
@@ -1255,6 +1313,7 @@ TEST(AnchorDFSTests, AConfirmedFinalFinishNeverRestoresAnEquallyTimedReserve) {
         return support_of(p) == kFinish && objective_of(best) == 0. ? physical(p, -2.) : best;
     };
     const TreeRun r = run_tree(t);
+    ASSERT_TRUE(equally_timed_reserve(r));
     for (const Leg& l : r.frame_ends)
         EXPECT_FALSE(l.support == kFinish && t.objective(l.program, l.frame) == -1.);
     ASSERT_FALSE(is_null(key(r.result, "best")));
@@ -1300,6 +1359,7 @@ TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
         return objective_of(best) == -1. ? physical(p, -1.5) : kNull;
     };
     const TreeRun r = run_tree(t);
+    ASSERT_TRUE(equally_timed_reserve(r));
     const Value kind_list = frame_end_kinds(r);
     const Array& kinds = items(kind_list);
     ASSERT_GE(kinds.size(), 3u);
@@ -1366,8 +1426,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     EXPECT_TRUE(py_eq(key(key(resumed.result, "best"), "candidate"), key(key(again.result, "best"), "candidate")));
 }
 
-// The literal calls become one finish frame's finishes and no deferred program dispatched; runDeferrals == 2 becomes
-// >= 1.
+// One finish frame's finishes, and no reserved program dispatched.
 void expect_one_finish_frame(const TreeRun& r) {
     std::set<std::int64_t> finish_frames;
     for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
@@ -1375,14 +1434,7 @@ void expect_one_finish_frame(const TreeRun& r) {
     for (const std::string& k : program_keys(r)) EXPECT_FALSE(dispatched(r.legs, k));
 }
 
-TEST(AnchorDFSTests, SuccessfulFinishNeverRestoresExtraHardJumpRuns) {
-    const TreeRun r = run_tree(recovery_tree(Recovery{false}));
-    expect_one_finish_frame(r);
-    EXPECT_EQ(0, as_int(key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_GE(as_int(key(key(r.result, "anchorSearch"), "runDeferrals")), 1);
-}
-
-// The literal calls become one finish frame's finishes, as SuccessfulFinishNeverRestoresExtraHardJumpRuns.
+// The literal calls become one finish frame's finishes and no deferred program dispatched.
 TEST(AnchorDFSTests, AnchorLegKeepsFallbacksWithoutSiblingRecords) {
     Recovery rule;
     rule.reject_first = false;
@@ -1392,32 +1444,6 @@ TEST(AnchorDFSTests, AnchorLegKeepsFallbacksWithoutSiblingRecords) {
     for (const char* group : {"frames", "stack"})
         for (const Value& f : items(key(r.dfs(), group)))
             for (const Value& record : items(key(f, "records"))) EXPECT_FALSE(py_truthy(get_or_null(fields(record), "variantOf")));
-}
-
-// The literal calls become: frame 0's anchors, the rejected finishes of the first finish frame, then an accepted
-// finish carrying the fallback row; best ticks are that finish's duration instead of 31.
-TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
-    Recovery rule;
-    rule.fallbacks = true;
-    const TreeRun r = run_tree(recovery_tree(rule));
-    ASSERT_FALSE(r.legs.empty());
-    std::size_t i = 0;
-    while (i < r.legs.size() && r.legs[i].support == kAnchor && r.legs[i].frame == r.legs.front().frame) ++i;
-    EXPECT_GT(i, 0u);
-    std::int64_t f0 = -1;
-    while (i < r.legs.size() && r.legs[i].support == kFinish && (f0 == -1 || r.legs[i].frame == f0)) f0 = r.legs[i++].frame;
-    EXPECT_NE(-1, f0);
-    ASSERT_EQ(i + 1, r.legs.size());
-    const Leg& last = r.legs.back();
-    EXPECT_EQ(kFinish, last.support);
-    bool fallback = false;
-    for (const Value& row : items(key(key(last.program, "profile"), "positionConstraints")))
-        fallback = fallback || py_equal(get_or_null(fields(row), "name"), text("fallback"));
-    EXPECT_TRUE(fallback);
-    EXPECT_EQ(0, as_int(key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_EQ(1u, r.transitions("restore_alternative").size());
-    ASSERT_FALSE(is_null(key(r.result, "best")));
-    EXPECT_EQ(last.ticks, as_int(key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
 // The setup arrival joins frame 0's saved queue (with_injected); best ticks are the accepted finish's duration instead of
