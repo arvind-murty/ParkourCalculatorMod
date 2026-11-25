@@ -6519,7 +6519,8 @@
       "old": "autonomy/tests/test_acceptance.py",
       "new": "tests/integration/test_acceptance.py",
       "originalSha256": "cb736a26700e03b7f18b7e05e62e475d98b3034e91786e511bc94942a9130c29",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_anchor_dfs.py",
@@ -6726,7 +6727,8 @@
       "old": "autonomy/tests/test_full_route_witness.py",
       "new": "tests/integration/test_full_route_witness.py",
       "originalSha256": "e2bc121b2f70ad39ac67546bbf5b733a338e302a7a92dfefd49015025d9e5fec",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_generic_composition.py",
@@ -6897,7 +6899,8 @@
       "old": "autonomy/tests/test_route_regions.py",
       "new": "tests/unit/spatial/test_route_regions.py",
       "originalSha256": "b0a83cc2b7772c26739985ac690e5e2cf9187f61036f6470b918eb04bbc7ef10",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_runoff.py",
@@ -6942,7 +6945,8 @@
       "old": "autonomy/tests/test_shared_contacts.py",
       "new": "tests/integration/test_shared_contacts.py",
       "originalSha256": "357ccbdef1dd5bbf8efb704453d4c29542c49cd9aabf4dc205ef750a04163cd5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_stepping_cases.py",

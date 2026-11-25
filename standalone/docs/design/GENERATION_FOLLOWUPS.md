@@ -151,7 +151,7 @@ and the line costs a decision and a screen rejection in every B5 frame.
   not `thin` (drops lines and points; keeps face strata, e.g. an exact 1.8 vertical
   slot).
 - Tests: replace `test_boundary_lines_points_and_exact_doubles_are_retained`
-  (`tests/unit/spatial/test_route_regions.py`) with one asserting lines, points and
+  (now `native/cpp/tests/spatial/regions_test.cpp`) with one asserting lines, points and
   a 1e-15-wide sliver rectangle are dropped. Its last assertion (a box ending at 1
   versus 1.000000000000001 gives different covers) is about exact doubles, not
   slivers, and stays as is. Add a B5/B6-shaped scene whose B5 support cover is one
@@ -227,7 +227,7 @@ nested(a, b) -> bool                                    # one side's region cont
   `Z ≤ -1095.3` (owners B6, B7), `X ≥ 731.3` (B6), `X ≤ 728.7` (B7),
   `Z ≥ -1092.7` (B7), `X ≥ 730.3 ∧ Z ≥ -1093.7` (B7, B6). B6 alone above Y 7:
   `Z ≤ -1095.3`, `X ≥ 731.3`, `X ≤ 729.7`, `Z ≥ -1093.7`.
-- Tests (`tests/unit/spatial/test_surfaces.py`): the Real11 sides above; a ring of
+- Tests (now `native/cpp/tests/spatial/surfaces_test.cpp`): the Real11 sides above; a ring of
   four boxes with an enclosed pocket (one bounded side); two boxes 0.7 apart
   physically (two clusters); random box sets checked by sampling points: every point
   outside the cross-section lies in some side, no side point lies inside a member's

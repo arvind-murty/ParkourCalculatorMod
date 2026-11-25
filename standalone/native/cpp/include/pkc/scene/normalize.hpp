@@ -5,7 +5,7 @@
 
 namespace pkc {
 
-// prepare_scene(request). Scenes with climbable cells throw Unsupported (ladder settings stay in Python).
+// prepare_scene(request), climbable-cell scenes included (they get their ladder settings).
 Value prepare_scene(const Value& request);
 
 }  // namespace pkc
