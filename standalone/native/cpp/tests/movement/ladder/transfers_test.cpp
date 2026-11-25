@@ -393,6 +393,37 @@ TEST(MovementCompositionTests, ActualExtraWallContactCannotRestartClimbing) {
     EXPECT_THROW(movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
 }
 
+// iter_chain_programs' result as chain_programs returns it: the report with the programs sorted by duration (stable).
+Value chain_programs(const Value& first, const Value& target, const ChainOptions& options, const ContactStops& stops) {
+    const Value result = iter_chain_programs(first, {}, {}, target, options, stops);
+    Array programs = items(key(result, "programs"));
+    std::stable_sort(programs.begin(), programs.end(), [](const Value& a, const Value& b) {
+        return as_int(key(key(a, "profile"), "duration")) < as_int(key(key(b, "profile"), "duration"));
+    });
+    return object(with(fields(key(result, "report")), "programs", array(programs)));
+}
+
+// The Python test runs the Python chain (PKC_NATIVE_CORE='') and patches its internals for its prefix-cap half; by the
+// user's decision its cancel, deadline and max_pending=0 assertions run on the native iter_chain_programs here, and the
+// patch-dependent rest (from `extension = compose_ladder_episodes(...)` on) waits for the fakes design.
+TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
+    const Airborne c = airborne_case();
+    const Value first = items(key(c.program, "ladderEvents")).at(0);
+    const Value target = json(R"({"top": 3, "bounds": [0, 1, 2, 3]})");
+    ContactStops cancelled;
+    cancelled.cancelled = [] { return true; };  // a set cancel_event
+    Value r = chain_programs(first, target, ChainOptions{}, cancelled);
+    EXPECT_TRUE(py_eq(text("cancelled"), key(r, "termination")));
+    EXPECT_TRUE(py_eq(json("[]"), key(r, "programs")));
+    ContactStops expired;
+    expired.deadline_passed = [] { return true; };  // deadline=time.monotonic()-1
+    r = chain_programs(first, target, ChainOptions{}, expired);
+    EXPECT_TRUE(py_eq(text("deadline"), key(r, "termination")));
+    ChainOptions no_pending;
+    no_pending.max_pending = 0;
+    EXPECT_THROW(chain_programs(first, target, no_pending, {}), std::invalid_argument);
+}
+
 TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequiringAFloor) {
     const Airborne c = airborne_case();
     const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
@@ -460,6 +491,92 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
     Array exits;
     for (const Value& e : items(key(prefix, "episodes"))) exits.push_back(key(e, "exitState"));
     EXPECT_TRUE(py_eq(json("[6, 25, 43, 62, 81]"), array(exits)));
+}
+
+TEST(MovementCompositionTests, UnitsRetimeTogetherWithRunsHitsAndSneak) {
+    const Airborne c = airborne_case();
+    Object route = fields(key(ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b"), "route"));
+    put(route, "maxTotalRunTicks", integer_value(2));
+    put(route, "runBounds", json("[[0, 2]]"));
+    const Value prepared = prepare_route(object(route));
+    const Value a = schedule(prepared, {0}), b = schedule(prepared, {2});
+    const Array& before_units = items(key(a, "movementUnits"));
+    const Array& after_units = items(key(b, "movementUnits"));
+    ASSERT_FALSE(after_units.empty());  // b['movementUnits'][0]
+    EXPECT_TRUE(py_eq(json(R"({"type": "normal", "start": 0, "end": 2, "grounded": true})"), after_units[0]));
+    for (std::size_t i = 0; i < before_units.size() && i + 1 < after_units.size(); ++i) {
+        SCOPED_TRACE(i);
+        const Value& before = before_units[i];
+        const Value& after = after_units[i + 1];
+        EXPECT_TRUE(py_eq(key(before, "type"), key(after, "type")));
+        EXPECT_TRUE(py_eq(integer_value(as_int(key(before, "start")) + 2), key(after, "start")));
+        EXPECT_TRUE(py_eq(integer_value(as_int(key(before, "end")) + 2), key(after, "end")));
+        for (const char* name : {"hitWindow", "occupiedStates", "hitInputs", "stopInputs", "sneakInputs"})
+            if (const Value* ticks = get(fields(before), name)) {
+                Array shifted;
+                for (const Value& t : items(*ticks)) shifted.push_back(integer_value(as_int(t) + 2));
+                EXPECT_TRUE(py_eq(array(shifted), key(after, name))) << name;
+            }
+    }
+}
+
+TEST(MovementCompositionTests, LegacySavedRouteWithoutUnitsReconstructsTheSameProgram) {
+    const Airborne c = airborne_case();
+    const Value route = prepare_route(key(ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b"), "route"));
+    const Value expected = key(schedule(route, {0}), "movementUnits");
+    Object legacy = fields(route);
+    if (!get(legacy, "movementUnits")) throw std::invalid_argument("KeyError: 'movementUnits'");  // del route['movementUnits']
+    erase(legacy, "movementUnits");
+    EXPECT_TRUE(py_eq(expected, key(schedule(object(legacy), {0}), "movementUnits")));
+}
+
+// ---- MovementCompositionIntegrationTests (Python skips it without PKC_IPOPT_PYTHON)
+
+TEST(MovementCompositionIntegrationTests, FiveAirborneLaddersAndBottomExitSolveFromEpisodeContracts) {
+    REQUIRE_WORKER();
+    const std::vector<std::pair<std::string, std::size_t>> cases{{"five-airborne-ladders", 5}, {"ladder-bottom-exit", 1}};
+    for (const auto& [name, count] : cases) {
+        SCOPED_TRACE(name);
+        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
+        const std::string fixture = recorded(as_text(key(e, "fixture")));
+        EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(fixture));
+        const Value scene = prepare_scene(read_json(fixture));
+        const Array& blocks = items(key(scene, "blocks"));
+        ASSERT_FALSE(blocks.empty());  // scene['blocks'][-1]
+        EpisodeOptions options;
+        options.max_inputs = 100;
+        options.initial_velocity = real(kRestCarry);
+        const Value p = compose_ladder_episodes(items(key(key(scene, "initial"), "position")).at(1), key(blocks.back(), "top"),
+                                                key(e, "episodes"), options);
+        const Value compiled = ladder_route(scene, key(p, "profile"), key(p, "ladderEvents"), "goal");
+        const Value checks = array(floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr));
+        const Value r = solve_branches(compiled, checks, key(scene, "collisionScene"), 30, 5);
+        EXPECT_TRUE(py_eq(text("feasible"), key(r, "status"))) << canonical_json(r);
+        const Value& b = key(r, "best");
+        EXPECT_TRUE(py_truthy(key(key(b, "geometryCheck"), "feasible")));
+        EXPECT_EQ(count, items(key(key(b, "route"), "ladderEvents")).size());
+        EXPECT_FALSE(any_between(key(key(b, "candidate"), "onGround"), 1, 1));
+        EXPECT_EQ(1, count_true(key(key(b, "plan"), "jump")));
+        if (name == "ladder-bottom-exit") {
+            const Value& s = key(items(key(key(b, "route"), "ladderEvents")).at(0), "schedule");
+            EXPECT_TRUE(py_eq(text("bottom"), key(s, "exitKind")));
+            const std::int64_t exit = as_int(key(s, "exitState"));
+            const Value& y = key(key(b, "candidate"), "y");
+            EXPECT_GE(num(items(y).at(static_cast<std::size_t>(exit - 1))).value, 20);
+            EXPECT_LT(num(items(y).at(static_cast<std::size_t>(exit))).value, 20);
+        }
+        const Value problem = prepare_problem(key(e, "problem"));
+        const Value candidate = validate(problem, key(key(e, "candidate"), "yaw"));
+        EXPECT_TRUE(py_truthy(key(candidate, "feasible")));
+        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
+        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
+        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
+        const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")},
+                              {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
+        EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
+                                                 vertical, compiler(), 5),
+                                  "feasible")));
+    }
 }
 
 }  // namespace
