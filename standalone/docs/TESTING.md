@@ -171,6 +171,25 @@ Porting a Python test file:
 - Delete the Python file in the same commit, drop its module from `tools/native-suite.json` and mark its
   `tools/layout-migration.json` row `retired` (the layout check fails on a missing file).
 
+### Golden files
+
+Where a Python test compares the native core with the Python implementation (`test_native_core`), the C++ test
+compares it with the Python oracle's recorded output instead. `python -m tools.goldens [SET ...]` runs both on the same
+inputs, fails on the first difference and only then writes `tests/golden/native_core/<set>.json.gz`.
+
+- Format: canonical JSON with `sourceRevision`, `recorder` and `golden`. A non-finite float is written as
+  `{"$float": "inf"}` (`"-inf"`, `"nan"`).
+- Fuzz inputs come from `splitmix`, which the C++ tests reimplement (`test::SplitMix`), so only outputs are stored.
+- A solve report keeps every result field up to 64 KB of JSON; a larger field (the search state, the attempts) is
+  stored as `{"$digest": ...}`, so a mismatch still names the field and a re-record stays small.
+- C++ tests read a set with `test::golden("native_core/<set>")` and compare with `test::identical` (the canonical JSON
+  the Python tests compared: int and float distinct, floats bit for bit).
+- An intended native change that alters a set means re-recording it. While Python exists, the recorder still checks
+  both implementations.
+
+Hold a `Value` in a local before taking `items()` or `fields()` of it: a reference into a temporary dangles (ASan
+reports it as a heap use after free).
+
 ## Non-Real11 regression families
 
 Use fixture paths under [tests/fixtures/movement](../tests/fixtures/movement). Examples:
