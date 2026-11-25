@@ -1,4 +1,5 @@
 #include "pkc/search/ordered_route.hpp"
+#include "ordered_route_internal.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -103,6 +104,8 @@ void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
 struct Evaluation {
     Value result;
 };
+
+}  // namespace
 
 // search_allocations(route, evaluate, ...).
 Value search_allocations(const Value& route_value, const std::function<Value(const std::vector<std::int64_t>&, const std::string&,
@@ -245,8 +248,6 @@ Value search_allocations(const Value& route_value, const std::function<Value(con
                                                      : "continuous_horizontal_support_with_supplied_airtimes")},
                    {"gameReplay", text("not_run")}});
 }
-
-}  // namespace
 
 Value candidate_rank(const Value& best_value, const Value& objective) {
     const Object& best = fields(best_value);
