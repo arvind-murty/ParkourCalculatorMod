@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
@@ -25,7 +26,7 @@ Value movement_settings(const Value& scene, const std::vector<std::string>& regi
         get_or_insert(settings, key, value);
         if (key != "types")
             integer(at(settings, key), key, key == "maxEntryInputs" ? 0 : 1,
-                    key == "maxInputs" || key == "maxInteractions" ? 200 : 200000);
+                    key == "maxInputs" ? kMaxInputs : key == "maxInteractions" ? 200 : 200000);
     }
     const Value& chosen = at(settings, "types");
     bool valid = is_list(chosen) && !items(chosen).empty();

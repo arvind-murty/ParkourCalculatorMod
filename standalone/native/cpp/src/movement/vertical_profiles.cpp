@@ -40,7 +40,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
                             const Value& min_landing_state, const Value& contacts, const Value& occupied_y_bounds,
                             bool stop_on_landing, const Value& threshold_value) {
     const std::vector<bool> hit = flags(hit_value, "hit", std::nullopt);
-    const std::int64_t n = integer(integer_value(static_cast<std::int64_t>(hit.size())), "ticks", 1, 200);
+    const std::int64_t n = integer(integer_value(static_cast<std::int64_t>(hit.size())), "ticks", 1, kMaxInputs);
     const auto ticks = static_cast<std::size_t>(n);
     const std::vector<bool> ladder = flags(ladder_value, "ladder", ticks + 1);
     const std::vector<bool> sneak = flags(sneak_value, "Sneak", ticks);

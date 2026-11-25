@@ -52,7 +52,7 @@ rhythm of 3 to 8 hop templates, each tagged with the technique its witness must 
 down), `momentum` (a four-cell run-up, then the gap), `head_hitter` (the run-up under a 2 or 2.5 block ceiling),
 `neo` (a wall across the straight line), `slab` (half a block up or down), `stepping` (a half block directly ahead) and
 `turnaround` (the landing two cells back and to one side). Movement types `normal`, `stepping` and `ceiling`;
-`maxInputs` 200, the solver schema's maximum. A template's gap is its difficulty dial: it is bisected (4 probes, 1/16
+`maxInputs` 400, the solver schema's maximum. A template's gap is its difficulty dial: it is bisected (4 probes, 1/16
 grid) with the anchored solve of the course so far, then placed at the found edge less a sampled margin (0 to 8/16).
 A probe that ends at the deadline counts as failing, so the edge is the solver's best found within 30 s, not a proof.
 The placed hop's witness must use the technique (read from `routes.json`: a ceiling hit on the hop's ceiling, a

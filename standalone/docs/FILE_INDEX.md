@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 31818 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 325672 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 359552 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -72,7 +72,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/TESTING.md](TESTING.md) | 12622 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42741 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 22108 |
-| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8166 |
+| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8254 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 7941 |
 | [docs/design/MULTI_JUMP_TRANSFERS_PLAN.md](design/MULTI_JUMP_TRANSFERS_PLAN.md) | 6133 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 17917 |
@@ -131,7 +131,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 773 |
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 844 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 907 |
-| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 9594 |
+| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 9677 |
 | [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 427 |
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 7765 |
 | [native/cpp/include/pkc/reachability/viability.hpp](../native/cpp/include/pkc/reachability/viability.hpp) | 603 |
@@ -202,10 +202,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/movement/ladder/settings.cpp](../native/cpp/src/movement/ladder/settings.cpp) | 2368 |
 | [native/cpp/src/movement/ladder/transfers.cpp](../native/cpp/src/movement/ladder/transfers.cpp) | 26676 |
 | [native/cpp/src/movement/normal.cpp](../native/cpp/src/movement/normal.cpp) | 4599 |
-| [native/cpp/src/movement/settings.cpp](../native/cpp/src/movement/settings.cpp) | 1967 |
+| [native/cpp/src/movement/settings.cpp](../native/cpp/src/movement/settings.cpp) | 2006 |
 | [native/cpp/src/movement/unit_generation.cpp](../native/cpp/src/movement/unit_generation.cpp) | 16874 |
-| [native/cpp/src/movement/units.cpp](../native/cpp/src/movement/units.cpp) | 19438 |
-| [native/cpp/src/movement/vertical_profiles.cpp](../native/cpp/src/movement/vertical_profiles.cpp) | 10100 |
+| [native/cpp/src/movement/units.cpp](../native/cpp/src/movement/units.cpp) | 19497 |
+| [native/cpp/src/movement/vertical_profiles.cpp](../native/cpp/src/movement/vertical_profiles.cpp) | 10107 |
 | [native/cpp/src/numerics/builders.cpp](../native/cpp/src/numerics/builders.cpp) | 2097 |
 | [native/cpp/src/numerics/constraints.cpp](../native/cpp/src/numerics/constraints.cpp) | 2772 |
 | [native/cpp/src/numerics/continuation.cpp](../native/cpp/src/numerics/continuation.cpp) | 5262 |
@@ -218,7 +218,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/worker_internal.hpp](../native/cpp/src/numerics/worker_internal.hpp) | 2762 |
 | [native/cpp/src/numerics/worker_main.cpp](../native/cpp/src/numerics/worker_main.cpp) | 492 |
 | [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 4385 |
-| [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 55140 |
+| [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 55133 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
 | [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 3485 |
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 32866 |
@@ -227,7 +227,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/scene/ladders.cpp](../native/cpp/src/scene/ladders.cpp) | 21570 |
 | [native/cpp/src/scene/normalize.cpp](../native/cpp/src/scene/normalize.cpp) | 8516 |
 | [native/cpp/src/scene/objectives.cpp](../native/cpp/src/scene/objectives.cpp) | 960 |
-| [native/cpp/src/scene/route.cpp](../native/cpp/src/scene/route.cpp) | 31804 |
+| [native/cpp/src/scene/route.cpp](../native/cpp/src/scene/route.cpp) | 31811 |
 | [native/cpp/src/scene/static_collision.cpp](../native/cpp/src/scene/static_collision.cpp) | 21417 |
 | [native/cpp/src/scene/static_collision_internal.hpp](../native/cpp/src/scene/static_collision_internal.hpp) | 1234 |
 | [native/cpp/src/schema.hpp](../native/cpp/src/schema.hpp) | 1475 |
@@ -269,7 +269,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/validation/numerical_internal.hpp](../native/cpp/src/validation/numerical_internal.hpp) | 163 |
 | [native/cpp/src/validation/vertical.cpp](../native/cpp/src/validation/vertical.cpp) | 6966 |
 | [native/cpp/src/value_ops.hpp](../native/cpp/src/value_ops.hpp) | 7057 |
-| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 11661 |
+| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 11668 |
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3808 |
 | [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1827 |
 | [native/cpp/tests/bridge/java_bridge_test.cpp](../native/cpp/tests/bridge/java_bridge_test.cpp) | 6305 |
@@ -1355,7 +1355,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/ip_generator_test.cpp](../research/learned-search/ip_generator_test.cpp) | 1980 |
 | [research/learned-search/ip_report.py](../research/learned-search/ip_report.py) | 2451 |
 | [research/learned-search/launchpad_batch.sh](../research/learned-search/launchpad_batch.sh) | 1493 |
-| [research/learned-search/launchpad_generate.cpp](../research/learned-search/launchpad_generate.cpp) | 9536 |
+| [research/learned-search/launchpad_generate.cpp](../research/learned-search/launchpad_generate.cpp) | 9509 |
 | [research/learned-search/launchpad_generator.cpp](../research/learned-search/launchpad_generator.cpp) | 13620 |
 | [research/learned-search/launchpad_generator.hpp](../research/learned-search/launchpad_generator.hpp) | 2701 |
 | [research/learned-search/launchpad_generator_test.cpp](../research/learned-search/launchpad_generator_test.cpp) | 3863 |

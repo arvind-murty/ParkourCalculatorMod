@@ -148,7 +148,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
                             const std::vector<bool>& jump, const std::vector<VerticalContact>& contacts,
                             const Num& threshold) {
     const auto n = static_cast<std::int64_t>(hit.size());
-    if (n < 1 || n > 200) fail("ticks is out of range");
+    if (n < 1 || n > kMaxInputs) fail("ticks is out of range");
     if (static_cast<std::int64_t>(ladder.size()) != n + 1) fail("ladder has the wrong length");
     if (static_cast<std::int64_t>(sneak.size()) != n) fail("Sneak has the wrong length");
     if (static_cast<std::int64_t>(jump.size()) != n) fail("Jump impulses have the wrong length");

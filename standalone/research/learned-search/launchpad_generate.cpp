@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
     Rng rng(seed);
     CourseSettings settings;
     settings.movement_types = {"normal", "stepping", "ceiling"};
-    settings.max_inputs = 200;  // the solver's schema maximum (movement/settings.py); courses that outgrow it end early
+    settings.max_inputs = 400;  // the solver's schema maximum (movement/units.py MAX_INPUTS)
     int target = kMinHops + static_cast<int>(rng.pick(std::vector<double>(kMaxHops - kMinHops + 1, 1.)));
     std::vector<Placed> course;
     Launch launch = start_launch(course);

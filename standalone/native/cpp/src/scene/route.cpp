@@ -124,7 +124,7 @@ Value prepare_route(const Value& request) {
     std::vector<std::int64_t> durations;
     for (std::size_t i = 0; i < legs; ++i) {
         const std::string& kind = as_text(kinds[i]);
-        durations.push_back(integer(airtimes[i], "airtime", kind == "jump" ? 2 : 1, 200));
+        durations.push_back(integer(airtimes[i], "airtime", kind == "jump" ? 2 : 1, kMaxInputs));
         if (kind == "step" && durations.back() != 1) fail("A prescribed step takes one grounded movement input");
     }
     Array default_phases;

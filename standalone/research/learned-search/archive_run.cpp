@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
     const int iterations = std::stoi(args["--iterations"]);
     CourseSettings settings;
     settings.movement_types = {"normal", "stepping", "ceiling"};
-    settings.max_inputs = 200;
+    settings.max_inputs = 400;
     CourseSettings oracle = settings;
     if (args.count("--oracle-seconds")) oracle.seconds = std::stoll(args["--oracle-seconds"]);
     Rng rng(std::stoull(args["--seed"]));

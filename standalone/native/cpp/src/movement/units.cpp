@@ -5,6 +5,7 @@
 #include <map>
 
 #include "../schema.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 namespace {
@@ -42,15 +43,15 @@ bool is_ladder_type(const std::string& type) {
 
 Value movement_unit(const std::string& kind, std::int64_t start, std::int64_t end, Object parameters) {
     if (!types().count(kind)) fail("Unsupported movement type: " + kind);
-    integer(integer_value(start), "unit start", 0, 199);
-    integer(integer_value(end), "unit end", start + 1, 200);
+    integer(integer_value(start), "unit start", 0, kMaxInputs - 1);
+    integer(integer_value(end), "unit end", start + 1, kMaxInputs);
     Object unit = {{"type", text(kind)}, {"start", integer_value(start)}, {"end", integer_value(end)}};
     for (auto& field : parameters) unit.push_back(std::move(field));
     return object(std::move(unit));
 }
 
 Array movement_program(std::int64_t ticks) {
-    integer(integer_value(ticks), "movement program ticks", 1, 200);
+    integer(integer_value(ticks), "movement program ticks", 1, kMaxInputs);
     return {movement_unit("normal", 0, ticks)};  // generate_choices('normal', {}, start=0, ends=[ticks])
 }
 
@@ -117,7 +118,7 @@ Array ladder_units(const Object& schedule, const Value& region_id) {
 
 Array movement_program(std::int64_t ticks, const Array& events_value) {
     if (events_value.empty()) return movement_program(ticks);
-    integer(integer_value(ticks), "movement program ticks", 1, 200);
+    integer(integer_value(ticks), "movement program ticks", 1, kMaxInputs);
     std::vector<const Object*> events;
     for (const auto& e : events_value) events.push_back(&fields(e));
     std::stable_sort(events.begin(), events.end(), [](const Object* a, const Object* b) {
