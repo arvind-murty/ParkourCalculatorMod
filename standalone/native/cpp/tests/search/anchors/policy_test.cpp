@@ -408,6 +408,7 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     EXPECT_TRUE(py_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
     EXPECT_TRUE(py_truthy(key(guides, "turns")));
     const Value objective = onward_objective(guides, 0, key(s, "objective"));
+    ASSERT_EQ(3u, points.size());  // e, n = guides['points'][1:]
     const Array &e = items(points.at(1)), &n = items(points.at(2));
     const double expected = std::atan2(-(num(n[0]).value - num(e[0]).value), num(n[2]).value - num(e[2]).value) * (180.0 / M_PI);
     EXPECT_NEAR(expected, num(key(objective, "customYaw")).value, 5e-8);  // assertAlmostEqual: round(a-b, 7) == 0
@@ -754,10 +755,10 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
 TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     // From start (top 2): low is a run-off with roof over it, slab a step-up, lid a low ceiling, goal a jump;
     // ledge, flush with start past slab's Z- edge, lets a corner jump cancel land.
-    auto course = [](std::optional<double> ledge_top) {
+    auto course = [](const Value& ledge_top) {  // None, int 2 or float 1.5, as the Python passes them
         std::string ledge;
-        if (ledge_top)
-            ledge = R"(, {"id": "ledge", "boxes": [[-2, 1, -2, 0, )" + dumps(real(*ledge_top), false, false) + ", 0]]}";
+        if (py_truthy(ledge_top))
+            ledge = R"(, {"id": "ledge", "boxes": [[-2, 1, -2, 0, )" + dumps(ledge_top, false, false) + ", 0]]}";
         return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
             "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
             "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
@@ -766,23 +767,29 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
                        {"id": "lid", "boxes": [[0, 3.9, 0, 1, 4.9, 1]]}, {"id": "goal", "boxes": [[6, 2, 0, 7, 3, 2]]})" +
                                   ledge + "]}"));
     };
-    Value s = course(2.);
+    Value s = course(integer_value(2));
     const std::vector<std::string> types{"normal", "ceiling", "stepping"};
     const Program root = program_from_value(
         object(with(fields(empty_program(key(s, "initial"), 0.)), "terminalSupport", text("start"))));
     using Child = std::pair<MovementChoice, Program>;
     // children(p) over the current scene `s`, as the Python closure reads it.
-    auto children = [&](const Program& p, const std::vector<std::string>& kinds) {
+    // generate_choices(kind, dict(mode='open', scene=s, program=p, ..., interactionGate=None)) over `kinds`.
+    auto generated = [&](const Program& p, const std::vector<std::string>& kinds) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
         c.threshold = flt(0.);
         c.scene = std::make_shared<const GenerationScene>(s);  // interactionGate=None
-        std::vector<Child> out;
+        std::vector<MovementChoice> out;
         for (const auto& kind : kinds)
-            for (const MovementChoice& choice : generate_choices(kind, c))
-                if (std::optional<Program> child = append_choice(p, choice)) out.emplace_back(choice, *child);
+            for (MovementChoice& choice : generate_choices(kind, c)) out.push_back(std::move(choice));
+        return out;
+    };
+    auto children = [&](const Program& p, const std::vector<std::string>& kinds) {
+        std::vector<Child> out;
+        for (const MovementChoice& choice : generated(p, kinds))
+            if (std::optional<Program> child = append_choice(p, choice)) out.emplace_back(choice, *child);
         return out;
     };
     auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support.value.has_value(); };
@@ -815,7 +822,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         InteractionGate gate(s);
         std::map<std::string, Value> out;
         for (const Value& e : advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
-            out.emplace(as_text(key(e, "key")), e);
+            out[as_text(key(e, "key"))] = e;  // a dict comprehension keeps the last entry of a key
         return out;
     };
     std::map<std::string, Value> entries = entries_of(types);
@@ -845,7 +852,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     const std::string cancel = R"(["corner_jump_cancel", "slab"])";
     EXPECT_TRUE(py_eq(json("2"), key(entries.at(cancel), "A")));
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
-    s = course(1.5);
+    s = course(real(1.5));
     entries = entries_of(types);
     std::optional<std::int64_t> on_ledge;
     {
@@ -862,10 +869,10 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     EXPECT_TRUE(py_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
     EXPECT_GT(*on_ledge, 2);
     // With no ledge there is no corner jump cancel.
-    s = course(std::nullopt);
+    s = course(kNull);
     EXPECT_EQ(0u, entries_of(types).count(cancel));
     std::vector<MovementChoice> cancels;
-    for (const auto& [c, child] : children(root, types))
+    for (const MovementChoice& c : generated(root, types))
         for (const CaseEvent& event : c.profile.case_events)
             if (event.movement_case == "corner_jump_cancel") {
                 cancels.push_back(c);
