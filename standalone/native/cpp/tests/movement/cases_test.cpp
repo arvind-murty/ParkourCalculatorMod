@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <optional>
 #include <map>
 #include <memory>
 #include <set>
@@ -18,6 +20,7 @@
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
@@ -161,6 +164,74 @@ Program fixture_program(const std::string& name) {
     return wanted.at(0);
 }
 
+// The rest state the Exposure tests generate from: position 1., REST_CARRY, on the ground.
+const Value& rest_state() {
+    static const Value state = object({{"position", real(1.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
+                                       {"previousHorizontalCollision", boolean(false)}});
+    return state;
+}
+
+// The Python's dict(profile=dict(duration=0)) as a typed program: the empty program at the scalar state.
+Program scalar_program(const Value& scalar) {
+    const Object& s = fields(scalar);
+    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
+        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
+        "composition": "movement_program", "landingPhase": "post"})"));
+    put(profile, "position", array({at(s, "position")}));
+    put(profile, "velocity", array({at(s, "velocity")}));
+    put(profile, "grounded", array({at(s, "onGround")}));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
+        "terminalSupport": null, "interactions": 0, "trace": null})"));
+    put(program, "initial", scalar);
+    put(program, "profile", object(profile));
+    return program_from_value(object(program));
+}
+
+using Row = std::tuple<std::string, std::string, double>;
+using Side = std::vector<Row>;
+
+// ExposureTests.sides, generating through a native gate on the scene (the decision that replaced interactionGate=None).
+std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
+    Array blocks;
+    for (std::size_t i = 0; i < items(solids).size(); ++i)
+        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
+                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+                                 {"top", items(items(solids)[i]).at(4)}}));
+    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    InteractionGate gate(scene);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.max_inputs = 10;
+    c.threshold = Num{0., false};
+    c.cases = std::set<std::string>{kind};
+    c.forward = forward;
+    c.gate = &gate;
+    std::vector<Side> found;
+    for (const MovementChoice& choice : generate_choices("stepping", c)) {
+        const Value profile = to_value(choice.profile);
+        const Array& events = items(key(profile, "caseEvents"));
+        if (events.size() != 1) throw std::invalid_argument("ValueError: expected one case event");
+        if (!contains(items(key(events[0], "boxes")), items(solids).at(1))) continue;
+        Side rows;
+        for (const Value& r : items(key(profile, "positionConstraints"))) {
+            const std::string& name = as_text(key(r, "name"));
+            if (name == "case:outside" || name == "case:cross_x")
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+        }
+        std::sort(rows.begin(), rows.end());
+        found.push_back(rows);
+    }
+    return found;
+}
+
+std::vector<Side> sorted(std::vector<Side> v) {
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+Forward forward_of(double x, double z, double dx, double dz) { return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3, false}}; }
+
 TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
     const double jump_rise = f32(.42);
     const Value cases = array({
@@ -260,6 +331,83 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
         }
 }
 
+TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeHeightGain) {
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
+        const Value data = fixture(name);
+        EXPECT_FALSE(case_programs(prepare_scene(key(data, "request")), as_text(key(data, "case"))).empty()) << name;
+    }
+    const Value data = fixture("blip_up");
+    const Value request = object(with(fields(key(data, "request")), "blocks", json(R"([
+        {"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]}, {"id": "lower", "boxes": [[2, 2, -1, 3, 2.5, 1]]},
+        {"id": "higher", "boxes": [[3, 2.5, -1, 3.125, 2.625, 1]]}, {"id": "goal", "boxes": [[5, 2, -1, 6, 3.5, 1]]}])")));
+    const Value scene = prepare_scene(request);
+    InteractionGate gate(scene);
+    const Program root = empty_program(key(scene, "initial"));
+    std::set<std::string> cases;
+    for (const MovementChoice& c : generate_choices("stepping", context(root, gate)))
+        for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
+    EXPECT_TRUE(cases.count("blip_up"));
+}
+
+TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
+    // wall is flush with target's Z+ side at its height: one merged face, whose seam is no side.
+    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
+    const std::vector<Side> open_sides = sides(array({start, target}), "normal_step");
+    const std::vector<Side> flush = sides(array({start, target, wall}), "normal_step");
+    const Side z_plus{{"Z", "GE", 2.3001}};
+    EXPECT_NE(open_sides.end(), std::find(open_sides.begin(), open_sides.end(), z_plus));
+    // The merged face's sides once each: target's X sides stand for wall's too, and its Z+ side is wall's far one.
+    std::vector<Side> expected;
+    for (const Side& side : open_sides)
+        if (side != z_plus) expected.push_back(side);
+    expected.push_back(Side{{"Z", "GE", 3.3001}});
+    EXPECT_EQ(sorted(expected), sorted(flush));
+}
+
+TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
+    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
+    const Value solids = array({start, target});
+    const Forward plus_x = forward_of(0., 1., 1., 0.);
+    const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed, plus_x.margin};
+    const Side x_plus{{"X", "GE", 3.3001}}, z_plus{{"Z", "GE", 2.3001}};
+    for (const std::string kind : {"normal_step", "slab_boost"}) {
+        const std::vector<Side> steps = sides(solids, kind);
+        EXPECT_EQ(4u, steps.size()) << kind;
+        // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also drops the Z+ side.
+        std::vector<Side> no_x, no_xz;
+        for (const Side& s : steps) {
+            if (s != x_plus) no_x.push_back(s);
+            if (s != x_plus && s != z_plus) no_xz.push_back(s);
+        }
+        EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << kind;
+        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << kind;
+        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5.
+        EXPECT_TRUE(sides(solids, kind, Forward{{5., 1.}, plus_x.allowed, plus_x.margin}).empty()) << kind;
+    }
+    const std::vector<Side> corners = sides(solids, "corner_jump_cancel", plus_x);
+    EXPECT_EQ(2u, corners.size());
+    bool all = true;
+    for (const Side& corner : corners)
+        all = all && std::find(corner.begin(), corner.end(), Row{"X", "LE", 1.6999}) != corner.end();
+    EXPECT_TRUE(all);
+}
+
+TEST(ExposureTests, AFlushSeamIsNotACorner) {
+    // wall is flush with target's Z+ side: the merged face's corners are its outline's, none at the seam.
+    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
+    const std::vector<Side> open_corners = sides(array({start, target}), "corner_jump_cancel");
+    const std::vector<Side> seam = sides(array({start, target, wall}), "corner_jump_cancel");
+    auto rows = [](const std::vector<Side>& found) {
+        std::set<Row> out;
+        for (const Side& corner : found) out.insert(corner.begin(), corner.end());
+        return out;
+    };
+    EXPECT_EQ((std::pair<std::size_t, std::size_t>{4, 4}), (std::pair<std::size_t, std::size_t>{open_corners.size(), seam.size()}));
+    EXPECT_TRUE(rows(open_corners).count(Row{"Z", "GE", 2.3001}));
+    EXPECT_FALSE(rows(seam).count(Row{"Z", "GE", 2.3001}));
+    EXPECT_TRUE(rows(seam).count(Row{"Z", "GE", 3.3001}));
+}
+
 TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     const Value target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
     auto tangent = [](const Array& rows) {
@@ -278,6 +426,127 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
                       tangent(corner_rows(items(target), 0, 1, 1, -1, {target, wall}))));
     EXPECT_TRUE(py_eq(array(corner_rows(items(target), 0, 1, 1, -1, {})),
                       array(corner_rows(items(target), 0, 1, 1, -1, {target}))));
+}
+
+
+// SideVariantTests.choices: the stepping choices of a side-variants fixture through a native gate on its scene.
+std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
+    const Value raw = test::fixture("movement/side-variants/" + name + ".json");
+    const Value meta = key(raw, "sideVariant");
+    const Value scene = prepare_scene(key(raw, "request"));
+    InteractionGate gate(scene);
+    const Program program = empty_program(key(scene, "initial"));
+    const Value* given = get(fields(meta), "decisionPoint");
+    const Array& position = items(key(key(scene, "initial"), "position"));
+    const Value point = given ? *given : array({position.at(0), position.at(2)});
+    GenerationContext c = context(program, gate);
+    c.decision_point = point;
+    const Array& leg = items(key(meta, "leg"));
+    c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
+                        leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3, false}};
+    return {meta, generate_choices("stepping", c)};
+}
+
+std::string side_of(const MovementChoice& choice) {
+    std::vector<const PositionConstraint*> rows;
+    for (const PositionConstraint& r : choice.profile.position_constraints)
+        if (r.name == std::string("case:outside")) rows.push_back(&r);
+    if (rows.size() != 1) throw std::invalid_argument("ValueError: expected one case:outside row");
+    return rows[0]->mode + (rows[0]->cmp == "LE" ? "-" : "+");
+}
+
+const std::string& last_case(const MovementChoice& choice) {
+    if (choice.profile.case_events.empty()) throw std::out_of_range("IndexError: list index out of range");
+    return choice.profile.case_events.back().movement_case;
+}
+
+std::set<std::string> strings(const Value* list) {
+    std::set<std::string> out;
+    if (list)
+        for (const Value& v : items(*list)) out.insert(as_text(v));
+    return out;
+}
+
+TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(std::string(PKC_TEST_FIXTURES) + "/movement/side-variants"))
+        if (entry.path().extension() == ".json") names.push_back(entry.path().stem().string());
+    std::sort(names.begin(), names.end());
+    EXPECT_EQ(18u, names.size());
+    for (const std::string& name : names) {
+        const auto [meta, choices] = side_choices(name);
+        for (const std::string kind : {"normal_step", "slab_boost"}) {
+            Object expected = fields(meta);
+            if (const Value* by_case = get(fields(meta), "byCase"))
+                if (const Value* override_ = get(fields(*by_case), kind))
+                    for (const auto& [k, v] : fields(*override_)) put(expected, k, v);
+            std::map<std::string, std::set<std::optional<bool>>> found;
+            for (const MovementChoice& choice : choices) {
+                if (last_case(choice) != kind) continue;
+                std::optional<bool> tag;
+                if (choice.side_variant && !is_null(*choice.side_variant))
+                    tag = std::get<bool>(key(*choice.side_variant, "forward").data);
+                found[side_of(choice)].insert(tag);
+            }
+            // forward-behind's forward side is dropped by O10, so it has no forward choice.
+            std::set<std::string> forward;
+            for (const std::string& s : strings(&at(expected, "forward")))
+                if (found.count(s)) forward.insert(s);
+            std::set<std::string> held = strings(&at(expected, "reserved"));
+            const std::set<std::string> normal = strings(get(expected, "normal"));
+            if (!forward.empty()) held.insert(normal.begin(), normal.end());
+            std::set<std::string> untagged = forward.empty() ? normal : std::set<std::string>{};
+            std::set<std::string> both = forward;
+            both.insert(held.begin(), held.end());
+            if (both.size() == 1) {
+                // single-side: a move entered from one side only is not tagged.
+                forward.clear();
+                held.clear();
+                untagged = both;
+            }
+            std::map<std::string, std::set<std::optional<bool>>> wanted;
+            for (const std::string& s : forward) wanted[s] = {true};
+            for (const std::string& s : held) wanted[s] = {false};
+            for (const std::string& s : untagged) wanted[s] = {std::nullopt};
+            EXPECT_EQ(wanted, found) << name << " " << kind;
+        }
+        for (const MovementChoice& choice : choices) {
+            const std::string& kind = last_case(choice);
+            if (kind != "normal_step" && kind != "slab_boost") EXPECT_FALSE(choice.side_variant.has_value()) << name;
+        }
+    }
+}
+
+TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
+    // forward-ceiling: each of the three ceiling-clearance sets is its own move with a Z- forward.
+    std::vector<std::pair<Value, std::map<std::string, bool>>> moves;
+    for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
+        if (last_case(choice) != "slab_boost") continue;
+        const Value tag = choice.side_variant.value();
+        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return py_equal(m.first, key(tag, "key")); });
+        if (found == moves.end()) found = moves.insert(moves.end(), {key(tag, "key"), {}});
+        found->second[side_of(choice)] = std::get<bool>(key(tag, "forward").data);
+    }
+    std::vector<std::map<std::string, bool>> values;
+    for (const auto& m : moves) values.push_back(m.second);
+    EXPECT_EQ((std::vector<std::map<std::string, bool>>(3, {{"X-", false}, {"X+", false}, {"Z-", true}})), values);
+    // offset-members (targetA x 0..0.5 z 4..6, targetB x 0.5..1 z 5..7, decision point (0.5, 3)): one merged face,
+    // each member's exposed sides in one move, both Z- sides forward.
+    using Tagged = std::tuple<std::string, double, bool>;
+    std::vector<std::pair<Value, std::set<Tagged>>> rows;
+    for (const MovementChoice& choice : side_choices("offset-members").second) {
+        if (last_case(choice) != "normal_step") continue;
+        const Value tag = choice.side_variant.value();
+        auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return py_equal(m.first, key(tag, "key")); });
+        if (found == rows.end()) found = rows.insert(rows.end(), {key(tag, "key"), {}});
+        found->second.insert({side_of(choice), round6(num(key(key(tag, "row"), "rhs")).value),
+                              std::get<bool>(key(tag, "forward").data)});
+    }
+    std::vector<std::set<Tagged>> row_values;
+    for (const auto& r : rows) row_values.push_back(r.second);
+    EXPECT_EQ((std::vector<std::set<Tagged>>{{{"X-", -0.3001, false}, {"X-", 0.1999, false}, {"X+", 0.8001, false},
+                                             {"X+", 1.3001, false}, {"Z-", 3.6999, true}, {"Z-", 4.6999, true}}}),
+              row_values);
 }
 
 }  // namespace
