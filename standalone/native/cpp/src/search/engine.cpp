@@ -1,5 +1,6 @@
 // Port of search/engine.evaluate_program after the gate's preparation, segment_solids and numerical_counts.
 #include "pkc/search/engine.hpp"
+#include "engine_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +33,8 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
     return found ? *found : fallback;
 }
 
+}  // namespace
+
 // segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     const Value& scene, const Value& program, const Object& profile, std::int64_t through,
@@ -53,8 +56,6 @@ std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     }
     return result;
 }
-
-}  // namespace
 
 Value numerical_counts(const Array& diagnostics) {
     Object counts;  // a Counter: a key exists once incremented, even by zero
