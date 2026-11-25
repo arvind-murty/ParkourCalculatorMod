@@ -1,6 +1,7 @@
 // Port of search/frontier.py's per-proposal loop (one movement type of an expansion that is not an ordinary
 // decision's) with search/dfs.py's screen, eligible, time_bound, hard_bound, run_bound and configure.
 #include "pkc/search/node.hpp"
+#include "node_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -218,6 +219,36 @@ bool NodeSearch::eligible(Program& program, NodeEffects& effects) const {
     return admitted(program);
 }
 
+bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
+                     std::int64_t anchor_index, const std::string& task_block, const Program& program) {
+    const std::string target = group_end < static_cast<std::int64_t>(anchors.size())
+                                   ? anchors[group_end]
+                                   : task_block;
+    const bool landed = program.terminal_support.value && scene.owner(*program.terminal_support.value) == scene.owner(target);
+    const std::int64_t reached = landed ? std::min<std::int64_t>(group_end + 1, anchors.size()) : anchor_index;
+    return !scene.audit(program, anchors, reached).reason;
+}
+
+Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
+                    const Array& magnitudes, const Array& frictions) {
+    const auto [dx, dz] = leg;
+    const std::array<double, 2> u = leg_class(dx, dz).heading;
+    const double px = num(point[0]).value, pz = num(point[1]).value;
+    double room = -INFINITY;
+    for (const auto& rv : regions) {
+        const Array& r = items(rv);
+        for (double x : {num(r[0]).value, num(r[2]).value})
+            for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
+    }
+    double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
+    for (std::size_t t = 0; t < magnitudes.size(); ++t) {
+        const double move = speed + num(magnitudes[t]).value + 0.;  // travel_radii
+        radius += move;
+        speed = num(frictions[t]).value * move;
+    }
+    return object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)}});
+}
+
 bool NodeSearch::admitted(const Program& program) const {
     if (!anchors->within_caps(frame.request, program)) return false;  // accepted_program
     if (const Value* allowed = get(frame.request, "initialJumpInputs"); allowed && !is_null(*allowed)) {  // InitialJumpDomain
@@ -233,13 +264,7 @@ bool NodeSearch::admitted(const Program& program) const {
         }
         if (!(first ? ok : p.duration <= latest)) return false;
     }
-    // AnchorAdapter.program_allowed
-    const std::string target = frame.group_end < static_cast<std::int64_t>(frame.anchors.size())
-                                   ? frame.anchors[frame.group_end]
-                                   : frame.task_block;
-    const bool landed = program.terminal_support.value && anchors->owner(*program.terminal_support.value) == anchors->owner(target);
-    const std::int64_t reached = landed ? std::min<std::int64_t>(frame.group_end + 1, frame.anchors.size()) : frame.anchor_index;
-    return !anchors->audit(program, frame.anchors, reached).reason;
+    return program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program);
 }
 
 Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
@@ -573,28 +598,17 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
-                        const auto [dx, dz] = *leg;
-                        const std::array<double, 2> u = leg_class(dx, dz).heading;
-                        const Array& point = items(at(parent->annotations, "decisionPoint"));
-                        const Array& velocity = items(at(parent->annotations, "decisionVelocity"));
-                        const double px = num(point[0]).value, pz = num(point[1]).value;
-                        double room = -INFINITY;
-                        for (const auto& rv : launch->regions) {
-                            const Array& r = items(rv);
-                            for (double x : {num(r[0]).value, num(r[2]).value})
-                                for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-                        }
                         const Object& model = fields(analysis->model);
                         const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
-                        double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
-                        for (std::int64_t t = start; t < landing.profile.duration && t < static_cast<std::int64_t>(magnitude.size()); ++t) {
-                            const double move = speed + num(magnitude[t]).value + 0.;  // travel_radii
-                            radius += move;
-                            speed = num(friction[t]).value * move;
-                        }
-                        fit = object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)},
-                                      {"face", text(face_name(*launch, search.gate->owners()))},
-                                      {"total", integer_value(landings[first].second.profile.duration - start)}});
+                        const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
+                        const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
+                        Object fitted = fields(same_face_fit(items(at(parent->annotations, "decisionPoint")),
+                                                             items(at(parent->annotations, "decisionVelocity")), *leg,
+                                                             launch->regions, Array(magnitude.begin() + begin, magnitude.begin() + end),
+                                                             Array(friction.begin() + begin, friction.begin() + end)));
+                        fitted.emplace_back("face", text(face_name(*launch, search.gate->owners())));
+                        fitted.emplace_back("total", integer_value(landings[first].second.profile.duration - start));
+                        fit = object(std::move(fitted));
                     }
                 }
             }
@@ -808,7 +822,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                          const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
                          const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
-    const std::int64_t max_runs = flat_jump_ticks() - 1;  // MAX_ADVANTAGEOUS_RUN_TICKS
+    const std::int64_t max_runs = max_advantageous_run_ticks();
     const std::vector<std::string> supports =
         stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
     auto complete = [&](const Program& p) {
