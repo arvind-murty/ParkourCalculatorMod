@@ -66,7 +66,7 @@ private:
     casadi::Function decode_, constraints_;
     std::vector<double> lower_, upper_;
     bool stop_;
-    const std::function<bool(const Value&)>& on_candidate_;
+    std::function<bool(const Value&)> on_candidate_;
     bool iteration_candidates_;
 };
 

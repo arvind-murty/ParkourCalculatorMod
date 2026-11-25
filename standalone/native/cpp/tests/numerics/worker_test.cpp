@@ -92,7 +92,8 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     std::istringstream sent(testing::internal::GetCapturedStdout());
     for (std::string line; std::getline(sent, line);) phases.push_back(loads(line));
     // The nlpsol inspection, through the returned cost (f at the best point): X at tick 2 is at least .08 by the walls,
-    // so the configured objective (-X) is never 0 there, and the cost is 0 exactly when f is the constant zero.
+    // so the configured objective (-X) is never 0 there. Weaker than Python's expression check: a nonzero constant
+    // objective would also pass the configured case.
     if (pure)
         EXPECT_EQ(0.0, result.cost);
     else
