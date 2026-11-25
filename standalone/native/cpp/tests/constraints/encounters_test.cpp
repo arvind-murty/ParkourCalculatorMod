@@ -361,29 +361,31 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     Args a;
     a.n = 2;
     Source s = source(a);
-    const Value base = s.envelopes;
     const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
     const Value av = s.owner->analyze(items(rows));
     const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
     std::vector<Value> prepared;
+    std::vector<Source> preparers;
     for (const Value* analysis : {&av, &bv}) {
         // The Python sets owner._active_envelopes, which the native owner keeps private; an owner built over the
         // conditioned envelopes prepares from the same envelopes (prepare_item reads the active ones, else the base).
         Args conditioned = a;
         conditioned.envelopes = key(*analysis, "envelopes");
-        Source c = source(conditioned);
-        prepared.push_back(c.owner->prepare_item(s.owner->mutable_state().items.at(0)));
+        preparers.push_back(source(conditioned));
+        prepared.push_back(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0)));
     }
     EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
     EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
-    EXPECT_TRUE(py_eq(base, s.envelopes));
+    // owner.envelopes == base is left out: the native owner exposes no accessor for its envelopes.
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "X"])")));
-    const Value state = s.owner->state();
-    const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
-    EXPECT_TRUE(py_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
+    for (const Source& preparer : preparers) {  // the owners prepare_item ran on
+        const Value state = preparer.owner->state();
+        const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
+        EXPECT_TRUE(py_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
+    }
     EXPECT_FALSE(py_equal(key(av, "envelopes"), key(bv, "envelopes")));
 }
 
@@ -749,7 +751,10 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);
     EXPECT_TRUE(inputs.count(1));
-    Args settled = a;
+    Args settled;  // source(4, profile=airborne, obstacles=[], settled=2): the default magnitude and friction
+    settled.n = 4;
+    settled.profile = airborne;
+    settled.obstacles = Obstacles{};
     settled.settled = 2;
     EXPECT_EQ((Key{0, 0}), source(settled).owner->obstacle_key(0, 0));
 }
