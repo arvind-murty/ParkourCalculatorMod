@@ -58,6 +58,8 @@ struct NodeSearch {
     NodeFrame frame;
     InteractionGate* gate = nullptr;
     const AnchorScene* anchors = nullptr;
+    // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
+    std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)> choices_fn;
 
     std::string candidate_key(const Program& program) const;
     Value time_bound(const Program& program) const;

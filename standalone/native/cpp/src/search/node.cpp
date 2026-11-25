@@ -313,6 +313,10 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
 
 namespace {
 
+std::vector<MovementChoice> choices_of(const NodeSearch& search, const std::string& kind, const GenerationContext& context) {
+    return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
+}
+
 // dfs.configure and AnchorAdapter.context: `program` is the context's program, `decision` the decision expanding.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
                                     const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
@@ -480,7 +484,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     const GenerationContext inner = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
     std::vector<Composed> proposed;
     for (const auto& type : search.frame.types)
-        for (const auto& choice : generate_choices(type, inner)) {
+        for (const auto& choice : choices_of(search, type, inner)) {
             Composed c = compose(search, child, choice, supports, settings_max_inputs);
             if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
         }
@@ -527,7 +531,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
     const NodeFrame& f = search.frame;
     auto parent = std::make_shared<const Program>(parent_program);
     const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
-    const std::vector<MovementChoice> choices = generate_choices(kind, context);
+    const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports =
         stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
     auto complete = [&](const Program& p) {
@@ -894,7 +898,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
             for (const auto& base : bases[levels.size()]) {
                 const GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
                 for (const auto& type : f.types)
-                    for (auto& choice : generate_choices(type, context)) {
+                    for (auto& choice : choices_of(search, type, context)) {
                         Composed c = compose(search, *base, choice, supports, settings_max_inputs);
                         if (!c.owned) continue;
                         Item item;
