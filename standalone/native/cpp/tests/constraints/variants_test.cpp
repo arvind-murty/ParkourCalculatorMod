@@ -13,32 +13,22 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
-#include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
 
 namespace pkc {
 namespace {
 
+using test::envelopes;
 using test::json;
 using test::key;
+using test::option_source;
 using test::py_eq;
-
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(out);
-}
-
-// reachable_envelopes(model, y) as the Python returns it: with its `model` entry, which the native result leaves out.
-Value envelopes(const Value& model, const Value& y) {
-    Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", model);
-    return object(std::move(e));
-}
+using test::reals;
 
 std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit = SIZE_MAX) {
     std::vector<Value> out;
@@ -59,25 +49,6 @@ void expect_invalid(const std::function<void()>& call, const std::string& patter
     } catch (const std::invalid_argument& error) {
         EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
     }
-}
-
-// test_option_keys.source(n, state); `check` is the Python's owner.check replacement.
-std::unique_ptr<ConstraintVariants> option_source(int n = 4, const Value& state = kNull, std::function<void()> check = {}) {
-    const Value model = object({{"ticks", integer_value(n)},
-                                {"position", reals({-1., 0.})},
-                                {"velocity", reals({0., 0.})},
-                                {"magnitude", reals(std::vector<double>(n, 1.))},
-                                {"friction", reals(std::vector<double>(n, .9))},
-                                {"walls", json("[]")}});
-    const Value y = reals(std::vector<double>(n + 1, 1.));
-    VariantInputs inputs;
-    inputs.route = object({});
-    inputs.profile = object({{"position", y}});
-    inputs.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]})");
-    inputs.envelopes = envelopes(model, y);
-    inputs.scope = object({{"through", integer_value(n)}, {"solidIndices", json("[0]")}});
-    inputs.check = std::move(check);
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
 }
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {

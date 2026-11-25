@@ -17,6 +17,7 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/work.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -143,6 +144,35 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
     // The answer to alarms is part of the run's identity: a run never resumes under the other one.
     EXPECT_THROW(search({{"post_alarm", text("ipopt")}}, key(result, "searchState")), std::invalid_argument);
     EXPECT_THROW(search({{"post_alarm", text("race")}}), std::invalid_argument);
+}
+
+// A past deadline replaces the 1000-s clock jump: work-only settings make both limits unbounded (task_settings), so the
+// raced run's outcome must equal the reference while a timed run stops at its first deadline.
+TEST(RelaxedAutomaticSearchTests, AWorkOnlyRunDoesNotReadTheClockIntoItsOutcome) {
+    REQUIRE_WORKER();
+    const Value reference = search({{"work_only", boolean(true)}});
+    const Value raced = search({{"work_only", boolean(true)}, {"seconds", real(1e-9)}, {"candidate_seconds", real(1e-9)}});
+    const Value timed = search({{"seconds", real(1e-9)}});
+    EXPECT_NE(std::string::npos, as_text(key(timed, "termination")).find("deadline"));
+    EXPECT_FALSE(is_null(key(reference, "best")));
+    EXPECT_TRUE(py_eq(test::timeless(reference), test::timeless(raced)));
+    EXPECT_THROW(search({{"work_only", integer_value(1)}}), std::invalid_argument);
+}
+
+struct WorkOnly {  // work.work_only(True) for the scope
+    WorkOnly() { set_work_only(true); }
+    ~WorkOnly() { set_work_only(false); }
+};
+
+// Only the work-only half: the timed replay's TimeoutError needs the 5 s compile budget inside replay_witness
+// (application.cpp:1253) to expire, which no test can make happen without a clock seam.
+TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
+    REQUIRE_WORKER();
+    const Value result = search({{"work_only", boolean(true)}});
+    ASSERT_FALSE(is_null(key(result, "best")));
+    const Value scene = prepare_scene(key(result, "effectiveRequest"));
+    WorkOnly mode;
+    EXPECT_TRUE(py_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
