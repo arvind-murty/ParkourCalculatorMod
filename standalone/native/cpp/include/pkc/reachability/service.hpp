@@ -110,7 +110,8 @@ private:
     std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> approach_index_;
 };
 
-// The module functions generators call with a context; the context's gate must be set.
+// The module functions generators call with a context. A null gate is the Python's interactionGate=None: no screen,
+// no exclusion logged, the context's scene; a context with gate_key false is one without the key.
 std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind);
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,

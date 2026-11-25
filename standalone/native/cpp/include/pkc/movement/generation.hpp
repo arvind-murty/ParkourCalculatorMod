@@ -11,7 +11,10 @@
 #include <string>
 #include <vector>
 
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "pkc/value.hpp"
 
 namespace pkc {
 
@@ -21,6 +24,16 @@ struct Forward {  // context['forward']: an ordinary decision's point and the mo
     std::array<double, 2> point;
     std::set<std::pair<std::string, std::int64_t>> allowed;
     Num margin;
+};
+
+// context['scene'] and what the generators derive from it, built as InteractionGate builds its own; a context without a
+// gate reads it.
+struct GenerationScene {
+    explicit GenerationScene(Value scene);
+    Value scene;
+    SceneGeometry geometry;
+    std::vector<FaceOption> top_faces;
+    SolidOwners owners;
 };
 
 struct GenerationContext {
@@ -38,6 +51,8 @@ struct GenerationContext {
     Value frame_id;  // context.get('frameId'), null when absent
     bool region_items = false;
     InteractionGate* gate = nullptr;  // None: no reachability gate
+    bool gate_key = true;  // false: the Python context has no 'interactionGate' key, which the screening helpers reject
+    std::shared_ptr<const GenerationScene> scene;  // context['scene'], read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // InteractionGate.approach's '_prefixKey' digest
 
     bool feet_allowed(const std::string& name) const { return !feet_allowed_fn || feet_allowed_fn(name); }
@@ -45,6 +60,12 @@ struct GenerationContext {
         if (check_budget) check_budget();
     }
 };
+
+// context['scene'] and its derived structures: the gate's when the context has one, else the context's scene.
+const Value& context_scene(const GenerationContext& context);
+const SceneGeometry& context_geometry(const GenerationContext& context);
+const std::vector<FaceOption>& context_top_faces(const GenerationContext& context);
+const SolidOwners& context_owners(const GenerationContext& context);
 
 // generate_choices(kind, context) for the open generators ('normal', 'stepping', 'ceiling'): every choice in
 // the Python's order. A context checkBudget that throws stops it.

@@ -19,7 +19,7 @@ namespace {
 const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
 
 const Array& solid_of(const GenerationContext& context, const Object& block) {
-    return items(items(at(fields(at(fields(context.gate->scene()), "collisionScene")), "solids"))
+    return items(items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
                      .at(as_int(at(block, "solidIndex"))));
 }
 
@@ -30,7 +30,7 @@ std::array<Num, 6> expanded(const Array& raw) {
 }
 
 Value faces(const GenerationContext& context, const Object& block, const std::string& axis, std::int64_t sign) {  // _faces
-    return context.gate->geometry().contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
+    return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
                                                     {as_int(at(block, "solidIndex"))});
 }
 
@@ -157,12 +157,12 @@ std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& contex
 }
 
 std::vector<Array> ceiling_clearances(const GenerationContext& context, double feet, double top, bool jumping) {
-    const Value& scene = context.gate->scene();
+    const Value& scene = context_scene(context);
     std::map<std::int64_t, const Object*> blocks;  // {solidIndex: block}: the last block of a solid
     for (const auto& b : items(at(fields(scene), "blocks"))) blocks[as_int(at(fields(b), "solidIndex"))] = &fields(b);
     const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
     std::vector<Array> choices;
-    for (const auto& option : scene_contact_options(scene, context.gate->geometry(), 1, -1)) {
+    for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
         if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
             continue;
         std::vector<std::string> ids;
@@ -221,7 +221,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Array&
         if (mode == "Z" && !z) z = rhs;
     }
     std::set<double> planes;
-    for (const auto& option : context.gate->top_faces())
+    for (const auto& option : context_top_faces(context))
         if (n(option.plane) <= feet)
             for (const auto& rv : option.regions) {
                 const Array& r = items(rv);
