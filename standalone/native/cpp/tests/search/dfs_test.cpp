@@ -1453,5 +1453,89 @@ TEST(AnchorDFSTests, EveryFailedRecordKeepsItsFallbacks) {
     EXPECT_EQ(accepted.back().ticks, as_int(key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
+
+// ---- tests/unit/search/test_event_search.py's EventSearchTests case that drives the DFS (its other cases test the
+// Python-only EventGuideAdapter).
+
+// The real frontier's arrivals replace the faked one: "dispatched == [(mid, 10)]" becomes every dispatch an index-0 mid
+// arrival, 10 becomes the choose transition's arrival, and max_solver_calls 2 becomes 100.
+TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomically) {
+    Tree t;
+    t.request = json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "startBlock": "start", "goalBlock": "goal", "geometryBounds": [-5, -5, -5, 10, 10, 5], "blocks": [
+        {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[2, 0, 0, 3, 2, 1]]},
+        {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
+    t.anchor_search = json(R"({"anchors": ["mid"]})");
+    t.motion = json(R"({"movementAfterSupportCheck": 0.5})");
+    t.seconds = 2;
+    t.calls = 100;
+    t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork& work,
+                    TreeRun& out) -> Value {
+        const std::int64_t n = duration_of(p);
+        if (node || is_null(get_or_null(fields(options), "finalRoute"))) {
+            work.before_solve();
+            (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
+        }
+        Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
+        // A native decision check reads the plan's events (dfs.cpp:267); the Python run never node-solved.
+        if (node)
+            put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
+                                               {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
+        const Value best = object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
+                                                         {"positions", filled_value(json("[0.5, 0.0]"), n + 1)},
+                                                         {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
+                                                         {"objective", real(0.)}})},
+                                   {"plan", object(std::move(plan))},
+                                   {"profiles", array({key(p, "profile")})},
+                                   {"allocation", json("[0]")},
+                                   {"cost", integer_value(0)},
+                                   {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}})")}});
+        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
+                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
+    };
+    auto published = std::make_shared<std::vector<std::string>>();
+    t.on_progress = [published, cancel = t.cancel](const Value& state) {
+        Value chosen = kNull;
+        for (const Value& tr : items(key(state, "transitions")))
+            if (as_text(key(tr, "kind")) == "choose" && as_int(key(tr, "depth")) == 0) chosen = tr;
+        if (is_null(chosen)) return;
+        for (const auto& [_, d] : fields(key(state, "discovery"))) {
+            const Value& parent = key(d, "parent");
+            if (!is_null(parent) && py_equal(key(parent, "candidate"), key(chosen, "candidate"))) {
+                published->push_back(as_text(key(d, "owner")));
+                *cancel = true;
+                return;
+            }
+        }
+        throw std::out_of_range("StopIteration: no discovery entry for the chosen arrival");
+    };
+    const TreeRun r = run_tree(t);
+    ASSERT_FALSE(r.legs.empty());
+    for (const Leg& l : r.legs) {
+        EXPECT_EQ("mid", l.support);
+        EXPECT_EQ(0, l.frame);
+    }
+    for (const Value& tr : r.transitions("dispatch")) EXPECT_NE(1, as_int(key(tr, "depth")));
+    ASSERT_FALSE(published->empty());
+    const Value& dfs = r.dfs();
+    EXPECT_TRUE(py_eq(integer_value(8), key(dfs, "version")));
+    const Value child_owner = key(key(dfs, "discovery"), published->front());
+    EXPECT_TRUE(py_eq(integer_value(1), key(child_owner, "index")));
+    const std::vector<Value> chosen = r.transitions("choose");
+    ASSERT_FALSE(chosen.empty());
+    EXPECT_TRUE(py_eq(key(chosen.front(), "arrival"), key(key(items(key(child_owner, "parents")).at(0), "profile"), "duration")));
+    Value root = kNull;
+    for (const auto& [_, d] : fields(key(dfs, "discovery")))
+        if (is_null(root) && is_null(key(d, "parent"))) root = d;
+    ASSERT_FALSE(is_null(root));
+    std::size_t mid = 0;
+    for (const char* group : {"stack", "goalQueue"})
+        for (const Value& f : items(key(dfs, group)))
+            mid += py_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "block")) == "mid";
+    EXPECT_EQ(1u, mid);
+    EXPECT_NO_THROW(dumps(dfs, false, false));
+}
+
 }  // namespace
 }  // namespace pkc
