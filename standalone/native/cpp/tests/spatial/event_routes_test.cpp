@@ -2,17 +2,21 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <map>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "pkc/canonical.hpp"
 #include "pkc/movement/settings.hpp"
+#include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -95,6 +99,36 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     EXPECT_TRUE(py_eq(support_components(d), supports));
     for (const Value& t : items(key(graph, "transitions")))
         if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(py_truthy(items(t).at(6)));
+}
+
+// RouteDomain.from_dict(saved) is check_route_domain(saved) and the saved dict; RouteDomain equality is canonical JSON.
+TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
+    const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
+    const Value domain = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
+    const Value saved = loads(dumps(domain, false, false));
+    check_route_domain(saved);
+    EXPECT_TRUE(test::identical(domain, saved));
+    // Values are immutable: the edit builds a changed copy, so the domain is unchanged by construction.
+    Object saved_scene = fields(key(saved, "scene"));
+    Object initial = fields(at(saved_scene, "initial"));
+    Array position = items(at(initial, "position"));
+    position.at(0) = integer_value(99);
+    put(initial, "position", array(position));
+    put(saved_scene, "initial", object(initial));
+    const Value changed = object(with(fields(saved), "scene", object(saved_scene)));
+    EXPECT_TRUE(py_eq(json("0.5"), items(key(key(key(domain, "scene"), "initial"), "position")).at(0)));
+    try {
+        check_route_domain(changed);
+        ADD_FAILURE() << "check_route_domain accepted a changed domain";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string::npos, std::string(error.what()).find("domainId")) << error.what();
+    }
+    EXPECT_EQ("unknown", as_text(key(key(domain, "coverage"), "enclosure")));
+    // deadline=0 is the monotonic clock's zero: the native call gets deadline - time.monotonic() as its budget.
+    const double monotonic =
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    EXPECT_THROW(build_route_domain(scene, kNull, 0 - monotonic, 20000, kMovementTypes), Timeout);
+    EXPECT_THROW(build_route_domain(scene, kNull, std::nullopt, 1, kMovementTypes), std::invalid_argument);
 }
 
 TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
