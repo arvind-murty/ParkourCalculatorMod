@@ -193,8 +193,6 @@ Value check(const Value& scene, const Value& positions, const Value& movement, c
     return check_scene(object(message), 5.);
 }
 
-bool feasible(const Value& checked) { return py_truthy(key(checked, "feasible")); }
-
 // ---- LadderBridgeTests (tests/unit/movement/test_ladder_bridge.py). The coefficient compile check lives here with the
 // scene checks of its class; tests/coefficients_test.cpp holds the recorded-reply parity tests.
 

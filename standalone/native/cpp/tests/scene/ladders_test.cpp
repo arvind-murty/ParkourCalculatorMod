@@ -195,7 +195,12 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     std::set<std::vector<bool>> masks;
     for (const Value& s : items(schedules)) {
         std::vector<bool> mask;
-        for (const Value& v : items(key(s, "sneak"))) mask.push_back(py_truthy(v));
+        for (const Value& v : items(key(s, "sneak"))) {  // compared as Python compares tuples: True == 1, never 2
+            const bool* b = std::get_if<bool>(&v.data);
+            const std::int64_t* i = std::get_if<std::int64_t>(&v.data);
+            ASSERT_TRUE(b || (i && (*i == 0 || *i == 1))) << dumps(v, true, true);
+            mask.push_back(b ? *b : *i == 1);
+        }
         masks.insert(mask);
     }
     EXPECT_EQ((std::set<std::vector<bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), masks);

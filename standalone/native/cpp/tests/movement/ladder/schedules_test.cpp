@@ -41,9 +41,15 @@ Array flags(const std::vector<bool>& values) {
     for (const bool v : values) out.push_back(boolean(v));
     return out;
 }
+// A list of bools compared as Python compares them in tuples: a bool, or an int equal to one (True == 1); anything
+// else (2, a string) is not equal to any bool, so it fails here.
 std::vector<bool> bools(const Value& list) {
     std::vector<bool> out;
-    for (const Value& v : items(list)) out.push_back(py_truthy(v));
+    for (const Value& v : items(list)) {
+        if (const bool* b = std::get_if<bool>(&v.data)) out.push_back(*b);
+        else if (const std::int64_t* i = std::get_if<std::int64_t>(&v.data); i && (*i == 0 || *i == 1)) out.push_back(*i == 1);
+        else throw std::invalid_argument("not a bool: " + dumps(v, true, true));
+    }
     return out;
 }
 std::vector<double> doubles(const Value& list) {
