@@ -6651,13 +6651,15 @@
       "old": "autonomy/tests/test_contact_combinations.py",
       "new": "tests/unit/movement/test_contact_combinations.py",
       "originalSha256": "20fa1e6419a7739c8bb081ea8b9247a17a37612abb20037c356f55638ff57b3e",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_contacts.py",
       "new": "tests/unit/movement/test_contacts.py",
       "originalSha256": "e8570317d3f711c646df4cb73c0c4d60a2a01c44f6faee7e3d3ae7473ddc872c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_corridor_guards.py",
@@ -6901,7 +6903,8 @@
       "old": "autonomy/tests/test_runoff.py",
       "new": "tests/unit/movement/test_runoff.py",
       "originalSha256": "619a755a98e3b8e5e393d0cf75ecc1d6ea6804e536f787a1ad57342380bb7b73",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_screen.py",
@@ -7150,13 +7153,15 @@
       "old": "ipopt/tests/test_capture.py",
       "new": "tests/unit/numerics/test_capture.py",
       "originalSha256": "cbfd12a2fe653351e55504051fda3b6b2788d384cea4db7c27e43827d5abf9e4",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_constraints.py",
       "new": "tests/unit/numerics/test_constraints.py",
       "originalSha256": "8d36cda8df5e2eb1633dace577bf0dcda4ce050454376096831003536244da1c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_continuation.py",
@@ -7168,13 +7173,15 @@
       "old": "ipopt/tests/test_integration.py",
       "new": "tests/unit/numerics/test_integration.py",
       "originalSha256": "4f1f4ebcae7d19d3a3d53914887cee317322120230293be091be320ce111b0f7",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_ladder_model.py",
       "new": "tests/unit/numerics/test_ladder_model.py",
       "originalSha256": "f34c4e61c07831ff1046582affdb975a12e531fa080758fe0d23ba946691fee1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_model.py",
@@ -7186,7 +7193,8 @@
       "old": "ipopt/tests/test_movement.py",
       "new": "tests/unit/numerics/test_movement.py",
       "originalSha256": "73f7446d37bfdc52149bfa5504c0571b531fd71477e4123434bfc0e20edb60a1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_solver.py",
