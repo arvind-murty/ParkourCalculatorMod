@@ -19,6 +19,7 @@
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "movement/ladder/schedules_internal.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
@@ -209,6 +210,62 @@ TEST(ClimbPatternTests, InvalidClimbWindowsAreRejected) {
         const Array& v = items(values);
         EXPECT_THROW(climb_variants(v.at(0), v.at(1), v.at(2)), std::invalid_argument);
     }
+}
+
+// list(sneak_patterns(ticks, eligible, first_clamped)) on the native stream (src/movement/ladder/schedules_internal.hpp).
+std::vector<std::vector<bool>> sneak_patterns(std::int64_t ticks, std::vector<std::int64_t> eligible,
+                                              std::optional<std::int64_t> first_clamped = std::nullopt) {
+    SneakPatterns stream(ticks, std::move(eligible), first_clamped);
+    std::vector<std::vector<bool>> out;
+    while (auto mask = stream.next()) out.push_back(*mask);
+    return out;
+}
+std::vector<std::int64_t> range(std::int64_t n) {
+    std::vector<std::int64_t> out;
+    for (std::int64_t i = 0; i < n; ++i) out.push_back(i);
+    return out;
+}
+
+TEST(ClimbPatternTests, All256SneakMasksIncludeEveryFourSneakArrangement) {
+    const std::vector<std::vector<bool>> patterns = sneak_patterns(8, range(8));
+    const std::set<std::vector<bool>> actual(patterns.begin(), patterns.end());
+    const std::vector<std::vector<bool>> every = all_masks(8);
+    EXPECT_EQ(std::set<std::vector<bool>>(every.begin(), every.end()), actual);
+    EXPECT_EQ(256u, patterns.size());
+    std::size_t four = 0;
+    for (const auto& v : patterns) four += std::count(v.begin(), v.end(), true) == 4;
+    EXPECT_EQ(70u, four);  // math.comb(8, 4)
+    const std::vector<bool> even{true, false, true, false, true, false, true, false};
+    const std::vector<bool> odd{false, true, false, true, false, true, false, true};
+    EXPECT_EQ(1u, actual.count(even));
+    EXPECT_EQ(1u, actual.count(odd));
+}
+
+TEST(ClimbPatternTests, CapPriorityChangesOrderWithoutLosingMasks) {
+    const std::vector<std::vector<bool>> patterns = sneak_patterns(5, {1, 2, 4}, 2);
+    ASSERT_GE(patterns.size(), 2u);  // patterns[0], patterns[1]
+    EXPECT_EQ(std::vector<bool>(5, false), patterns[0]);
+    const std::vector<bool> clamped{false, false, true, false, false};
+    EXPECT_EQ(clamped, patterns[1]);
+    EXPECT_EQ(8u, patterns.size());
+    bool free = true;
+    for (const auto& v : patterns) free = free && !v.at(0) && !v.at(3);
+    EXPECT_TRUE(free);
+    const std::vector<std::vector<bool>> none{std::vector<bool>(3, false)};
+    EXPECT_EQ(none, sneak_patterns(3, {}));
+}
+
+TEST(ClimbPatternTests, InvalidSneakDomainsAndReturnedMasksAreIndependent) {
+    // The Python's [True] case is not ported: the native stream takes int64 inputs, where True is 1, a valid input.
+    const std::vector<std::vector<std::int64_t>> invalid{{0, 0}, {-1}, {3}};
+    for (const auto& eligible : invalid) {
+        SCOPED_TRACE(eligible.size() == 2 ? "[0, 0]" : std::to_string(eligible[0]));
+        EXPECT_THROW(sneak_patterns(3, eligible), std::invalid_argument);
+    }
+    std::vector<std::vector<bool>> patterns = sneak_patterns(3, range(3));
+    const std::vector<bool> second = patterns.at(1);
+    patterns.at(0).at(0) = true;
+    EXPECT_EQ(second, patterns.at(1));  // passes by construction: each mask is its own vector
 }
 
 // ---- LadderHeightTests
