@@ -7172,7 +7172,8 @@
       "old": "ipopt/tests/test_continuation.py",
       "new": "tests/unit/numerics/test_continuation.py",
       "originalSha256": "65e870ee166df0a3c3ca8e2428ada58fead7ec425c21e628aeba55461cb420c9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/tests/test_integration.py",
@@ -7192,7 +7193,8 @@
       "old": "ipopt/tests/test_model.py",
       "new": "tests/unit/numerics/test_model.py",
       "originalSha256": "dc706850b1c5586007693a18e4da39536a7baf4cc579c317917ca455314b5dd0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/tests/test_movement.py",

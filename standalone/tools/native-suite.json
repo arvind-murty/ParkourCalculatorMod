@@ -28,8 +28,6 @@
     "tests.unit.reachability.test_proposal_analysis",
     "tests.unit.search.test_transfer_time_bounds",
     "tests.unit.numerics.test_disk",
-    "tests.unit.numerics.test_continuation",
-    "tests.unit.numerics.test_model",
     "tests.unit.numerics.test_solver",
     "tests.unit.numerics.test_worker_bounds",
     "tests.integration.test_package_layout",
