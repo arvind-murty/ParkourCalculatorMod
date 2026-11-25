@@ -10,7 +10,6 @@
     "tests.unit.movement.test_movement_composition",
     "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",
-    "tests.unit.movement.test_movement_units",
     "tests.unit.movement.test_obstacles",
     "tests.integration.test_orchestrator_continuation",
     "tests.integration.test_repair_resume",

@@ -6848,7 +6848,8 @@
       "old": "autonomy/tests/test_movement_units.py",
       "new": "tests/unit/movement/test_movement_units.py",
       "originalSha256": "56b6013648e8dae2d7fec00b13376d5d45efb167ae37dc2b0835f453bd0da9e0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_obstacles.py",

@@ -129,14 +129,14 @@ Every standalone workstream verifies in two tiers:
 | --- | --- |
 | Avoidance passages and encounters | `test_encounters`, `test_option_keys`, `test_obstacles`, `test_movement_composition` |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` (C++) |
-| Schedule composition/full original state | `test_movement_composition`, `test_movement_units`, `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
+| Schedule composition/full original state | `test_movement_composition`, `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
 | Reachability/scope/retention/persistent generation | `test_orchestrator_continuation`, `test_search_fixes`, `test_screen` |
 | Inner/terminal repair continuation | `test_repair_resume`, `test_search_fixes` |
 | Landings/run-off/normal obstacles | `test_block_contacts`, `scene/route_test.cpp` (C++), `test_obstacles`, `test_block_route_witnesses` |
 | Stepping, ceilings, combinations | `test_stepping_cases`, `test_ceiling_contacts`, `test_hit_events`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++), `test_integration` |
 | Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
-| Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_climbable_search`, `test_hanging_vines`, `test_long_ladder_chains` |
+| Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_long_ladder_chains`, and in C++ `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp` |
 | C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
 
 The numerics tests are C++ (`native/cpp/tests/numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), apart from the few Python tests still waiting for a decision in `tests/unit/numerics/` and `test_solver` (worker lifecycle, independent validation and failure handling). Reuse these instead of creating a second acceptance oracle.
