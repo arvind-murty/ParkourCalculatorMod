@@ -305,8 +305,8 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 
 // persistent_programs(scene, settings=..., report=..., context_adapter=<interactionGate=None>) with no node evaluator,
 // screen, filter or run policy, and the budget closure Python builds from cancel_event and deadline (as DfsSearch
-// builds it, src/search/dfs_search.cpp:633). The frontier's NodeSearch generates without a gate in the context's own
-// scene and, like Python's check_child without a screen and gate, passes every proposal.
+// builds it, src/search/dfs_search.cpp:633). The only test using it cancels before any expansion (the budget check is
+// the frontier's first act, src/search/frontier.cpp:488-489), so the generation and screen hooks never run.
 Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget) {
     FrontierOptions options;

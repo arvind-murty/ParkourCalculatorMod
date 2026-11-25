@@ -339,9 +339,7 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
     EXPECT_EQ(1u, options[0].regions.size());
 }
 
-// Disabled: native floor_checks reads every block's solidIndex (src/constraints/contacts.cpp:144, :162) and throws
-// KeyError: 'solidIndex' on the solid-less start block, which Python never reads (constraints/contacts.py:32-58).
-TEST(ExposedTopTests, DISABLED_FloorChecksFollowEachExposedRectangleOfAClippedTop) {
+TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
     const Value profile = json(R"({"duration": 2, "position": [1.5, 1.2, 0.9], "velocity": [-0.1, -0.2, -0.3],
                                    "jump": [false, false], "sneak": [false, false]})");
