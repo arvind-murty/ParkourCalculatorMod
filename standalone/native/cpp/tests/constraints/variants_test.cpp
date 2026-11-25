@@ -15,6 +15,8 @@
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/search/repair.hpp"
+#include "pkc/work.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
 
@@ -110,6 +112,44 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
 TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
     const Value saved = object(with(fields(option_source()->state()), "version", integer_value(2)));
     expect_invalid([&] { option_source(4, saved); }, "Incompatible constraint-generation");
+}
+
+// GlobalBudgetTests: find_route is RepairOptions::route_search, `work` the SolveHooks work hooks over a SearchWork.
+TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCallBudget) {
+    std::unique_ptr<ConstraintVariants> generated = option_source(8);
+    std::vector<std::string> requests;
+    const auto invoke = [&](ConstraintVariants* variants, std::int64_t count, const Value& state) {
+        auto work = std::make_shared<SearchWork>(count);
+        SolveHooks hooks;
+        hooks.work_check = [work] { work->check(); };
+        hooks.work_accepted = [work](const Value&) { work->accepted(); };
+        RepairOptions o;
+        o.seconds = 30;
+        o.candidate_seconds = .1;
+        o.retries = 0;
+        o.resume_state = state;
+        o.oracle_rejection = true;
+        o.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool) {
+            work->before_solve();
+            requests.push_back(dumps(key(request, "constraints"), true, false));
+            return json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{"diagnostics": [{
+                "status": "unknown", "termination": "worker_finished", "workerStatus": "Infeasible_Problem_Detected"}]}]})");
+        };
+        // tests/support/repair_resume.route().
+        const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+            "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
+        return solve_contact_branches(route, json("[]"), json("[]"), hooks, o, variants);
+    };
+    const Value first = invoke(generated.get(), 140, kNull);
+    EXPECT_EQ(140u, requests.size());
+    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(first, "termination")));
+    const Value state = round_trip(key(first, "repairState"));
+    std::unique_ptr<ConstraintVariants> resumed = option_source(8, key(state, "constraintGeneration"));
+    const Value second = invoke(resumed.get(), 5, state);
+    EXPECT_EQ(145u, requests.size());
+    EXPECT_EQ(145u, std::set<std::string>(requests.begin(), requests.end()).size());
+    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(second, "termination")));
+    EXPECT_EQ(145u, items(key(key(second, "repairState"), "completed")).size());
 }
 
 // test_interaction_normalization.context()['envelopes'].
