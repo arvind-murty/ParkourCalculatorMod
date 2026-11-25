@@ -6543,7 +6543,8 @@
       "old": "autonomy/tests/test_anchor_time_bound.py",
       "new": "tests/unit/search/test_anchor_time_bound.py",
       "originalSha256": "a1e2a6dcdfc2de3ce9ea3d72089c7fa7d2b7af48803f9b88631c8802e62748ef",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_block_contacts.py",
@@ -6582,7 +6583,8 @@
       "old": "autonomy/tests/test_candidate_comparison.py",
       "new": "tests/unit/search/test_candidate_comparison.py",
       "originalSha256": "a058aff432a02a16d1c83a89e50a0537d74f5c835195a0008bc10520622a4208",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_ceiling_contacts.py",
@@ -6601,7 +6603,8 @@
       "old": "autonomy/tests/test_cell_geometry.py",
       "new": "tests/unit/spatial/test_cell_geometry.py",
       "originalSha256": "b04384647f8e0e8e53bf5ccb86c9a73a623fbd43ad403f2f53a4bb2e04135730",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_cell_local.py",

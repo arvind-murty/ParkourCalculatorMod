@@ -168,7 +168,8 @@ Porting a Python test file:
   the function).
 - A C++ failure where the Python test passes is a native divergence. Fix the native code to match Python, the oracle,
   in its own commit, or ask when the contract is unclear. Never change the expectation.
-- Delete the Python file in the same commit and drop its module from `tools/native-suite.json`.
+- Delete the Python file in the same commit, drop its module from `tools/native-suite.json` and mark its
+  `tools/layout-migration.json` row `retired` (the layout check fails on a missing file).
 
 ## Non-Real11 regression families
 
