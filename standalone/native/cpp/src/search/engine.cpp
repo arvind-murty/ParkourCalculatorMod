@@ -189,6 +189,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // Conflict-driven: obstacles join the generator only once a solve hits them.
     ConstraintVariants variants(std::move(inputs), Obstacles{},
                                 same_policy ? get_or_null(fields(saved_repair), "constraintGeneration") : kNull);
+    if (hooks.observe_variants) hooks.observe_variants(variants);
     mark("eligibilityAndVariantConstruction");
 
     RepairOptions repair;

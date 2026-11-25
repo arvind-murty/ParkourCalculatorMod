@@ -17,6 +17,8 @@
 
 namespace pkc {
 
+class ConstraintVariants;
+
 struct SolveCaseOptions {
     std::optional<double> seconds;                  // settings.seconds override
     std::optional<std::int64_t> max_solver_calls;   // settings.max_solver_calls override
@@ -29,6 +31,9 @@ struct SolveCaseOptions {
     Value metadata;
     bool save_progress = false;
     Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
+    // Test seam: sees each constraint-variant generator a node solve builds (EvaluateHooks::observe_variants); empty
+    // sees none.
+    std::function<void(const ConstraintVariants& variants)> observe_variants;
 };
 
 // application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.

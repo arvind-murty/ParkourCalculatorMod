@@ -12,6 +12,8 @@
 
 namespace pkc {
 
+class ConstraintVariants;
+
 struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerics.solver.solve, the node's ScopedWork, cancel event
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
@@ -26,6 +28,8 @@ struct EvaluateHooks {
     std::function<void(const Value& counts)> record_counts;  // adds numerical_counts to the parent and scoped work
     std::function<void(const Value& best)> accepted;  // the parent work's accepted
     std::function<Value()> work_summary;               // the scoped work's local summary
+    // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
+    std::function<void(const ConstraintVariants& variants)> observe_variants;
 };
 
 struct EvaluateOptions {
