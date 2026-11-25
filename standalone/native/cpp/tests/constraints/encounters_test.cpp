@@ -361,6 +361,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     Args a;
     a.n = 2;
     Source s = source(a);
+    const Value base = s.owner->envelopes();
     const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
     const Value av = s.owner->analyze(items(rows));
     const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
@@ -376,7 +377,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     }
     EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
     EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
-    // owner.envelopes == base is left out: the native owner exposes no accessor for its envelopes.
+    EXPECT_TRUE(py_eq(base, s.owner->envelopes()));
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
