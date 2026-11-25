@@ -20,9 +20,6 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = static_cast<double>(static_cast<float>(0.6)) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = static_cast<double>(static_cast<float>(1.8));    // scene/geometry.BODY_HEIGHT
-
 Value box_value(const Box& box) {
     Array out;
     for (const Num& n : box) out.push_back(value(n));

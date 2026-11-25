@@ -162,12 +162,6 @@ bool supported(const Value& blocks, std::int64_t block, double x, double z, cons
     return supports(fields(items(blocks).at(static_cast<std::size_t>(block))), x, z, kind);
 }
 
-std::vector<std::int64_t> ints(const Value& list) {
-    std::vector<std::int64_t> out;
-    for (const Value& v : items(list)) out.push_back(as_int(v));
-    return out;
-}
-
 Value slice(const Value& list, std::size_t from, std::size_t to) {
     const Array& all = items(list);
     to = std::min(to, all.size());

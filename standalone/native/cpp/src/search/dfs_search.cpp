@@ -71,13 +71,6 @@ bool lands_in(const Value& program, const std::vector<std::string>& blocks) {
     return std::find(blocks.begin(), blocks.end(), as_text(support)) != blocks.end();
 }
 
-// tuple(a)[:n] < tuple(b)[:n] in Python's order.
-int compare_prefix(const Value& a, const Value& b, std::size_t n) {
-    const Array &l = items(a), &r = items(b);
-    return py_compare(array(Array(l.begin(), l.begin() + std::min(n, l.size()))),
-                      array(Array(r.begin(), r.begin() + std::min(n, r.size()))));
-}
-
 Value frame_parent(const Nullable<FrameParent>& parent) {
     if (!parent.value) return Value{nullptr};
     return object({{"frame", integer_value(parent.value->frame)}, {"candidate", text(parent.value->candidate)}});

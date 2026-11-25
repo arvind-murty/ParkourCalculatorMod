@@ -37,8 +37,6 @@ using test::py_eq;
 
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
-
 // tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
 std::string recorded(const std::string& relative) {
     if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);

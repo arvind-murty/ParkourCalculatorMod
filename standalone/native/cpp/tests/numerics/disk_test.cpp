@@ -41,7 +41,6 @@ const double kMaterialGap = RelaxedServices{}.material_gap;      // MATERIAL_GAP
 Value read(const std::string& name) { return test::fixture("numerics/" + name); }
 
 double number(const Value& v) { return num(v).value; }
-bool flag(const Value& v) { return std::get<bool>(v.data); }
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 Value with_field(const Value& row, std::string_view name, Value v) { return object(with(fields(row), name, std::move(v))); }
 Value without(const Value& row, std::string_view name) {
