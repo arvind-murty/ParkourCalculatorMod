@@ -268,6 +268,7 @@ bool NodeSearch::admitted(const Program& program) const {
 }
 
 Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
+    if (screen_fn) return screen_fn(program, effects);
     const NodeFrame& f = frame;
     std::optional<Program> projected;
     const Value* owned = note(program, "ownedEndpoint");
@@ -407,7 +408,7 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     Checked out;
     if (proposal.owned) {  // assess_proposal
         const Value proof = search.screen(*proposal.owned, effects);
-        if (is_null(proof) && proposal.projected) {
+        if (is_null(proof) && proposal.projected && !search.screen_fn) {
             const Value full_proof = search.gate->check_program(std::make_shared<const Program>(*proposal.full), Value{nullptr}).first;
             if (!is_null(full_proof)) out.exclusions.push_back(exclusion(*proposal.full, full_proof, "unused_extension"));
         }
