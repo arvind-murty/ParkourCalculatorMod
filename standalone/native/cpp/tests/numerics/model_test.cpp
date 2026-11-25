@@ -10,6 +10,7 @@
 #include "schema.hpp"
 #include "support/numerics.hpp"
 #include "support/values.hpp"
+#include "validation/numerical_internal.hpp"
 
 namespace pkc {
 namespace {
@@ -99,7 +100,7 @@ TEST(ModelTests, FacingRelativeAndCrossAxisRows) {
                                    {"mode": "DZX", "t1": 2, "t2": 0, "cmp": "GE", "rhs": 0.1}])"));
     EXPECT_TRUE(py_truthy(key(check(request, json("[179, -179]")), "feasible")));
     EXPECT_FALSE(py_truthy(key(check(request, json("[179, -178]")), "feasible")));
-    // Not ported: assertEqual(wrap(-180), 180). The native wrap is private to src/validation/numerical.cpp.
+    EXPECT_EQ(180, wrap(-180));
 }
 
 TEST(ModelTests, SumOfWorldPositionsKeepsBothOffsets) {
