@@ -1,18 +1,45 @@
 #include "pkc/movement/normal.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "gate_internal.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/coefficients.hpp"
+#include "pkc/constraints/contacts.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/movement/ladder/choices.hpp"
+#include "pkc/movement/settings.hpp"
+#include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
+#include "pkc/reachability/service.hpp"
+#include "pkc/scene/geometry.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/scene/static_collision.hpp"
+#include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/comparison.hpp"
+#include "pkc/search/frontier.hpp"
+#include "pkc/search/node.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/vertical.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
+#include "tools/executable.hpp"
 
 namespace pkc {
 namespace {
@@ -202,6 +229,58 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     EXPECT_TRUE(py_eq(saved, to_value(program)));
 }
 
+// tests/support/stepping_cases.fixture.
+Value stepping_fixture(const std::string& name) {
+    static const std::map<std::string, std::string> files{{"corner_blip", "corner_blip_up"},
+                                                          {"corner_blip_up", "corner_blip_up-low"}};
+    const auto renamed = files.find(name);
+    const Value data = test::fixture("movement/stepping/" + (renamed == files.end() ? name : renamed->second) + ".json");
+    return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
+}
+
+// movement/program.empty_program(scene['initial']) with its default threshold.
+Program default_program(const Value& scene) { return program_from_value(pkc::empty_program(key(scene, "initial"), .005)); }
+
+TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
+    for (const std::string name :
+         {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = stepping_fixture(name);
+        const Value scene = prepare_scene(key(data, "request"));
+        const Program program = default_program(scene);
+        const std::string kind_case = as_text(key(data, "case"));
+        GenerationContext context;  // interactionGate=None: the context's own scene
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = 40;
+        context.cases = std::set<std::string>{kind_case};
+        context.scene = std::make_shared<const GenerationScene>(scene);
+        std::optional<MovementChoice> choice;
+        for (const MovementChoice& c : generate_choices(name == "grind" ? "ceiling" : "stepping", context)) {
+            const bool matches = std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                                             [&](const CaseEvent& e) { return e.movement_case == kind_case; });
+            if (matches) {
+                choice = c;
+                break;
+            }
+        }
+        ASSERT_TRUE(choice.has_value());  // next(...) of nothing raises
+        const Value profile = to_value(choice->profile);
+        const Value events = key(profile, "caseEvents");
+        const Value event = items(events).at(0);
+        EXPECT_EQ(as_int(key(event, "input")) + 1, choice->profile.duration);
+        EXPECT_TRUE(append_choice(program, *choice).has_value());
+        if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
+            EXPECT_TRUE(choice->profile.grounded.back());
+            EXPECT_FALSE(choice->terminal_support.value.has_value());
+        }
+        if (name == "slab_boost" || name == "grind" || name == "corner_jump_cancel") {
+            EXPECT_EQ(1, choice->profile.duration);
+            EXPECT_FALSE(choice->profile.grounded.back());
+        }
+    }
+}
+
 TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
     const Value evidence = loads(read_bytes(std::string(PKC_TEST_FIXTURES) +
                                             "/../../research/contact-combinations/five-airborne-ladders.json"));
@@ -223,6 +302,308 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     EXPECT_TRUE(py_eq(array(Array(y.begin(), y.begin() + cut + 1)), profile_field(program, "position")));
     EXPECT_FALSE(program.profile.grounded.back());
 }
+
+// persistent_programs(scene, settings=..., report=..., context_adapter=<interactionGate=None>) with no node evaluator,
+// screen, filter or run policy, and the budget closure Python builds from cancel_event and deadline (as DfsSearch
+// builds it, src/search/dfs_search.cpp:633). The frontier's NodeSearch generates without a gate in the context's own
+// scene and, like Python's check_child without a screen and gate, passes every proposal.
+Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
+                             const AnchorScene& anchors, std::function<void()> budget) {
+    FrontierOptions options;
+    options.scene = scene;
+    options.settings = settings;
+    options.initial_programs = {object(with(fields(pkc::empty_program(key(scene, "initial"), .005)), "terminalSupport",
+                                            key(scene, "startBlock")))};
+    options.policy_context = kNull;
+    options.threshold = .005;
+    options.comparison_policy = kComparisonPolicyVersion;
+    FrontierHooks hooks;
+    hooks.budget = std::move(budget);
+    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    };
+    hooks.eligible = [](Value&) { return true; };
+    hooks.live_programs = [] { return std::vector<Value>{}; };
+    hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
+        ADD_FAILURE() << "no node evaluator";
+        throw std::runtime_error("no node evaluator");
+    };
+    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
+    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene](Value&) {
+        NodeSearch search;
+        NodeFrame& f = search.frame;
+        f.scene = scene;
+        f.goal_block = as_text(key(scene, "goalBlock"));
+        f.goal_blocks = {f.goal_block};
+        f.task_block = f.goal_block;
+        f.hard_latches = json("{}");
+        f.transfers = json("{}");
+        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");
+        f.max_inputs = as_int(key(settings, "maxInputs"));
+        for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
+        f.policy_context = kNull;
+        search.gate = &gate;
+        search.anchors = &anchors;
+        search.choices_fn = [generation_scene](const std::string& kind, const GenerationContext& context) {
+            GenerationContext ungated = context;
+            ungated.gate = nullptr;
+            ungated.scene = generation_scene;
+            return generate_choices(kind, ungated);
+        };
+        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        return search;
+    };
+    hooks.apply = [](const NodeEffects&, const Value&) {};
+    hooks.ordinary = [](const Value&) { return false; };
+    hooks.termination = [] { return Value{nullptr}; };
+    return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+double monotonic() {  // time.monotonic()
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
+    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    InteractionGate gate(scene);
+    const AnchorScene anchors(scene);
+    bool cancel = true;  // cancel.set()
+    const double deadline = monotonic() - 1;
+    const std::vector<std::pair<std::function<void()>, std::string>> cases = {
+        {[cancel] {
+             if (cancel) throw Timeout("cancelled");
+         },
+         "cancelled"},
+        {[deadline] {
+             if (monotonic() >= deadline) throw Timeout("deadline");
+         },
+         "deadline"}};
+    for (const auto& [budget, expected] : cases) {
+        SCOPED_TRACE(expected);
+        Generation report;
+        Frontier source = persistent_programs(report, scene, movement_settings(scene), gate, anchors, budget);
+        std::vector<Value> emitted;
+        while (std::optional<Value> p = source.next()) emitted.push_back(*p);
+        EXPECT_TRUE(emitted.empty());
+        ASSERT_TRUE(report.report.has_value());  // report['termination'] raises KeyError on an empty report
+        EXPECT_EQ(expected, report.report->termination);
+        EXPECT_FALSE(report.report->minimum_ticks_proven);
+        EXPECT_FALSE(report.report->continuation.exhausted);
+    }
+}
+
+std::string worker() {
+    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
+}
+
+// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the GenericNumericalTests skip, as the Python ones do.
+#define REQUIRE_WORKER() \
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
+
+// bridge/compiler.coefficient_request(route, plan).
+Value coefficient_request(const Value& route, const Value& plan) {
+    const Object& r = fields(route);
+    const Object& p = fields(plan);
+    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
+    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+        put(message, "sharedMovement", boolean(true));
+        const Value* contacts = get(p, "sceneContacts");
+        put(message, "contacts", contacts ? *contacts : array({}));
+        for (const char* name : {"sneak", "ladderTicks", "vertical"})
+            if (const Value* v = get(p, name)) put(message, name, *v);
+    }
+    return object(message);
+}
+
+// A PythonCompiler under the native core (each reply under _exchange's budget) with numerics.solver.solve on the IPOPT
+// worker built beside the tests (python_executable=PKC_IPOPT_PYTHON).
+SolveHooks python_compiler() {
+    const auto within = [](double seconds, const std::function<Value()>& call) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                      std::chrono::duration<double>(seconds));
+        const Value result = call();
+        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        return result;
+    };
+    SolveHooks h;
+    h.compile = [within](const Value& route, const Value& plan, double seconds) {
+        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
+    };
+    h.derive_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
+    };
+    h.derive_standing_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
+    };
+    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
+                             double seconds, const Value& contacts, const Object& contract) {
+        for (const auto& [name, _] : contract)
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+                throw std::invalid_argument("Unsupported scene contract");
+        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
+                       {"movement", movement},         {"expectedGround", ground},
+                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+        for (const auto& [name, v] : contract) put(message, name, v);
+        return within(seconds, [&] { return check_scene(object(message), seconds); });
+    };
+    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
+    return h;
+}
+
+// select(program, scene, kind, predicate): the first generated choice (interactionGate=None) the predicate accepts,
+// appended to the program; the predicate reads the choice dict.
+Program select(const Program& program, const Value& scene, const std::string& kind,
+               const std::function<bool(const Value& choice)>& predicate) {
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = 100 - program.profile.duration;
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    for (const MovementChoice& choice : generate_choices(kind, context)) {
+        if (!predicate(to_value(choice))) continue;
+        const std::optional<Program> combined = append_choice(program, choice);
+        if (!combined) throw std::runtime_error("Generated choice cannot extend its consumed state");
+        return *combined;
+    }
+    throw std::runtime_error("StopIteration");
+}
+
+// GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
+// checks. motion_bound is read only by the wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116).
+Value numerical_solve(const Value& scene, const Program& program) {
+    const Value compiled = compile_program(scene, program, true);
+    const Value profiles = key(compiled, "profiles");
+    RepairOptions options;
+    options.seconds = 15;
+    options.candidate_seconds = 2;
+    options.retries = 1;
+    options.geometry = key(scene, "collisionScene");
+    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
+                                      items(profiles), nullptr);
+    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), python_compiler(), options, nullptr);
+    if (!py_equal(text("feasible"), key(result, "status"))) {
+        ADD_FAILURE() << canonical_json(result);
+        throw std::runtime_error("status is not feasible");  // assertEqual ends the test
+    }
+    const Value best = key(result, "best");
+    const Value candidate = key(best, "candidate");
+    const Value initial = key(scene, "initial");
+    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(py_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
+    EXPECT_TRUE(py_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
+    return best;
+}
+
+bool none_between(const Value& list) {  // not any(list[1:-1])
+    const Array& all = items(list);
+    for (std::size_t i = 1; i + 1 < all.size(); ++i)
+        if (py_truthy(all[i])) return false;
+    return true;
+}
+
+Value case_events(const Value& choice) { return key(key(choice, "profile"), "caseEvents"); }
+
+TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
+    REQUIRE_WORKER();
+    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    Program program = select(default_program(scene), scene, "ceiling", [](const Value& c) {
+        for (const Value& e : items(case_events(c)))
+            if (py_equal(key(e, "case"), text("grind"))) return true;
+        return false;
+    });
+    program = select(program, scene, "stepping", [&](const Value& c) {
+        return py_equal(get_or_null(fields(c), "terminalSupport"), key(scene, "goalBlock")) &&
+               py_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+    });
+    const Value best = numerical_solve(scene, program);
+    const Value plan = key(best, "plan");
+    EXPECT_TRUE(py_eq(json("5"), key(plan, "ticks")));
+    EXPECT_TRUE(py_eq(json(R"(["ceiling", "normal", "stepping"])"), types(key(plan, "movementUnits"))));
+    EXPECT_TRUE(none_between(key(key(best, "candidate"), "onGround")));
+    EXPECT_TRUE(py_eq(json("[true, false, false, false, false]"), key(plan, "jump")));
+}
+
+TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor) {
+    REQUIRE_WORKER();
+    const Value request = test::fixture("movement/generic-grind-blip.json");
+    SolveCaseOptions options;
+    options.worker = worker();
+    pkc::Run run{options};
+    Settings settings;
+    settings.seconds = 60;
+    const Value result = find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
+    EXPECT_TRUE(py_eq(json(R"("exhausted")"), key(result, "termination")));
+    const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
+    ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...
+    const Value records = key(items(frames)[0], "records");
+    const Value* grind_blip = nullptr;
+    for (const Value& r : items(records))
+        if (py_truthy(get_or_null(fields(r), "witness")) && py_equal(key(r, "ticks"), integer_value(5))) {
+            grind_blip = &r;
+            break;
+        }
+    ASSERT_NE(nullptr, grind_blip);  // next(...) of nothing raises
+    EXPECT_TRUE(py_eq(json("[true, false, false, false, false]"), key(key(key(*grind_blip, "witness"), "plan"), "jump")));
+    // The grind-then-blip finish is the final frame's first: it bounds the frame (frame-best reserves) before a
+    // single-jump finish can latch the span as a hard transfer and exclude it, so it is confirmed and wins.
+    EXPECT_TRUE(py_eq(json(R"("confirmed")"), key(key(*grind_blip, "frameEnd"), "status")));
+    EXPECT_TRUE(py_eq(json("5"), key(key(key(result, "best"), "plan"), "ticks")));
+}
+
+TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween) {
+    REQUIRE_WORKER();
+    const Value scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
+    Program program = default_program(scene);
+    program = select(program, scene, "ceiling", [](const Value& c) {
+        for (const Value& e : items(case_events(c))) {
+            const Value boxes = key(e, "boxes");
+            if (py_equal(key(e, "case"), text("grind")) && py_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
+        }
+        return false;
+    });
+    program = select(program, scene, "stepping", [](const Value& c) {
+        return py_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
+               py_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+    });
+    for (int i = 0; i < 3; ++i)
+        program = select(program, scene, "normal", [](const Value& c) {
+            const Value profile = key(c, "profile");
+            return py_equal(key(profile, "duration"), integer_value(1)) && !py_truthy(items(key(profile, "jump")).at(0)) &&
+                   py_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
+        });
+    program = select(program, scene, "ceiling", [](const Value& c) {
+        for (const Value& e : items(key(key(c, "profile"), "contactEvents"))) {
+            const Value boxes = key(e, "boxes");
+            if (py_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
+        }
+        return false;
+    });
+    program = select(program, scene, "normal", [&](const Value& c) {
+        return !py_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
+               py_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
+    });
+    const Value best = numerical_solve(scene, program);
+    const Value plan = key(best, "plan");
+    EXPECT_TRUE(py_eq(json("12"), key(plan, "ticks")));
+    std::int64_t ceilings = 0;
+    for (const Value& u : items(key(plan, "movementUnits"))) ceilings += py_equal(key(u, "type"), text("ceiling"));
+    EXPECT_EQ(2, ceilings);
+    const Array& y = items(key(key(best, "candidate"), "y"));
+    ASSERT_GE(y.size(), 9u);  // y[5:9] has four items
+    EXPECT_TRUE(py_eq(json("[0.75, 0.75, 0.75, 0.75]"), array(Array(y.begin() + 5, y.begin() + 9))));
+    Array jumps;
+    const Array& jump = items(key(plan, "jump"));
+    for (std::size_t t = 0; t < jump.size(); ++t)
+        if (py_truthy(jump[t])) jumps.push_back(integer_value(static_cast<std::int64_t>(t)));
+    EXPECT_TRUE(py_eq(json("[0, 8]"), array(jumps)));
+}
+
+// Not ported: test_two_airborne_ladders_continue_into_blip_without_a_support_reset and
+// test_five_airborne_ladders_share_the_same_generic_route_compilation compile ladder programs, which native
+// compile_program rejects (src/gate.cpp:20, "native gate preparation does not support ladder events").
 
 }  // namespace
 }  // namespace pkc

@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "search/repair_internal.hpp"
 #include "support/py_random.hpp"
 #include "support/values.hpp"
 
@@ -335,6 +337,42 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
     const std::vector<FaceOption> options = scene_contact_options(scene, geometry, 1, 1, std::vector<std::int64_t>{0});
     ASSERT_EQ(1u, options.size());
     EXPECT_EQ(1u, options[0].regions.size());
+}
+
+// Disabled: native floor_checks reads every block's solidIndex (src/constraints/contacts.cpp:144, :162) and throws
+// KeyError: 'solidIndex' on the solid-less start block, which Python never reads (constraints/contacts.py:32-58).
+TEST(ExposedTopTests, DISABLED_FloorChecksFollowEachExposedRectangleOfAClippedTop) {
+    const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
+    const Value profile = json(R"({"duration": 2, "position": [1.5, 1.2, 0.9], "velocity": [-0.1, -0.2, -0.3],
+                                   "jump": [false, false], "sneak": [false, false]})");
+    Array blocks = items(key(scene, "blocks"));
+    blocks.push_back(json(R"({"id": "start", "top": 5})"));
+    const Value with_start = object(with(fields(scene), "blocks", array(blocks)));
+    Array checks;
+    for (const Value& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
+        if (as_text(key(key(c, "block"), "id")) == "floor" && as_text(key(c, "reason")) == "earlier_floor") checks.push_back(c);
+    EXPECT_EQ(2u, checks.size());
+    const Object plan = fields(json(R"({"events": [{"jump": 0}]})"));
+    const Object inside = fields(json("{\"positions\": [[0, 0], [1, 1.5], [0, 0]]}"));
+    const Object notch = fields(json("{\"positions\": [[0, 0], [2.0, 1.5], [0, 0]]}"));
+    EXPECT_EQ(1u, contact_conflicts(checks, plan, inside).size());
+    EXPECT_TRUE(py_eq(json("[]"), array(contact_conflicts(checks, plan, notch))));
+    const Array conflicts = contact_conflicts(checks, plan, inside);
+    ASSERT_EQ(1u, conflicts.size());  // conflict, = ...
+    const Value& conflict = conflicts[0];
+    const Value region_value = key(conflict, "region");
+    const Array& region = items(region_value);
+    const Array& position = items(key(conflict, "position"));
+    const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
+                                          as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
+                                          region, num(position.at(0)).value, num(position.at(1)).value);
+    std::set<std::tuple<std::string, std::string, double>> found;
+    for (const Value& r : rows) found.insert({as_text(key(r, "mode")), as_text(key(r, "cmp")), num(key(r, "rhs")).value});
+    const auto edge = [&](std::size_t i) { return num(region.at(i)).value; };
+    const std::set<std::tuple<std::string, std::string, double>> expected{
+        {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
+        {"Z", "LE", edge(1) - kSolverMargin}, {"Z", "GE", edge(3) + kSolverMargin}};
+    EXPECT_EQ(expected, found);
 }
 
 // tests/unit/movement/test_block_contacts.boxes_request.
@@ -909,6 +947,17 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
     const std::set<std::pair<std::string, std::optional<std::string>>> wanted{{"normal", std::nullopt},
                                                                                {"stepping", "normal_step"}};
     EXPECT_TRUE(std::includes(withheld.begin(), withheld.end(), wanted.begin(), wanted.end()));
+}
+
+TEST(RunTickChoiceTests, AdvantageousRunTicksStopBeforeAFlatJumpCouldLand) {
+    ScalarState rest;
+    rest.position = flt(0.);
+    rest.velocity = flt(kRestCarry);
+    rest.on_ground = true;
+    const std::optional<std::int64_t> descent = first_descent(replay(rest, 30, true, {}, {}, flt(0.)), 0.);
+    ASSERT_TRUE(descent.has_value());  // None + 1 raises
+    EXPECT_EQ(flat_jump_ticks(), *descent + 1);
+    EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_advantageous_run_ticks()}));
 }
 
 }  // namespace

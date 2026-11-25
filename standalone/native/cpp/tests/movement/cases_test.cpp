@@ -1,8 +1,10 @@
 #include "pkc/movement/cases.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <map>
 #include <memory>
@@ -15,15 +17,27 @@
 
 #include <gtest/gtest.h>
 
+#include "gate_internal.hpp"
+#include "pkc/canonical.hpp"
+#include "pkc/coefficients.hpp"
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/units.hpp"
+#include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
+#include "pkc/scene/geometry.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/scene/route.hpp"
+#include "pkc/scene/static_collision.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
+#include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
+#include "tools/executable.hpp"
 
 namespace pkc {
 namespace {
@@ -266,6 +280,84 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
     }
 }
 
+// tests/support/stepping_cases.fixture_names: every stepping fixture production still generates.
+std::vector<std::string> fixture_names() {
+    const std::set<std::string> retired{"blip-wall", "corner_blip_up", "corner_blip_up-low"};
+    std::vector<std::string> out{"corner_blip", "corner_blip_up"};
+    for (const auto& entry : std::filesystem::directory_iterator(std::string(PKC_TEST_FIXTURES) + "/movement/stepping"))
+        if (entry.path().extension() == ".json" && !retired.count(entry.path().stem().string()))
+            out.push_back(entry.path().stem().string());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+Value tail(const Value& list, std::size_t from) {  // list[from:]
+    const Array& all = items(list);
+    return array(Array(all.begin() + static_cast<std::ptrdiff_t>(std::min(from, all.size())), all.end()));
+}
+
+Value head(const Value& list, std::size_t to) {  // list[:to]
+    const Array& all = items(list);
+    return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(to, all.size()))));
+}
+
+// Not ported: test_a_profile_without_landing_phase_compiles_with_pre_landing_timing. The typed Program requires
+// landingPhase (src/program.cpp:173), so native compile_program has no 'pre' default (src/gate.cpp:45).
+
+TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneContacts) {
+    for (const std::string& name : fixture_names()) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Value scene = prepare_scene(key(data, "request"));
+        const Program program = fixture_program(name);
+        const Value compiled = compile_program(scene, program, true);
+        Object request = fields(key(compiled, "route"));
+        put(request, "maxTotalRunTicks", integer_value(2));
+        put(request, "runBounds", json("[[0, 2]]"));
+        const Value route = prepare_route(object(request));
+        const Value a = schedule(route, {0}), b = schedule(route, {2});
+        const Value profile = to_value(program.profile);
+        EXPECT_TRUE(py_eq(key(profile, "duration"), key(a, "ticks")));
+        const Value grounded = key(profile, "grounded");
+        EXPECT_TRUE(py_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
+        EXPECT_TRUE(py_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
+        Array shifted;
+        for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(shifted_unit(u, 2));
+        EXPECT_TRUE(py_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
+        Array moved;
+        for (const Value& c : items(key(a, "sceneContacts")))
+            moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
+        EXPECT_TRUE(py_eq(key(b, "sceneContacts"), array(moved)));
+        const Value profiles = key(compiled, "profiles");
+        EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, b), "feasible")));
+        const Value partial = schedule(route, {2}, "run");
+        EXPECT_TRUE(py_eq(json("2"), key(partial, "ticks")));
+        EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, partial), "feasible")));
+        Array typed;
+        for (const Value& u : items(key(a, "movementUnits"))) {
+            const std::string type = as_text(key(u, "type"));
+            if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
+        }
+        EXPECT_TRUE(py_eq(array({key(data, "case")}), array(typed)));
+        const Value* rows = get(fields(profile), "positionConstraints");
+        for (const Value& row : rows ? items(*rows) : Array{}) {
+            const Value wanted = object(with(fields(row), "t1", integer_value(as_int(key(row, "t1")) + 2)));
+            bool found = false;
+            for (const Value& wall : items(key(b, "walls"))) found = found || py_equal(wanted, wall);
+            EXPECT_TRUE(found) << canonical_json(wanted);
+        }
+        Object broken = fields(route);
+        Array vertical_profiles = items(at(broken, "verticalProfiles"));
+        Object first = fields(vertical_profiles.at(0));
+        Array units = items(at(first, "generatedUnits"));
+        units.at(0) = object(with(fields(units.at(0)), "jumpInputs", json("[199]")));
+        put(first, "generatedUnits", array(units));
+        vertical_profiles.at(0) = object(first);
+        put(broken, "verticalProfiles", array(vertical_profiles));
+        EXPECT_THROW(prepare_route(object(broken)), std::invalid_argument);
+    }
+}
+
 TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
     for (const std::string name : {"blip_up", "blip_up-jump", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
@@ -341,6 +433,234 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
         }
 }
 
+std::string worker() {
+    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
+}
+
+// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the solve tests skip, as the Python ones do.
+#define REQUIRE_WORKER() \
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
+
+// bridge/compiler.coefficient_request(route, plan).
+Value coefficient_request(const Value& route, const Value& plan) {
+    const Object& r = fields(route);
+    const Object& p = fields(plan);
+    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
+    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+        put(message, "sharedMovement", boolean(true));
+        const Value* contacts = get(p, "sceneContacts");
+        put(message, "contacts", contacts ? *contacts : array({}));
+        for (const char* name : {"sneak", "ladderTicks", "vertical"})
+            if (const Value* v = get(p, name)) put(message, name, *v);
+    }
+    return object(message);
+}
+
+// A PythonCompiler under the native core (each reply under _exchange's budget) with numerics.solver.solve on the IPOPT
+// worker built beside the tests (python_executable=PKC_IPOPT_PYTHON).
+SolveHooks python_compiler() {
+    const auto within = [](double seconds, const std::function<Value()>& call) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                      std::chrono::duration<double>(seconds));
+        const Value result = call();
+        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        return result;
+    };
+    SolveHooks h;
+    h.compile = [within](const Value& route, const Value& plan, double seconds) {
+        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
+    };
+    h.derive_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
+    };
+    h.derive_standing_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
+    };
+    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
+                             double seconds, const Value& contacts, const Object& contract) {
+        for (const auto& [name, _] : contract)
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+                throw std::invalid_argument("Unsupported scene contract");
+        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
+                       {"movement", movement},         {"expectedGround", ground},
+                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+        for (const auto& [name, v] : contract) put(message, name, v);
+        return within(seconds, [&] { return check_scene(object(message), seconds); });
+    };
+    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
+    return h;
+}
+
+// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
+// floor checks. motion_bound is read only by the wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116).
+Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
+    const Value compiled = compile_program(scene, program, true);
+    const Value profiles = key(compiled, "profiles");
+    RepairOptions options;
+    options.seconds = seconds;
+    options.candidate_seconds = 1;
+    options.retries = 0;
+    options.geometry = key(scene, "collisionScene");
+    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
+                                      items(profiles), nullptr);
+    return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
+}
+
+// {'vertical': best['vertical'], 'y', 'vy', 'onGround' of best['candidate']}.
+Object vertical_of(const Value& best) {
+    const Value candidate = key(best, "candidate");
+    return Object{{"vertical", key(best, "vertical")},
+                  {"y", key(candidate, "y")},
+                  {"vy", key(candidate, "vy")},
+                  {"onGround", key(candidate, "onGround")}};
+}
+
+Value swap_box(const Value& box) {  // [box[2], box[1], box[0], box[5], box[4], box[3]]
+    const Array& b = items(box);
+    return array({b.at(2), b.at(1), b.at(0), b.at(5), b.at(4), b.at(3)});
+}
+
+Value reversed_rows(const Value& rows) {  // [row[::-1] for row in rows]
+    Array out;
+    for (const Value& row : items(rows)) {
+        const Array& r = items(row);
+        out.push_back(array(Array(r.rbegin(), r.rend())));
+    }
+    return array(out);
+}
+
+TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
+    REQUIRE_WORKER();
+    const SolveHooks compiler = python_compiler();
+    for (const std::string& name : fixture_names()) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Value scene = prepare_scene(key(data, "request"));
+        const Program program = fixture_program(name);
+        const Value result = solve(scene, program, compiler);
+        if (!py_equal(text("feasible"), key(result, "status"))) {  // assertEqual ends the subTest
+            ADD_FAILURE() << canonical_json(result);
+            continue;
+        }
+        const Value best = key(result, "best");
+        const Value candidate = key(best, "candidate");
+        EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+        EXPECT_EQ(program.profile.duration, as_int(key(key(best, "plan"), "ticks")));
+        const Object vertical = vertical_of(best);
+        Object missing = fields(key(best, "plan"));
+        Array kept;
+        for (const Value& c : items(at(missing, "sceneContacts")))
+            if (!py_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
+        put(missing, "sceneContacts", array(kept));
+        EXPECT_FALSE(py_truthy(
+            key(check_geometry(key(scene, "collisionScene"), missing, fields(candidate), vertical, compiler, 3), "feasible")));
+        const std::string kind = as_text(key(data, "case"));
+        if (kind == "grind" || kind == "corner_jump_cancel") {
+            bool collided = false;
+            for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || py_truthy(c);
+            EXPECT_FALSE(collided);
+        }
+        if (kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
+            const std::size_t hit = static_cast<std::size_t>(hit_of(program, kind));
+            const Array& y = items(key(candidate, "y"));
+            EXPECT_TRUE(py_eq(y.at(hit - 1), y.at(hit)));
+            EXPECT_TRUE(py_truthy(items(key(candidate, "onGround")).at(hit)));
+        }
+    }
+}
+
+TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCancellation) {
+    REQUIRE_WORKER();
+    const SolveHooks compiler = python_compiler();
+    for (const std::string name : {"corner_jump_cancel", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        const Value scene = prepare_scene(key(fixture(name), "request"));
+        const Value result = solve(scene, fixture_program(name), compiler, 8);
+        ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+        const Value best = key(result, "best");
+        Object candidate = fields(key(best, "candidate"));
+        for (const char* name_ : {"positions", "velocity", "rawMovement"}) put(candidate, name_, reversed_rows(at(candidate, name_)));
+        Object plan = fields(key(best, "plan"));
+        Array contacts;
+        for (const Value& c : items(at(plan, "sceneContacts"))) {
+            Object contact = fields(c);
+            Array boxes;
+            for (const Value& box : items(at(contact, "boxes"))) boxes.push_back(swap_box(box));
+            put(contact, "boxes", array(boxes));
+            const std::int64_t axis = as_int(at(contact, "axis"));
+            if (axis == 0 || axis == 2) put(contact, "axis", integer_value(2 - axis));
+            contacts.push_back(object(contact));
+        }
+        put(plan, "sceneContacts", array(contacts));
+        Object geometry = fields(key(scene, "collisionScene"));
+        Array solids;
+        for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
+        put(geometry, "solids", array(solids));
+        put(geometry, "bounds", swap_box(at(geometry, "bounds")));
+        EXPECT_FALSE(py_truthy(key(check_geometry(object(geometry), plan, candidate, vertical_of(best), compiler, 3), "feasible")));
+    }
+}
+
+TEST(SteppingNumericalTests, NormalStepSupportsBothHorizontalAxes) {
+    REQUIRE_WORKER();
+    const Value data = fixture("normal_step");
+    Object request = fields(key(data, "request"));
+    Object initial = fields(at(request, "initial"));
+    for (const char* name : {"position", "velocity"}) {
+        const Array& v = items(at(initial, name));
+        put(initial, name, array(Array(v.rbegin(), v.rend())));
+    }
+    put(request, "initial", object(initial));
+    Array blocks;
+    for (const Value& b : items(at(request, "blocks"))) {
+        Array boxes;
+        for (const Value& box : items(key(b, "boxes"))) boxes.push_back(swap_box(box));
+        blocks.push_back(object(with(fields(b), "boxes", array(boxes))));
+    }
+    put(request, "blocks", array(blocks));
+    const Value scene = prepare_scene(object(request));
+    const auto found = case_programs(scene, as_text(key(data, "case")));
+    ASSERT_FALSE(found.empty());  // found[0]
+    const Value result = solve(scene, found[0].second, python_compiler());
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value best = key(result, "best");
+    EXPECT_TRUE(py_eq(json("1"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+}
+
+TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
+    REQUIRE_WORKER();
+    const Value data = fixture("grind");
+    Object request = fields(key(data, "request"));
+    Array blocks = items(at(request, "blocks"));
+    const auto edit_box = [](const Value& block, std::size_t i, const Value& v) {  // block['boxes'][0][i] = v
+        Array boxes = items(key(block, "boxes"));
+        Array box = items(boxes.at(0));
+        box.at(i) = v;
+        boxes.at(0) = array(box);
+        return object(with(fields(block), "boxes", array(boxes)));
+    };
+    ASSERT_FALSE(blocks.empty());
+    blocks.front() = edit_box(blocks.front(), 3, real(.55));
+    blocks.back() = edit_box(blocks.back(), 4, real(.5));
+    put(request, "blocks", array(blocks));
+    const Value scene = prepare_scene(object(request));
+    const auto found = case_programs(scene, as_text(key(data, "case")));
+    ASSERT_FALSE(found.empty());  // found[0]
+    const Value result = solve(scene, found[0].second, python_compiler(), 8);
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value best = key(result, "best");
+    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    const Value y = key(key(best, "candidate"), "y");
+    EXPECT_TRUE(py_eq(json("[1, 1]"), head(y, 2)));
+    ASSERT_FALSE(items(y).empty());
+    EXPECT_TRUE(py_eq(json("0.5"), items(y).back()));
+    EXPECT_GT(as_int(key(key(best, "plan"), "ticks")), 2);
+}
+
 TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeHeightGain) {
     for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         const Value data = fixture(name);
@@ -356,6 +676,92 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
     for (const MovementChoice& c : generate_choices("stepping", ungated_context(root, scene)))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
     EXPECT_TRUE(cases.count("blip_up"));
+}
+
+TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
+    REQUIRE_WORKER();
+    const Value scene = prepare_scene(key(fixture("normal_step"), "request"));
+    const Program root = empty_program(key(scene, "initial"));
+    const GenerationContext context = ungated_context(root, scene);
+    std::set<std::string> cases;
+    for (const MovementChoice& c : generate_choices("stepping", context))
+        for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
+    EXPECT_TRUE(cases.count("normal_step") && cases.count("slab_boost"));
+    bool jump_to_goal = false;
+    for (const MovementChoice& c : generate_choices("normal", context))
+        jump_to_goal = jump_to_goal || (c.terminal_support.value == std::optional<std::string>("goal") && c.profile.jump.at(0));
+    EXPECT_TRUE(jump_to_goal);
+    const Value result = solve(scene, fixture_program("normal_step"), python_compiler());
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    EXPECT_TRUE(py_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
+}
+
+// clears(solids, case): each stepping choice's ceiling_clear rows (interactionGate=None).
+std::vector<Side> clears(const Value& solids, const std::string& kind) {
+    Array blocks;
+    for (std::size_t i = 0; i < items(solids).size(); ++i)
+        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
+                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+                                 {"top", items(items(solids)[i]).at(4)}}));
+    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.max_inputs = 10;
+    c.threshold = Num{0., false};
+    c.cases = std::set<std::string>{kind};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    std::vector<Side> found;
+    for (const MovementChoice& choice : generate_choices("stepping", c)) {
+        const Value profile = to_value(choice.profile);
+        Side rows;
+        for (const Value& r : items(key(profile, "positionConstraints")))
+            if (as_text(key(r, "name")).rfind("ceiling_clear:", 0) == 0)
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+        std::sort(rows.begin(), rows.end());
+        found.push_back(rows);
+    }
+    return found;
+}
+
+TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
+    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
+    // The ceiling's underside at 3 leaves feet 1.2 of room, below the 1.5 top.
+    const Value low = json("[1, 3, 0, 2, 4, 1]");
+    const std::vector<Side> sides = {{Row{"X", "GE", 2.3001}}, {Row{"X", "LE", .6999}}, {Row{"Z", "GE", 1.3001}},
+                                     {Row{"Z", "LE", -.3001}}};
+    for (const std::string kind : {"normal_step", "slab_boost", "corner_jump_cancel"}) {
+        SCOPED_TRACE(kind);
+        const std::vector<Side> found = clears(array({start, target, low}), kind);
+        EXPECT_FALSE(found.empty());
+        // Every choice keeps to one side of the ceiling; the sides beside the target's approach are offered.
+        bool all = true;
+        for (const Side& rows : found) all = all && std::find(sides.begin(), sides.end(), rows) != sides.end();
+        EXPECT_TRUE(all);
+        const std::set<Side> offered(found.begin(), found.end());
+        EXPECT_TRUE(offered.count(sides[1]) && offered.count(sides[2]));
+        // An underside at 3.3 leaves room for the 1.5 top: no clearance.
+        const std::vector<Side> clear = clears(array({start, target, json("[1, 3.3, 0, 2, 4, 1]")}), kind);
+        EXPECT_EQ((std::set<Side>{Side{}}), (std::set<Side>(clear.begin(), clear.end())));
+    }
+    // Minecraft's step rises from the take-off box: under the ceiling a slab boost stops short of the top and a corner
+    // jump cancel stays blocked at the X face; beside the ceiling both work.
+    const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
+                                 "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
+    const StaticScene scene(&under);
+    for (const auto& [z, top] : {std::pair{.5, false}, std::pair{1.5, true}}) {
+        const Motion move = scene.move(scene.start_box({1.6, 1., z}), {.3, .42, 0.}, true, false);
+        EXPECT_EQ(top, move.position[1] == 1.5) << z;
+    }
+    const Value corner_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
+                                       "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3, 0, 2, 4, 2]]})");
+    const Value cleared_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
+                                        "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3.3, 0, 2, 4, 2]]})");
+    const StaticScene corner_scene(&corner_spec), cleared(&cleared_spec);
+    for (const auto& [s, cancelled] : {std::pair{&corner_scene, false}, std::pair{&cleared, true}}) {
+        const Motion move = s->move(s->start_box({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
+        EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));
+    }
 }
 
 TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {

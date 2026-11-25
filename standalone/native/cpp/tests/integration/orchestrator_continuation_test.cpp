@@ -1,5 +1,6 @@
 // tests/integration/test_orchestrator_continuation's ported tests, across envelopes.cpp, constraints/variants.cpp and
 // search/frontier.cpp.
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -14,15 +15,19 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
+#include "pkc/reachability/viability.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/frontier.hpp"
+#include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
@@ -194,6 +199,87 @@ Value flat_scene() {
         "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
         "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
                            "maxChoicesPerType": 16}})"));
+}
+
+// tests/support/checkpoint_guidance.programs(scene, tick, limit): up to `limit` distinct ungated programs (a null gate,
+// interactionGate=None) of the scene's movement types that end exactly at `tick`, shortest first.
+std::vector<Program> programs(const Value& scene, std::int64_t tick, std::size_t limit = 64) {
+    const Value cfg = movement_settings(scene);
+    const std::int64_t max_inputs = as_int(key(cfg, "maxInputs"));
+    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
+    const Value empty = empty_program(key(scene, "initial"), 0.);
+    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
+    std::vector<Program> found, pending{root};
+    std::set<std::string> seen;
+    while (!pending.empty() && found.size() < limit) {
+        const Program program = pending.front();
+        pending.erase(pending.begin());
+        const std::int64_t remaining = tick - program.profile.duration;
+        GenerationContext context;
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = max_inputs - program.profile.duration;
+        context.threshold = Num{0., false};
+        context.scene = generation_scene;
+        std::vector<MovementChoice> choices;
+        for (const Value& kind : items(key(cfg, "types")))
+            for (MovementChoice& c : generate_choices(as_text(kind), context)) choices.push_back(std::move(c));
+        for (const Approach& a : choice_approaches(context))
+            if (std::optional<MovementChoice> c = event_choice(context, "normal", context.state, remaining, a.jumping, {}))
+                choices.push_back(std::move(*c));
+        for (const MovementChoice& choice : choices) {
+            std::optional<Program> child = append_choice(program, choice, max_inputs);
+            if (!child) continue;
+            if (child->profile.duration > tick) child = truncate_program(*child, tick);
+            if (!seen.insert(program_search_key(*child)).second) continue;
+            (child->profile.duration == tick ? found : pending).push_back(*child);
+        }
+        std::stable_sort(pending.begin(), pending.end(),
+                         [](const Program& a, const Program& b) { return a.profile.duration < b.profile.duration; });
+    }
+    if (found.size() > limit) found.resize(limit);
+    return found;
+}
+
+// p['profile']['position'][-1] = -3., velocity[-1] = -.5, grounded[-1] = False.
+Program falling(Program p) {
+    p.profile.position.back() = Num{-3., false};
+    p.profile.velocity.back() = Num{-.5, false};
+    p.profile.grounded.back() = false;
+    return p;
+}
+
+TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
+    const Value scene = flat_scene();
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
+    const Value p = to_value(found[0]);
+    const Value start = key(scene, "startBlock");
+    EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledBlocks", array({start})}})),
+                 std::invalid_argument);
+    const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledBlocks", array({start})}}));
+    EXPECT_TRUE(py_eq(json("[0]"), key(value, "solidIndices")));
+}
+
+TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
+    Value scene = flat_scene();
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
+    const Program p = falling(found[0]);
+    EXPECT_TRUE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
+    Array blocks = items(key(scene, "blocks"));
+    blocks.push_back(json(R"({"id": "lower", "sourceBlock": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
+    scene = object(with(fields(scene), "blocks", array(blocks)));
+    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+}
+
+TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
+    const Value scene = flat_scene();
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
+    const Program p = falling(found[0]);
+    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
 }
 
 // json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
