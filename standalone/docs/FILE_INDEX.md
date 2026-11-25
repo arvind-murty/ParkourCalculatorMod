@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 23770 |
-| [docs/TESTING.md](TESTING.md) | 28040 |
+| [docs/TESTING.md](TESTING.md) | 28382 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -349,7 +349,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/spatial/cells_test.cpp](../native/cpp/tests/spatial/cells_test.cpp) | 9699 |
 | [native/cpp/tests/spatial/event_routes_test.cpp](../native/cpp/tests/spatial/event_routes_test.cpp) | 7906 |
 | [native/cpp/tests/spatial/regions_test.cpp](../native/cpp/tests/spatial/regions_test.cpp) | 10987 |
-| [native/cpp/tests/spatial/surfaces_test.cpp](../native/cpp/tests/spatial/surfaces_test.cpp) | 15410 |
+| [native/cpp/tests/spatial/surfaces_test.cpp](../native/cpp/tests/spatial/surfaces_test.cpp) | 15444 |
 | [native/cpp/tests/support/process.cpp](../native/cpp/tests/support/process.cpp) | 2612 |
 | [native/cpp/tests/support/process.hpp](../native/cpp/tests/support/process.hpp) | 969 |
 | [native/cpp/tests/support/py_random.cpp](../native/cpp/tests/support/py_random.cpp) | 3769 |

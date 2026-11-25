@@ -190,6 +190,11 @@ inputs, fails on the first difference and only then writes `tests/golden/native_
 - An intended native change that alters a set means re-recording it. While Python exists, the recorder still checks
   both implementations.
 
+Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
+`EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the
+preprocessor splits it into extra arguments, and Apple clang 15's error recovery then grows without bound (47 GB seen,
+which froze the machine).
+
 Hold a `Value` in a local before taking `items()` or `fields()` of it: a reference into a temporary dangles (ASan
 reports it as a heap use after free).
 
