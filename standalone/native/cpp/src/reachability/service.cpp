@@ -301,7 +301,8 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
     auto approach_at = [&](std::int64_t inputs) {
         return remember(prefix + std::to_string(inputs), [&]() -> Value {
             count("approachBuilds");
-            auto choice = event_choice(context, "normal", context.state, inputs, jumping, {});
+            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
+                                          : event_choice(context, "normal", context.state, inputs, jumping, {});
             if (!choice) return Value{nullptr};
             auto child = append_choice(*context.program, *choice);
             if (!child) return Value{nullptr};
