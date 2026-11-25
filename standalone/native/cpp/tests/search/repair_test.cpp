@@ -1,6 +1,7 @@
-// search/repair: tests/integration/test_repair_resume.py's cases that need no variant source. The Python patches of
-// repair.find_route and repair.validate_vertical_schedule are RepairOptions::route_search and vertical_check; the
-// Python's `work` keyword is the SolveHooks work hooks over a SearchWork, as solve_case wires them.
+// search/repair: tests/integration/test_repair_resume.py's cases that need no variant source, and the repair cases of
+// tests/unit/search/test_search_fixes.py. The Python patches of repair.find_route and
+// repair.validate_vertical_schedule are RepairOptions::route_search and vertical_check; the Python's `work` keyword is
+// the SolveHooks work hooks over a SearchWork, as solve_case wires them.
 #include "pkc/search/repair.hpp"
 
 #include <functional>
@@ -294,6 +295,57 @@ TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) 
     for (const Value& v : held) branches.push_back(key(v, "branch"));
     EXPECT_TRUE(py_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
 }
+
+// ---- tests/unit/search/test_search_fixes.py: SearchFixTests
+
+// SearchFixTests.exercise_incumbent: the Python passes no `work`, so no work hook is set.
+Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error = false, bool cancel = false) {
+    const Value request = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+                                   "objective": {"axis": "X", "sense": "MAX"}})");
+    std::vector<Value> calls;
+    RepairOptions o;
+    o.seconds = 1;
+    o.candidate_seconds = .1;
+    o.retries = 0;
+    o.rank_equal_cost = true;
+    o.optimize_goal = true;
+    o.route_search = [&](const Value& branch, const SolveHooks&, const RouteSearch& search, bool) {
+        calls.push_back(branch);
+        if (calls.size() == 1) {
+            search.on_candidate(best(integer_value(valid_seed ? 1 : 2)));
+            const char* status = error ? "error" : cancel ? "cancelled" : "feasible";
+            return object({{"status", text(status)}, {"termination", text(status)}, {"attempts", json("[]")},
+                           {"best", error || cancel ? kNull : best(integer_value(2))}});
+        }
+        return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
+                       {"best", best(integer_value(3))}});
+    };
+    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
+        const bool accepted = !py_equal(key(candidate, "objective"), integer_value(2));
+        return object({{"accepted", boolean(accepted)},
+                       {"alternatives", repair ? json(R"([[{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
+                                               : json("[]")}});
+    };
+    const Value result = solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    if (valid_seed) {
+        EXPECT_TRUE(py_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
+        EXPECT_TRUE(py_eq(text("feasible"), key(result, "status")));
+    }
+    EXPECT_EQ(repair ? 2u : 1u, calls.size());
+    return result;
+}
+
+TEST(SearchFixTests, OuterIncumbentSurvivesInvalidPolishAndRepairContinues) { exercise_incumbent(true, true); }
+
+TEST(SearchFixTests, InvalidSeedIsNeverRetained) {
+    const Value result = exercise_incumbent(false);
+    EXPECT_TRUE(is_null(key(result, "best")));
+}
+
+TEST(SearchFixTests, OuterIncumbentSurvivesLaterSolverError) { exercise_incumbent(true, false, true); }
+
+TEST(SearchFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incumbent(true, false, false, true); }
 
 }  // namespace
 }  // namespace pkc
