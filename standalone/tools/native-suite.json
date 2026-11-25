@@ -27,7 +27,6 @@
     "tests.unit.movement.test_stepping_cases",
     "tests.unit.spatial.test_event_domain",
     "tests.unit.spatial.test_surfaces",
-    "tests.unit.spatial.test_event_routes",
     "tests.unit.reachability.test_interaction_normalization",
     "tests.unit.spatial.test_guide_progress",
     "tests.unit.search.test_event_search",

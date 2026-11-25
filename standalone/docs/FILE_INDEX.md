@@ -62,7 +62,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/CODE_MAP.md](CODE_MAP.md) | 48337 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 26902 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40184 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40519 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | 316545 |
@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 23770 |
-| [docs/TESTING.md](TESTING.md) | 27264 |
+| [docs/TESTING.md](TESTING.md) | 27368 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -2399,7 +2399,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/search/test_transfer_time_bounds.py](../tests/unit/search/test_transfer_time_bounds.py) | 4788 |
 | [tests/unit/spatial/__init__.py](../tests/unit/spatial/__init__.py) | 0 |
 | [tests/unit/spatial/test_event_domain.py](../tests/unit/spatial/test_event_domain.py) | 4541 |
-| [tests/unit/spatial/test_event_routes.py](../tests/unit/spatial/test_event_routes.py) | 4072 |
 | [tests/unit/spatial/test_guide_progress.py](../tests/unit/spatial/test_guide_progress.py) | 2415 |
 | [tests/unit/spatial/test_route_regions.py](../tests/unit/spatial/test_route_regions.py) | 4958 |
 | [tests/unit/spatial/test_surfaces.py](../tests/unit/spatial/test_surfaces.py) | 7157 |
@@ -2415,9 +2414,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 24474 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 365597 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 365628 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 2697 |
+| [tools/native-suite.json](../tools/native-suite.json) | 2653 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

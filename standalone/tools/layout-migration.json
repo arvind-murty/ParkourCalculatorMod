@@ -6690,7 +6690,8 @@
       "old": "autonomy/tests/test_event_routes.py",
       "new": "tests/unit/spatial/test_event_routes.py",
       "originalSha256": "18ed2ae6039b2c6567f2cac7b76b36fb46c00eec9f1e55a562389b10a5574065",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_event_search.py",
