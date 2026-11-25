@@ -130,8 +130,17 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     }
     EXPECT_TRUE(py_eq(json("[9, 9, 10, 15, 9]"), array(ticks)));
     EXPECT_TRUE(all_hard);
-    // The Python's c.calls == 0 ("No ceiling has a height window in this pillar scene") counts a mock compiler's
-    // calls; the native transfer_bounds compiles from its own tables and has no such seam.
+    // c.calls == 0: the public transfer_bounds builds its own compiler, so the same pairs run through transfer_bound
+    // (the per-pair bound transfer_bounds calls) on one gate over a counted Compiler.
+    Compiler compiler(true);
+    GateCache cache;
+    Gate gate(std::make_shared<InteractionGate>(r.s), cache, compiler, 1);
+    const Array& anchors = items(key(r.g, "anchors"));
+    for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
+        transfer_bound(r.s, fields(r.g), as_text(anchors[i]), as_text(anchors[i + 1]), fields(key(data(), "motion")), gate, {});
+    const Value summary = compiler.summary();
+    const Value* calls = get(fields(key(summary, "calls")), "compile");
+    EXPECT_EQ(0, calls ? std::get<std::int64_t>(calls->data) : 0) << "No ceiling has a height window in this pillar scene";
 }
 
 TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAndRequiresLatches) {
