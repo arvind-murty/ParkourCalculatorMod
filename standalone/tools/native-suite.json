@@ -5,7 +5,6 @@
     "tests.unit.movement.test_block_contacts",
     "tests.integration.test_block_route_witnesses",
     "tests.unit.movement.test_ceiling_contacts",
-    "tests.unit.spatial.test_cell_geometry",
     "tests.unit.movement.test_contact_combinations",
     "tests.unit.movement.test_contacts",
     "tests.integration.test_full_route_witness",

@@ -128,7 +128,7 @@ Every standalone workstream verifies in two tiers:
 | Area changed | Focused modules under `tests/` |
 | --- | --- |
 | Avoidance passages and encounters | `test_encounters`, `test_option_keys`, `test_obstacles`, `test_movement_composition` |
-| Cells and route regions | `test_cell_geometry`, `test_route_regions` |
+| Cells and route regions | `spatial/cells_test.cpp` (C++), `test_route_regions` |
 | Schedule composition/full original state | `test_movement_composition`, `test_movement_units`, `test_movement_generation`, `test_generic_composition`, `test_shared_contacts` |
 | Reachability/scope/retention/persistent generation | `test_orchestrator_continuation`, `test_search_fixes`, `test_screen` |
 | Inner/terminal repair continuation | `test_repair_resume`, `test_search_fixes` |
