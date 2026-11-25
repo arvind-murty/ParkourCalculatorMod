@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 32049 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326408 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326802 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1330,7 +1330,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2665 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 15888 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 17397 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12697 |
@@ -1348,9 +1348,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
-| [research/learned-search/guide_points.cpp](../research/learned-search/guide_points.cpp) | 8885 |
-| [research/learned-search/guide_points.hpp](../research/learned-search/guide_points.hpp) | 1726 |
-| [research/learned-search/guide_points_main.cpp](../research/learned-search/guide_points_main.cpp) | 2498 |
+| [research/learned-search/guide_points.cpp](../research/learned-search/guide_points.cpp) | 19754 |
+| [research/learned-search/guide_points.hpp](../research/learned-search/guide_points.hpp) | 4059 |
+| [research/learned-search/guide_points_main.cpp](../research/learned-search/guide_points_main.cpp) | 4246 |
 | [research/learned-search/guide_points_test.cpp](../research/learned-search/guide_points_test.cpp) | 1892 |
 | [research/learned-search/ip_batch.sh](../research/learned-search/ip_batch.sh) | 1175 |
 | [research/learned-search/ip_generate.cpp](../research/learned-search/ip_generate.cpp) | 4905 |

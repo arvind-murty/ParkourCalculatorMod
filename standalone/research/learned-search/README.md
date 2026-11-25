@@ -175,6 +175,25 @@ user's three guide points for the b7 to b20 span:
 The direct route b5 b7 b20 is shorter (6.243 against 6.780); the user prefers the curve for its extra jumps, so
 ranking routes needs the natural-jump chain, not path length.
 
+**Natural-jump chain** (`natural_chain`, `--speed V`, routes ranked by it; the full model is in `guide_points.hpp`):
+- Inputs are always sprint 45 and sprint jump, so a jump of t ticks launched at velocity u lands within a disc
+  centred at p + c(t) u, radius R(t), from the annotator's closed forms. Nearer landings shed launch speed.
+- Progress is the distance left along the route's guide path.
+- A jump's score is progress over its full natural distance; a chain is ranked by fewest ticks, then least lost
+  distance (natural distance minus progress), then end speed.
+- Landing points are searched over a grid on each top, with hops and run ticks on a top when the next is out of
+  reach.
+
+Checks (2026-11-25):
+- **Real11 b1 to b7 from rest:** the solver's route (b1 b2 b3 b4 b5 b7) ranks first and is reached in 53 ticks; the
+  solver's own route takes 52 after its opening hop. Skipping b5 is unreachable.
+- **Real11 b7 to b20:** 36 of 424 routes are reachable, all through b11; the direct jump is unreachable. The
+  user's curve at face level (b7 b11 b12 b13a b13b+b18 b19 b20) is reached in 13 ticks and ranks 6th, behind
+  12-tick routes that skip b12, b13a or b19.
+- **The user's reason for the full curve is downstream:** momentum and the forward strat for b20 to b22. The chain
+  cannot reach b22 at all: that turnaround needs backward momentum, and moves on a top only go forward along
+  progress (allowing any direction did not reach it either). Turnaround spans are outside the chain for now.
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native

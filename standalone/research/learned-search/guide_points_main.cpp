@@ -1,11 +1,14 @@
-// guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...]: lists the routes between two
-// blocks in the automatic-anchor graph with their taut path length and guide points (guide_points.hpp); with --route, only
-// that route, one block per step (blocks the solver merges into one face can be listed separately).
+// guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...] [--speed V] [--top N]: lists
+// the routes between two blocks in the automatic-anchor graph, ranked by their natural-jump chain from launch speed V
+// (default flat momentum), with taut path length and guide points (guide_points.hpp). With --route, only that route,
+// one block per step (blocks the solver merges into one face can be listed separately).
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <tuple>
 
 #include "guide_points.hpp"
 #include "pkc/canonical.hpp"
@@ -17,7 +20,8 @@ int main(int argc, char** argv) {
     std::map<std::string, std::string> args;
     for (int i = 1; i + 1 < argc; i += 2) args[argv[i]] = argv[i + 1];
     if (!args.count("--input") || !args.count("--from") || !args.count("--to")) {
-        std::cerr << "usage: guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...]\n";
+        std::cerr << "usage: guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...]"
+                     " [--speed V] [--top N]\n";
         return 2;
     }
     std::ifstream in(args["--input"]);
@@ -36,20 +40,51 @@ int main(int argc, char** argv) {
                                                 args.count("--max-nodes") ? std::stoi(args["--max-nodes"]) : 10))
             routes.push_back(steps_of(plan, route));
     }
-    std::cout << std::fixed << std::setprecision(3);
+    // Rank by the natural-jump chain: reached, then fewest ticks, then least lost distance, then highest end speed.
+    struct Row {
+        std::string label;
+        GuidePath path;
+        ChainEstimate chain;
+    };
+    std::vector<Row> rows;
+    const double speed = args.count("--speed") ? std::stod(args["--speed"]) : limit_speed(12);
     for (const auto& route : routes) {
-        GuidePath path = guide_path(request, route);
+        Row row{"", guide_path(request, route), {}};
+        std::vector<int> periods;
         for (std::size_t k = 0; k < route.size(); ++k) {
             std::string label;
-            for (const auto& b : route[k]) label += (label.empty() ? "" : "+") + b;
-            std::cout << (k ? " " : "") << label;
+            int period = 12;
+            for (const auto& b : route[k]) {
+                label += (label.empty() ? "" : "+") + b;
+                period = std::min(period, plan.nodes[node_of_block(plan, b)].period);
+            }
+            row.label += (k ? " " : "") + label;
+            periods.push_back(period);
         }
-        if (path.length < 0) {
+        if (row.path.length >= 0) row.chain = natural_chain(row.path, periods, speed);
+        rows.push_back(row);
+    }
+    auto key = [](const Row& r) {
+        return std::make_tuple(r.path.length < 0 || !r.chain.reached, r.chain.ticks, r.chain.lost, -r.chain.speed);
+    };
+    std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) { return key(a) < key(b); });
+    const std::size_t top = args.count("--top") ? std::stoul(args["--top"]) : rows.size();
+    std::cout << std::fixed << std::setprecision(3);
+    for (std::size_t i = 0; i < std::min(top, rows.size()); ++i) {
+        const Row& r = rows[i];
+        std::cout << r.label;
+        if (r.path.length < 0) {
             std::cout << "\tno path\n";
             continue;
         }
-        std::cout << "\tlength " << path.length << "\tguide points";
-        for (int i : path.bends) std::cout << " (" << path.points[i].x << ", " << path.points[i].z << ")";
+        const ChainEstimate& c = r.chain;
+        if (!c.reached) std::cout << "\tnot reached";
+        else
+            std::cout << "\tticks " << c.ticks << " jumps " << c.jumps << " (hops " << c.hops << ", boosts " << c.boosts
+                      << ") run " << c.run_ticks << " lost " << c.lost << " (worst score " << c.score_min << ") speed "
+                      << c.speed;
+        std::cout << "\tlength " << r.path.length << "\tguide points";
+        for (int i : r.path.bends) std::cout << " (" << r.path.points[i].x << ", " << r.path.points[i].z << ")";
         std::cout << '\n';
     }
     return 0;
