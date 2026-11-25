@@ -1,7 +1,10 @@
 #include "pkc/movement/ladder/transfers.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -11,10 +14,16 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/movement/ladder/episodes.hpp"
+#include "pkc/movement/ladder/schedules.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/scene/ladders.hpp"
+#include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 
@@ -25,7 +34,10 @@ using test::json;
 using test::key;
 using test::py_eq;
 
+const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
+
+bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
 
 // tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
 std::string recorded(const std::string& relative) {
@@ -71,6 +83,85 @@ std::int64_t count_true(const Value& list) {  // sum(list)
     return n;
 }
 
+// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
+Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
+    if (depth == path.size()) return replacement;
+    if (is_list(root)) {
+        Array out = items(root);
+        Value& slot = out.at(std::stoul(path[depth]));
+        slot = replaced(slot, path, depth + 1, replacement);
+        return array(out);
+    }
+    Object out = fields(root);
+    put(out, path[depth], replaced(at(out, path[depth]), path, depth + 1, replacement));
+    return object(out);
+}
+Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
+    return replaced(root, path, 0, replacement);
+}
+
+Value head(const Value& list, std::size_t n) {  // list[:n]
+    const Array& all = items(list);
+    return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
+}
+
+const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {  // next(x for x in list if ...)
+    for (const Value& v : items(list))
+        if (match(v)) return v;
+    throw std::runtime_error("StopIteration");
+}
+
+// tests/support/ladder_composition.airborne_case: (scene, episodes, program).
+struct Airborne {
+    Value scene, episodes, program;
+};
+Airborne airborne_case() {
+    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-8, -5, -8, 8, 12, 8],
+        "blocks": [{"id": "start", "boxes": [[-1, 0, -1, 1, 1, 0]]}, {"id": "a", "boxes": [[1, 0, 0, 2, 2, 1]]},
+                   {"id": "b", "boxes": [[1, 0, 2, 2, 3, 3]]}], "startBlock": "start", "goalBlock": "b",
+        "climbableCells": [[0, 0, 0], [0, 1, 0], [0, 0, 2], [0, 1, 2], [0, 2, 2]],
+        "maxJumps": 1, "maxRunTicksPerJump": 0, "maxTotalRunTicks": 0, "maxContactCombinations": 0})"));
+    request.insert(request.begin() + 3,
+                   {"initial", object({{"position", json("[0.6, 1, -0.2]")},
+                                       {"velocity", array({real(.1), real(kRestCarry), real(.3)})}})});
+    const Value request_value = object(request);
+    const Value scene = prepare_scene(request_value);
+    const Value columns = ladder_columns(key(request_value, "climbableCells"));
+    const Value& solids = key(key(scene, "collisionScene"), "solids");
+    Array walls;
+    for (const Value& c : items(columns)) {
+        const Value climb = climb_walls(c, solids);
+        walls.push_back(first_where(climb, [](const Value& w) {
+            return is(key(w, "axis"), "X") && py_equal(key(w, "direction"), integer_value(1));
+        }));
+    }
+    const std::vector<std::tuple<std::size_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t>> parts{
+        {0, 1, 6, 0, 5}, {1, 11, 25, 10, 24}};
+    Array episodes;
+    for (const auto& [i, entry, leave, from, to] : parts) {
+        const Value& col = items(columns).at(i);
+        const Value& wall = walls.at(i);
+        const Value channels = entry_channels(col, wall);
+        const Value face = first_where(channels, [](const Value& f) {
+            return is(key(f, "family"), "side") && py_equal(key(f, "direction"), integer_value(-1));
+        });
+        const Value exits = exit_faces(col, json("[0.7, 2.5]"));
+        const Value exit_face = first_where(exits, [](const Value& f) {
+            return is(key(f, "axis"), "Z") && py_equal(key(f, "direction"), integer_value(1));
+        });
+        Array hits;
+        for (std::int64_t t = from; t < to; ++t) hits.push_back(integer_value(t));
+        episodes.push_back(object({{"column", col}, {"wall", wall}, {"entryState", integer_value(entry)},
+                                   {"exitState", integer_value(leave)}, {"hitInputs", array(hits)}, {"entryFace", face},
+                                   {"exitFace", exit_face}, {"exitKind", text("top")}}));
+    }
+    EpisodeOptions options;
+    options.max_inputs = 60;
+    options.initial_velocity = real(kRestCarry);
+    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
+    return {scene, array(episodes), program};
+}
+
 // ---- LongLadderChainTests (tests/unit/movement/test_long_ladder_chains.py; Python skips it without PKC_IPOPT_PYTHON,
 // this one runs no IPOPT)
 
@@ -101,6 +192,153 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
                                                  vertical, compiler(), 5),
                                   "feasible")));
     }
+}
+
+// ---- MovementCompositionTests (tests/unit/movement/test_movement_composition.py)
+
+TEST(MovementCompositionTests, DirectTransferSeamPreservesBothRegionsAndEntryHit) {
+    Array events;
+    const std::vector<std::tuple<const char*, std::int64_t, std::int64_t>> regions{{"a", 1, 3}, {"b", 3, 6}};
+    for (const auto& [region, e, x] : regions) {
+        Array hit;
+        for (std::int64_t t = 0; t < 8; ++t) hit.push_back(boolean(e - 1 <= t && t < x - 1));
+        const Value s = object({{"entryState", integer_value(e)}, {"exitState", integer_value(x)}, {"exitKind", text("side")},
+                                {"ticks", integer_value(8)}, {"hit", array(hit)}, {"sneak", array(Array(8, boolean(false)))}});
+        events.push_back(object({{"schedule", s}, {"column", object({{"id", text(region)}})}}));
+    }
+    const Array units = movement_program(8, events);
+    Array spans;
+    for (const Value& u : units) spans.push_back(array({key(u, "start"), key(u, "end")}));
+    EXPECT_TRUE(py_eq(json("[[0, 2], [2, 6], [6, 8]]"), array(spans)));
+    const UnitMasks masks = compile_units(8, units);
+    EXPECT_EQ((std::vector<bool>{false, true, true, true, true, true, false, false, false}), masks.ladder_ticks);
+    EXPECT_EQ((std::vector<bool>{true, true, true, true, true, false, false, false}), masks.hit);
+}
+
+TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) {
+    const Value fixture = read_json(recorded("fixtures/ladder-schedule-generator.json"));
+    Object request = fields(fixture);
+    put(request, "finishAtExit", boolean(true));
+    put(request, "maxSchedules", integer_value(2000));
+    const Value generated = generate_ladder_schedules(object(request));
+    std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // the dict: first-insertion key order, last value
+    for (const Value& s : items(key(generated, "schedules"))) {
+        if (!py_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
+        bool sneaking = false;
+        for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || py_truthy(v);
+        if (sneaking) continue;
+        const std::pair<bool, bool> k{py_truthy(key(s, "beginningStop")), py_truthy(key(s, "endStop"))};
+        auto found = std::find_if(variants.begin(), variants.end(), [&](const auto& entry) { return entry.first == k; });
+        if (found == variants.end()) variants.emplace_back(k, s);
+        else found->second = s;
+    }
+    std::set<std::pair<bool, bool>> keys;
+    for (const auto& [k, s] : variants) keys.insert(k);
+    EXPECT_EQ((std::set<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), keys);
+    const auto baseline_entry = std::find_if(variants.begin(), variants.end(),
+                                             [](const auto& entry) { return entry.first == std::pair{false, false}; });
+    ASSERT_NE(variants.end(), baseline_entry);  // variants[False, False]
+    const Value baseline = baseline_entry->second;
+    const auto last = [](const Value& list) -> const Value& {
+        const Array& all = items(list);
+        if (all.empty()) throw std::out_of_range("IndexError");
+        return all.back();
+    };
+    for (const auto& [k, s] : variants) {
+        SCOPED_TRACE(std::string("beginningStop=") + (k.first ? "1" : "0") + " endStop=" + (k.second ? "1" : "0"));
+        Array types;
+        for (const Value& u : items(key(s, "movementUnits"))) types.push_back(key(u, "type"));
+        EXPECT_TRUE(py_eq(json(R"(["ladder_climb"])"), array(types)));
+        EXPECT_TRUE(py_eq(integer_value(7), key(s, "ticks")));
+        EXPECT_TRUE(py_eq(integer_value(2), items(key(key(s, "trace"), "position")).at(0)));
+        EXPECT_TRUE(py_eq(real(kRestCarry), items(key(key(s, "trace"), "velocity")).at(0)));
+        EXPECT_TRUE(py_eq(key(s, "stopInputs"), key(items(key(s, "movementUnits")).at(0), "stopInputs")));
+        if (k != std::pair{false, false})
+            EXPECT_LT(num(last(key(key(s, "trace"), "position"))).value, num(last(key(key(baseline, "trace"), "position"))).value);
+        if (k.second) {
+            EXPECT_FALSE(py_truthy(items(key(key(s, "trace"), "climbRefreshed")).at(5)));
+            EXPECT_FALSE(py_equal(items(key(key(s, "trace"), "velocity")).at(6), items(key(key(baseline, "trace"), "velocity")).at(6)));
+        }
+    }
+}
+
+TEST(MovementCompositionTests, ActualExtraWallContactCannotRestartClimbing) {
+    const Airborne c = airborne_case();
+    Value event = items(key(c.program, "ladderEvents")).at(1);
+    for (std::size_t t = 14; t < 18; ++t) {
+        event = replaced(event, {"schedule", "hit", std::to_string(t)}, boolean(false));
+        event = replaced(event, {"schedule", "trace", "climbRefreshed", std::to_string(t)}, boolean(false));
+    }
+    EXPECT_THROW(movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
+}
+
+TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequiringAFloor) {
+    const Airborne c = airborne_case();
+    const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    const Value& second = items(c.episodes).at(1);
+    AppendOptions options;
+    options.toward = json("[0.7, 2.5]");
+    options.max_inputs = 48;
+    options.max_entry = 6;
+    options.max_programs = 64;
+    const Value result = append_ladder_programs(prefix, key(second, "column"), key(second, "wall"), options, {});
+    EXPECT_TRUE(py_truthy(key(result, "programs")));
+    EXPECT_TRUE(py_truthy(key(result, "unprobedEntries")));
+    const Value next_prefix = first_where(key(result, "programs"), [](const Value& p) {
+        const Array& episodes = items(key(p, "episodes"));
+        if (episodes.empty()) throw std::out_of_range("IndexError");
+        return py_equal(key(episodes.back(), "entryState"), integer_value(11)) && is(key(episodes.back(), "exitKind"), "top");
+    });
+    EXPECT_TRUE(py_eq(text("airborne"), key(next_prefix, "terminal")));
+    EXPECT_TRUE(py_eq(integer_value(1), key(items(key(next_prefix, "episodes")).at(0), "entryState")));
+    EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), 7)));
+    EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), 7)));
+    EXPECT_EQ(1, count_true(key(key(next_prefix, "profile"), "jump")));
+    EXPECT_FALSE(any_between(key(key(next_prefix, "profile"), "grounded"), 1, 0));
+}
+
+TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegions) {
+    const Airborne c = airborne_case();
+    Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    for (std::int64_t i = 1; i < 5; ++i) {
+        SCOPED_TRACE(i);
+        const Value column = object({{"id", text("climb:" + std::to_string(i))}, {"x", integer_value(0)},
+                                     {"z", integer_value(2 * i)}, {"minY", integer_value(0)}, {"maxY", integer_value(i + 2)}});
+        const Value wall = replaced(key(items(key(c.program, "ladderEvents")).at(1), "wall"), {"parts"},
+                                    array({object({{"solidIndex", integer_value(i)},
+                                                   {"box", array({integer_value(1), integer_value(0), integer_value(2 * i),
+                                                                  integer_value(2), integer_value(i + 2),
+                                                                  integer_value(2 * i + 1)})}})}));
+        AppendOptions options;
+        options.toward = json("[0.7, 9]");
+        options.max_inputs = 110;
+        options.max_entry = 6;
+        options.max_programs = 64;
+        const Value result = append_ladder_programs(prefix, column, wall, options, {});
+        const std::int64_t duration = as_int(key(key(prefix, "profile"), "duration"));
+        Array choices;
+        for (const Value& p : items(key(result, "programs"))) {
+            const Array& episodes = items(key(p, "episodes"));
+            if (episodes.empty()) throw std::out_of_range("IndexError");
+            if (py_equal(key(episodes.back(), "entryState"), integer_value(duration + 5)) &&
+                is(key(episodes.back(), "exitKind"), "top"))
+                choices.push_back(p);
+        }
+        ASSERT_FALSE(choices.empty()) << "count " << i + 1 << " generation "
+                                      << canonical_json(get_or_null(fields(result), "generation"));
+        const Value next_prefix = choices.at(0);
+        const std::size_t cut = static_cast<std::size_t>(duration);
+        EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), cut + 1)));
+        EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), cut + 1)));
+        prefix = next_prefix;
+    }
+    EXPECT_EQ(5u, items(key(prefix, "episodes")).size());
+    EXPECT_TRUE(py_eq(text("airborne"), key(prefix, "terminal")));
+    EXPECT_EQ(1, count_true(key(key(prefix, "profile"), "jump")));
+    EXPECT_FALSE(any_between(key(key(prefix, "profile"), "grounded"), 1, 0));
+    Array exits;
+    for (const Value& e : items(key(prefix, "episodes"))) exits.push_back(key(e, "exitState"));
+    EXPECT_TRUE(py_eq(json("[6, 25, 43, 62, 81]"), array(exits)));
 }
 
 }  // namespace
