@@ -1,6 +1,7 @@
 #include "pkc/numerics/continuation.hpp"
 
 #include <chrono>
+#include <functional>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -9,7 +10,9 @@
 
 #include <gtest/gtest.h>
 
+#include "numerics/continuation_internal.hpp"
 #include "pkc/numerics/model.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -17,25 +20,8 @@ namespace {
 
 using test::json;
 using test::key;
+using test::problem;
 using test::py_eq;
-
-Array repeated(std::int64_t n, const Value& item) { return Array(static_cast<std::size_t>(n), item); }
-
-Object problem(std::int64_t ticks = 2) {
-    return {{"version", integer_value(1)},
-            {"ticks", integer_value(ticks)},
-            {"position", json("[0.0, 0.0]")},
-            {"velocity", json("[0.1, 0.2]")},
-            {"magnitude", array(repeated(ticks, real(0.0)))},
-            {"friction", array(repeated(ticks, real(0.5)))},
-            {"base", array(repeated(ticks, real(M_PI / 2)))},
-            {"yaw", array(repeated(ticks, real(0.0)))},
-            {"threshold", real(0.0)},
-            {"contacts", json("[]")},
-            {"walls", json("[]")},
-            {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(ticks)}})},
-            {"seconds", real(2.0)}};
-}
 
 Object request() {
     Object r = problem();
@@ -112,8 +98,22 @@ TEST(ContinuationTests, FallbackIsExploredAfterSuccessfulIncumbentPolish) {
     EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
-// Not ported: test_incumbent_tracks_minimization_and_rejects_invalid_paths. The native Incumbent lives in an
-// anonymous namespace in src/numerics/continuation.cpp, unreachable from a header.
+TEST(ContinuationTests, IncumbentTracksMinimizationAndRejectsInvalidPaths) {
+    Object r = request();
+    put(r, "objective", object(with(fields(at(r, "objective")), "sense", text("MIN"))));
+    put(r, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "LE", "rhs": 170}])"));
+    const Value problem_value = object(r);
+    std::vector<Value> events;
+    const std::function<void(const Value&)> emit = [&](const Value& event) { events.push_back(event); };
+    ContinuationIncumbent incumbent(problem_value, emit);
+    EXPECT_TRUE(incumbent.consider(json("[0, 0]")));
+    EXPECT_FALSE(incumbent.consider(json("[180, 180]")));
+    EXPECT_TRUE(incumbent.consider(json("[90, 90]")));
+    EXPECT_TRUE(incumbent.consider(json("[0, 0]")));
+    ASSERT_TRUE(incumbent.best.has_value());
+    EXPECT_TRUE(py_eq(json("[90, 90]"), key(*incumbent.best, "yaw")));
+    EXPECT_EQ(2u, events.size());
+}
 
 TEST(ContinuationTests, ZeroThresholdUsesFallbackWithoutInertiaInference) {
     const Object r = updated(request(), {{"threshold", integer_value(0)},

@@ -1,0 +1,15 @@
+// Shared builders for the numerical-model tests: tests/support/numerical_model.problem and tests/support/post_alarm.alarmed.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "pkc/value.hpp"
+
+namespace pkc::test {
+
+Array repeated(std::int64_t n, const Value& item);  // [item] * n
+Object problem(std::int64_t ticks = 2);             // numerical_model.problem(ticks), unprepared
+Value alarmed(const std::string& kind);             // post_alarm.alarmed(kind): one alarmed fixture request, prepared
+
+}  // namespace pkc::test
