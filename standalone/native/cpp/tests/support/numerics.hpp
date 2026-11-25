@@ -1,4 +1,5 @@
-// Shared builders for the numerical-model tests: tests/support/numerical_model.problem and tests/support/post_alarm.alarmed.
+// Shared builders for the numerical-model tests: tests/support/numerical_model.problem and the alarmed requests of the
+// retired tests/support/post_alarm.py.
 #pragma once
 
 #include <cstdint>
