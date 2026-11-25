@@ -59,13 +59,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43166 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9808 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 46197 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 46349 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 26902 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40187 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40184 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314956 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314754 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5578 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -274,7 +274,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37738 |
 | [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 90317 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8052 |
-| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 8960 |
+| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9288 |
 | [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 20248 |
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 87067 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14115 |
@@ -302,6 +302,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3812 |
 | [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 917 |
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2686 |
+| [native/cpp/tests/search/comparison_test.cpp](../native/cpp/tests/search/comparison_test.cpp) | 7432 |
 | [native/cpp/tests/support/values.cpp](../native/cpp/tests/support/values.cpp) | 2116 |
 | [native/cpp/tests/support/values.hpp](../native/cpp/tests/support/values.hpp) | 825 |
 | [native/cpp/third_party/clarabel/Cargo.lock](../native/cpp/third_party/clarabel/Cargo.lock) | 11461 |
@@ -2372,7 +2373,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/search/test_anchor_dfs.py](../tests/unit/search/test_anchor_dfs.py) | 48029 |
 | [tests/unit/search/test_anchor_policy.py](../tests/unit/search/test_anchor_policy.py) | 39459 |
 | [tests/unit/search/test_anchor_search.py](../tests/unit/search/test_anchor_search.py) | 78599 |
-| [tests/unit/search/test_candidate_comparison.py](../tests/unit/search/test_candidate_comparison.py) | 5313 |
 | [tests/unit/search/test_event_search.py](../tests/unit/search/test_event_search.py) | 8566 |
 | [tests/unit/search/test_search.py](../tests/unit/search/test_search.py) | 6711 |
 | [tests/unit/search/test_search_fixes.py](../tests/unit/search/test_search_fixes.py) | 4286 |
@@ -2397,7 +2397,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 365504 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 2793 |
+| [tools/native-suite.json](../tools/native-suite.json) | 2742 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

@@ -36,7 +36,6 @@
     "tests.unit.search.test_anchor_search",
     "tests.unit.search.test_anchor_dfs",
     "tests.unit.io.test_checkpoint_store",
-    "tests.unit.search.test_candidate_comparison",
     "tests.unit.reachability.test_proposal_analysis",
     "tests.unit.search.test_transfer_time_bounds",
     "tests.unit.numerics.test_capture",
