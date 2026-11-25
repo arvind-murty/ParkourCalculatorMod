@@ -37,17 +37,21 @@ Value comparison_label(const Program& program, std::int64_t start, std::optional
     const std::int64_t end = through.value_or(p.duration);
     if (!(0 <= start && start <= end && end <= p.duration)) fail("Comparison interval lies outside the program");
     if (mode != "ordinary" && mode != "turnaround") fail("Comparison mode must be ordinary or turnaround");
+    // Counts exist only when the profile covers the interval; missing counts are None, never zero.
+    const bool counted = static_cast<std::int64_t>(p.grounded.size()) >= end && static_cast<std::int64_t>(p.jump.size()) >= end;
     Array schedule;
     std::int64_t jumps = 0, runs = 0, air = 0;
-    for (std::int64_t t = start; t < end; ++t) {
+    for (std::int64_t t = start; counted && t < end; ++t) {
         const char* c = p.grounded[t] && p.jump[t] ? "J" : p.grounded[t] ? "R" : "A";
         (*c == 'J' ? jumps : *c == 'R' ? runs : air) += 1;
         schedule.push_back(text(c));
     }
-    Object result{{"id", text(identity)},       {"T", integer_value(end)},       {"through", integer_value(end)},
-                  {"start", integer_value(start)}, {"mode", text(mode)},          {"J", integer_value(jumps)},
-                  {"R", integer_value(runs)},     {"A", integer_value(air)},      {"schedule", array(std::move(schedule))},
-                  {"tickCost", integer_value(mode == "turnaround" ? air : runs)}};
+    const auto count = [&](std::int64_t n) { return counted ? integer_value(n) : kNull; };
+    Object result{{"id", text(identity)},       {"T", integer_value(end)},  {"through", integer_value(end)},
+                  {"start", integer_value(start)}, {"mode", text(mode)},     {"J", count(jumps)},
+                  {"R", count(runs)},             {"A", count(air)},
+                  {"schedule", counted ? array(std::move(schedule)) : kNull},
+                  {"tickCost", count(mode == "turnaround" ? air : runs)}};
     for (const auto& [k, v] : context) put(result, k, v);
     for (const auto& [k, v] : evidence) put(result, k, v);
     return object(std::move(result));
