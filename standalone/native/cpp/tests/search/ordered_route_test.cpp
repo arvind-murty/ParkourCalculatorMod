@@ -1,13 +1,25 @@
 #include "pkc/search/ordered_route.hpp"
 
+#include <chrono>
+#include <cmath>
+#include <filesystem>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
 
+#include "pkc/canonical.hpp"
+#include "pkc/coefficients.hpp"
+#include "pkc/numerics/solver.hpp"
+#include "pkc/scene/geometry.hpp"
+#include "pkc/scene/route.hpp"
+#include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
+#include "schema.hpp"
 #include "support/values.hpp"
+#include "tools/executable.hpp"
 
 namespace pkc {
 namespace {
@@ -64,6 +76,227 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
     EXPECT_EQ(1u, items(attempts).size());
     ASSERT_FALSE(items(attempts).empty());
     EXPECT_NE(std::string::npos, as_text(key(items(attempts).at(0), "error")).find("test compiler failed"));
+}
+
+// ---- tests.integration.test_integration
+
+std::string worker() {
+    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
+}
+
+// The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
+#define REQUIRE_WORKER() \
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
+
+// bridge/compiler.coefficient_request(route, plan).
+Value coefficient_request(const Value& route, const Value& plan) {
+    const Object& r = fields(route);
+    const Object& p = fields(plan);
+    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
+    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+        put(message, "sharedMovement", boolean(true));
+        const Value* contacts = get(p, "sceneContacts");
+        put(message, "contacts", contacts ? *contacts : array({}));
+        for (const char* name : {"sneak", "ladderTicks", "vertical"})
+            if (const Value* v = get(p, name)) put(message, name, *v);
+    }
+    return object(message);
+}
+
+// PythonCompiler._exchange's budget check after a reply.
+void check_budget(std::chrono::steady_clock::time_point deadline) {
+    if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+}
+
+std::chrono::steady_clock::time_point deadline_after(double seconds) {
+    return std::chrono::steady_clock::now() +
+           std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+}
+
+// PythonCompiler.compile under PKC_NATIVE_CORE.
+Value compile(const Value& route, const Value& plan, double seconds) {
+    const auto deadline = deadline_after(seconds);
+    const Value result = compile_coefficients(coefficient_request(route, plan));
+    check_budget(deadline);
+    return result;
+}
+
+// PythonCompiler.derive_footprints / derive_standing_footprints under PKC_NATIVE_CORE.
+Value footprints(const Value& route, double seconds, bool standing) {
+    const auto deadline = deadline_after(seconds);
+    const Value result = route_footprints(key(route, "blocks"), standing);
+    check_budget(deadline);
+    return result;
+}
+
+// PythonCompiler.check_scene under PKC_NATIVE_CORE.
+Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
+                  const Value& contacts = kNull) {
+    const auto deadline = deadline_after(seconds);
+    const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
+                                             {"movement", movement}, {"expectedGround", ground},
+                                             {"contacts", py_truthy(contacts) ? contacts : array({})}}),
+                                     seconds);
+    check_budget(deadline);
+    return result;
+}
+
+// A PythonCompiler as find_route's services, with numerics.solver.solve on the native worker.
+SolveHooks python_compiler() {
+    SolveHooks hooks;
+    hooks.compile = compile;
+    hooks.derive_footprints = [](const Value& route, double seconds) { return footprints(route, seconds, false); };
+    hooks.derive_standing_footprints = [](const Value& route, double seconds) { return footprints(route, seconds, true); };
+    hooks.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                     const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
+    return hooks;
+}
+
+Value movement_fixture(const std::string& name) { return test::fixture("movement/" + name); }
+
+double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
+
+bool supported(const Value& blocks, std::int64_t block, double x, double z, const std::string& kind = "landing") {
+    return supports(fields(items(blocks).at(static_cast<std::size_t>(block))), x, z, kind);
+}
+
+std::vector<std::int64_t> ints(const Value& list) {
+    std::vector<std::int64_t> out;
+    for (const Value& v : items(list)) out.push_back(as_int(v));
+    return out;
+}
+
+Value slice(const Value& list, std::size_t from, std::size_t to) {
+    const Array& all = items(list);
+    to = std::min(to, all.size());
+    from = std::min(from, to);
+    return array(Array(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(to)));
+}
+
+TEST(IntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBottom) {
+    const Value geometry = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -5, -5, 10, 10, 10],
+                                    "solids": [[1, 0, -3, 2, 5, 3]], "stepHeight": 0.6})");
+    const Value blocked = scene_check(geometry, json("[[0.5, 1, 0.5], [3.5, 1, 0.5]]"), json("[[3, 0, 0]]"),
+                                      json("[false, false]"), 2);
+    const Value clear = scene_check(geometry, json("[[0.5, -2, 0.5], [3.5, -2, 0.5]]"), json("[[3, 0, 0]]"),
+                                    json("[false, false]"), 2);
+    EXPECT_FALSE(py_truthy(key(blocked, "feasible")));
+    const Value clips = key(blocked, "clips");
+    ASSERT_FALSE(items(clips).empty());
+    EXPECT_TRUE(py_eq(json("0"), key(items(clips).at(0), "axis")));
+    const Value solids = key(geometry, "solids");
+    EXPECT_TRUE(py_eq(items(solids).at(0), key(items(clips).at(0), "box")));
+    EXPECT_TRUE(py_truthy(key(clear, "feasible"))) << canonical_json(clear);
+}
+
+TEST(IntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
+    const Value r = prepare_route(movement_fixture("one-required-run-tick.json"));
+    const Value plan = schedule(r, {1});
+    const Value coefficients = compile(r, plan, 3);
+    const Value friction = key(coefficients, "friction"), magnitude = key(coefficients, "magnitude");
+    EXPECT_EQ(at_number(friction, 0), at_number(friction, 1));
+    EXPECT_LT(at_number(friction, 0), at_number(friction, 2));
+    EXPECT_GT(at_number(magnitude, 1), at_number(magnitude, 0));
+    EXPECT_GT(at_number(magnitude, 0), at_number(magnitude, 2));
+}
+
+TEST(IntegrationTests, JavaReusesTheModFootprintDeriver) {
+    Object r = fields(prepare_route(movement_fixture("one-required-run-tick.json")));
+    const Value derived = footprints(object(r), 3, false);
+    Array blocks = items(at(r, "blocks"));
+    blocks.at(1) = json(R"({"centerBounds": [4, 4.5, 0, 1], "top": 1})");
+    put(r, "blocks", array(blocks));
+    const Value supplied = footprints(object(r), 3, false);
+    const Value first = items(derived).at(0);
+    const double lo = at_number(first, 0), hi = at_number(first, 1);
+    const Value route_blocks = at(r, "blocks");
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(supported(route_blocks, 0, lo, .5));
+    EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(lo, -inf), .5));
+    EXPECT_TRUE(supported(route_blocks, 0, hi, .5));
+    EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(hi, inf), .5));
+    EXPECT_TRUE(py_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
+}
+
+TEST(IntegrationTests, KnownRoutesZeroOneAndBacktracking) {
+    REQUIRE_WORKER();
+    for (const auto& [name, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"two-jumps.json", "[0, 0]"}, {"one-required-run-tick.json", "[1]"}, {"backtrack.json", "[2, 0]"},
+             {"turning-two-jumps.json", "[0, 0]"}}) {
+        SCOPED_TRACE(name);
+        const Value request = movement_fixture(name);
+        const Value original = request;
+        RouteSearch search;
+        search.seconds = 25;
+        search.candidate_seconds = 3;
+        search.retries = 0;
+        const Value result = find_route(request, python_compiler(), search);
+        EXPECT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+        const Value best = key(result, "best");
+        EXPECT_TRUE(py_eq(json(expected), key(best, "allocation")));
+        // find_route takes the request by const reference, so this mutation check passes by construction.
+        EXPECT_TRUE(py_eq(original, request));
+        const Value plan = key(best, "plan"), candidate = key(best, "candidate");
+        const Value positions = key(candidate, "positions"), blocks = key(request, "blocks");
+        for (const Value& check : items(key(plan, "supportChecks"))) {
+            const Array& row = items(check);
+            const Value position = items(positions).at(static_cast<std::size_t>(as_int(row.at(0))));
+            EXPECT_TRUE(supported(blocks, as_int(row.at(1)), at_number(position, 0), at_number(position, 1)));
+        }
+        if (name == "backtrack.json") EXPECT_GE(num(key(result, "backtracks")).value, 2);
+        if (name == "turning-two-jumps.json") {
+            const Value yaw = key(candidate, "yaw");
+            ASSERT_FALSE(items(yaw).empty());
+            double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+            for (const Value& y : items(yaw)) {
+                lo = std::min(lo, num(y).value);
+                hi = std::max(hi, num(y).value);
+            }
+            EXPECT_GT(hi - lo, 30);
+        }
+    }
+}
+
+TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings) {
+    REQUIRE_WORKER();
+    const Value request = movement_fixture("linkcraft11-j5-j9.json");
+    const Value source = key(request, "source"), initial = key(request, "initial");
+    EXPECT_FALSE(py_truthy(key(source, "recordedFacingsUsed")));
+    EXPECT_TRUE(py_eq(json("0"), key(initial, "yaw")));
+    EXPECT_TRUE(py_eq(json("[]"), key(request, "constraints")));
+    EXPECT_FALSE(py_truthy(key(source, "authoredScalarRulesUsed")));
+    EXPECT_TRUE(py_eq(json("[0, 0, 0, 0, 0, 1]"), key(source, "recordedAllocation")));
+    RouteSearch search;
+    search.seconds = 30;
+    search.candidate_seconds = 3;
+    search.retries = 1;
+    const Value result = find_route(request, python_compiler(), search);
+    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value best = key(result, "best");
+    EXPECT_TRUE(py_eq(json("[0, 0, 0, 0, 0, 0]"), key(best, "allocation")));
+    const Value plan = key(best, "plan");
+    EXPECT_TRUE(py_eq(json("24"), key(plan, "ticks")));
+    const Value events = key(plan, "events");
+    const Value event = items(events).at(1);
+    EXPECT_TRUE(py_eq(json(R"("walk_off")"), key(event, "kind")));
+    const std::size_t departure = static_cast<std::size_t>(as_int(key(event, "jump")));
+    EXPECT_TRUE(py_eq(json("[true, false, false, false]"), slice(key(plan, "grounded"), departure, departure + 4)));
+    const Value jumps = slice(key(plan, "jump"), departure, departure + 4);
+    bool any_jump = false;
+    for (const Value& j : items(jumps)) any_jump = any_jump || py_truthy(j);
+    EXPECT_FALSE(any_jump);
+    const Value candidate = key(best, "candidate");
+    const Value position = items(key(candidate, "positions")).at(departure);
+    EXPECT_FALSE(supported(key(request, "blocks"), 1, at_number(position, 0), at_number(position, 1)));
+    const Value coefficients = compile(prepare_route(request), plan, 3);
+    const Value magnitude = key(coefficients, "magnitude");
+    EXPECT_LT(at_number(magnitude, departure), .14);
+    EXPECT_GT(at_number(magnitude, 0), .32);
+    EXPECT_TRUE(py_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
+                      key(result, "validationLevel")));
+    EXPECT_TRUE(py_eq(json(R"("not_run")"), key(result, "gameReplay")));
 }
 
 }  // namespace
