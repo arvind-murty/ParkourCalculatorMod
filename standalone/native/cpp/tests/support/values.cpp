@@ -98,6 +98,19 @@ testing::AssertionResult py_eq(const Value& expected, const Value& actual) {
 
 const Value& key(const Value& object, std::string_view name) { return at(fields(object), name); }
 
+Value timeless(const Value& value) {
+    if (is_list(value)) {
+        Array out;
+        for (const Value& v : items(value)) out.push_back(timeless(v));
+        return array(std::move(out));
+    }
+    if (!is_object(value)) return value;
+    Object out;
+    for (const auto& [name, v] : fields(value))
+        if (name.find("econds") == std::string::npos && name != "timings") out.emplace_back(name, timeless(v));
+    return object(std::move(out));
+}
+
 Value golden(const std::string& set) {
     return decoded(key(read_json(std::string(PKC_TEST_GOLDEN) + "/" + set + ".json.gz"), "golden"));
 }

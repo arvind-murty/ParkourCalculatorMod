@@ -18,6 +18,8 @@ Value fixture(const std::string& relative_path);  // a file under standalone/tes
 // Python ==: numbers by value (1 == 1.0), dict keys unordered, lists elementwise.
 testing::AssertionResult py_eq(const Value& expected, const Value& actual);
 const Value& key(const Value& object, std::string_view name);  // object[name], throwing when absent
+// tests/support/checkpoint_guidance.timeless: the value without wall-clock fields (keys holding "econds", "timings").
+Value timeless(const Value& value);
 
 // A golden file of tools/goldens.py: tests/golden/<set>.json.gz's recorded value, its {"$float": ...} tags decoded.
 Value golden(const std::string& set);

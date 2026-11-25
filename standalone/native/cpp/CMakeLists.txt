@@ -58,13 +58,6 @@ find_package(SQLite3 REQUIRED)
 find_package(ZLIB REQUIRED)
 target_link_libraries(pkc_core PUBLIC SQLite::SQLite3 ZLIB::ZLIB)
 
-# The solver tests (tests/): GoogleTest, fetched like Clarabel.cpp; `ctest` runs them.
-option(PKC_BUILD_TESTS "Build the solver tests" ON)
-if(PKC_BUILD_TESTS)
-  enable_testing()
-  add_subdirectory(tests)
-endif()
-
 # The native solve entry: search/application.hpp's solve_case as an executable, with no Python.
 add_executable(pkc_solve src/tools/solve.cpp)
 target_link_libraries(pkc_solve PRIVATE pkc_core)
@@ -98,4 +91,11 @@ if(CASADI_ROOT)
   set_target_properties(pkc_numerics_worker PROPERTIES BUILD_RPATH "${CASADI_ROOT}")
 else()
   message(WARNING "No PKC_CASADI_ROOT: pkc_numerics_worker is not built, so IPOPT solves cannot run")
+endif()
+
+# The solver tests (tests/): GoogleTest, fetched like Clarabel.cpp; `ctest` runs them. Last, so they see every target.
+option(PKC_BUILD_TESTS "Build the solver tests" ON)
+if(PKC_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
 endif()
