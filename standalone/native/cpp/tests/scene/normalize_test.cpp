@@ -1,0 +1,98 @@
+#include "pkc/scene/normalize.hpp"
+
+#include <stdexcept>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "schema.hpp"
+#include "support/values.hpp"
+
+namespace pkc {
+namespace {
+
+using test::json;
+using test::key;
+using test::py_eq;
+
+using Step = std::variant<std::string, std::size_t>;
+
+// root with the value at `path` replaced, as Python's in-place item assignment.
+Value assign(const Value& root, const std::vector<Step>& path, const Value& replacement, std::size_t depth = 0) {
+    if (depth == path.size()) return replacement;
+    if (const auto* name = std::get_if<std::string>(&path[depth])) {
+        Object o = fields(root);
+        put(o, *name, depth + 1 == path.size() ? replacement : assign(at(o, *name), path, replacement, depth + 1));
+        return object(o);
+    }
+    Array a = items(root);
+    const std::size_t i = std::get<std::size_t>(path[depth]);
+    a.at(i) = assign(a[i], path, replacement, depth + 1);
+    return array(a);
+}
+
+const Value& path_of(const Value& root, const std::vector<Step>& path) {
+    const Value* v = &root;
+    for (const Step& s : path)
+        v = std::holds_alternative<std::string>(s) ? &key(*v, std::get<std::string>(s))
+                                                   : &items(*v).at(std::get<std::size_t>(s));
+    return *v;
+}
+
+// tests/unit/movement/test_obstacles.scene.
+Value scene() { return test::fixture("movement/obstacle-wide-neo.json"); }
+
+TEST(ObstacleGeometryTests, CollisionBoxesDeriveSupportsAndSurviveNormalizationWithoutMutation) {
+    const Value request = scene();
+    const Value original = scene();
+    const Value result = prepare_scene(request);
+    EXPECT_TRUE(py_eq(original, request));
+    EXPECT_TRUE(py_eq(prepare_scene(result), result));
+    EXPECT_TRUE(py_eq(path_of(request, {"blocks", std::size_t{1}, "boxes", std::size_t{0}}),
+                      path_of(result, {"collisionScene", "solids", std::size_t{1}})));
+    EXPECT_TRUE(py_eq(json("4"), path_of(result, {"blocks", std::size_t{1}, "top"})));
+    EXPECT_TRUE(py_eq(json("1"), path_of(result, {"blocks", std::size_t{1}, "solidIndex"})));
+}
+
+TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
+    Value request = scene();
+    Array boxes = items(path_of(request, {"blocks", std::size_t{1}, "boxes"}));
+    boxes.push_back(json("[5, 0, 0.25, 6, 4, 0.75]"));
+    request = assign(request, {"blocks", std::size_t{1}, "boxes"}, array(boxes));
+    const Value result = prepare_scene(request);
+    Array parts;
+    for (const Value& b : items(key(result, "blocks")))
+        if (const Value* source = get(fields(b), "sourceBlock"); source && py_equal(*source, text("wall")))
+            parts.push_back(b);
+    Array ids;
+    for (const Value& b : parts) ids.push_back(key(b, "id"));
+    EXPECT_TRUE(py_eq(json(R"(["wall#0", "wall#1"])"), array(ids)));
+    EXPECT_LT(num(items(key(parts.at(0), "bounds")).at(1)).value, num(items(key(parts.at(1), "bounds")).at(0)).value);
+    EXPECT_EQ(4u, items(key(key(result, "collisionScene"), "solids")).size());
+}
+
+TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentSupports) {
+    for (const std::string change : {"missing_bottom", "outside", "bad_support", "unsupported_medium", "incoming_hit"}) {
+        SCOPED_TRACE(change);
+        Value request = scene();
+        if (change == "missing_bottom") {
+            request = assign(request, {"blocks", std::size_t{1}, "boxes"}, json("[[1, 2, 3, 4]]"));
+        } else if (change == "outside") {
+            request = assign(request, {"geometryBounds", std::size_t{3}}, json("1"));
+        } else if (change == "incoming_hit") {
+            request = assign(request, {"initial", "previousHorizontalCollision"}, json("true"));
+        } else {
+            request = prepare_scene(request);
+            if (change == "bad_support")
+                request = assign(request, {"blocks", std::size_t{1}, "top"}, json("1"));
+            else
+                request = assign(request, {"collisionScene", "fluids"}, json("[[0, 0, 0]]"));
+        }
+        EXPECT_THROW(prepare_scene(request), std::invalid_argument);
+    }
+}
+
+}  // namespace
+}  // namespace pkc
