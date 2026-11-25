@@ -1,70 +1,67 @@
-// tests/unit/numerics/test_worker_bounds.py: the fixed phase's bound extraction. The Python test called
-// worker.fixed_phase in the CasADi runtime; here the real pkc_numerics_worker runs the request, whose only phase at
-// threshold 0 is that same fixed phase (pattern [[2, 2]] * ticks, kind 'carry', seed 'initial', zero caps, attempt 0),
-// and its protocol lines stand in for the patched `send` and the `accept` callback.
+// tests/unit/numerics/test_worker_bounds.py: the IPOPT worker's Monitor and fixed phase (worker_internal.hpp), which
+// need casadi, so they build only with pkc_numerics_worker. fixed_phase's stdout, where `send` writes, is captured as
+// the Python's patched `send`.
+#include <gtest/gtest.h>
+
+#ifdef PKC_NUMERICS_WORKER
 #include <cmath>
-#include <filesystem>
-#include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#include <gtest/gtest.h>
-
+#include "numerics/worker_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/constraints.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/numerics.hpp"
-#include "support/process.hpp"
 #include "support/values.hpp"
-#include "tools/executable.hpp"
+#endif
 
 namespace pkc {
 namespace {
 
+#ifdef PKC_NUMERICS_WORKER
+
+using casadi::DM;
+using casadi::SX;
 using test::json;
 using test::key;
 using test::py_eq;
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
+TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector) {
+    const SX x = SX::sym("x", 2);
+    const casadi::Function constraints("original", {x}, {SX::vertcat({x(0), pow(x(0), SX(2)) + x(1)})});
+    const casadi::Function decode("yaw", {x}, {x(0)});
+    std::vector<Value> seen;
+    const std::function<bool(const Value&)> on_candidate = [&](const Value& y) {
+        seen.push_back(y);
+        return true;
+    };
+    const Monitor monitor(2, decode, constraints, {.2, .44}, {.2, .44}, false, on_candidate);
+    // Native record(x, f) takes no supplied g (Python's [999., -999.] and [.2, .44]), so that half holds by construction.
+    EXPECT_TRUE(monitor.record(DM(std::vector<double>{.2, .4}), -1.));
+    EXPECT_FALSE(monitor.record(DM(std::vector<double>{.3, .4}), -2.));
+    EXPECT_FALSE(monitor.record(DM(std::vector<double>{std::nan(""), .4}), -2.));
+    EXPECT_EQ(1u, seen.size());
+    ASSERT_TRUE(monitor.best_yaw.has_value());
+    EXPECT_TRUE(py_eq(json("[0.2]"), *monitor.best_yaw));
 }
 
-struct Output {
-    int code;
-    std::vector<Value> candidates, phases;  // the worker's candidates that validate as feasible; its phase messages
-    Value last_yaw = kNull, status = kNull;
-};
-
-Output run_worker(const Value& request) {
-    test::TemporaryDirectory directory;
-    const std::filesystem::path input = directory.path() / "request.json";
-    std::ofstream(input) << dumps(request, false, true) << "\n";
-    const test::Completed completed =
-        test::run("/bin/sh", {"-c", "exec \"$0\" < \"$1\"", worker(), input.string()}, 15);
-    Output out{completed.code, {}, {}};
-    std::istringstream lines(completed.out);
-    std::string line;
-    while (std::getline(lines, line)) {
-        const Value message = loads(line);
-        const std::string& type = as_text(key(message, "type"));
-        if (type == "candidate") {
-            const Value checked = validate(request, key(message, "yaw"));
-            if (py_truthy(key(checked, "feasible"))) out.candidates.push_back(checked);
-            out.last_yaw = key(message, "yaw");
-        } else if (type == "phase") {
-            out.phases.push_back(message);
-        } else if (type == "done") {
-            out.status = key(message, "status");
-        }
-    }
-    return out;
+TEST(WorkerBoundTests, ConstantObjectiveTieKeepsTheAcceptedPoint) {
+    const SX x = SX::sym("x");
+    const casadi::Function identity("identity", {x}, {x});
+    const std::function<bool(const Value&)> on_candidate = [](const Value& y) { return num(items(y)[0]).value > .5; };
+    const Monitor monitor(1, identity, identity, {0.}, {1.}, true, on_candidate);
+    EXPECT_FALSE(monitor.record(DM(.2), 0.));
+    EXPECT_TRUE(monitor.record(DM(.8), 0.));
+    ASSERT_TRUE(monitor.best_yaw.has_value());
+    EXPECT_TRUE(py_eq(json("[0.8]"), *monitor.best_yaw));
 }
 
-void fixed_phase(bool stop, bool pure) {
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the native bound-extraction checks";
+void fixed_phase_check(bool stop, bool final_only, bool pure) {
     Object raw = test::problem(2);
     put(raw, "velocity", json("[0.0, 0.0]"));
     put(raw, "magnitude", json("[0.1, 0.1]"));
@@ -80,38 +77,56 @@ void fixed_phase(bool stop, bool pure) {
     Object prepared = fields(prepare_problem(object(raw)));
     put(prepared, "stopOnFeasible", boolean(stop));
     put(prepared, "objectiveMode", text(pure ? "constant_zero" : "configured"));
-    // fixed_phase's 3 s argument: the worker's only budget input is the request's seconds (the run's deadline, which its
-    // one phase gets whole); the Python request's 2.0 is read by neither fixed_phase nor the validator.
-    put(prepared, "seconds", real(3.0));
     const Value request = object(prepared);
     const Value original = request;
     EXPECT_FALSE(py_truthy(key(validate(request, key(request, "yaw")), "feasible")));
-    // Not ported: the nlpsol inspection (a constant zero objective exactly when PURE). No protocol message reports the
-    // cost (phase fields worker.cpp:386-400), and the objectiveMode check below only echoes the request.
-    const Output out = run_worker(request);
-    ASSERT_EQ(0, out.code);
-    // fixed_phase's returned yaw (monitor.best_yaw) is not in the protocol; the last candidate message is the worker's
-    // incumbent, the yaw the parent solve takes.
-    ASSERT_FALSE(out.candidates.empty());
-    EXPECT_TRUE(py_truthy(key(validate(request, out.last_yaw), "feasible")));
-    if (stop)
-        EXPECT_TRUE(py_eq(text("User_Requested_Stop"), out.status));
+    std::vector<Value> candidates, phases;
+    const std::function<bool(const Value&)> accept = [&](const Value& yaw) {
+        const Value checked = validate(request, yaw);
+        if (py_truthy(key(checked, "feasible"))) candidates.push_back(checked);
+        return py_truthy(key(checked, "feasible"));
+    };
+    testing::internal::CaptureStdout();
+    const PhaseOutcome result = fixed_phase(Problem(request), key(request, "yaw"), {{2, 2}, {2, 2}}, 3., stop, accept,
+                                            "carry", "initial", {{0, 0}, {0, 0}}, 0, !final_only);
+    std::istringstream sent(testing::internal::GetCapturedStdout());
+    for (std::string line; std::getline(sent, line);) phases.push_back(loads(line));
+    // The nlpsol inspection, through the returned cost (f at the best point): X at tick 2 is at least .08 by the walls,
+    // so the configured objective (-X) is never 0 there, and the cost is 0 exactly when f is the constant zero.
+    if (pure)
+        EXPECT_EQ(0.0, result.cost);
     else
-        EXPECT_LT(std::fabs(num(key(validate(request, out.last_yaw), "objective")).value - .18), 1e-6);
-    ASSERT_FALSE(out.phases.empty());
-    EXPECT_TRUE(py_truthy(key(out.phases[0], "simpleBoundExtraction")));
-    EXPECT_TRUE(py_eq(key(request, "objectiveMode"), key(out.phases[0], "objectiveMode")));
-    EXPECT_TRUE(py_eq(key(reduce_walls(key(request, "walls")), "audit"), key(out.phases[0], "wallReduction")));
-    EXPECT_LT(num(key(key(out.phases[0], "wallReduction"), "retained")).value,
+        EXPECT_NE(0.0, result.cost);
+    ASSERT_FALSE(candidates.empty());
+    EXPECT_TRUE(py_truthy(key(validate(request, result.yaw), "feasible")));
+    if (stop)
+        EXPECT_EQ(std::string("User_Requested_Stop"), result.status);
+    else
+        EXPECT_LT(std::fabs(num(key(validate(request, result.yaw), "objective")).value - .18), 1e-6);
+    ASSERT_FALSE(phases.empty());
+    EXPECT_TRUE(py_truthy(key(phases[0], "simpleBoundExtraction")));
+    EXPECT_TRUE(py_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));
+    EXPECT_TRUE(py_eq(key(reduce_walls(key(request, "walls")), "audit"), key(phases[0], "wallReduction")));
+    EXPECT_LT(num(key(key(phases[0], "wallReduction"), "retained")).value,
               static_cast<double>(items(key(request, "walls")).size()));
     EXPECT_TRUE(py_eq(original, request));  // Values are immutable: passes by construction
 }
 
-TEST(WorkerBoundTests, ExtractionWithMixedRowsAndOriginalRequestValidation) { fixed_phase(false, false); }
+TEST(WorkerBoundTests, ExtractionWithMixedRowsAndOriginalRequestValidation) { fixed_phase_check(false, false, false); }
 
-TEST(WorkerBoundTests, FeasibilityEarlyStopPreservesValidatedIncumbent) { fixed_phase(true, false); }
+TEST(WorkerBoundTests, ExtractedFinalPointIsPreservedWithoutIterationCandidates) {
+    fixed_phase_check(false, true, false);
+}
 
-TEST(WorkerBoundTests, ExplicitPureFeasibilityIsIndependentOfEarlyStopping) { fixed_phase(true, true); }
+TEST(WorkerBoundTests, FeasibilityEarlyStopPreservesValidatedIncumbent) { fixed_phase_check(true, false, false); }
+
+TEST(WorkerBoundTests, ExplicitPureFeasibilityIsIndependentOfEarlyStopping) { fixed_phase_check(true, false, true); }
+
+#else
+
+TEST(WorkerBoundTests, NeedsTheWorker) { GTEST_SKIP() << "No pkc_numerics_worker for the native bound-extraction checks"; }
+
+#endif
 
 }  // namespace
 }  // namespace pkc
