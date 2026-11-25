@@ -76,6 +76,8 @@ Auto-anchored oracle on the 47 maps the annotator could place then: 38 `exhauste
 hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20). The momentum-aware graph (below)
 also places seeds 6, 17 and 26; their oracles end at the deadline with the witness's 35 ticks.
 
+Seeds 51 to 100 ([results/launchpad-seeds-51-100.md](results/launchpad-seeds-51-100.md), `maxInputs` 400, momentum-aware anchors): 25 complete, 14 ended early, 11 too short; one witness passes 200 ticks (seed 94, 204). Oracle: 31 `exhausted`, 19 `deadline` (16 of them with a head hitter); of the 42 with a route, 32 match the witness's ticks and 10 beat it. Stepping still rarely passes its technique check (11 placed, 29 unused), as the single-jump latch drops stepping finishes (deferred, S14).
+
 ## Archive (MAP-Elites)
 
 `archive_run --seeds DIR --out DIR --standalone DIR --python PATH --iterations N --seed S [--oracle-seconds 30]`
