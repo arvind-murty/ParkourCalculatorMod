@@ -86,7 +86,10 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                   const Array& lower_boxes, const Array& lower_rows, const Array& lower_regions, std::int64_t landing,
                   const Value& y_value, std::vector<MovementChoice>& out) {  // _open_flight_cases
     const double y = n(y_value);
-    for (const auto& [higher, name, members] : faces) {
+    for (const Face& entry : faces) {  // named references, not structured bindings: the lambdas below capture them
+        const FaceOption& higher = entry.face;
+        const std::string& name = entry.name;
+        const std::vector<const Object*>& members = entry.members;
         if (n(higher.plane) <= n(lower.face.plane) || !context.feet_allowed(name)) continue;
         const Array boxes = higher.boxes;
         std::set<std::string> made;

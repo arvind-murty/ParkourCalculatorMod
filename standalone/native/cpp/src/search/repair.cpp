@@ -93,9 +93,10 @@ bool probe_row(const Value& row) {
 
 Value repair_context(const Object& route, const Value& profiles, const Value& geometry, const Value& scope) {
     Object kept;
-    for (const auto& [k, v] : route)
-        if (std::none_of(std::begin(kVariableRouteFields), std::end(kVariableRouteFields), [&](const char* f) { return k == f; }))
-            kept.emplace_back(k, v);
+    for (const auto& field : route)
+        if (std::none_of(std::begin(kVariableRouteFields), std::end(kVariableRouteFields),
+                         [&](const char* f) { return field.first == f; }))
+            kept.emplace_back(field.first, field.second);
     Array constraints, probes;
     for (const auto& r : items(at(route, "constraints"))) (probe_row(r) ? probes : constraints).push_back(r);
     const Value* guide = get(route, "guideObjective");

@@ -56,8 +56,9 @@ Array events_of(const Object& schedule) {
 
 Value without(const Object& object_fields, std::initializer_list<const char*> keys) {
     Object out;
-    for (const auto& [key, value] : object_fields)
-        if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return key == k; })) out.emplace_back(key, value);
+    for (const auto& field : object_fields)
+        if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return field.first == k; }))
+            out.emplace_back(field.first, field.second);
     return object(std::move(out));
 }
 
