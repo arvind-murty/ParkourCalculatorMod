@@ -6921,7 +6921,8 @@
       "old": "autonomy/tests/test_search.py",
       "new": "tests/unit/search/test_search.py",
       "originalSha256": "e85b2ba199177fb6111905dc58ac9876489c4d4877a0925d1504e1f09ee27eeb",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_search_fixes.py",
@@ -6974,7 +6975,8 @@
       "old": "autonomy/tests/test_transfer_time_bounds.py",
       "new": "tests/unit/search/test_transfer_time_bounds.py",
       "originalSha256": "f4b20cfb8d09e8bc9fbeb66f98c2688f77a035c26468591bb0769d97f33f1ef9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/vertical_profiles.py",

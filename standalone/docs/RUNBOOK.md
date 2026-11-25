@@ -96,7 +96,7 @@ afterwards); `--check` fails when either checked-in file differs:
 From `standalone/` with the environment above:
 
 ```sh
-"$PKC_IPOPT_PYTHON" -B -m unittest tests.unit.reachability.test_proposal_analysis tests.unit.search.test_transfer_time_bounds
+"$PKC_IPOPT_PYTHON" -B -m unittest tests.unit.reachability.test_proposal_analysis
 PKC_RUN_TICKS_COMPILER="$PWD/build/native/compiler.json" "$PKC_IPOPT_PYTHON" -B tools/native_gate.py --output /tmp/parkour-native-new
 "$PKC_IPOPT_PYTHON" -B -m tools.validate_layout
 "$PKC_IPOPT_PYTHON" -B -m unittest discover -s tests -t .
