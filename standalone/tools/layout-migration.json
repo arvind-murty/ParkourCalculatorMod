@@ -7216,7 +7216,8 @@
       "old": "ipopt/tests/test_worker_bounds.py",
       "new": "tests/unit/numerics/test_worker_bounds.py",
       "originalSha256": "51124e31357e7703099bfedc079dd6bd6591fe99ab89a14e9ce28ed4054b6aa9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/worker.py",
