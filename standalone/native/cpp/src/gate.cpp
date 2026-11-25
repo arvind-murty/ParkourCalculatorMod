@@ -2,6 +2,7 @@
 // mirrors; results must equal Python's canonical JSON, including int/float
 // kinds, so arithmetic on values that reach the output uses Num.
 #include "pkc/gate.hpp"
+#include "gate_internal.hpp"
 
 #include "pkc/scene/route.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -9,9 +10,8 @@
 
 namespace pkc {
 
-std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
+Value compile_program(const Value& scene_value, const Program& program, bool require_complete) {
     const Object& scene = fields(scene_value);
-    // movement/program.compile_program
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
     const std::string& goal = as_text(at(scene, "goalBlock"));
     if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
@@ -69,8 +69,17 @@ std::optional<Value> gate_prepare(const Value& scene_value, const Program& progr
         for (const auto& v : *program.guide_seed_yaw) yaw.push_back(value(v));
         put(route, "warmYaw", array(std::move(yaw)));
     }
+    return object({{"status", text("derived")},
+                   {"route", object(std::move(route))},
+                   {"profiles", array({object(std::move(profile))})}});
+}
+
+std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
+    const Value compiled_value = compile_program(scene_value, program, require_complete);
+    const Object& compiled = fields(compiled_value);
+    Object profile = fields(items(at(compiled, "profiles")).at(0));
     // InteractionGate.prepare's build
-    route = fields(prepare_route(object(std::move(route))));
+    Object route = fields(prepare_route(at(compiled, "route")));
     Object plan = fields(schedule(object(route), {0}));
     Object vertical = fields(validate_vertical_schedule(object(route), array({object(profile)}), object(plan)));
     if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
