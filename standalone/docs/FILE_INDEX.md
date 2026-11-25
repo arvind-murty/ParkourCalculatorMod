@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40877 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 320376 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 320690 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -75,8 +75,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12104 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 24332 |
-| [docs/TESTING.md](TESTING.md) | 29420 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 24607 |
+| [docs/TESTING.md](TESTING.md) | 29568 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -314,7 +314,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 11724 |
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3812 |
 | [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1520 |
-| [native/cpp/tests/bridge/java_bridge_test.cpp](../native/cpp/tests/bridge/java_bridge_test.cpp) | 3020 |
+| [native/cpp/tests/bridge/java_bridge_test.cpp](../native/cpp/tests/bridge/java_bridge_test.cpp) | 4203 |
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4256 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1428 |
 | [native/cpp/tests/constraints/contacts_test.cpp](../native/cpp/tests/constraints/contacts_test.cpp) | 45324 |
@@ -2357,7 +2357,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/post_alarm/alarmed-requests.json.gz](../tests/fixtures/post_alarm/alarmed-requests.json.gz) | 23461 |
 | [tests/fixtures/regression/anchor-contexts.json.gz](../tests/fixtures/regression/anchor-contexts.json.gz) | 46031 |
 | [tests/fixtures/regression/option-representative-resume.json.gz](../tests/fixtures/regression/option-representative-resume.json.gz) | 13101 |
-| [tests/golden/java/bridge.json.gz](../tests/golden/java/bridge.json.gz) | 440073 |
+| [tests/golden/java/bridge.json.gz](../tests/golden/java/bridge.json.gz) | 440972 |
 | [tests/golden/native_core/canonical.json.gz](../tests/golden/native_core/canonical.json.gz) | 352179 |
 | [tests/golden/native_core/coefficients.json.gz](../tests/golden/native_core/coefficients.json.gz) | 173306 |
 | [tests/golden/native_core/envelopes.json.gz](../tests/golden/native_core/envelopes.json.gz) | 54279 |
@@ -2448,7 +2448,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/docs_index.py](../tools/docs_index.py) | 6731 |
 | [tools/generate_coefficient_tables.py](../tools/generate_coefficient_tables.py) | 11126 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
-| [tools/goldens.py](../tools/goldens.py) | 28406 |
+| [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 366186 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |

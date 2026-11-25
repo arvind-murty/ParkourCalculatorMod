@@ -93,7 +93,10 @@ afterwards); `--check` fails when either checked-in file differs:
 
 Without Python, `generateCoefficientTables` (`native/java/autonomy/GenerateCoefficientTables.java`) writes
 the same C++ file byte for byte from the same rows, from the repository root. `--output PATH` writes or checks
-another path; `--check` also fails when a listed source's digest differs from the Python module's `SOURCES`:
+another path; `--check` also fails when a listed source's digest differs from the Python module's `SOURCES`.
+While Python exists, the Python tool owns that module and its digests, so after a `SOURCES` edit the Java check
+passes only once the Python tool has rewritten them. The generator runs the bridge under the Gradle JVM, so byte
+identity assumes the same JDK as `compiler.json`:
 
 ```sh
 ./gradlew --configure-on-demand --max-workers=2 \
