@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40519 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 318011 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319814 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -104,7 +104,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12360 |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 31036 |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | 8680 |
-| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 65980 |
+| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 65981 |
 | [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | 17131 |
 | [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | 15424 |
 | [docs/research/PRUNING_RESEARCH.md](research/PRUNING_RESEARCH.md) | 285642 |
