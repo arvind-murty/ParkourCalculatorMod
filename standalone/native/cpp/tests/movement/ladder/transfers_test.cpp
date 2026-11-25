@@ -1,6 +1,8 @@
 #include "pkc/movement/ladder/transfers.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -25,6 +27,13 @@
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "gate_internal.hpp"
+#include "pkc/coefficients.hpp"
+#include "pkc/constraints/contacts.hpp"
+#include "pkc/numerics/solver.hpp"
+#include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
+#include "tools/executable.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -53,7 +62,30 @@ std::string file_sha256(const std::string& path) {
     return sha256_hex(bytes);
 }
 
-// PythonCompiler.check_scene under the native core, as validation/scene.check_geometry calls it.
+std::string worker() {
+    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
+}
+
+// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the solve tests skip, as the Python ones do.
+#define REQUIRE_WORKER() \
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
+
+// bridge/compiler.coefficient_request(route, plan).
+Value coefficient_request(const Value& route, const Value& plan) {
+    const Object& r = fields(route);
+    const Object& p = fields(plan);
+    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
+    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+        put(message, "sharedMovement", boolean(true));
+        const Value* contacts = get(p, "sceneContacts");
+        put(message, "contacts", contacts ? *contacts : array({}));
+        for (const char* name : {"sneak", "ladderTicks", "vertical"})
+            if (const Value* v = get(p, name)) put(message, name, *v);
+    }
+    return object(message);
+}
+
+// PythonCompiler under the native core: check_scene (as validation/scene.check_geometry calls it), compile and solve.
 SolveHooks compiler() {
     SolveHooks h;
     h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
@@ -67,7 +99,65 @@ SolveHooks compiler() {
         for (const auto& [name, v] : contract) put(message, name, v);
         return check_scene(object(message), seconds);
     };
+    h.compile = [](const Value& route, const Value& plan, double seconds) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                      std::chrono::duration<double>(seconds));
+        const Value result = compile_coefficients(coefficient_request(route, plan));
+        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        return result;
+    };
+    // numerics.solver.solve with python_executable=PKC_IPOPT_PYTHON: the IPOPT worker built beside the tests.
+    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
     return h;
+}
+
+// tests/support/ladder_composition.ladder_route: compile_program(dict(scene, goalBlock=target),
+// dict(profile=..., ladderEvents=..., terminalSupport=target)). The strict program_from_value needs the keys that
+// partial dict leaves out; they get empty_program's values, which compile_program does not read (it reads profile,
+// terminalSupport, ladderEvents, threshold and guideSeedYaw: movement/program.py:428-460, src/gate.cpp:13-70).
+// Python copies the profile verbatim; the typed Profile cannot (see below), a deviation recorded in C.md.
+Value ladder_route(const Value& scene, const Value& profile, const Value& ladder_events, const std::string& target) {
+    const Object& initial = fields(key(scene, "initial"));
+    const Value* ground = get(initial, "onGround");
+    const Value* hit = get(initial, "previousHorizontalCollision");
+    Object program = fields(json(R"({"movementUnits": [], "terminal": "open", "interactions": 0, "trace": null})"));
+    put(program, "initial", object({{"position", items(at(initial, "position")).at(1)},
+                                    {"velocity", items(at(initial, "velocity")).at(1)},
+                                    {"onGround", ground ? *ground : boolean(true)},
+                                    {"previousHorizontalCollision", hit ? *hit : boolean(false)}}));
+    // The typed Profile (src/program.cpp:155-173) requires keys a composed ladder profile lacks, which get
+    // empty_program's values, and rejects the keys it does not describe (movementUnits; an archived profile's
+    // profileKind, sourceBlock, targetBlock), which are left out.
+    static const std::set<std::string> described{"duration", "position", "velocity", "grounded", "jump", "sneak",
+                                                 "ladderTicks", "contacts", "contactEvents", "caseEvents",
+                                                 "positionConstraints", "constraintOwners", "generatedUnits",
+                                                 "regionChoices", "composition", "landingPhase", "threshold"};
+    Object typed;
+    for (const auto& [name, v] : fields(profile))
+        if (described.count(name)) typed.emplace_back(name, v);
+    for (const char* name : {"caseEvents", "positionConstraints", "generatedUnits"})
+        if (!get(typed, name)) put(typed, name, array({}));
+    if (!get(typed, "composition")) put(typed, "composition", text("movement_program"));
+    put(program, "profile", object(typed));
+    put(program, "ladderEvents", ladder_events);
+    put(program, "terminalSupport", text(target));
+    return compile_program(object(with(fields(scene), "goalBlock", text(target))), program_from_value(object(program)), true);
+}
+
+// search/repair.solve_contact_branches(route, profiles, checks, compiler, seconds=..., candidate_seconds=...,
+// retries=1, geometry=..., motion_bound=..., python_executable=PKC_IPOPT_PYTHON). motion_bound is read only by the
+// wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116), so the native options have no field for it.
+Value solve_branches(const Value& compiled, const Value& checks, const Value& geometry, double seconds,
+                     double candidate_seconds) {
+    RepairOptions options;
+    options.seconds = seconds;
+    options.candidate_seconds = candidate_seconds;
+    options.retries = 1;
+    options.geometry = geometry;
+    return solve_contact_branches(key(compiled, "route"), key(compiled, "profiles"), checks, compiler(), options, nullptr);
 }
 
 bool any_between(const Value& list, std::size_t from, std::size_t before_end) {  // any(list[from:-before_end])
@@ -191,6 +281,37 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
                                                  vertical, compiler(), 5),
                                   "feasible")));
+    }
+}
+
+TEST(LongLadderChainTests, FreshSolvesStartInsideFirstLadderWithoutTurningBackToItsCentre) {
+    REQUIRE_WORKER();
+    const std::vector<std::tuple<std::string, std::size_t, std::int64_t>> cases{{"three-climbing-ladders", 3, 50},
+                                                                                 {"five-climbing-ladders", 5, 99}};
+    for (const auto& [name, count, ticks] : cases) {
+        SCOPED_TRACE(name);
+        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
+        const Value request = read_json(recorded(as_text(key(e, "fixture"))));
+        const Value scene = prepare_scene(request);
+        const double start_z = num(items(key(key(scene, "initial"), "position")).at(2)).value;
+        EXPECT_GT(start_z, .5);
+        EXPECT_TRUE(py_eq(integer_value(0),
+                          key(key(items(key(key(e, "route"), "ladderEvents")).at(0), "schedule"), "entryState")));
+        const std::string goal = as_text(key(scene, "goalBlock"));
+        // Evidence saved before the profile rename names the input count `airtime`.
+        Object profile;
+        for (const auto& [k, v] : fields(items(key(e, "profiles")).at(0))) profile.emplace_back(k == "airtime" ? "duration" : k, v);
+        const Value compiled = ladder_route(scene, object(profile), key(key(e, "route"), "ladderEvents"), goal);
+        const Value checks = array(floor_checks(scene, {"start", goal}, items(key(compiled, "profiles")), nullptr));
+        const Value r = solve_branches(compiled, checks, key(scene, "collisionScene"), 45, 10);
+        EXPECT_TRUE(py_eq(text("feasible"), key(r, "status"))) << canonical_json(r);
+        const Value& b = key(r, "best");
+        EXPECT_TRUE(py_eq(integer_value(ticks), key(key(b, "plan"), "ticks")));
+        EXPECT_EQ(count, items(key(key(b, "route"), "ladderEvents")).size());
+        EXPECT_TRUE(py_truthy(key(key(b, "geometryCheck"), "feasible")));
+        EXPECT_GT(num(items(items(key(key(b, "candidate"), "positions")).at(1)).at(1)).value, start_z);
+        EXPECT_EQ(1, count_true(key(key(b, "plan"), "jump")));
+        EXPECT_FALSE(any_between(key(key(b, "candidate"), "onGround"), 1, 1));
     }
 }
 
