@@ -1,5 +1,7 @@
 // pkc_ipopt against the Python CLI's recorded runs (tools/goldens.py's ipopt set): a ladder capture, a warm
 // feasibility-only start from the Python run's solution, and a misuse.
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -47,6 +49,26 @@ TEST(SolveEntryTests, PkcIpoptReportsWhatThePythonCliReports) {
                                      {"output", timeless(read_json(output))}});
         EXPECT_TRUE(identical(key(key(g, "runs"), name), native)) << completed.err;
     }
+}
+
+// ---- tests.unit.numerics.test_solver: python -m parkour_solver.cli.numerical is pkc_ipopt.
+
+TEST(ProcessTests, CliWritesStructuredErrorAtomically) {
+    test::TemporaryDirectory directory;
+    const std::filesystem::path source = directory.path() / "bad.json", target = directory.path() / "result.json";
+    std::ofstream(source) << "{}";
+    std::vector<std::string> command = {"--input", source.string(), "--output", target.string()};
+    test::Completed completed = test::run(PKC_IPOPT_BINARY, command, 5);
+    EXPECT_EQ(3, completed.code);
+    EXPECT_TRUE(test::py_eq(text("error"), key(read_json(target.string()), "status")));
+    std::vector<std::string> names;
+    for (const auto& p : std::filesystem::directory_iterator(directory.path())) names.push_back(p.path().filename().string());
+    std::sort(names.begin(), names.end());
+    EXPECT_EQ((std::vector<std::string>{"bad.json", "result.json"}), names);
+    command.back() = (source / "unwritable.json").string();
+    completed = test::run(PKC_IPOPT_BINARY, command, 5);
+    EXPECT_EQ(3, completed.code);
+    EXPECT_NE(std::string::npos, as_text(key(loads(completed.out), "error")).find("Could not write result"));
 }
 
 }  // namespace
