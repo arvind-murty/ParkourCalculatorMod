@@ -62,7 +62,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/CODE_MAP.md](CODE_MAP.md) | 45633 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 26902 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 37623 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40187 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | 314485 |
