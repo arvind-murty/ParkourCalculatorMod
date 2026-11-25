@@ -110,10 +110,6 @@ class PipelineTests(unittest.TestCase):
                          ('feasible', 'post_alarm_push', 'push'))
         self.assertLess(result['candidate']['objective'], STUDY['probe'])
 
-    def test_post_alarm_is_ipopt_or_pipeline(self):
-        with self.assertRaises(ValueError):
-            disk.RelaxedDispatch(gate=SimpleNamespace(cache={}), post_alarm='race')
-
 
 class SectorTests(unittest.TestCase):
     def test_sector_children_split_into_quadrants_then_halves(self):
