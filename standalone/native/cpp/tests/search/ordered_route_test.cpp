@@ -18,6 +18,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
@@ -427,6 +428,35 @@ TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
     });
     EXPECT_TRUE(py_eq(json(R"("error")"), key(result, "status")));
     EXPECT_TRUE(py_eq(json("[]"), key(result, "unresolved")));
+}
+
+// ---- tests.unit.search.test_search_fixes: find_route publishes only complete plans.
+
+TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
+    // tests/support/ordered_route.route(2), with three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
+    const Value request = json(R"({"version": 1, "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90},
+                                   "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [0, 1, 0, 1], "top": 1},
+                                              {"bounds": [0, 1, 0, 1], "top": 1}],
+                                   "airtimes": [12, 12], "runBounds": [[1, 1], [1, 1]], "maxTotalRunTicks": 2})");
+    std::vector<Value> seen;
+    SolveHooks hooks;
+    hooks.compile = no_movement_compile;
+    // patch('parkour_solver.search.ordered_route.solve', side_effect=solve).
+    hooks.solve = [](const Value& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
+        const Value candidate = validate(problem, key(problem, "yaw"));
+        on_incumbent(candidate);
+        return object({{"status", text("feasible")}, {"feasible", boolean(true)}, {"candidate", candidate}});
+    };
+    RouteSearch search;
+    search.on_candidate = [&](const Value& best) { seen.push_back(best); };
+    const Value result = find_route(request, hooks, search);
+    EXPECT_TRUE(py_eq(text("feasible"), key(result, "status")));
+    Array ticks;
+    for (const Value& p : seen) ticks.push_back(key(key(p, "plan"), "ticks"));
+    EXPECT_TRUE(py_eq(json("[26]"), array(ticks)));
+    ASSERT_FALSE(seen.empty());
+    EXPECT_TRUE(py_eq(json("[1, 1]"), key(seen[0], "allocation")));
+    EXPECT_TRUE(py_eq(json("[0.5, 0.5]"), items(key(key(seen[0], "candidate"), "positions")).at(0)));  // position[::2]
 }
 
 }  // namespace
