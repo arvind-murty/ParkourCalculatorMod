@@ -145,5 +145,39 @@ TEST(BlockRouteWitnessTests, SavedRoutesValidateHorizontallyVerticallyAndOnActua
     }
 }
 
+TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
+    const std::string artifacts = experiment("linkcraft11-j0-j16/");
+    const Value request = prepare_problem(read_json(artifacts + "request.json"));
+    const Value saved = read_json(artifacts + "solution.json");
+    const Value summary = read_json(artifacts + "summary.json");
+    const Value route = prepare_route(read_json(movement_fixture("linkcraft11-j0-j16.json")));
+    const Value candidate = key(saved, "candidate");
+    const Value result = validate(request, key(candidate, "yaw"));
+    EXPECT_TRUE(py_truthy(key(result, "feasible"))) << canonical_json(result);
+    EXPECT_LE(num(key(result, "violation")).value, 1e-7);
+    EXPECT_TRUE(py_eq(json("130"), key(request, "ticks")));
+    const Value walls = key(request, "walls");
+    EXPECT_EQ(166u, items(walls).size());
+    bool xz = true;
+    for (const Value& w : items(walls)) xz = xz && (py_equal(key(w, "mode"), text("X")) || py_equal(key(w, "mode"), text("Z")));
+    EXPECT_TRUE(xz);
+    EXPECT_EQ(as_text(key(saved, "problemHash")), fingerprint(request));
+    const Value plan = schedule(route, ints(key(summary, "allocation")));
+    const Value positions = key(result, "positions");
+    for (const Value& check : items(key(plan, "supportChecks"))) {
+        const Array& row = items(check);
+        EXPECT_TRUE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
+                                   as_text(row.at(2))))
+            << canonical_json(check);
+    }
+    for (const Value& check : items(key(plan, "exitChecks"))) {
+        const Array& row = items(check);
+        EXPECT_FALSE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
+                                    "run"));
+    }
+    EXPECT_TRUE(py_eq(json("12"), key(summary, "groundRunTicks")));
+    EXPECT_FALSE(py_truthy(key(summary, "minimumProven")));
+}
+
 }  // namespace
 }  // namespace pkc
