@@ -202,7 +202,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     EXPECT_TRUE(py_eq(saved, to_value(program)));
 }
 
-TEST(GenericCompositionTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
+TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
     const Value evidence = loads(read_bytes(std::string(PKC_TEST_FIXTURES) +
                                             "/../../research/contact-combinations/five-airborne-ladders.json"));
     const Value route = key(evidence, "route");
