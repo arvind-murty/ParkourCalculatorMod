@@ -15,6 +15,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -136,6 +137,15 @@ Value ruled_out_flags(const Value& proofs) {
     return array(out);
 }
 
+TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
+    const Value context = object({{"envelopes", context_envelopes()}});
+    const Value request = json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
+                                   "windows": [{"tick": 0, "phase": "Y"}]})");
+    EXPECT_TRUE(py_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
+    const Value contact = query_interaction(object(with(fields(request), "role", text("required_contact"))), context);
+    EXPECT_TRUE(py_eq(json(R"("not_ruled_out")"), key(contact, "status")));
+}
+
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
     Value envelope = context_envelopes();
     const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
@@ -160,6 +170,25 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     EXPECT_TRUE(py_eq(singly(envelope), second));
     EXPECT_TRUE(py_eq(json("[false, true, false]"), ruled_out_flags(second)));
     EXPECT_TRUE(py_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
+}
+
+// The context envelopes with phase 0's X window widened: ['phases'][0]['X']['X'] = [-1000., 1000.] and its 'Y'
+// [-inf, inf], on a copy since Values are immutable.
+Value widened(const Value& envelope) {
+    Array phases = items(key(envelope, "phases"));
+    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
+                                reals({-INFINITY, INFINITY})));
+    phases[0] = object(with(fields(phases[0]), "X", x));
+    return object(with(fields(envelope), "phases", array(phases)));
+}
+
+TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
+    const Value request = json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
+                                   "windows": [{"tick": 0, "phase": "X"}]})");
+    const Value a = query_interaction(request, object({{"envelopes", context_envelopes()}}));
+    const Value b = query_interaction(request, object({{"envelopes", widened(context_envelopes())}}));
+    EXPECT_FALSE(py_equal(key(a, "context"), key(b, "context")));
+    EXPECT_TRUE(py_eq(json(R"("not_ruled_out")"), key(b, "status")));
 }
 
 TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {

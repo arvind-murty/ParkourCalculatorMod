@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <regex>
 #include <set>
@@ -23,6 +24,14 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/node.hpp"
+#include "pkc/movement/generation.hpp"
+#include "pkc/observability/turns.hpp"
+#include "pkc/search/dfs_state.hpp"
+#include "pkc/spatial/event_routes.hpp"
+#include "envelopes_internal.hpp"
+#include "search/anchors/policy_internal.hpp"
+#include "search/application_internal.hpp"
+#include "search/node_internal.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 
@@ -356,6 +365,94 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
         EXPECT_THROW(settings(value, s), std::invalid_argument);
 }
 
+// build_route_domain(s, dict(kind='landing', block='goal')).to_dict() with GENERATORS' names.
+Value landing_domain(const Value& s) {
+    return build_route_domain(s, json(R"({"kind": "landing", "block": "goal"})"), std::nullopt, 20000,
+                              {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"});
+}
+
+// AnchorAdapter(data, build_event_graph(data), settings(dict(anchors=anchors), s))'s guide_plan (with its encounter
+// groups over the domain's scene, as the native session builds it) and the program_objective over it.
+struct GuideView {
+    Value guide_plan;
+    std::vector<std::string> anchors;
+    std::shared_ptr<AnchorScene> scene;
+    Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
+};
+
+GuideView guide_view(const Value& data, const Value& s, const std::vector<std::string>& anchors) {
+    Array names;
+    for (const auto& a : anchors) names.push_back(text(a));
+    const Value policy = settings(object({{"anchors", array(names)}}), s);
+    Object plan = fields(build_guides(data, policy));
+    const Value& domain_scene = key(data, "scene");
+    InteractionGate tables(domain_scene);
+    put(plan, "groups", encounter_groups(domain_scene, strings(at(plan, "anchors")), tables, AnchorScene(domain_scene)));
+    return {object(std::move(plan)), anchors, std::make_shared<AnchorScene>(domain_scene)};
+}
+
+// spatial/checkpoints.direction_objective((target[0]-point[0], target[2]-point[2])).
+Value aim(const Value& point, const Value& target) {
+    const Array &p = items(point), &t = items(target);
+    return direction_objective(num(t[0]).value - num(p[0]).value, num(t[2]).value - num(p[2]).value);
+}
+
+TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
+    const Value s = scene();
+    const Value data = landing_domain(s);
+    const Value policy = settings(json(R"({"anchors": ["mid"]})"), s);
+    const Value guides = build_guides(data, policy);
+    const Array& points = items(key(guides, "points"));
+    EXPECT_TRUE(py_eq(json("[0.5, 3, 3]"), points.back()));
+    EXPECT_TRUE(py_eq(key(key(s, "initial"), "position"), points.front()));
+    EXPECT_TRUE(py_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
+    EXPECT_TRUE(py_truthy(key(guides, "turns")));
+    const Value objective = onward_objective(guides, 0, key(s, "objective"));
+    ASSERT_EQ(3u, points.size());  // e, n = guides['points'][1:]
+    const Array &e = items(points.at(1)), &n = items(points.at(2));
+    const double expected = std::atan2(-(num(n[0]).value - num(e[0]).value), num(n[2]).value - num(e[2]).value) * (180.0 / M_PI);
+    EXPECT_NEAR(expected, num(key(objective, "customYaw")).value, 5e-8);  // assertAlmostEqual: round(a-b, 7) == 0
+    EXPECT_NO_THROW(dumps(guides, false, false));  // json.dumps(guides, allow_nan=False)
+}
+
+TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequiredAnchor) {
+    const Value s = scene();
+    const Value data = landing_domain(s);
+    GuideView adapter = guide_view(data, s, {"mid"});
+    Array points = items(key(adapter.guide_plan, "points"));
+    // The start's guide point is the initial position.
+    EXPECT_TRUE(py_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
+    // Landing on the group's last anchor aims as the group end does.
+    const Program landed = history(s, {"start", "mid"});
+    EXPECT_TRUE(py_eq(onward_objective(adapter.guide_plan, 0, key(s, "objective")), adapter.program_objective(landed)));
+    // Ending airborne aims from the block it took off from.
+    Program airborne = history(s, {"start", "mid"});
+    airborne.terminal_support.value.reset();
+    airborne.profile.grounded.back() = false;
+    EXPECT_TRUE(py_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
+    // Inside the next anchor's turnaround a program aims past it.
+    EXPECT_TRUE(py_truthy(key(classify(adapter.guide_plan, 0, json("[6.5, 0.5]")), "isTurnaround")));
+    EXPECT_TRUE(py_eq(aim(json("[6.5, 2, 0.5]"), points[2]), adapter.program_objective(history(s, {"start", "optional"}))));
+    // The finish keeps the scene objective.
+    EXPECT_TRUE(py_eq(key(s, "objective"), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
+    // A block that is not an anchor aims from its top-face centre.
+    adapter = guide_view(data, s, {"optional"});
+    points = items(key(adapter.guide_plan, "points"));
+    EXPECT_FALSE(py_truthy(key(classify(adapter.guide_plan, 0, json("[4.5, 0.5]")), "isTurnaround")));
+    EXPECT_TRUE(py_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
+    // Turnaround membership reads the end point's X and Z, never its height.
+    const Value g = json(R"({"id": "g", "points": [[0, 0, 0], [5, 0, 0], [10, 0, 0], [0, 0, 10]],
+        "turns": [{"id": "t", "index": 2, "spans": [1, 2], "normal": [0.0, 1.0], "offset": 0.0, "margin": 0.3}]})");
+    EXPECT_TRUE(py_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")), decision_objective(g, 1, json("[3, 5, -1]"), key(s, "objective"))));
+    EXPECT_TRUE(py_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")), decision_objective(g, 1, json("[3, -5, 1]"), key(s, "objective"))));
+}
+
+TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
+    const Array boxes = items(json("[[0, 1, 0, 1, 1, 1], [3, 1, 0, 4, 1, 1]]"));
+    EXPECT_TRUE(py_eq(json("[1, 1, 0.5]"), nearest(boxes, json("[2, 1, 0.5]"))));
+    EXPECT_TRUE(py_eq(json("[1, 1, 0.5]"), nearest(Array(boxes.rbegin(), boxes.rend()), json("[2, 1, 0.5]"))));
+}
+
 TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
     for (const std::array<double, 2>& normal :
          {std::array<double, 2>{1., 0.}, std::array<double, 2>{std::pow(2., -.5), std::pow(2., -.5)},
@@ -376,6 +473,37 @@ TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
         EXPECT_TRUE(py_eq(boolean(false), key(classify(g, 2, json("[100.0, 100.0]")), "isTurnaround")));
         EXPECT_TRUE(py_eq(json("[]"), key(classify(g, 2, json("[0.0, 0.0]")), "distances")));
     }
+}
+
+// The observations dict a DFS state saves (to_value(DfsState)['observations']), as turns.summary reads it.
+Value observations_value(const Observations& o) {
+    DfsState state;
+    state.observations = o;
+    return key(to_value(state), "observations");
+}
+
+TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
+    const Value g = json(R"({"id": "g", "turns": [{"id": "t", "spans": [0, 1], "normal": [1.0, 0.0], "offset": 0.0, "margin": 0.3}]})");
+    const Value s = scene();
+    Program p = history(s, {"mid"});
+    put(p.annotations, "decisionNode", text("n"));
+    put(p.annotations, "decisionPoint", json("[-0.4, 0.0]"));
+    const Value program = to_value(p);
+    Observations observations;  // {}: record's state.get('enabled', True)
+    observations.enabled = true;
+    for (int i = 0; i < 2; ++i)
+        observe(observations, g, program, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
+    EXPECT_EQ(1u, observations.decisions.items.size());
+    EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
+    const Value before = to_value(p);
+    replay(observations, g, "n", 0, json("[1.0, 0.0]"), text("later"));
+    EXPECT_TRUE(py_eq(json("1"), key(key(turns_summary(observations_value(observations)), "0"), "replayFlips")));
+    EXPECT_TRUE(py_eq(before, to_value(p)));
+    EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);
+    Observations disabled;  // dict(enabled=False)
+    observe(disabled, g, program, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
+    EXPECT_TRUE(disabled.decisions.items.empty());  // assertNotIn('decisions', disabled)
+    EXPECT_NO_THROW(dumps(observations_value(observations), false, false));
 }
 
 TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
@@ -624,6 +752,138 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
         EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")})})));
 }
 
+TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
+    // From start (top 2): low is a run-off with roof over it, slab a step-up, lid a low ceiling, goal a jump;
+    // ledge, flush with start past slab's Z- edge, lets a corner jump cancel land.
+    auto course = [](const Value& ledge_top) {  // None, int 2 or float 1.5, as the Python passes them
+        std::string ledge;
+        if (py_truthy(ledge_top))
+            ledge = R"(, {"id": "ledge", "boxes": [[-2, 1, -2, 0, )" + dumps(ledge_top, false, false) + ", 0]]}";
+        return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
+            "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+            "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+            "blocks": [{"id": "start", "boxes": [[0, 1, 0, 2, 2, 2]]}, {"id": "low", "boxes": [[2, 0, 0, 3, 1.5, 4]]},
+                       {"id": "roof", "boxes": [[2, 3.5, 2, 3, 4.5, 4]]}, {"id": "slab", "boxes": [[-1, 1, 0, 0, 2.5, 2]]},
+                       {"id": "lid", "boxes": [[0, 3.9, 0, 1, 4.9, 1]]}, {"id": "goal", "boxes": [[6, 2, 0, 7, 3, 2]]})" +
+                                  ledge + "]}"));
+    };
+    Value s = course(integer_value(2));
+    const std::vector<std::string> types{"normal", "ceiling", "stepping"};
+    const Program root = program_from_value(
+        object(with(fields(empty_program(key(s, "initial"), 0.)), "terminalSupport", text("start"))));
+    using Child = std::pair<MovementChoice, Program>;
+    // children(p) over the current scene `s`, as the Python closure reads it.
+    // generate_choices(kind, dict(mode='open', scene=s, program=p, ..., interactionGate=None)) over `kinds`.
+    auto generated = [&](const Program& p, const std::vector<std::string>& kinds) {
+        GenerationContext c;
+        c.program = std::make_shared<const Program>(p);
+        c.state = boundary_state(p);
+        c.max_inputs = 40;
+        c.threshold = flt(0.);
+        c.scene = std::make_shared<const GenerationScene>(s);  // interactionGate=None
+        std::vector<MovementChoice> out;
+        for (const auto& kind : kinds)
+            for (MovementChoice& choice : generate_choices(kind, c)) out.push_back(std::move(choice));
+        return out;
+    };
+    auto children = [&](const Program& p, const std::vector<std::string>& kinds) {
+        std::vector<Child> out;
+        for (const MovementChoice& choice : generated(p, kinds))
+            if (std::optional<Program> child = append_choice(p, choice)) out.emplace_back(choice, *child);
+        return out;
+    };
+    auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support.value.has_value(); };
+    using Target = std::pair<std::string, std::optional<std::string>>;
+    // Airtime from base of the generators' fastest jump with this key (ceilings/grinds through their landing).
+    auto built = [&](const Program& base, const Target& target) {
+        const AnchorScene a(s);
+        std::optional<std::int64_t> best;
+        for (const auto& [c, m] : children(base, types)) {
+            if (!(c.profile.jump.at(0) && a.advantageous_targets(base, m, "goal").count(target))) continue;
+            std::vector<Program> ends;
+            if (landed(m)) ends.push_back(m);
+            else
+                for (const auto& [c2, e] : children(m, types))
+                    if (landed(e)) ends.push_back(e);
+            for (const Program& e : ends) best = best ? std::min(*best, e.profile.duration) : e.profile.duration;
+        }
+        if (!best) throw std::invalid_argument("min() arg is an empty sequence");
+        return *best - base.profile.duration;
+    };
+    auto fastest = [&](const std::string& owner, bool jump) {
+        std::optional<std::int64_t> best;
+        for (const auto& [c, child] : children(root, types))
+            if (c.profile.jump.at(0) == jump && landed(child) && child.terminal_support.value == owner)
+                best = best ? std::min(*best, child.profile.duration) : child.profile.duration;
+        if (!best) throw std::invalid_argument("min() arg is an empty sequence");
+        return *best;
+    };
+    auto entries_of = [&](const std::vector<std::string>& kinds) {
+        InteractionGate gate(s);
+        std::map<std::string, Value> out;
+        for (const Value& e : advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
+            out[as_text(key(e, "key"))] = e;  // a dict comprehension keeps the last entry of a key
+        return out;
+    };
+    std::map<std::string, Value> entries = entries_of(types);
+    for (const auto& [k, e] : entries) {
+        SCOPED_TRACE(k);
+        const Array parsed = items(json(k));
+        const std::string kind = as_text(parsed.at(0)), target = as_text(parsed.at(1));
+        // A run-off's walk-off input and a step-up's step input are run ticks, not airtime.
+        if (kind == "landing") {
+            // A run-off competes with the jump-now landing on the same block, whatever follows either.
+            EXPECT_TRUE(py_eq(array({integer_value(fastest(target, false) - 1), integer_value(fastest(target, true)), text(target)}),
+                              array({key(e, "A"), key(e, "limit"), key(e, "via")})));
+        } else if (kind == "step") {
+            EXPECT_TRUE(py_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
+                              array({key(e, "A"), boolean(get(fields(e), "limit") != nullptr), key(e, "via")})));
+        } else {
+            EXPECT_TRUE(is_null(key(e, "via")));
+            EXPECT_TRUE(py_eq(integer_value(kind == "slab_boost" ? 2 : built(root, {kind, target})), key(e, "A")));
+        }
+    }
+    std::set<std::string> keys;
+    for (const auto& [k, e] : entries) keys.insert(k);
+    EXPECT_EQ((std::set<std::string>{R"(["anchor", "goal"])", R"(["ceiling", "lid"])", R"(["grind", "lid"])",
+                                     R"(["slab_boost", "slab"])", R"(["corner_jump_cancel", "slab"])", R"(["landing", "low"])",
+                                     R"(["step", "slab"])"}),
+              keys);
+    const std::string cancel = R"(["corner_jump_cancel", "slab"])";
+    EXPECT_TRUE(py_eq(json("2"), key(entries.at(cancel), "A")));
+    // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
+    s = course(real(1.5));
+    entries = entries_of(types);
+    std::optional<std::int64_t> on_ledge;
+    {
+        const AnchorScene a(s);
+        for (const auto& [c, m] : children(root, types)) {
+            if (!(c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(Target{"corner_jump_cancel", "slab"})))
+                continue;
+            for (const auto& [c2, e] : children(m, types))
+                if (landed(e) && e.terminal_support.value == std::string("ledge"))
+                    on_ledge = on_ledge ? std::min(*on_ledge, e.profile.duration) : e.profile.duration;
+        }
+    }
+    ASSERT_TRUE(on_ledge.has_value());  // min() of an empty sequence raises in Python
+    EXPECT_TRUE(py_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
+    EXPECT_GT(*on_ledge, 2);
+    // With no ledge there is no corner jump cancel.
+    s = course(kNull);
+    EXPECT_EQ(0u, entries_of(types).count(cancel));
+    std::vector<MovementChoice> cancels;
+    for (const MovementChoice& c : generated(root, types))
+        for (const CaseEvent& event : c.profile.case_events)
+            if (event.movement_case == "corner_jump_cancel") {
+                cancels.push_back(c);
+                break;
+            }
+    EXPECT_TRUE(cancels.empty());
+    std::set<std::string> kinds;
+    for (const auto& [k, e] : entries_of({"normal"})) kinds.insert(as_text(items(json(k)).at(0)));
+    EXPECT_EQ((std::set<std::string>{"anchor", "landing"}), kinds);
+}
+
 TEST(AnchorPolicyTests, HardStructureExcludesSetupHopRunoffAndZeroJumpFinish) {
     const Value s = scene();
     Program p = history(s, {"mid"});
@@ -745,6 +1005,60 @@ TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDia
     c = at(-135);
     EXPECT_EQ((Heading{-std::sqrt(.5), -std::sqrt(.5)}), c.heading);
     EXPECT_EQ((Moves{{"X", -1}, {"Z", -1}}), c.allowed);
+}
+
+TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfItsNaturalJump) {
+    const double deg = M_PI / 180.0;  // math.radians
+    Array sprint_m{real(.3274)}, sprint_f{real(.546)};
+    for (int i = 0; i < 11; ++i) {
+        sprint_m.push_back(real(.026));
+        sprint_f.push_back(real(.91));
+    }
+    struct Schedule {
+        Array magnitudes, frictions;
+    };
+    const Schedule sprint{sprint_m, sprint_f};
+    auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
+                  const Schedule& schedule) {
+        return same_face_fit(items(point), items(velocity), leg, items(regions), schedule.magnitudes, schedule.frictions);
+    };
+    auto radius = [](double speed, const Schedule& schedule) {
+        return travel_radii(speed, schedule.magnitudes, schedule.frictions, 0.).back();
+    };
+    // Faces are player-centre regions [x0, z0, x1, z1]: a 5x1 top widened by the half-width.
+    const Value long_face = json("[-0.3, -0.3, 5.3, 1.3]");
+    const double long_x1 = 5.3;
+    // An 11 degree leg is along +X: the room runs to the face's +X edge from the player's position.
+    std::array<double, 2> leg{std::cos(11 * deg), std::sin(11 * deg)};
+    const Value back = fit(json("[0.3, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint);
+    EXPECT_TRUE(py_eq(array({real(long_x1 - .3), real(radius(0, sprint))}), array({key(back, "room"), key(back, "jump")})));
+    EXPECT_TRUE(py_truthy(key(back, "fits")));
+    // The same face from near its forward edge: the natural jump overshoots it.
+    EXPECT_TRUE(py_eq(real(long_x1 - 4.), key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "room")));
+    EXPECT_FALSE(py_truthy(key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "fits")));
+    // A merged face of two rectangles: the room reaches the farther one.
+    const Value merged = json("[[-0.3, -0.3, 1.3, 1.3], [1.3, 0.2, 4.3, 0.8]]");
+    EXPECT_TRUE(py_eq(real(4.3 - .5), key(fit(json("[0.5, 0.5]"), json("[0, 0]"), {1, 0}, merged, sprint), "room")));
+    // A 40 degree leg is diagonal: the room is the projection onto the quadrant's diagonal.
+    leg = {std::cos(40 * deg), std::sin(40 * deg)};
+    const Value cube = json("[-0.3, -0.3, 1.3, 1.3]");
+    const double cube_x1 = 1.3;
+    const Value diagonal = fit(json("[0.5, 0.5]"), array({real(.25 * leg[0]), real(.25 * leg[1])}), leg, array({cube}), sprint);
+    EXPECT_TRUE(py_eq(real(2 * (cube_x1 - .5) * std::sqrt(.5)), key(diagonal, "room")));
+    EXPECT_TRUE(py_eq(real(radius(.25 * std::pow(leg[0], 2) + .25 * std::pow(leg[1], 2), sprint)), key(diagonal, "jump")));
+    EXPECT_FALSE(py_truthy(key(diagonal, "fits")));
+    // Fitting is strict: room equal to the factor times the jump is held.
+    const Schedule exact{items(json("[0.5, 0.25]")), items(json("[0.5, 0.5]"))};
+    const double edge = cube_x1 - kSameFaceFitFactor * radius(0, exact);
+    const Value at_edge = array({real(edge), real(.5)});
+    EXPECT_TRUE(py_eq(real(kSameFaceFitFactor * radius(0, exact)), key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "room")));
+    EXPECT_FALSE(py_truthy(key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
+    EXPECT_TRUE(py_truthy(key(fit(array({real(edge - .01), real(.5)}), json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
+    // A two-tick jump (a grind's jump tick and one air tick) fits a 2-block face.
+    const Schedule two{items(json("[0.3274, 0.026]")), items(json("[0.546, 0.91]"))};
+    const Value grind = fit(json("[0.5, 0.5]"), json("[0.28, 0]"), {1, 0}, json("[[-0.3, -0.3, 2.3, 1.3]]"), two);
+    EXPECT_TRUE(py_eq(real(radius(.28, two)), key(grind, "jump")));
+    EXPECT_TRUE(py_truthy(key(grind, "fits")));
 }
 
 TEST(AnchorPolicyTests, RepairExhaustionBacktracksWithoutOracleOrAncestorRejection) {

@@ -1,5 +1,8 @@
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -15,6 +18,8 @@
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
+#include "search/bounds/remaining_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -125,8 +130,17 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     }
     EXPECT_TRUE(py_eq(json("[9, 9, 10, 15, 9]"), array(ticks)));
     EXPECT_TRUE(all_hard);
-    // The Python's c.calls == 0 ("No ceiling has a height window in this pillar scene") counts a mock compiler's
-    // calls; the native transfer_bounds compiles from its own tables and has no such seam.
+    // c.calls == 0: the public transfer_bounds builds its own compiler, so the same pairs run through transfer_bound
+    // (the per-pair bound transfer_bounds calls) on one gate over a counted Compiler.
+    Compiler compiler(true);
+    GateCache cache;
+    Gate gate(std::make_shared<InteractionGate>(r.s), cache, compiler, 1);
+    const Array& anchors = items(key(r.g, "anchors"));
+    for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
+        transfer_bound(r.s, fields(r.g), as_text(anchors[i]), as_text(anchors[i + 1]), fields(key(data(), "motion")), gate, {});
+    const Value summary = compiler.summary();
+    const Value* calls = get(fields(key(summary, "calls")), "compile");
+    EXPECT_EQ(0, calls ? std::get<std::int64_t>(calls->data) : 0) << "No ceiling has a height window in this pillar scene";
 }
 
 TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAndRequiresLatches) {
@@ -165,6 +179,87 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     grind.movement_case = "grind";
     p->profile.case_events.push_back(grind);
     EXPECT_TRUE(py_eq(json("24"), key(remaining_bound(r.g, 2, *p, motion, r.table, r.table), "verticalTicks")));
+}
+
+TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {
+    const Value g = json(R"({"covers": {"s": [[0, 1, 0, 1, 1, 1]]}, "coverPhase": "pre_or_post"})");
+    const std::vector<double> cover = state_covers(g, "s", json(R"({"movementAfterSupportCheck": 0.7})")).at(0);
+    EXPECT_EQ((std::vector<double>{-.7, 1, -.7, 1.7, 1, 1.7}), cover);
+    EXPECT_TRUE(cover[0] <= 1.5 && 1.5 <= cover[3]);
+    EXPECT_TRUE(state_covers(g, "s", json("{}")).empty());
+}
+
+// tests/support/checkpoint_guidance.flat_scene.
+Value flat_scene() {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
+        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
+                           "maxChoicesPerType": 16}})"));
+}
+
+// tests/support/checkpoint_guidance.transfer_ceiling_scene(x): the flat scene with a ceiling block at `x` over the
+// start-to-goal jump, and guides for that transfer.
+std::pair<Value, Value> transfer_ceiling_scene(double x) {
+    Object s = fields(flat_scene());
+    put(s, "movementSearch", with_field(at(s, "movementSearch"), "types", json(R"(["normal", "ceiling"])")));
+    const Value box = array({real(x), real(2.9), integer_value(-2), real(x + 1), real(3.9), integer_value(2)});
+    Array solids = items(key(at(s, "collisionScene"), "solids"));
+    const std::int64_t index = static_cast<std::int64_t>(solids.size());
+    solids.push_back(box);
+    put(s, "collisionScene", with_field(at(s, "collisionScene"), "solids", array(solids)));
+    Array blocks = items(at(s, "blocks"));
+    blocks.push_back(object({{"id", text("ceiling")}, {"sourceBlock", text("ceiling")}, {"solidIndex", integer_value(index)},
+                             {"bounds", array({real(x), real(x + 1), integer_value(-2), integer_value(2)})},
+                             {"top", real(3.9)}}));
+    put(s, "blocks", array(blocks));
+    const Value g = json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
+        "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})");
+    return {object(std::move(s)), g};
+}
+
+// One transfer_bound call on a fresh gate, with the compiler's compile calls (the Python's Coefficients().calls).
+struct Bound {
+    Value result;
+    std::int64_t compile_calls;
+};
+Bound bound_with_gate(const Value& s, const Value& g, const Value& motion) {
+    Compiler compiler(true);
+    GateCache cache;
+    Gate gate(std::make_shared<InteractionGate>(s), cache, compiler, 1);
+    const Value result = transfer_bound(s, fields(g), "start", "goal", fields(motion), gate, {});
+    const Value summary = compiler.summary();
+    const Value* calls = get(fields(key(summary, "calls")), "compile");
+    return {result, calls ? std::get<std::int64_t>(calls->data) : 0};
+}
+
+TEST(TransferTimeBoundTests, ReachableCeilingDisablesClockFarCeilingReusesSharedReachability) {
+    for (const auto& [x, expected] : std::vector<std::pair<double, std::int64_t>>{{0., 0}, {15., 12}}) {
+        SCOPED_TRACE(x);
+        const auto [s, g] = transfer_ceiling_scene(x);
+        const Bound b = bound_with_gate(s, g, json(R"({"storedSpeedNorm": 0.4, "movementAfterSupportCheck": 0.8})"));
+        EXPECT_TRUE(py_eq(integer_value(expected), key(b.result, "ticks")));
+        EXPECT_TRUE(py_truthy(key(b.result, "ceilings")));
+        EXPECT_EQ(1, b.compile_calls);
+    }
+}
+
+TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNotInfeasibility) {
+    auto [s, g] = transfer_ceiling_scene(0.);
+    Compiler compiler(true);
+    GateCache cache;
+    Gate service(std::make_shared<InteractionGate>(s), cache, compiler, 1);
+    EXPECT_TRUE(py_eq(json("0"), key(transfer_bound(s, fields(g), "start", "goal", {}, service, {}), "ticks")));
+    Array blocks = items(key(s, "blocks"));
+    for (Value& b : blocks)
+        if (as_text(key(b, "id")) == "goal") {
+            b = with_field(b, "top", real(4.));
+            break;
+        }
+    s = with_field(s, "blocks", array(blocks));
+    const Value r = transfer_bound(s, fields(g), "start", "goal", {}, service, {});
+    EXPECT_TRUE(py_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
 }
 
 }  // namespace
