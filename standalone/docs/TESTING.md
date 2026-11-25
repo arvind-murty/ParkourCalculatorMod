@@ -143,6 +143,33 @@ Every standalone workstream verifies in two tiers:
 
 Useful existing contracts in `test_orchestrator_continuation`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
 
+## C++ tests
+
+The solver's tests are moving from Python to C++ (`native/cpp/tests/`, GoogleTest fetched at configure time like
+Clarabel.cpp, one `pkc_tests` binary). Every `tools.native_cpp build` variant builds them (`-DPKC_BUILD_TESTS=OFF`
+skips them); run `ctest` in the release, `sanitize` (UBSan) and `address` (ASan) builds ([runbook](RUNBOOK.md)).
+
+Porting a Python test file:
+
+- One C++ file per source unit, at the unit's path: `src/search/comparison.cpp` is tested by
+  `tests/search/comparison_test.cpp`. Python files that test one unit share its file. The suite is the Python class,
+  the test the method without `test_`, in CamelCase.
+- Port each test and each assertion one to one. `test::py_eq` is `assertEqual` (Python `==`: 1 equals 1.0, dict keys
+  unordered; it names the first differing path). `py_truthy` is `assertTrue`, `ValueError` is `std::invalid_argument`,
+  `TimeoutError` is `Timeout`. `test::json` writes a Python literal as JSON, keeping ints and floats apart;
+  `test::fixture` reads `tests/fixtures/`.
+- A `tests/support/` builder becomes a helper in the test file, named after the Python one. It moves to
+  `native/cpp/tests/support/` once two files share it.
+- Random property checks draw from `std::mt19937` with the Python seed and sample count: the sequence differs from
+  Python's `random`, and the property is what is checked.
+- Where the Python test passes a partial dict that the strict converters (`program_from_value`) reject, build the
+  typed value with only the fields the contract reads (`search/bounds/remaining_test.cpp`).
+- A test of a Python-only function with no native counterpart is not ported; list it for a decision (drop it, or port
+  the function).
+- A C++ failure where the Python test passes is a native divergence. Fix the native code to match Python, the oracle,
+  in its own commit, or ask when the contract is unclear. Never change the expectation.
+- Delete the Python file in the same commit and drop its module from `tools/native-suite.json`.
+
 ## Non-Real11 regression families
 
 Use fixture paths under [tests/fixtures/movement](../tests/fixtures/movement). Examples:

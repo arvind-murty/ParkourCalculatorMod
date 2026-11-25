@@ -12,7 +12,11 @@ from tools.paths import STANDALONE_ROOT
 from tools.profiling.parity import replacements
 
 SOURCE = STANDALONE_ROOT / 'native/cpp'
-BUILDS = dict(release=STANDALONE_ROOT / 'build/native/cpp', sanitize=STANDALONE_ROOT / 'build/native/cpp-sanitize')
+BUILDS = dict(release=STANDALONE_ROOT / 'build/native/cpp', sanitize=STANDALONE_ROOT / 'build/native/cpp-sanitize',
+              address=STANDALONE_ROOT / 'build/native/cpp-address')
+# AddressSanitizer, for ctest: its Python module loads only with the runtime inserted (RUNBOOK).
+ADDRESS = ['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer',
+           '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address', '-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address']
 
 
 def save(path, value):
@@ -32,7 +36,7 @@ def load(variant='release'):
 def build(args):
     directory = BUILDS[args.variant]
     configure = ['cmake', '-S', str(SOURCE), '-B', str(directory), f'-DPython_EXECUTABLE={sys.executable}',
-                 f'-DPKC_SANITIZE={"ON" if args.variant == "sanitize" else "OFF"}']
+                 f'-DPKC_SANITIZE={"ON" if args.variant == "sanitize" else "OFF"}'] + (ADDRESS if args.variant == 'address' else [])
     log = []
     for command in (configure, ['cmake', '--build', str(directory), '-j', str(os.cpu_count() or 4)]):
         result = subprocess.run(command, capture_output=True, text=True)

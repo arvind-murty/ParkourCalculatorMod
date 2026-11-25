@@ -96,10 +96,17 @@ afterwards); `--check` fails when either checked-in file differs:
 From `standalone/` with the environment above:
 
 ```sh
-"$PKC_IPOPT_PYTHON" -B -m unittest tests.unit.search.test_candidate_comparison tests.unit.reachability.test_proposal_analysis tests.unit.search.test_transfer_time_bounds
+"$PKC_IPOPT_PYTHON" -B -m unittest tests.unit.reachability.test_proposal_analysis tests.unit.search.test_transfer_time_bounds
 PKC_RUN_TICKS_COMPILER="$PWD/build/native/compiler.json" "$PKC_IPOPT_PYTHON" -B tools/native_gate.py --output /tmp/parkour-native-new
 "$PKC_IPOPT_PYTHON" -B -m tools.validate_layout
 "$PKC_IPOPT_PYTHON" -B -m unittest discover -s tests -t .
+```
+
+The C++ tests run in each native build ([testing](TESTING.md#c-tests)):
+
+```sh
+"$PKC_IPOPT_PYTHON" -B -m tools.native_cpp build [--variant sanitize|address]
+ctest --test-dir build/native/cpp --output-on-failure  # likewise build/native/cpp-sanitize, build/native/cpp-address
 ```
 
 The explicit gate maintains the selected native module scope plus package,
@@ -164,8 +171,9 @@ own validation. Exit status 1 means a difference:
 
 Build the native C++ core (`native/cpp/`, needs CMake, the pinned pybind11 from
 `research/cpp-pruning-pilot/requirements.txt`, the `numerics` extra's casadi and cargo; the first configure
-fetches Clarabel.cpp v0.11.1 and the crates pinned by `native/cpp/third_party/clarabel/Cargo.lock`) into `build/native/cpp/`, or the
-undefined-behavior-sanitizer variant into `build/native/cpp-sanitize/`. Then check
+fetches Clarabel.cpp v0.11.1, the crates pinned by `native/cpp/third_party/clarabel/Cargo.lock` and GoogleTest v1.15.2) into
+`build/native/cpp/`, the undefined-behavior-sanitizer variant into `build/native/cpp-sanitize/` or the
+AddressSanitizer variant into `build/native/cpp-address/`. Then check
 every `canonical.digest` call of a real solve against the native encoder, round-trip
 every program and movement choice that `movement/program.py` builds through the typed
 native model, or repeat every `InteractionGate.prepare` call, `PythonCompiler.compile`
@@ -173,7 +181,7 @@ coefficient request or `reachable_envelopes` build natively. Each stops at the f
 difference and saves it as `mismatch.json`:
 
 ```sh
-"$PKC_IPOPT_PYTHON" -B -m tools.native_cpp build [--variant sanitize] [--output /path/to/provenance-dir]
+"$PKC_IPOPT_PYTHON" -B -m tools.native_cpp build [--variant sanitize|address] [--output /path/to/provenance-dir]
 "$PKC_IPOPT_PYTHON" -B -m tools.native_cpp verify-digest --input cases/real11/physical-anchors.json \
   --seconds 60 --output /path/to/new-dir [--variant sanitize]
 "$PKC_IPOPT_PYTHON" -B -m tools.native_cpp verify-programs --input cases/real11/physical-anchors.json \
