@@ -6,15 +6,18 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "constraints/variant_state.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -54,6 +57,8 @@ struct Args {
     std::optional<Obstacles> obstacles;
     Array walk_offs;
     std::function<void()> check;  // the Python's owner.check replacement
+    Object model_extra;           // further model keys
+    std::optional<Value> envelopes;  // the owner's envelopes instead of the model's
 };
 
 Args with_box(Args a, const Box6& box) {
@@ -83,6 +88,8 @@ Source source(const Args& a) {
                                 {"friction", reals(std::vector<double>(a.n, a.friction))},
                                 {"walls", array(a.walls)},
                                 {"threshold", real(0.)}});
+    Object model_fields = fields(model);
+    for (const auto& [k, v] : a.model_extra) put(model_fields, k, v);
     Object profile{{"position", reals(y)}};
     for (const auto& [k, v] : a.profile) profile.emplace_back(k, v);
     Array solids, indices;
@@ -94,7 +101,7 @@ Source source(const Args& a) {
     inputs.route = object({});
     inputs.profile = object(profile);
     inputs.geometry = object({{"solids", array(solids)}});
-    inputs.envelopes = envelopes(model, reals(y));
+    inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
     inputs.scope = object({{"through", integer_value(a.n)}, {"solidIndices", array(indices)}});
     inputs.walk_offs = a.walk_offs;
     inputs.segment_solids = a.segment_solids;
@@ -220,6 +227,55 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
     EXPECT_TRUE(py_eq(json("[[[], []]]"), variants({east, north}, 2)));
 }
 
+// A landing contact event on `support` with its expanded face region, as the Python profile literal gives it.
+Value landing_on(const Box6& support) {
+    return object({{"contactEvents",
+                    array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
+                                   {"role", text("landing")}, {"boxes", array({box_value(support)})},
+                                   {"regions", array({expanded_face(items(box_value(support)), 1, flt(1e-6))})}})})}});
+}
+
+Value clustered_item(ConstraintVariants& owner) {
+    for (const Value& i : owner.mutable_state().items)
+        if (has(i, "clusterId")) return i;
+    throw std::out_of_range("no cluster item");
+}
+
+TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
+    const Box6 box{0., 0., 0., 1., 20., 1.};
+    const Box6 support{0., 0., -1., 1., 1., 0.};
+    Args a = with_box(Args{}, box);
+    a.n = 4;
+    a.position = {.5, -2.};
+    a.profile = fields(landing_on(support));
+    a.magnitude = 2.;
+    Source s = source(a);
+    // prepare_item returns the prepared item; the Python prepares it in place.
+    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    EXPECT_TRUE(py_eq(json("1"), key(item, "begin")));
+    Array entry;
+    for (const Value& i : items(key(item, "entryFaces"))) {
+        const Value& side = items(key(item, "sides")).at(std::get<std::int64_t>(i.data));
+        entry.push_back(array({key(side, "axis"), key(side, "direction")}));
+    }
+    EXPECT_TRUE(py_eq(json(R"([["Z", -1]])"), array(entry)));
+    std::vector<Value> options;
+    VariantCursor cursor;
+    while (std::optional<Value> option = s.owner->option(item, cursor)) options.push_back(*option);
+    EXPECT_FALSE(options.empty());
+    const double z_minus = faces(box)[4].plane;
+    for (const Value& option : options) {
+        if (!has(option, "passage")) continue;
+        EXPECT_TRUE(py_eq(array({array({text("Z"), integer_value(-1), real(z_minus)})}),
+                          key(items(key(key(option, "passage"), "faces")).at(0), "key")));
+        bool after_begin = true, no_y = true;
+        for (const Value& row : items(key(option, "rows"))) after_begin = after_begin && d(key(row, "t1")) >= d(key(item, "begin"));
+        for (const Value& f : items(key(key(option, "passage"), "faces"))) no_y = no_y && as_text(key(f, "axis")) != "Y";
+        EXPECT_TRUE(after_begin);
+        EXPECT_TRUE(no_y);
+    }
+}
+
 TEST(EncounterTests, ConditionedClearBridgeDoesNotRemoveAnOppositeExitFace) {
     // Z- -> X- -> Z+; A already guarantees the X- portion. Only the Z+
     // requirement remains to be chosen for this box. It must not be rejected
@@ -234,6 +290,18 @@ TEST(EncounterTests, ConditionedClearBridgeDoesNotRemoveAnOppositeExitFace) {
     Source s = source(a);
     const std::vector<Point> positions{{.5, -1.}, {-2.5, -1.}, {-2.5, 2.}, {.5, 2.}};
     EXPECT_TRUE(any_satisfies(drain(*s.owner), positions));
+}
+
+TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
+    Args a;
+    a.profile = fields(landing_on({-2., 0., -2., 0., 1., 0.}));
+    a.magnitude = 2.;
+    Source s = source(a);
+    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    std::set<std::string> axes;
+    for (const Value& i : items(key(item, "entryFaces")))
+        axes.insert(as_text(key(items(key(item, "sides")).at(std::get<std::int64_t>(i.data)), "axis")));
+    EXPECT_TRUE(axes.count("X") && axes.count("Z"));
 }
 
 TEST(EncounterTests, MeaningfulVerticalWindowsCanExceedOldSwitchCounts) {
@@ -269,6 +337,110 @@ TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
     EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(fields(profile), 7));
     EXPECT_EQ((Segments{{0, 3}}), landing_segments(fields(profile), 3));
+}
+
+TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
+    Args a;
+    a.n = 2;
+    a.profile = fields(json(R"({"caseEvents": [{"input": 0, "case": "grind"}]})"));
+    a.y = std::vector<double>(3, 1.);
+    // The Python reassigns owner.envelopes after construction to envelopes over the model with a vertical grind
+    // probe; the native owner has no setter, so it is built with them (its constructor reads envelopes only for the
+    // context digest).
+    a.model_extra = {{"vertical", json(R"({"contacts": [{"state": 1, "case": "grind"}]})")}};
+    Source s = source(a);
+    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
+    EXPECT_TRUE(py_truthy(key(item, "uncertain")));
+    bool none_at_zero = true;
+    for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
+    EXPECT_TRUE(none_at_zero);
+    EXPECT_TRUE(py_eq(array({real(-INFINITY), real(INFINITY)}), key(key(items(key(s.envelopes, "phases")).at(0), "X"), "Y")));
+}
+
+TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
+    Args a;
+    a.n = 2;
+    Source s = source(a);
+    const Value base = s.envelopes;
+    const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
+    const Value av = s.owner->analyze(items(rows));
+    const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
+    std::vector<Value> prepared;
+    for (const Value* analysis : {&av, &bv}) {
+        // The Python sets owner._active_envelopes, which the native owner keeps private; an owner built over the
+        // conditioned envelopes prepares from the same envelopes (prepare_item reads the active ones, else the base).
+        Args conditioned = a;
+        conditioned.envelopes = key(*analysis, "envelopes");
+        Source c = source(conditioned);
+        prepared.push_back(c.owner->prepare_item(s.owner->mutable_state().items.at(0)));
+    }
+    EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
+    EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
+    EXPECT_TRUE(py_eq(base, s.envelopes));
+    // At state1 Z is already outside this box; its second input Y/X phases
+    // are removed before any timing choices for this encounter are expanded.
+    EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
+    EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "X"])")));
+    const Value state = s.owner->state();
+    const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
+    EXPECT_TRUE(py_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
+    EXPECT_FALSE(py_equal(key(av, "envelopes"), key(bv, "envelopes")));
+}
+
+Value ge_row(std::int64_t t, const char* axis, double value, const char* name = nullptr) {
+    Object row{{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", text(axis)}, {"cmp", text("GE")},
+               {"rhs", real(value)}};
+    if (name) row.emplace_back("name", text(name));
+    return object(std::move(row));
+}
+
+TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) {
+    Args a;
+    a.friction = 0.;
+    a.position = {0., 0.};
+    Source s = source(a);
+    const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        for (std::size_t j = i + 1; j < rows.size(); ++j)
+            EXPECT_FALSE(py_truthy(key(key(s.owner->analyze({rows[i], rows[j]}), "proof"), "ruledOut")));
+    EXPECT_TRUE(py_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
+    Array replaced;
+    for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
+    s.owner->mutable_state().items = replaced;  // owner.items[:] = ...
+    EXPECT_TRUE(drain(*s.owner).empty());
+    EXPECT_TRUE(py_truthy(key(s.owner->state(), "screenExclusions")));
+}
+
+TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
+    const Array rows{ge_row(1, "X", .8, "contact:region"), ge_row(2, "Z", 1.6, "contact:region"),
+                     ge_row(3, "X", 2.15, "contact:region")};
+    const Value near = object(with(fields(rows[0]), "cmp", text("LE")));
+    const Value region = object({{"offset", integer_value(1)}, {"surface", text("surface:test")}, {"owner", text("c")},
+                                 {"options", array({array({rows[0]}), array({near})})}});
+    Args a;
+    a.friction = 0.;
+    a.position = {0., 0.};
+    a.profile = {{"regionChoices", array({region})}};
+    Source s = source(a);
+    const Array all = s.owner->mutable_state().items;
+    std::optional<std::size_t> region_index, first_cluster;
+    for (std::size_t k = 0; k < all.size(); ++k) {
+        if (!region_index && py_equal(get_or_null(fields(all[k]), "role"), text("contact_region"))) region_index = k;
+        if (has(all[k], "clusterId")) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
+    }
+    ASSERT_TRUE(region_index && first_cluster);  // next() and min() raise in Python otherwise
+    EXPECT_LT(*region_index, *first_cluster);
+    EXPECT_FALSE(py_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
+    Array replaced{all[*region_index]};
+    for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
+    s.owner->mutable_state().items = replaced;
+    const std::vector<Value> variants = drain(*s.owner);
+    ASSERT_EQ(1u, variants.size());  // variant, = list(owner)
+    bool found = false;
+    for (const Value& r : items(key(variants[0], "rows")))
+        found = found || py_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
+    EXPECT_TRUE(found);
+    EXPECT_TRUE(py_truthy(key(s.owner->state(), "screenExclusions")));
 }
 
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
@@ -478,6 +650,32 @@ TEST(EncounterTests, AStretchBuildsItsObstacleFromReachableMembers) {
     EXPECT_TRUE(py_eq(json("[[[0], [0]]]"), array(pairs)));
 }
 
+TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
+    // The second solid touches the first and reaches further in Z, but lies beyond two ticks of
+    // travel. Around both, the Z+ side would be a corner bounded by its X- face; around the
+    // reachable solid alone it is a plain Z+ side.
+    Args a;
+    a.n = 2;
+    a.boxes = {{0., 0., -.2, 3., 3., .2}, {3., 0., -.2, 4., 3., 2.}};
+    a.magnitude = 1.;
+    a.friction = 0.;
+    Source s = source(a);
+    Value item = clustered_item(*s.owner);
+    EXPECT_TRUE(py_eq(json("[0, 1]"), key(item, "members")));
+    item = s.owner->prepare_item(item);
+    std::vector<double> plain;
+    for (const Value& p : items(key(item, "phases")))
+        for (const auto& [index, rows] : fields(key(p, "options"))) {  // a dict keyed by side index strings
+            const Value& side = items(key(item, "sides")).at(std::stoul(index));
+            Array kinds;
+            for (const Value& b : items(key(side, "bounds"))) kinds.push_back(array({key(b, "axis"), key(b, "direction")}));
+            if (py_equal(array(kinds), json(R"([["Z", 1]])"))) plain.push_back(d(key(items(key(side, "bounds")).at(0), "plane")));
+        }
+    bool near_half = false;
+    for (double plane : plain) near_half = near_half || std::abs(plane - .5) < 1e-6;
+    EXPECT_TRUE(near_half) << plain.size();
+}
+
 TEST(EncounterTests, SettledStretchesGetNoItem) {
     const Value airborne = json(R"({"grounded": [false, false, true, false, false]})");
     EXPECT_EQ(2, settled_through(fields(airborne), 4));
@@ -532,6 +730,30 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
     EXPECT_EQ(std::optional<Obstacles>(Obstacles{{0, 1}}), r.owner->obstacles());
 }
 
+TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
+    // Landing at state 2: the movement from state 1 ends on the landing and is swept by the stretch before it.
+    const Object airborne = fields(json(R"({"grounded": [false, false, true, false, false]})"));
+    Args a;
+    a.n = 4;
+    a.profile = airborne;
+    a.obstacles = Obstacles{};
+    a.magnitude = 1.;
+    a.friction = 0.;
+    Source s = source(a);
+    using Key = std::array<std::int64_t, 2>;
+    EXPECT_EQ((std::vector<Key>{{0, 0}, {0, 0}, {2, 0}, {2, 0}}),
+              (std::vector<Key>{s.owner->obstacle_key(0, 0), s.owner->obstacle_key(0, 1), s.owner->obstacle_key(0, 2),
+                                s.owner->obstacle_key(0, 3)}));
+    const std::unique_ptr<ConstraintVariants> hit = s.owner->with_obstacles({s.owner->obstacle_key(0, 1)});
+    const Value item = hit->prepare_item(clustered_item(*hit));
+    std::set<std::int64_t> inputs;
+    for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);
+    EXPECT_TRUE(inputs.count(1));
+    Args settled = a;
+    settled.settled = 2;
+    EXPECT_EQ((Key{0, 0}), source(settled).owner->obstacle_key(0, 0));
+}
+
 TEST(EncounterTests, AHitObstacleGetsThePassagesFullEnumerationGivesIt) {
     Args a;
     a.n = 4;
@@ -553,6 +775,46 @@ TEST(EncounterTests, AHitObstacleGetsThePassagesFullEnumerationGivesIt) {
     for (const Value& v : hit) hit_keys.insert(key_of(v));
     for (const Value& v : whole) whole_keys.insert(key_of(v));
     EXPECT_EQ(whole_keys, hit_keys);
+}
+
+TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
+    Args a;
+    a.n = 4;
+    a.magnitude = 1.;
+    a.friction = 0.;
+    Source s = source(a);
+    const Array& x = items(key(items(key(s.envelopes, "states")).at(4), "X"));
+    const double middle = (d(x[0]) + d(x[1])) / 2;
+    auto rect = [&](const char* cmp) {
+        return array({object({{"leg", integer_value(0)}, {"offset", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
+                              {"rhs", real(middle)}})});
+    };
+    const Array rectangles{rect("LE"), rect("GE")};
+    Array& all = s.owner->mutable_state().items;
+    all.insert(all.begin(), object({{"rows", array(rectangles)}, {"role", text("contact_region")},
+                                    {"surface", text("surface:test")}, {"owner", text("goal")}, {"offset", integer_value(4)}}));
+    const std::vector<Value> variants = drain(*s.owner);
+    auto implies = [](const Value& rows, const Value& r) {
+        const std::string cmp = as_text(key(r, "cmp"));
+        const double rhs = d(key(r, "rhs"));
+        for (const Value& x : items(rows))
+            if (py_equal(key(x, "offset"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
+                (cmp == "LE" ? d(key(x, "rhs")) <= rhs : d(key(x, "rhs")) >= rhs))
+                return true;
+        return false;
+    };
+    std::vector<std::size_t> chosen;
+    for (const Value& v : variants) {
+        std::optional<std::size_t> pick;
+        for (std::size_t i = 0; i < rectangles.size() && !pick; ++i)
+            if (implies(key(v, "rows"), items(rectangles[i]).at(0))) pick = i;
+        ASSERT_TRUE(pick.has_value());  // next() raises in Python otherwise
+        chosen.push_back(*pick);
+    }
+    EXPECT_EQ((std::set<std::size_t>{0, 1}), std::set<std::size_t>(chosen.begin(), chosen.end()));
+    for (std::size_t i = 0; i < variants.size(); ++i)
+        for (std::size_t j = i + 1; j < variants.size(); ++j)
+            if (chosen[i] != chosen[j]) EXPECT_FALSE(py_equal(key(variants[i], "family"), key(variants[j], "family")));
 }
 
 }  // namespace
