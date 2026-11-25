@@ -2,6 +2,7 @@
 // so the returned int/float kinds match the Python's (a request's integer start
 // or contact plane stays an int).
 #include "pkc/validation/numerical.hpp"
+#include "numerical_internal.hpp"
 
 #include <array>
 #include <map>
@@ -24,12 +25,16 @@ void finite(const Num& value, const std::string& name) {
     if (!std::isfinite(value.value)) fail(name + " must be a finite number");
 }
 
+}  // namespace
+
 double wrap(double value) {  // physics/angles.wrap
     value = std::fmod(value, 360);
     if (value > 180) value -= 360;
     if (value <= -180) value += 360;
     return value;
 }
+
+namespace {
 
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // physics/vertical.branch
 
