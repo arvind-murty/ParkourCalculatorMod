@@ -3,6 +3,7 @@
 // and ladder carry. Every replayed quantity is a Python float, so plain doubles
 // match it.
 #include "pkc/scene/static_collision.hpp"
+#include "static_collision_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,10 +20,6 @@
 
 namespace pkc {
 namespace {
-
-using Aabb = std::array<double, 6>;  // min x, y, z, max x, y, z
-using Vector = std::array<double, 3>;
-using Cell = std::array<std::int64_t, 3>;
 
 const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
 const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
@@ -75,12 +72,6 @@ Aabb sweep(const Aabb& b, double x, double y, double z) {
 
 Vector center(const Aabb& b) { return {(b[0] + b[3]) / 2, b[1], (b[2] + b[5]) / 2}; }
 
-struct Clip {
-    Aabb obstacle;
-    int axis;
-    double requested, value;
-};
-
 double clip(const std::vector<Aabb>& obstacles, const Aabb& body, double value, int axis, std::vector<Clip>* clips) {
     int first = (axis + 1) % 3, second = (axis + 2) % 3;
     for (const auto& obstacle : obstacles) {
@@ -105,146 +96,133 @@ double edge_step(double value) {
     return value > 0 ? value - 0.05 : value + 0.05;
 }
 
-struct Motion {
-    Aabb box;
-    Vector position, velocity;
-    bool on_ground, blocked_x, blocked_z, vertical, stepped;
-    std::vector<Clip> clips, step_triggers;
-};
+}  // namespace
 
-class StaticScene {
-public:
-    explicit StaticScene(const Value* value) {
-        if (!value || !is_object(*value)) fail("Expected a collision scene object");
-        const Object& scene = fields(*value);
-        for (const auto& entry : scene)
-            if (std::none_of(std::begin(kSceneFields), std::end(kSceneFields),
-                             [&](const char* k) { return entry.first == k; }))
-                fail("Unsupported scene field: " + entry.first);
-        if (!py_equal(get_or_null(scene, "version"), integer_value(1)) ||
-            !py_equal(get_or_null(scene, "profile"), text("minecraft-1.8.9")))
-            fail("Expected scene version 1, minecraft-1.8.9");
-        bounds_ = box_of(get(scene, "bounds"));
-        step_height_ = kStepHeight;
-        if (const Value* step = get(scene, "stepHeight")) step_height_ = f32(scene_number(*step));
-        if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
-        const Value* solids = get(scene, "solids");
-        if (!solids || !is_list(*solids)) fail("A scene needs a solids list");
-        for (const auto& solid : items(*solids)) {
-            Aabb box = box_of(&solid);
-            if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
-            solids_.push_back(box);
+StaticScene::StaticScene(const Value* value) {
+    if (!value || !is_object(*value)) fail("Expected a collision scene object");
+    const Object& scene = fields(*value);
+    for (const auto& entry : scene)
+        if (std::none_of(std::begin(kSceneFields), std::end(kSceneFields),
+                         [&](const char* k) { return entry.first == k; }))
+            fail("Unsupported scene field: " + entry.first);
+    if (!py_equal(get_or_null(scene, "version"), integer_value(1)) ||
+        !py_equal(get_or_null(scene, "profile"), text("minecraft-1.8.9")))
+        fail("Expected scene version 1, minecraft-1.8.9");
+    bounds_ = box_of(get(scene, "bounds"));
+    step_height_ = kStepHeight;
+    if (const Value* step = get(scene, "stepHeight")) step_height_ = f32(scene_number(*step));
+    if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
+    const Value* solids = get(scene, "solids");
+    if (!solids || !is_list(*solids)) fail("A scene needs a solids list");
+    for (const auto& solid : items(*solids)) {
+        Aabb box = box_of(&solid);
+        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
+        solids_.push_back(box);
+    }
+    solid_set_.insert(solids_.begin(), solids_.end());
+    if (const Value* ladders = get(scene, "ladders"); ladders && py_truthy(*ladders))
+        for (const auto& cell : items(*ladders)) ladders_.insert(cell_of(&cell));
+    if (const Value* surfaces = get(scene, "surfaces"); surfaces && py_truthy(*surfaces))
+        for (const auto& surface : items(*surfaces)) {
+            double slip = scene_number(is_object(surface) ? get_or_null(fields(surface), "slipperiness") : kNull);
+            if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
+            cell_of(get(fields(surface), "cell"));
         }
-        solid_set_.insert(solids_.begin(), solids_.end());
-        if (const Value* ladders = get(scene, "ladders"); ladders && py_truthy(*ladders))
-            for (const auto& cell : items(*ladders)) ladders_.insert(cell_of(&cell));
-        if (const Value* surfaces = get(scene, "surfaces"); surfaces && py_truthy(*surfaces))
-            for (const auto& surface : items(*surfaces)) {
-                double slip = scene_number(is_object(surface) ? get_or_null(fields(surface), "slipperiness") : kNull);
-                if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
-                cell_of(get(fields(surface), "cell"));
-            }
-    }
+}
 
-    bool ladder(const Vector& position) const {
-        if (ladders_.empty()) return false;
-        return ladders_.count({static_cast<std::int64_t>(std::floor(position[0])),
-                               static_cast<std::int64_t>(std::floor(position[1])),
-                               static_cast<std::int64_t>(std::floor(position[2]))}) > 0;
-    }
+bool StaticScene::ladder(const Vector& position) const {
+    if (ladders_.empty()) return false;
+    return ladders_.count({static_cast<std::int64_t>(std::floor(position[0])),
+                           static_cast<std::int64_t>(std::floor(position[1])),
+                           static_cast<std::int64_t>(std::floor(position[2]))}) > 0;
+}
 
-    std::vector<Aabb> collisions(const Aabb& area) const {
-        if (!contains_box(bounds_, area)) fail("Replay collision query leaves the supplied scene bounds");
-        std::vector<Aabb> found;
-        for (const auto& s : solids_)
-            if (s[0] < area[3] && s[3] > area[0] && s[1] < area[4] && s[4] > area[1] && s[2] < area[5] &&
-                s[5] > area[2])
-                found.push_back(s);
-        return found;
-    }
+std::vector<Aabb> StaticScene::collisions(const Aabb& area) const {
+    if (!contains_box(bounds_, area)) fail("Replay collision query leaves the supplied scene bounds");
+    std::vector<Aabb> found;
+    for (const auto& s : solids_)
+        if (s[0] < area[3] && s[3] > area[0] && s[1] < area[4] && s[4] > area[1] && s[2] < area[5] &&
+            s[5] > area[2])
+            found.push_back(s);
+    return found;
+}
 
-    Aabb start_box(const Vector& p) const {
-        Aabb box{p[0] - kHalfWidth, p[1], p[2] - kHalfWidth, p[0] + kHalfWidth, p[1] + kBodyHeight, p[2] + kHalfWidth};
-        if (!contains_box(bounds_, box)) fail("Player starts outside scene bounds");
-        if (!collisions(box).empty()) fail("Player starts inside a solid");
-        return box;
-    }
+Aabb StaticScene::start_box(const Vector& p) const {
+    Aabb box{p[0] - kHalfWidth, p[1], p[2] - kHalfWidth, p[0] + kHalfWidth, p[1] + kBodyHeight, p[2] + kHalfWidth};
+    if (!contains_box(bounds_, box)) fail("Player starts outside scene bounds");
+    if (!collisions(box).empty()) fail("Player starts inside a solid");
+    return box;
+}
 
-    const Aabb* member(const Value& value) const {  // _member
-        if (!is_list(value) || items(value).size() != 6) return nullptr;
-        Aabb box{};
-        for (int i = 0; i < 6; ++i)
-            if (!numeric(items(value)[i], box[i])) return nullptr;
-        auto found = solid_set_.find(box);
-        return found == solid_set_.end() ? nullptr : &*found;
-    }
+const Aabb* StaticScene::member(const Value& value) const {  // _member
+    if (!is_list(value) || items(value).size() != 6) return nullptr;
+    Aabb box{};
+    for (int i = 0; i < 6; ++i)
+        if (!numeric(items(value)[i], box[i])) return nullptr;
+    auto found = solid_set_.find(box);
+    return found == solid_set_.end() ? nullptr : &*found;
+}
 
-    Motion move(const Aabb& original, const Vector& velocity, bool grounded, bool sneak) const {
-        double x = velocity[0], y = velocity[1], z = velocity[2];
-        double ex = x, ey = y, ez = z;
-        if (grounded && sneak) {
-            while (x != 0 && collisions(offset(original, x, -1., 0.)).empty()) ex = x = edge_step(x);
-            while (z != 0 && collisions(offset(original, 0., -1., z)).empty()) ez = z = edge_step(z);
-            while (x != 0 && z != 0 && collisions(offset(original, x, -1., z)).empty()) {
-                ex = x = edge_step(x);
-                ez = z = edge_step(z);
-            }
+Motion StaticScene::move(const Aabb& original, const Vector& velocity, bool grounded, bool sneak) const {
+    double x = velocity[0], y = velocity[1], z = velocity[2];
+    double ex = x, ey = y, ez = z;
+    if (grounded && sneak) {
+        while (x != 0 && collisions(offset(original, x, -1., 0.)).empty()) ex = x = edge_step(x);
+        while (z != 0 && collisions(offset(original, 0., -1., z)).empty()) ez = z = edge_step(z);
+        while (x != 0 && z != 0 && collisions(offset(original, x, -1., z)).empty()) {
+            ex = x = edge_step(x);
+            ez = z = edge_step(z);
         }
-        std::vector<Aabb> obstacles = collisions(sweep(original, x, y, z));
-        std::vector<Clip> clips, triggers;
-        y = clip(obstacles, original, y, 1, &clips);
-        Aabb moved = offset(original, 0., y, 0.);
-        bool can_step = grounded || (ey != y && ey < 0);
-        x = clip(obstacles, moved, x, 0, &clips);
-        moved = offset(moved, x, 0., 0.);
-        z = clip(obstacles, moved, z, 2, &clips);
-        moved = offset(moved, 0., 0., z);
-        bool stepped = false;
-        if (step_height_ > 0 && can_step && (ex != x || ez != z)) {
-            std::vector<Aabb> steps = collisions(sweep(original, ex, step_height_, ez));
-            std::vector<Clip> clips_a, clips_b;
-            double rise_a = clip(steps, sweep(original, ex, 0., ez), step_height_, 1, nullptr);
-            Aabb a = offset(original, 0., rise_a, 0.);
-            double ax = clip(steps, a, ex, 0, &clips_a);
-            a = offset(a, ax, 0., 0.);
-            double az = clip(steps, a, ez, 2, &clips_a);
-            a = offset(a, 0., 0., az);
-            double rise_b = clip(steps, original, step_height_, 1, nullptr);
-            Aabb b = offset(original, 0., rise_b, 0.);
-            double bx = clip(steps, b, ex, 0, &clips_b);
-            b = offset(b, bx, 0., 0.);
-            double bz = clip(steps, b, ez, 2, &clips_b);
-            b = offset(b, 0., 0., bz);
-            bool use_a = ax * ax + az * az > bx * bx + bz * bz;
-            Aabb step_box = use_a ? a : b;
-            double sx = use_a ? ax : bx, sz = use_a ? az : bz;
-            std::vector<Clip>& step_clips = use_a ? clips_a : clips_b;
-            double sy = clip(steps, step_box, -(use_a ? rise_a : rise_b), 1, &step_clips);
-            step_box = offset(step_box, 0., sy, 0.);
-            if (x * x + z * z < sx * sx + sz * sz) {
-                moved = step_box;
-                x = sx;
-                y = sy;
-                z = sz;
-                stepped = true;
-                triggers = std::move(clips);
-                clips = std::move(step_clips);
-            }
-        }
-        bool blocked_x = ex != x, blocked_z = ez != z, vertical = ey != y;
-        Vector carry{blocked_x ? 0. : velocity[0], vertical ? 0. : velocity[1], blocked_z ? 0. : velocity[2]};
-        if ((blocked_x || blocked_z) && ladder(center(moved))) carry[1] = 0.2;
-        return {moved, center(moved), carry, vertical && ey < 0, blocked_x, blocked_z, vertical, stepped,
-                std::move(clips), std::move(triggers)};
     }
+    std::vector<Aabb> obstacles = collisions(sweep(original, x, y, z));
+    std::vector<Clip> clips, triggers;
+    y = clip(obstacles, original, y, 1, &clips);
+    Aabb moved = offset(original, 0., y, 0.);
+    bool can_step = grounded || (ey != y && ey < 0);
+    x = clip(obstacles, moved, x, 0, &clips);
+    moved = offset(moved, x, 0., 0.);
+    z = clip(obstacles, moved, z, 2, &clips);
+    moved = offset(moved, 0., 0., z);
+    bool stepped = false;
+    if (step_height_ > 0 && can_step && (ex != x || ez != z)) {
+        std::vector<Aabb> steps = collisions(sweep(original, ex, step_height_, ez));
+        std::vector<Clip> clips_a, clips_b;
+        double rise_a = clip(steps, sweep(original, ex, 0., ez), step_height_, 1, nullptr);
+        Aabb a = offset(original, 0., rise_a, 0.);
+        double ax = clip(steps, a, ex, 0, &clips_a);
+        a = offset(a, ax, 0., 0.);
+        double az = clip(steps, a, ez, 2, &clips_a);
+        a = offset(a, 0., 0., az);
+        double rise_b = clip(steps, original, step_height_, 1, nullptr);
+        Aabb b = offset(original, 0., rise_b, 0.);
+        double bx = clip(steps, b, ex, 0, &clips_b);
+        b = offset(b, bx, 0., 0.);
+        double bz = clip(steps, b, ez, 2, &clips_b);
+        b = offset(b, 0., 0., bz);
+        bool use_a = ax * ax + az * az > bx * bx + bz * bz;
+        Aabb step_box = use_a ? a : b;
+        double sx = use_a ? ax : bx, sz = use_a ? az : bz;
+        std::vector<Clip>& step_clips = use_a ? clips_a : clips_b;
+        double sy = clip(steps, step_box, -(use_a ? rise_a : rise_b), 1, &step_clips);
+        step_box = offset(step_box, 0., sy, 0.);
+        if (x * x + z * z < sx * sx + sz * sz) {
+            moved = step_box;
+            x = sx;
+            y = sy;
+            z = sz;
+            stepped = true;
+            triggers = std::move(clips);
+            clips = std::move(step_clips);
+        }
+    }
+    bool blocked_x = ex != x, blocked_z = ez != z, vertical = ey != y;
+    Vector carry{blocked_x ? 0. : velocity[0], vertical ? 0. : velocity[1], blocked_z ? 0. : velocity[2]};
+    if ((blocked_x || blocked_z) && ladder(center(moved))) carry[1] = 0.2;
+    return {moved, center(moved), carry, vertical && ey < 0, blocked_x, blocked_z, vertical, stepped,
+            std::move(clips), std::move(triggers)};
+}
 
-private:
-    Aabb bounds_{};
-    double step_height_ = 0.;
-    std::vector<Aabb> solids_;
-    std::set<Aabb> solid_set_;
-    std::set<Cell> ladders_;
-};
+namespace {
 
 Vector vector_of(const Value& value) {  // _vector
     if (!is_list(value) || items(value).size() != 3) fail("Expected X/Y/Z");
