@@ -1,5 +1,6 @@
 // Port of search/bounds/remaining.py with bounds/flight.state_covers.
 #include "pkc/search/bounds/remaining.hpp"
+#include "remaining_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,8 @@ namespace {
 using Cover = std::vector<double>;
 
 double n(const Value& v) { return num(v).value; }
+
+}  // namespace
 
 std::vector<Cover> state_covers(const Value& guides_value, const std::string& name, const Value& motion) {
     const Object& guides = fields(guides_value);
@@ -34,6 +37,8 @@ std::vector<Cover> state_covers(const Value& guides_value, const std::string& na
     }
     return out;
 }
+
+namespace {
 
 double cover_distance(const std::vector<Cover>& left, const std::vector<Cover>& right) {
     double best = INFINITY;
