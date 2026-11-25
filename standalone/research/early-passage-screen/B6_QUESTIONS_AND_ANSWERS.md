@@ -622,7 +622,7 @@ this configuration change.
 [shared prefix traversal](../../src/parkour_solver/search/frontier.py),
 [finite-contact constraints](../../src/parkour_solver/movement/contact_combinations.py),
 [ceiling fixture](../../tests/fixtures/movement/ceiling-bonk.json),
-[native ceiling checks](../../tests/unit/movement/test_ceiling_contacts.py), and
+[native ceiling checks](../../native/cpp/tests/movement/generation_test.cpp), and
 [composition checks](../../tests/integration/test_generic_composition.py).
 
 ## 11. Do landing, ceiling and stepping precede obstacle-avoidance generation?

@@ -6564,7 +6564,8 @@
       "old": "autonomy/tests/test_block_route_witnesses.py",
       "new": "tests/integration/test_block_route_witnesses.py",
       "originalSha256": "0c0ddb721e111eb6dc88bdc59b169aa832f04138a0be54534faab6f95eeee5b8",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_block_search.py",
@@ -6591,7 +6592,8 @@
       "old": "autonomy/tests/test_ceiling_contacts.py",
       "new": "tests/unit/movement/test_ceiling_contacts.py",
       "originalSha256": "97f0cd2c6e78930ed9183fc3979af5d18469db3d451f8d0fe60c43c1a237a772",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_cell_experiment.py",
@@ -6687,7 +6689,8 @@
       "old": "autonomy/tests/test_event_domain.py",
       "new": "tests/unit/spatial/test_event_domain.py",
       "originalSha256": "21b0dcd45f6332534c3d331ee8852c04a06f1df49f3b95029aa96436c9704227",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_event_routes.py",
@@ -6759,7 +6762,8 @@
       "old": "autonomy/tests/test_integration.py",
       "new": "tests/integration/test_integration.py",
       "originalSha256": "358ec56fef6f36dbac4b42bee2e81a4174d62ec488147a38b4058c3910ba0942",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_interaction_normalization.py",
