@@ -111,5 +111,85 @@ TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
     expect_invalid([&] { option_source(4, saved); }, "Incompatible constraint-generation");
 }
 
+// test_interaction_normalization.context()['envelopes'].
+Value context_envelopes() {
+    return envelopes(json(R"({"ticks": 3, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [1.0, 1.0, 1.0],
+                              "friction": [0.9, 0.9, 0.9], "walls": []})"),
+                     reals({1., 1., 1., 1.}));
+}
+
+// test_interaction_normalization.source(state); `check` is the Python's current.check replacement.
+std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kNull, std::function<void()> check = {}) {
+    VariantInputs inputs;
+    inputs.route = json(R"({"passageCaps": {"horizontal": 2, "vertical": 2, "total": 3}})");
+    inputs.profile = object({{"position", reals({1., 1., 1., 1.})}});
+    inputs.geometry = json(R"({"solids": [[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]})");
+    inputs.envelopes = context_envelopes();
+    inputs.scope = json(R"({"through": 3, "solidIndices": [0]})");
+    inputs.check = std::move(check);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
+}
+
+Value ruled_out_flags(const Value& proofs) {
+    Array out;
+    for (const Value& p : items(proofs)) out.push_back(key(p, "ruledOut"));
+    return array(out);
+}
+
+TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
+    Value envelope = context_envelopes();
+    const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
+                                   [{"mode": "X", "t1": 0, "cmp": "GE", "rhs": 100.0}], {}])");
+    const Value before = array({envelope, queries});  // copy.deepcopy: Values are immutable
+    auto singly = [&](const Value& e) {
+        Array out;
+        for (const Value& q : items(queries)) out.push_back(interaction_reachability(e, q));
+        return array(out);
+    };
+    const Value first = interaction_reachability_many(envelope, queries);
+    EXPECT_TRUE(py_eq(singly(envelope), first));
+    EXPECT_TRUE(py_eq(json("[true, true, false]"), ruled_out_flags(first)));
+    EXPECT_TRUE(py_eq(before, array({envelope, queries})));
+    // envelope['phases'][0]['X']['X'] = [-1000., 1000.]; ...['Y'] = [-inf, inf], on a copy since Values are immutable.
+    Array phases = items(key(envelope, "phases"));
+    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
+                                reals({-INFINITY, INFINITY})));
+    phases[0] = object(with(fields(phases[0]), "X", x));
+    envelope = object(with(fields(envelope), "phases", array(phases)));
+    const Value second = interaction_reachability_many(envelope, queries);
+    EXPECT_TRUE(py_eq(singly(envelope), second));
+    EXPECT_TRUE(py_eq(json("[false, true, false]"), ruled_out_flags(second)));
+    EXPECT_TRUE(py_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
+}
+
+TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {
+    const std::vector<Value> expected = drain(*normalization_source(), 12);
+    EXPECT_FALSE(expected.empty());
+    for (int allowance : {2, 12, 40, 80}) {
+        SCOPED_TRACE(allowance);
+        int counter = 0;
+        auto current = normalization_source(kNull, [&] {
+            if (++counter > allowance) throw Timeout("allocation");
+        });
+        std::vector<Value> actual;
+        try {
+            for (int i = 0; i < 12; ++i) {
+                auto v = current->next();
+                if (!v) throw std::logic_error("StopIteration");  // next() on an exhausted generator
+                actual.push_back(*v);
+            }
+        } catch (const Timeout&) {
+        }
+        auto restored = normalization_source(round_trip(current->state()));
+        for (const Value& v : drain(*restored, 12 - actual.size())) actual.push_back(v);
+        EXPECT_TRUE(py_eq(list_of(expected), list_of(actual)));
+    }
+}
+
+TEST(InteractionNormalizationTests, OldOrChangedConstraintStateIsExplicitlyRejected) {
+    const Value saved = object(with(fields(normalization_source()->state()), "version", integer_value(1)));
+    expect_invalid([&] { normalization_source(saved); }, "Incompatible constraint");
+}
+
 }  // namespace
 }  // namespace pkc
