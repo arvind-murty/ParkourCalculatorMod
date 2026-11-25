@@ -141,7 +141,8 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
             for (const auto& b : blocks) {
                 const Object& block = fields(b);
                 const Value& top = at(block, "top");
-                const Value& solid = solids.at(as_int(at(block, "solidIndex")));
+                // Looked up only where used, as the Python reads solidIndex lazily.
+                auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
                 if (!(next_y <= n(top) && n(top) <= y) || (offset + 1 == duration && n(top) == target_top)) continue;
                 bool planned_floor = false;
                 if (contact_events)
@@ -150,16 +151,16 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
                         const Value& role = get_or_null(event, "role");
                         planned_floor |= as_int(at(event, "offset")) == offset &&
                                          (py_equal(role, text("landing")) || py_equal(role, text("step"))) &&
-                                         py_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid);
+                                         py_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
                     }
-                if (planned_floor || (envelopes && ruled_out(*envelopes, solid, offset, {"Y"}))) continue;
+                if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
                 emit(offset, b, "earlier_floor");
             }
         }
         const Value& kind = get_or_null(profile, "profileKind");
         for (const auto& b : blocks) {
             const Object& block = fields(b);
-            const Value& solid = solids.at(as_int(at(block, "solidIndex")));
+            auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
             bool selected_step = (py_equal(kind, text("stair")) || py_equal(kind, text("step"))) &&
                                  as_text(at(block, "id")) == target_id;
             if (case_events)
@@ -169,7 +170,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
                     selected_step |= py_equal(at(event, "input"), integer_value(0)) &&
                                      (py_equal(movement_case, text("normal_step")) ||
                                       py_equal(movement_case, text("slab_boost"))) &&
-                                     contains(items(at(event, "boxes")), solid);
+                                     contains(items(at(event, "boxes")), solid());
                 }
             if (selected_step) continue;
             VerticalContactRow row{1, -1, num(at(block, "top"))};
@@ -177,7 +178,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
             Array failures;
             vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)), num(velocity.at(0)), false,
                           true, 0, &failures);
-            if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid, 0, {"Y", "X", "Z"}))) continue;
+            if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
             emit(1, b, "unplanned_stair");
         }
     }
