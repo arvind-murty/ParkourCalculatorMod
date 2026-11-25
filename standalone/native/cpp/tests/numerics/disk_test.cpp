@@ -230,8 +230,11 @@ TEST(ArchivedReal11Tests, RequestsIterativeRefinementLeftUndecidedArePrimalInfea
     }
 }
 
-// Not ported: test_a_status_neither_feasible_nor_a_limit_is_infeasible patches clarabel.DefaultSolver to return a
-// NumericalError status; the native DiskProblem calls Clarabel.cpp directly, with no seam to substitute a status.
+TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
+    // The Python patched clarabel.DefaultSolver to return NumericalError with a finite x; natively that is
+    // disk_outcome, run's decode. run passes the status name through and gives controls only to 'feasible'.
+    EXPECT_EQ("infeasible", disk_outcome("NumericalError", true));
+}
 
 // ---- IpoptOracleTests
 
@@ -386,7 +389,8 @@ struct Dispatched {
     std::vector<Value> incumbents;
 };
 
-Dispatched dispatch(const Value& p, bool stop_on_feasible = false, const DiskLimits& limits = kDefaults) {
+Dispatched dispatch(const Value& p, bool stop_on_feasible = false, const DiskLimits& limits = kDefaults,
+                    decltype(RelaxedServices::candidate_solve) candidate_solve = {}) {
     Dispatched out;
     Dispatch d(true,
                [&](const Value&, double, bool stop, const std::function<void(const Value&)>&) {
@@ -396,6 +400,7 @@ Dispatched dispatch(const Value& p, bool stop_on_feasible = false, const DiskLim
                                    "workerStatus": "Solve_Succeeded"})");
                },
                limits);
+    d.services.candidate_solve = std::move(candidate_solve);
     out.result = d(p, DispatchMode::solve, 1., stop_on_feasible, [&](const Value& c) { out.incumbents.push_back(c); });
     return out;
 }
@@ -459,8 +464,16 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
                           seq({key(result, "status"), key(result, "backend"), key(result, "workerStatus"),
                                  calls_value(calls)})));
     }
-    // Not ported: the third case patches disk.solve to return controls outside the disk ('disk_rejected'); the native
-    // dispatch calls disk_cached_solve directly, with no seam to substitute its result.
+    {
+        // The Python patched disk.solve; natively the candidate solve is the services' candidate_solve.
+        const Value outside = json(R"({"status": "Solved", "outcome": "feasible", "controls": [[0.2, 0.0], [0.0, 0.0]],
+                                       "objective": 0.0, "iterations": 1, "cached": false})");
+        const auto [result, calls, incumbents] =
+            dispatch(request(2, .1), false, kDefaults, [&](const Value&, double) { return outside; });
+        EXPECT_TRUE(py_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
+                          seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
+                                 key(result, "candidate"), calls_value(calls)})));
+    }
 }
 
 // ---- jumping / analytic
