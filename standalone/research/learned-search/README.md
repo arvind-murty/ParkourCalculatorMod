@@ -150,6 +150,29 @@ witness's ticks, 14 with fewer, 1 with more (seed 34, 83 against 80); the six op
 Three maps take 1 to 3 more ticks than the open oracle (seeds 27, 34, 40), whose routes land on every
 automatic anchor too.
 
+## Guide points (direction of progress)
+
+`guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...]` lists routes between two
+blocks in the automatic-anchor graph with their guide points. A route is a list of landing steps; its path is the
+shortest horizontal path through each step's block tops in order that enters no obstacle. A box is an obstacle
+for a move when it is too high to jump over from the higher top and starts below head height at the lower one. The
+corners where the path bends are the guide points, which is how the user picks them by hand: edges and corners of
+landing blocks and obstacles. `--route` names single blocks, so blocks the solver merges into one face (Real11's
+b13b and b18) can be separate steps.
+
+First test (2026-11-24), Real11 `extended-anchors.json`, route b5 b7 b11 b12 b13a b13b b18 b19 b20, against the
+user's three guide points for the b7 to b20 span:
+- **Corner of b6 (x-, z+):** found exactly, at (730, -1094). It needs the route to start before b7; from b7 itself
+  the path starts at that corner.
+- **Corner of b13b (x+, z+), (731, -1090):** the path runs up b13b's x+ edge and turns along z = -1090, so the turn
+  is split over (731, -1091), (731, -1090.5) and (732, -1090). Touching a block's edge counts as landing on it,
+  so the path hugs edges. With b13b and b18 as one merged step, the turn shifts to the b12 / b13a corner.
+- **b19's z+ edge near b20's x- edge:** not found. It is a momentum setup point for the hard b20 to b22 jump (a
+  forward strat needing about 1.6 blocks of backward momentum), not a geometric one.
+
+The direct route b5 b7 b20 is shorter (6.243 against 6.780); the user prefers the curve for its extra jumps, so
+ranking routes needs the natural-jump chain, not path length.
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
@@ -166,7 +189,7 @@ files field for field (provenance excluded). `ip_generator_test` checks hop plac
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
 airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
-distractor.
+distractor. `guide_points_test` checks the bend at a pillar corner and route enumeration.
 
 ## Calibration cases
 

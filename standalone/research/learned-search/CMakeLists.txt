@@ -13,7 +13,7 @@ set(PKC_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native/cpp")
 add_subdirectory("${PKC_NATIVE_DIR}" pkc_native EXCLUDE_FROM_ALL)
 add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
 
-add_library(learned_search STATIC make_case.cpp ip_generator.cpp auto_anchors.cpp solver_run.cpp launchpad_generator.cpp genome.cpp)
+add_library(learned_search STATIC make_case.cpp ip_generator.cpp auto_anchors.cpp solver_run.cpp launchpad_generator.cpp genome.cpp guide_points.cpp)
 target_include_directories(learned_search PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PKC_NATIVE_DIR}/src")
 target_link_libraries(learned_search PUBLIC pkc_core)
 
@@ -25,6 +25,8 @@ add_executable(archive_run archive_run.cpp)
 target_link_libraries(archive_run PRIVATE learned_search)
 add_executable(auto_anchors auto_anchors_main.cpp)
 target_link_libraries(auto_anchors PRIVATE learned_search)
+add_executable(guide_points guide_points_main.cpp)
+target_link_libraries(guide_points PRIVATE learned_search)
 
 enable_testing()
 add_executable(make_case_test make_case_test.cpp)
@@ -39,6 +41,10 @@ add_test(NAME ip_generator COMMAND ip_generator_test)
 add_executable(auto_anchors_test auto_anchors_test.cpp)
 target_link_libraries(auto_anchors_test PRIVATE learned_search)
 add_test(NAME auto_anchors COMMAND auto_anchors_test)
+
+add_executable(guide_points_test guide_points_test.cpp)
+target_link_libraries(guide_points_test PRIVATE learned_search)
+add_test(NAME guide_points COMMAND guide_points_test)
 
 add_executable(launchpad_generator_test launchpad_generator_test.cpp)
 target_link_libraries(launchpad_generator_test PRIVATE learned_search)
