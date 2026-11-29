@@ -659,10 +659,20 @@ void DfsSearch::generate(Frame& f) {
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
     for (const SharedValue& p : f.ready) seen.insert(candidate_key(*p));
-    Frontier source(f.generation, std::move(frontier_options), std::move(h));
+    std::optional<Frontier> frontier;
+    DfsHooks::ProgramSource next;
+    if (hooks_.frame_source) {
+        next = hooks_.frame_source(target_scene, f.parents, f.generation, h.evaluate_node);
+    } else {
+        frontier.emplace(f.generation, std::move(frontier_options), std::move(h));
+        next = [&frontier] { return frontier->next(); };
+    }
+    const auto close = [&frontier] {
+        if (frontier) frontier->close();
+    };
     try {
         while (static_cast<std::int64_t>(f.ready.size()) < options_.batch_size) {
-            const std::optional<Value> p = source.next();
+            const std::optional<Value> p = next();
             if (!p) {
                 const Continuation* continuation = f.generation.continuation();
                 f.source_exhausted = continuation && continuation->exhausted;
@@ -678,11 +688,11 @@ void DfsSearch::generate(Frame& f) {
             }
         }
     } catch (...) {
-        source.close();
+        close();
         state_.expanded += expanded_of() - before;
         throw;
     }
-    source.close();
+    close();
     state_.expanded += expanded_of() - before;
     std::vector<std::pair<Value, SharedValue>> keyed;
     for (const SharedValue& p : f.ready) keyed.emplace_back(priority(*p, f), p);

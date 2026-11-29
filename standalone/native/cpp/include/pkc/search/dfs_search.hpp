@@ -78,6 +78,15 @@ struct DfsHooks {
     std::function<Value(std::int64_t frame, const Value& request, const Value& cursor, const Value& program,
                         const std::function<void(const Value&)>& progress)>
         solve_route;
+    // Tests only, unset in production: a frame's program source in place of the native Frontier, as a test fakes
+    // iter_movement_programs. Called once per generation batch with the target scene, the frame's parents, its
+    // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node
+    // evaluator; the returned function yields the next program, nullopt once the source is done.
+    using ProgramSource = std::function<std::optional<Value>()>;
+    using NodeEvaluator = std::function<Value(Value& program, OrderedMap<Value>& nodes)>;
+    std::function<ProgramSource(const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+                                const NodeEvaluator& evaluate_node)>
+        frame_source;
 };
 
 struct DfsOptions {
