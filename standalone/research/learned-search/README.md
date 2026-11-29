@@ -234,6 +234,13 @@ node solves with no frame changed, against 22.9% for holding by ticks rank. `fea
 adds a bare-bones lookahead from the automatic-anchor jump graph (fewest jumps and air ticks to the frame's anchor,
 whose edges now carry their shortest airtime); it does not improve the holds.
 
+`time_profile.py collect LABEL_DIR` splits each run's search time into stages from the timers the run already saved
+(transition timestamps, node-solve elapsed); `summarize` prints the shares. `sample_profile.py run CASE OUT_DIR`
+reruns a case uninstrumented under macOS `sample` (the DFS is native, so Python timers cannot split it) and `table`
+splits its native stacks by step and kind of work. Results: [results/time-profile.md](results/time-profile.md).
+Generation is 77% of search time and node solves 31%; replays count savings in seconds (181 ms per solved node in a
+held subtree, 32 ms per infeasible solve).
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
