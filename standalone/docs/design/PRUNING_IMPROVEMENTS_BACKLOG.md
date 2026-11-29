@@ -15,7 +15,7 @@ regions and avoidance alternatives in one `ConstraintVariants` iterator, conditi
 later items on accumulated rows and solves the complete joint alternative.
 See [assembly](../../src/parkour_solver/search/engine.py),
 [joint traversal](../../src/parkour_solver/constraints/variants.py) and
-[three-way conflict control](../../tests/unit/constraints/test_encounters.py).
+[three-way conflict control](../../native/cpp/tests/constraints/encounters_test.cpp).
 
 Every interaction type now reads one `SceneGeometry`; every surface records its
 avoidance cluster and every region alternative is a walk item, so the re-plan

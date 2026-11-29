@@ -14,7 +14,7 @@ Earlier gates saw single load-sensitive failures that passed on rerun; treat a r
 dedicated ladder, climbable, vine and movement-entry modules are excluded, generic
 mixed-ladder controls and all numerical modules are included.
 
-Avoidance controls (`tests/unit/constraints/test_encounters.py` and the updated
+Avoidance controls (`native/cpp/tests/constraints/encounters_test.cpp` and the updated
 variant, option-key and movement tests) cover finite entry geometry, conditional
 clear-side bridges, joint propagation, exact timing siblings and cursor and source
 persistence without the removed 32/128 limits.
@@ -127,7 +127,7 @@ Every standalone workstream verifies in two tiers:
 
 | Area changed | Focused modules under `tests/` |
 | --- | --- |
-| Avoidance passages and encounters | `test_encounters`, `test_option_keys`, `test_obstacles`, `test_movement_composition` |
+| Avoidance passages and encounters | `constraints/encounters_test.cpp` (C++), `test_option_keys`, `test_obstacles`, `test_movement_composition` |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` (C++) |
 | Schedule composition/full original state | `test_movement_composition`, `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp` (C++), `test_search_fixes`, `test_screen` |
