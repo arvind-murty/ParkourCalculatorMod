@@ -747,6 +747,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         // A frame-end re-solve runs on its own work, outside the run's deadline and call budget.
         return solve_services(run, gate, own_work ? std::make_shared<SearchWork>() : work, numerical, seconds);
     };
+    h.frame_source = run.options.frame_source;
     DfsOptions o;
     o.scene = s.scene;
     o.cfg = s.cfg;
