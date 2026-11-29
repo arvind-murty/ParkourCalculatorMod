@@ -428,7 +428,8 @@ Value iter_chain_programs(const Value& first, const Array& regions, const Array&
                 append.max_contact_variants = options.max_contact_variants;
                 append.max_events = options.max_events;
                 append.min_climb_inputs = options.min_climb_inputs;
-                const Value extension = append_ladder_programs(prefix, region, wall, append, stops);
+                const Value extension = options.append_programs ? options.append_programs(prefix, region, wall, append, stops)
+                                                                : append_ladder_programs(prefix, region, wall, append, stops);
                 const Object& ext = fields(extension);
                 generated += as_int(at(ext, "generated"));
                 records.push_back(without(ext, {"programs"}));
