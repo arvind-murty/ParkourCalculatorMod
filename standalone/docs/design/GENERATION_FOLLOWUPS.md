@@ -600,7 +600,7 @@ today.
   - resume mid-climb from a JSON round-tripped snapshot solves nothing twice;
   - with `rank_equal_cost=False`, or without `climb_families`, every branch is
     offered as today (the first accepted alternative returns without rank mode).
-- `tests/unit/search/test_anchor_dfs.py:118`: non-final anchor legs now dispatch
+- `native/cpp/tests/search/dfs_test.cpp` (ported from `test_anchor_dfs.py:118`): non-final anchor legs now dispatch
   `stopOnFeasible=False`. Add: a leg whose repair returns two `fallbackVariants`
   creates no sibling records; a child leg with an oracle-rejected record restores the
   first fallback before any slower run-tick arrival; when two records' children both
