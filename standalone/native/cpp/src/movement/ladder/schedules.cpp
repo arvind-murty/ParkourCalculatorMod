@@ -106,7 +106,8 @@ struct MaskItem {
 // _mask_work(skeleton, config): the vertical traces of each sneak prefix, then the sneak tails of the accepted ones.
 class MaskWork {
 public:
-    MaskWork(Value skeleton, const Object& config) : skeleton_value_(std::move(skeleton)), config_(config) {}
+    MaskWork(Value skeleton, const Object& config, bool complete_traces)
+        : skeleton_value_(std::move(skeleton)), config_(config), complete_traces_(complete_traces) {}
 
     std::optional<MaskItem> next() {
         if (!started_) start();
@@ -189,7 +190,7 @@ private:
         const Value trace_value = trace_ladder_schedule(
             at(config_, "initial"), array(flag_values(ladder_)), array(flag_values(sneak)), array(actual_hits_),
             array(jump), finish_ ? kNull : at(config_, "targetTop"), integer_value(min_landing_), array(vertical_),
-            array({integer_value(min_y_), integer_value(max_y_)}), true, real(.005));
+            complete_traces_ ? kNull : array({integer_value(min_y_), integer_value(max_y_)}), true, real(.005));
         const Object& trace = fields(trace_value);
         const std::string& status = as_text(at(trace, "status"));
         const std::int64_t ticks = as_int(at(trace, "ticks"));
@@ -260,6 +261,7 @@ private:
 
     Value skeleton_value_;
     const Object& config_;
+    bool complete_traces_;
     bool started_ = false, exhausted_ = false, finish_ = false, tail_due_ = false;
     std::int64_t n_ = 0, entry_ = 0, exit_ = 0, min_landing_ = 0, min_y_ = 0, max_y_ = 0;
     std::vector<bool> ladder_;
@@ -469,7 +471,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
     }
     stats.skeletons = static_cast<std::int64_t>(skeletons.size());
     std::vector<std::shared_ptr<MaskWork>> work;
-    for (const Value& skeleton : skeletons) work.push_back(std::make_shared<MaskWork>(skeleton, config));
+    for (const Value& skeleton : skeletons) work.push_back(std::make_shared<MaskWork>(skeleton, config, stops.complete_traces));
     RoundRobin<MaskWork, MaskItem> masks(std::move(work));
     Array schedules;
     std::string termination = "exhausted";
