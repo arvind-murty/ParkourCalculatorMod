@@ -1,15 +1,11 @@
 from tests.support.paths import AUTONOMY_DATA
 import copy
 import json
-from pathlib import Path
 import unittest
 
 from parkour_solver.scene.normalize import prepare_scene
-from parkour_solver.constraints.avoidance import blockage_counts, blockage_usage, gate_timeline
 from parkour_solver.scene.geometry import BODY_HEIGHT, expanded_box
-from parkour_solver.scene.route import HALF_WIDTH, prepare_route, schedule
-from tests.support.block_coefficients import Coefficients
-from parkour_solver.numerics import prepare
+from parkour_solver.scene.route import HALF_WIDTH
 
 
 FIXTURES = AUTONOMY_DATA / 'fixtures'
