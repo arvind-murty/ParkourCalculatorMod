@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40877 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 322092 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 322000 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -363,7 +363,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2686 |
 | [native/cpp/tests/search/comparison_test.cpp](../native/cpp/tests/search/comparison_test.cpp) | 7332 |
 | [native/cpp/tests/search/dfs_state_test.cpp](../native/cpp/tests/search/dfs_state_test.cpp) | 1319 |
-| [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 119854 |
+| [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 120751 |
 | [native/cpp/tests/search/feasibility_test.cpp](../native/cpp/tests/search/feasibility_test.cpp) | 2630 |
 | [native/cpp/tests/search/frontier_test.cpp](../native/cpp/tests/search/frontier_test.cpp) | 13903 |
 | [native/cpp/tests/search/ordered_route_test.cpp](../native/cpp/tests/search/ordered_route_test.cpp) | 27018 |

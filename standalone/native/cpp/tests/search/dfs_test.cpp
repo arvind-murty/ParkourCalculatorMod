@@ -1034,13 +1034,18 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     // gets no minimum-run search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
     ASSERT_TRUE(py_eq(boolean(false), key(a_child, "decisionTurnaround")));
+    ASSERT_TRUE(boundary_state(program_from_value(a_child)).on_ground);
     EXPECT_TRUE(has_entry_for_node(minimum_run_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
     Tree turning = t;
     turning.leg_best = best_at("[4.5, 0.5]");
     const TreeRun b = run_tree(turning);
     const Value b_child = frame_root(b, 1);
     ASSERT_TRUE(py_eq(boolean(true), key(b_child, "decisionTurnaround")));
-    EXPECT_FALSE(has_entry_for_node(minimum_run_entries(b, 1), get_or_null(fields(b_child), "decisionNode")));
+    ASSERT_TRUE(boundary_state(program_from_value(b_child)).on_ground);
+    // Precondition: run B expanded that root (its frame logged entries for the root's children).
+    const std::vector<Value> b_frame1 = minimum_run_entries(b, 1);
+    ASSERT_FALSE(b_frame1.empty());
+    EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
     const Session session = session_of(t.request, t.anchor_search, t.seconds);
     const Value& s = session.scene;
@@ -1066,8 +1071,12 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const Value initial_velocity = key(key(s, "initial"), "velocity");
     EXPECT_TRUE(py_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));
     // back(root, hop) and fits(root, hop): the jump back onto start is held, measured against start's top face.
-    GenerationContext context = test::context(rp, gate);
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(rp);
+    context.state = boundary_state(rp);
     context.max_inputs = 20;
+    context.threshold = Num{0., false};
+    context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices("normal", context)) {
         auto child = append_choice(rp, choice, 20);
@@ -1081,6 +1090,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const std::vector<Value> held = entries_keyed(frame0, R"(["same_face", "start"])");
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
+    EXPECT_TRUE(py_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
     EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)).value, num(key(held[0], "room")).value);
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with terminalSupport=None on both: the face comes from the visited owner.
@@ -1092,6 +1102,9 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_TRUE(hop_launch.has_value());
     EXPECT_EQ("start", root_launch->second);
     EXPECT_EQ("start", hop_launch->second);
+    EXPECT_TRUE(root_launch == anchors.launch(rp));
+    EXPECT_TRUE(hop_launch == anchors.launch(*hop));
+    EXPECT_GT(hop_launch->first, 0);
 }
 
 // The decision point comes from the node solves' witness positions instead of by hand. Production only asks `back`
@@ -1406,7 +1419,8 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
 }
 
 // The Python patches the runner to policy version 1 against a state saved at the current one; here the saved state's
-// context is the one made at version 1, resumed by the current runner.
+// context is the one made at version 1, resumed by the current runner. It runs a real solve_case (hence REQUIRE_WORKER
+// and 30 s) where the Python stubbed the solves; neither seconds nor max_solver_calls enter the context digest.
 TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
     REQUIRE_WORKER();
     const Value fixture =
