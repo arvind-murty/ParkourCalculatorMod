@@ -777,9 +777,10 @@ PYBIND11_MODULE(_pkc_native, m) {
     }, py::arg("blocks"), py::arg("standing") = false, "scene/geometry.route_footprints");
     m.def("support_center_interval", &pkc::support_center_interval, "scene/geometry.support_center_interval");
     m.def("prepare_scene", [](py::handle request) { return to_python(pkc::prepare_scene(convert(request))); },
-          "scene/normalize.prepare_scene; raises NativeUnsupported for scenes with climbable cells");
+          "scene/normalize.prepare_scene");
     m.def("prepare_route", [](py::handle request) { return to_python(pkc::prepare_route(convert(request))); },
-          "scene/route.prepare_route; raises NativeUnsupported for routes with ladder events");
+          "scene/route.prepare_route; raises NativeUnsupported for routes with passages, wall hits or ladder "
+          "events");
     m.def("schedule", [](py::handle route, std::vector<std::int64_t> allocation, std::string stage) {
         return to_python(pkc::schedule(convert(route), allocation, stage));
     }, py::arg("route"), py::arg("allocation"), py::arg("stage") = "jump", "scene/route.schedule");
@@ -1264,11 +1265,10 @@ PYBIND11_MODULE(_pkc_native, m) {
           [](py::handle route, py::handle profiles, py::handle checks, py::object compiler, py::object solve,
              double seconds, double candidate_seconds, std::int64_t retries, bool improve, bool rank_equal_cost,
              bool optimize_goal, py::object stop_on_feasible, py::object python_executable, py::object cancel_event,
-             py::handle geometry, py::handle solid_blocks, std::int64_t max_wall_hits, py::object candidate_filter,
+             py::handle geometry, py::handle solid_blocks, py::object candidate_filter,
              py::object work, py::handle resume_state, py::handle repair_scope, py::object on_progress,
              py::handle validation_scope, pkc::ConstraintVariants* initial_variants, bool oracle_rejection,
              bool climb_families, py::object numerical, py::object confirm) {
-              if (max_wall_hits) throw pkc::Unsupported("wall-hit repairs run in Python");
               const pkc::SolveHooks hooks = solve_hooks(compiler, solve, work, cancel_event, python_executable);
               pkc::RepairOptions options;
               options.seconds = seconds;
@@ -1305,7 +1305,7 @@ PYBIND11_MODULE(_pkc_native, m) {
           py::arg("seconds"), py::arg("candidate_seconds"), py::arg("retries"), py::arg("improve") = false,
           py::arg("rank_equal_cost") = false, py::arg("optimize_goal") = false, py::arg("stop_on_feasible") = py::none(),
           py::arg("python_executable") = py::none(), py::arg("cancel_event") = py::none(), py::arg("geometry") = py::none(),
-          py::arg("solid_blocks") = py::none(), py::arg("max_wall_hits") = 0, py::arg("candidate_filter") = py::none(),
+          py::arg("solid_blocks") = py::none(), py::arg("candidate_filter") = py::none(),
           py::arg("work") = py::none(), py::arg("resume_state") = py::none(), py::arg("repair_scope") = py::none(),
           py::arg("on_progress") = py::none(), py::arg("validation_scope") = py::none(),
           py::arg("initial_variants") = nullptr, py::arg("oracle_rejection") = false,
@@ -1359,8 +1359,7 @@ PYBIND11_MODULE(_pkc_native, m) {
               options.frame = convert(frame);
               options.candidate_seconds = candidate_seconds;
               const auto evaluated = pkc::evaluate_node(convert(scene), convert(program), hooks, options);
-              if (!evaluated) return py::none();
-              return py::make_tuple(to_python(evaluated->result), evaluated->input_program);
+              return py::make_tuple(to_python(evaluated.result), evaluated.input_program);
           },
           py::arg("scene"), py::arg("program"), py::arg("compiler"), py::arg("solve"), py::kw_only(),
           py::arg("cancel_event"), py::arg("python_executable"), py::arg("prepare"), py::arg("begin"),
@@ -1368,7 +1367,7 @@ PYBIND11_MODULE(_pkc_native, m) {
           py::arg("replay"), py::arg("store"), py::arg("saved"), py::arg("guide_plan"), py::arg("span"),
           py::arg("solve_interval"), py::arg("numerical"), py::arg("frame"), py::arg("candidate_seconds"),
           "search/dfs.evaluate_node with the search state it records into as Python callables: (result, whether the "
-          "result's program is the caller's), or None for a route the native node solve leaves to Python");
+          "result's program is the caller's)");
     m.def("commit_arrival", [](py::handle program, py::handle best, py::handle source_program, bool keep_region_choices) {
         return to_python(pkc::commit_arrival(convert(program), convert(best), convert(source_program), keep_region_choices));
     }, py::arg("program"), py::arg("best"), py::kw_only(), py::arg("source_program") = py::none(),
@@ -1548,12 +1547,6 @@ PYBIND11_MODULE(_pkc_native, m) {
             h.count = [f = hook("count")](const std::string& name, std::int64_t by) { python_hook([&] { f(name, by); }); };
             h.accepted = [f = hook("accepted")](const pkc::Value& candidate) { python_hook([&] { f(to_python(candidate)); }); };
             h.termination = [f = hook("termination")] { return python_hook([&] { return convert(f()); }); };
-            h.evaluate = [f = hook("evaluate")](std::int64_t frame, const pkc::Value& request, const pkc::Value& cursor,
-                                                const pkc::Value& program, const pkc::Value& options) {
-                return python_hook([&] {
-                    return convert(f(frame, to_python(request), to_python(cursor), to_python(program), to_python(options)));
-                });
-            };
             h.transfer_bounds = [f = hook("transfer_bounds")](const pkc::Value& saved) {
                 return python_hook([&] { return convert(f(to_python(saved))); });
             };
@@ -1576,16 +1569,6 @@ PYBIND11_MODULE(_pkc_native, m) {
             h.begin_leg = [f = hook("begin_leg"), node_solve](const pkc::Value& program, const std::string& numerical,
                                                               double seconds, bool own_work) {
                 return python_hook([&] { return node_solve(f(to_python(program), numerical, seconds, own_work)); });
-            };
-            h.solve_route = [f = hook("solve_route")](std::int64_t frame, const pkc::Value& request,
-                                                      const pkc::Value& cursor, const pkc::Value& program,
-                                                      const std::function<void(const pkc::Value&)>& progress) {
-                return python_hook([&] {
-                    py::object callback = py::none();
-                    if (progress)
-                        callback = py::cpp_function([progress](py::handle repair) { progress(convert(repair)); });
-                    return convert(f(frame, to_python(request), to_python(cursor), to_python(program), callback));
-                });
             };
             return std::make_shared<pkc::DfsSearch>(pkc::dfs_state_from_value(convert(state)), std::move(o), std::move(h),
                                                     std::move(gate), std::move(anchors), std::move(adapter));

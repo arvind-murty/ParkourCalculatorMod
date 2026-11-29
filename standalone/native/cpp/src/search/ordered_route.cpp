@@ -276,8 +276,6 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     if (search.seconds <= 0) fail("Search seconds must be positive");
     if (search.candidate_seconds <= 0) fail("Candidate seconds must be positive");
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");
-    if (!listed(route, "passages").empty() || !listed(route, "hitEvents").empty() || !listed(route, "ladderEvents").empty())
-        throw Unsupported("routes with passages, wall hits or ladder events solve in Python");
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
     const Value route_value = object(route);
@@ -288,9 +286,6 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                         double available) -> Value {
         const double start = monotonic();
         Object plan = fields(schedule(route_value, allocation, stage));
-        if (py_truthy(get_or_null(plan, "passageFailures")))
-            return object({{"status", text("blocked")}, {"plan", object(plan)},
-                           {"certificate", object({{"reason", text("passage_timing")}})}});
         if (!py_truthy(at(plan, "ticks"))) {
             const Array& position = items(at(fields(at(route, "initial")), "position"));
             return object({{"status", text("feasible")},

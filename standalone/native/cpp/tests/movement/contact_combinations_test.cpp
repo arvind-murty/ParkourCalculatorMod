@@ -112,24 +112,22 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     put(request, "initial", object(with(fields(at(request, "initial")), "velocity",
                                         array({integer_value(0), real(kRestCarry), integer_value(0)}))));
     put(request, "contactEvents", array({object(h)}));
-    put(request, "passages", array({object({{"leg", integer_value(0)}, {"solidIndex", integer_value(0)},
-                                            {"faces", array({object({{"axis", text("X")}, {"direction", integer_value(-1)},
-                                                                     {"plane", plane}})})},
-                                            {"gates", array({})}})}));
     const Value r = prepare_route(object(request));
-    const Value p = schedule(r, {0});
-    const Array walls = walls_where(p, [](const std::string& n) { return n == "blockage:0"; });
+    // Route passages are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): their blockage rows at inputs 0..4 had rhs
+    // plane - face_clearance, so the rows' checks (rhs == plane at 2, below it elsewhere) read face_clearance directly.
+    const Object touched{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", plane}};
     std::optional<Value> at_two;
     bool others_below = true;
-    for (const Value& w : walls) {
-        if (as_int(key(w, "t1")) == 2) {
-            if (!at_two) at_two = key(w, "rhs");
+    for (std::int64_t t = 0; t <= 4; ++t) {
+        const Num clearance = face_clearance(fields(r), 0, t, touched);
+        if (t == 2) {
+            at_two = value(clearance);
         } else {
-            others_below = others_below && num(key(w, "rhs")).value < num(plane).value;
+            others_below = others_below && clearance.value > 0;
         }
     }
     ASSERT_TRUE(at_two);
-    EXPECT_TRUE(py_eq(plane, *at_two));
+    EXPECT_TRUE(py_eq(real(0.), *at_two));
     EXPECT_TRUE(others_below);
     const Object face{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", real(num(plane).value + .1)}};
     EXPECT_TRUE(py_eq(real(kSolverMargin), value(face_clearance(fields(r), 0, 2, face))));

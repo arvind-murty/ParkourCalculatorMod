@@ -48,8 +48,6 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
-
 using test::is;
 
 using test::recorded;
@@ -58,11 +56,7 @@ using test::worker;
 using test::coefficient_request;
 using test::compiler;
 
-using test::ladder_route;
-using test::solve_branches;
 using test::first_where;
-using test::Airborne;
-using test::airborne_case;
 
 // ---- LadderRegionTests
 
@@ -115,7 +109,7 @@ TEST(LadderRegionTests, HorizontalVerticalStripsMergeWithoutDiagonalOrHoleFillin
 }
 
 // Fails in Python too (both modes; its module is outside the Python suite): kept as the Python contract states and
-// disabled, so ctest stays green on known behavior. Ladders are not wired into the search (deferred item N1).
+// disabled, so ctest stays green on known behavior. Ladders are not wired into the search (deferred item M6).
 TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
     const Value generated = generate_ladder_schedules(config);
@@ -163,55 +157,6 @@ TEST(LadderRegionTests, GeneratorMarksUnprobedTransferEntriesWithoutClaimingVali
     EXPECT_TRUE(py_truthy(key(generated, "schedules")));
 }
 
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(LadderRegionTests, DISABLED_AirborneTransferPreservesYAndHasOnlyOneLaunch) {
-    const Airborne c = airborne_case();
-    ASSERT_FALSE(is_null(c.program));  // assertIsNotNone; the lines below index it
-    const Value& p = key(c.program, "profile");
-    EXPECT_TRUE(py_eq(integer_value(28), key(p, "duration")));
-    std::int64_t jumps = 0;
-    for (const Value& j : items(key(p, "jump"))) jumps += py_truthy(j);
-    EXPECT_EQ(1, jumps);
-    const Array& grounded = items(key(p, "grounded"));
-    bool landed = false;
-    for (std::size_t t = 1; t + 1 < grounded.size(); ++t) landed = landed || py_truthy(grounded[t]);
-    EXPECT_FALSE(landed);
-    EXPECT_TRUE(py_eq(real((kClimbCarry - .08) * f32(.98)), items(key(p, "velocity")).at(6)));
-    EXPECT_FALSE(py_equal(real(kRestCarry), items(key(p, "velocity")).at(11)));
-    const Value compiled = ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b");
-    Object route = fields(key(compiled, "route"));
-    put(route, "maxTotalRunTicks", integer_value(2));
-    put(route, "runBounds", json("[[0, 2]]"));
-    const Value prepared = prepare_route(object(route));
-    const Value a = schedule(prepared, {0}), b = schedule(prepared, {2});
-    Array shifted, later;
-    for (const Value& contact : items(key(a, "contacts"))) shifted.push_back(integer_value(as_int(key(contact, "state")) + 2));
-    for (const Value& contact : items(key(b, "contacts"))) later.push_back(key(contact, "state"));
-    EXPECT_TRUE(py_eq(array(shifted), array(later)));
-    const Array& b_ladder = items(key(b, "ladderTicks"));
-    EXPECT_TRUE(py_eq(key(a, "ladderTicks"), array(Array(b_ladder.begin() + std::min<std::ptrdiff_t>(2, b_ladder.size()), b_ladder.end()))));
-    EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(prepared, key(compiled, "profiles"), a), "feasible")));
-    EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(prepared, key(compiled, "profiles"), b), "feasible")));
-    Array events = items(key(prepared, "ladderEvents"));
-    Object event = fields(events.at(1));
-    Object event_schedule = fields(at(event, "schedule"));
-    Array ladder = items(at(event_schedule, "ladderTicks"));
-    ladder.at(2) = boolean(true);
-    put(event_schedule, "ladderTicks", array(ladder));
-    put(event, "schedule", object(event_schedule));
-    events.at(1) = object(event);
-    EXPECT_THROW(prepare_route(object(with(fields(prepared), "ladderEvents", array(events)))), std::invalid_argument);
-    Array duplicate = items(c.episodes);
-    const Value first_id = key(key(duplicate.at(0), "column"), "id");
-    duplicate.at(1) = object(with(fields(duplicate.at(1)), "column", object(with(fields(key(duplicate.at(1), "column")), "id", first_id))));
-    EpisodeOptions options;
-    options.max_inputs = 60;
-    options.initial_velocity = real(kRestCarry);
-    EXPECT_THROW(compose_ladder_episodes(integer_value(1), integer_value(3), array(duplicate), options), std::invalid_argument);
-}
-
 // ---- CompositionEvidenceTests (Python skips it without PKC_IPOPT_PYTHON; it runs no IPOPT)
 
 TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlockageContracts) {
@@ -250,30 +195,6 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
             EXPECT_EQ(2u, gates.size());
         }
     }
-}
-
-// ---- LadderCompositionIntegrationTests (Python skips it without PKC_IPOPT_PYTHON)
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(LadderCompositionIntegrationTests, DISABLED_DirectAirborneTransferSolvesWithoutAFictitiousLanding) {
-    REQUIRE_WORKER();
-    const Airborne c = airborne_case();
-    const Value compiled = ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b");
-    const Value checks = array(floor_checks(c.scene, {"start", "b"}, items(key(compiled, "profiles")), nullptr));
-    const Value result = solve_branches(compiled, checks, key(c.scene, "collisionScene"), 18, 3);
-    EXPECT_TRUE(py_eq(text("feasible"), key(result, "status"))) << canonical_json(result);
-    const Value& b = key(result, "best");
-    EXPECT_TRUE(py_truthy(key(key(b, "geometryCheck"), "feasible")));
-    EXPECT_EQ(2u, items(key(key(b, "route"), "ladderEvents")).size());
-    const Array& ground = items(key(key(b, "candidate"), "onGround"));
-    bool landed = false;
-    for (std::size_t t = 1; t + 1 < ground.size(); ++t) landed = landed || py_truthy(ground[t]);
-    EXPECT_FALSE(landed);
-    std::int64_t jumps = 0;
-    for (const Value& j : items(key(key(b, "plan"), "jump"))) jumps += py_truthy(j);
-    EXPECT_EQ(1, jumps);
 }
 
 }  // namespace

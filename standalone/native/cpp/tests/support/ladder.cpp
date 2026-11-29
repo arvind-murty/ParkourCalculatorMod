@@ -2,18 +2,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <set>
 #include <tuple>
 #include <vector>
 
-#include "gate_internal.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
-#include "pkc/program.hpp"
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/normalize.hpp"
-#include "pkc/search/repair.hpp"
 #include "pkc/vertical.hpp"
-#include "support/compiler.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -64,44 +59,6 @@ Airborne airborne_case() {
     options.initial_velocity = real(kRestCarry);
     const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
     return {scene, array(episodes), program};
-}
-
-Value ladder_route(const Value& scene, const Value& profile, const Value& ladder_events, const std::string& target) {
-    const Object& initial = fields(key(scene, "initial"));
-    const Value* ground = get(initial, "onGround");
-    const Value* hit = get(initial, "previousHorizontalCollision");
-    Object program = fields(json(R"({"movementUnits": [], "terminal": "open", "interactions": 0, "trace": null})"));
-    put(program, "initial", object({{"position", items(at(initial, "position")).at(1)},
-                                    {"velocity", items(at(initial, "velocity")).at(1)},
-                                    {"onGround", ground ? *ground : boolean(true)},
-                                    {"previousHorizontalCollision", hit ? *hit : boolean(false)}}));
-    // The typed Profile (src/program.cpp:155-173) requires keys a composed ladder profile lacks, which get
-    // empty_program's values, and rejects the keys it does not describe (movementUnits; an archived profile's
-    // profileKind, sourceBlock, targetBlock), which are left out.
-    static const std::set<std::string> described{"duration", "position", "velocity", "grounded", "jump", "sneak",
-                                                 "ladderTicks", "contacts", "contactEvents", "caseEvents",
-                                                 "positionConstraints", "constraintOwners", "generatedUnits",
-                                                 "regionChoices", "composition", "landingPhase", "threshold"};
-    Object typed;
-    for (const auto& [name, v] : fields(profile))
-        if (described.count(name)) typed.emplace_back(name, v);
-    for (const char* name : {"caseEvents", "positionConstraints", "generatedUnits"})
-        if (!get(typed, name)) put(typed, name, array({}));
-    if (!get(typed, "composition")) put(typed, "composition", text("movement_program"));
-    put(program, "profile", object(typed));
-    put(program, "ladderEvents", ladder_events);
-    put(program, "terminalSupport", text(target));
-    return compile_program(object(with(fields(scene), "goalBlock", text(target))), program_from_value(object(program)), true);
-}
-
-Value solve_branches(const Value& compiled, const Value& checks, const Value& geometry, double seconds,
-                     double candidate_seconds) {
-    RepairOptions options;
-    options.seconds = seconds;
-    options.candidate_seconds = candidate_seconds;
-    options.retries = 1;
-    options.geometry = geometry;
-    return solve_contact_branches(key(compiled, "route"), key(compiled, "profiles"), checks, compiler(), options, nullptr);
 }
 
 }  // namespace pkc::test

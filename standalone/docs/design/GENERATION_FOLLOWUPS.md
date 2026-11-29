@@ -176,7 +176,7 @@ for every consumer ([contract](SCENE_SURFACES.md)).
 |---|---|---|---|
 | `decompose`, `contact_patches` (`spatial/cells.py`) | player | free cells, strata, per-solid patches | landing covers |
 | `canonical_cover` (`spatial/regions.py`) | X/Z plane | exact rectangle union | under the row above |
-| `contact_opportunities` (`movement/contact_profiles.py`), `wall_hit_options` (`constraints/hit_events.py`), `movement/ceiling_generation.py`, `movement/cases.py`, `constraints/contacts.py` | player | contacts from raw faces | movement programs |
+| `contact_opportunities` (`movement/contact_profiles.py`), `movement/ceiling_generation.py`, `movement/cases.py`, `constraints/contacts.py` | player | contacts from raw faces | movement programs |
 
 ### Stage A (step 1): obstacle clusters, `spatial/surfaces.py`
 
@@ -238,7 +238,7 @@ nested(a, b) -> bool                                    # one side's region cont
 
 ### Stage B (later): contacts from footprint boundaries
 
-Move `contact_opportunities`, `wall_hit_options`, `ceiling_generation`, `cases` and
+Move `contact_opportunities`, `ceiling_generation`, `cases` and
 `constraints/contacts.py` from raw faces to the clusters' exposed boundary edges
 (hidden faces yield no contact; coplanar touching faces yield one, mapped back to
 their owners for block-named goals). Write its own plan section, with each
@@ -330,8 +330,8 @@ accepts a bound dict.
 - `constraints/avoidance.py`: `gate_timeline` uses, for a corner side (`axis ==
   'XZ'`), the max (first side) or min (second side) of `phase_states` over X and Z,
   and drops `solidIndex` from its records; `blockage_counts` is unchanged (`axis !=
-  'Y'`); `block_key` uses `blockId`. `compile_passages`, `passage_y_valid` and
-  `validate_passages` only see authored route passages and stay.
+  'Y'`); `block_key` uses `blockId`. Authored route passages are refused by
+  `validate_passages` ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
 - `search/repair.py` (`enrich`, `blockage_usage`, `gate_timeline`, `phaseReferences`)
   needs no other change; run its tests.
 - `spatial/event_routes.py` `observed_route`: match features per bound of each side
@@ -457,7 +457,7 @@ before the last; the last leg's best competes directly for the final route.
 Climbing runs only when the caller passes `climb_families=True` (new keyword of
 `solve_contact_branches` and `evaluate_program`; `dfs.py` `score` passes
 `anchor_route`) together with `rank_equal_cost`, and only for branches that carry a
-`family`. Branches without a family (no generator, wall-hit offers) are offered as
+`family`. Branches without a family (no generator) are offered as
 today.
 
 - Branch metadata: `offer(..., meta=None)` stores `meta = dict(family, switches)` as

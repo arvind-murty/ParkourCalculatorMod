@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/program.hpp"
 #include "schema.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -289,6 +290,26 @@ TEST(ScheduleTests, UnsupportedPhysicsIsNotSilentlyIgnored) {
         } catch (const std::invalid_argument& error) {
             EXPECT_NE(std::string(error.what()).find("retiming adapter"), std::string::npos) << error.what();
         }
+    }
+}
+
+// The deprecated route events (docs/design/ROUTE_EVENT_EVALUATION.md) are refused, both when a route is prepared and
+// when a saved route that skipped preparation is scheduled.
+TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
+    const Value prepared = prepare_route(route());
+    auto refused = [](const auto& call) {
+        try {
+            call();
+        } catch (const Unsupported& error) {
+            return std::string(error.what()).find("deprecated") != std::string::npos;
+        }
+        return false;
+    };
+    for (const char* field : {"passages", "hitEvents", "ladderEvents"}) {
+        SCOPED_TRACE(field);
+        const Value events = json(R"([{"leg": 0}])");
+        EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, events)); }));
+        EXPECT_TRUE(refused([&] { schedule(with_field(prepared, field, events), {0, 0}); }));
     }
 }
 

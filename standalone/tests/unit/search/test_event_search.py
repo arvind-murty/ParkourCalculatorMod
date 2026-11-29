@@ -88,7 +88,7 @@ class EventSearchTests(unittest.TestCase):
             p['profile']['position'][-1]=target['top']
             p['profile']['contactEvents']=[dict(offset=n-1,axis='Y',direction=-1,boxes=[s['collisionScene']['solids'][target['solidIndex']]])]
             yield p
-        def evaluate(s,p,compiler,adapter,work,motion,**kwargs):
+        def evaluate(s,p,compiler,adapter,work,**kwargs):
             if kwargs.get('final_route') is None:
                 # A frame-end re-solve (final_route) answers with the chosen witness's own point; only scoring is logged.
                 work.before_solve({});dispatched.append((p['terminalSupport'],p['profile']['duration']))

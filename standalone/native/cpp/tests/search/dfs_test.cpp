@@ -2,7 +2,7 @@
 // SideOutcomeNodeSolveTests.
 // The Python tests ran search_goals on a faked movement generator and a patched evaluate_program. Here the decision
 // checks call evaluate_node directly, and the DFS tests run the real DfsSearch, Frontier and gate on a small physical
-// scene, with only the solves stubbed (DfsHooks::evaluate and ::solve_route). The tests whose precondition no real scene
+// scene, with only the solves stubbed (DfsHooks::solve_override). The tests whose precondition no real scene
 // gives keep the Python's faked generator as DfsHooks::frame_source in place of the Frontier.
 #include "pkc/search/dfs.hpp"
 
@@ -124,9 +124,9 @@ Value extend(const Value& s, const Value& parent, const std::string& target, std
 }
 
 // ---- H-D: test_anchor_dfs.run_tree / run_recovery_tree on the real DfsSearch, Frontier and gate. The patched
-// evaluate_program is DfsHooks::evaluate (legs and frame ends) and ::solve_route (decision checks), reached through a
-// gate preparation with a hit event; the real frontier's arrivals replace the faked generator's programs unless
-// Tree::frame_source keeps them.
+// evaluate_program is DfsHooks::solve_override (legs, frame ends and decision checks), reached after the real gate
+// preparation; the real frontier's arrivals replace the faked generator's programs unless Tree::frame_source keeps
+// them, which get a faked preparation.
 
 using test::flat_request;
 
@@ -272,6 +272,9 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
     return object(std::move(result));
 }
 
+// A preparation for the faked programs (test_anchor_dfs.extend), which the real gate rejects as incomplete.
+Value faked_preparation() { return json(R"({"route": {}})"); }
+
 // The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
 // types, the route domain and graph, and the guide plan with its encounter groups.
 struct Session {
@@ -372,7 +375,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                                      t.relaxed && support_of(p) == out.task_block, &repair);
         return stub_answer(best, n, t.requests_per_evaluation, repair);
     };
-    const Value prepared = json(R"({"route": {"hitEvents": [{}]}})");
+    GateCache gate_cache;
+    Compiler compiler(false);
+    Gate preparation(gate, gate_cache, compiler, 1);
     DfsHooks h;
     h.monotonic = now;
     h.cancelled = [cancel = t.cancel] { return *cancel; };
@@ -387,13 +392,23 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
     h.accepted = [work](const Value&) { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
-    h.prepare_leg = [prepared](const Value&, const Value&) { return prepared; };
-    h.prepare = [prepared](const Value&) { return prepared; };
-    h.evaluate = [stub](std::int64_t frame, const Value&, const Value&, const Value& p, const Value& options) {
-        return stub(frame, p, options, false);
-    };
-    h.solve_route = [stub](std::int64_t frame, const Value&, const Value&, const Value& p,
-                           const std::function<void(const Value&)>&) { return stub(frame, p, kNull, true); };
+    if (t.frame_source) {
+        h.prepare = [](const Value&) { return faked_preparation(); };
+        h.prepare_leg = [](const Value&, const Value&) { return faked_preparation(); };
+    } else {
+        // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
+        auto prepared = [](Value p) {
+            if (is_null(p)) ADD_FAILURE() << "real route preparation returned null";
+            return p;
+        };
+        h.prepare = [&preparation, scene, prepared](const Value& program) {
+            return prepared(preparation.prepare(program, scene, false));
+        };
+        h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
+            return prepared(preparation.prepare(program, object(with(fields(scene), "goalBlock", landing)), true));
+        };
+    }
+    h.solve_override = stub;
     h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
@@ -806,7 +821,8 @@ Value anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
 }
 
-// H-N: run_tree(node_probe=...)'s node_evaluator(p, nodes, None) as evaluate_node with the faked node solve.
+// H-N: run_tree(node_probe=...)'s node_evaluator(p, nodes, None) as evaluate_node with the faked node solve, on faked
+// programs.
 struct NodeCheck {
     Value guide_plan = anchor_policy_guides();
     std::function<Value(std::int64_t n)> node_best;
@@ -816,7 +832,7 @@ struct NodeCheck {
         const Value s = object(with(fields(scene()), "goalBlock", text("mid")));
         Value program = p;
         NodeHooks h;
-        h.prepare = [](const Value&) { return json(R"({"route": {"hitEvents": [{}]}})"); };
+        h.prepare = [](const Value&) { return faked_preparation(); };
         h.begin = [] {};
         h.assign = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
         h.settle = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
@@ -825,7 +841,7 @@ struct NodeCheck {
         h.store = [this](const std::string& identity, const Value& record, const Value&, const Value&) {
             nodes[identity] = record;
         };
-        h.solve_route = [this](const Value& q, const std::function<void(const Value&)>&) {
+        h.solve_override = [this](const Value& q) {
             Value repair;
             const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, true, false, &repair);
             return stub_answer(best, duration_of(q), 1, repair);
@@ -838,9 +854,8 @@ struct NodeCheck {
         o.solve_interval = 1;
         o.numerical = "relaxed_pipeline";
         o.frame = integer_value(0);
-        const std::optional<NodeEvaluation> checked = evaluate_node(s, p, h, o);
-        if (!checked) throw std::logic_error("evaluate_node left the faked node solve unrun");
-        return checked->input_program ? set_key(checked->result, "program", program) : checked->result;
+        const NodeEvaluation checked = evaluate_node(s, p, h, o);
+        return checked.input_program ? set_key(checked.result, "program", program) : checked.result;
     }
 };
 
@@ -1572,11 +1587,10 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     put(q, "sideVariant", json(R"({"forward": true, "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"}})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
-    const std::optional<NodeEvaluation> checked =
+    const NodeEvaluation checked =
         evaluate_node(object(with(fields(s), "goalBlock", text("mid"))), object(q), NodeHooks{}, options);
-    ASSERT_TRUE(checked.has_value());
     EXPECT_TRUE(py_eq(json(R"(["untested", "tight"])"),
-                      array({key(checked->result, "status"), key(checked->result, "sideOutcome")})));
+                      array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
 }
 
 

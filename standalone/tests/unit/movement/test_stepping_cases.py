@@ -24,7 +24,6 @@ def solve(scene, program, compiler, seconds=10):
     return compiled, solve_contact_branches(compiled['route'], compiled['profiles'],
         floor_checks(scene, [scene['startBlock'], scene['goalBlock']], compiled['profiles']), compiler,
         seconds=seconds, candidate_seconds=1, retries=0, geometry=scene['collisionScene'],
-        motion_bound=dict(movementAfterSupportCheck=.8, storedSpeedNorm=.6),
         python_executable=os.environ['PKC_IPOPT_PYTHON'])
 
 

@@ -136,8 +136,8 @@ Value commit_arrival(const Value& program_value, const Value& best_value, const 
     return object(std::move(result));
 }
 
-std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& program_in, const NodeHooks& hooks,
-                                            const NodeOptions& options) {
+NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const NodeHooks& hooks,
+                             const NodeOptions& options) {
     Object program = fields(program_in);
     const std::string identity = as_text(at(program, "decisionNode"));
     const Value depth = at(program, "decisionDepth");
@@ -176,13 +176,6 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     const double t = monotonic();
     const Value prepared = hooks.prepare(object(program));
     const double prepared_at = monotonic();
-    bool uncovered = false;
-    if (!is_null(prepared)) {
-        const Object& route = fields(at(fields(prepared), "route"));
-        for (const char* key : {"hitEvents", "ladderEvents"})
-            uncovered = uncovered || py_truthy(get_or_null(route, key));
-    }
-    if (uncovered && !hooks.solve_route) return std::nullopt;
     hooks.begin();
     std::function<void(const Value&)> on_progress;
     if (hooks.progress)
@@ -191,8 +184,8 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
             hooks.progress(repair);
         };
     Value result_value;
-    if (uncovered) {
-        result_value = hooks.solve_route(object(program), on_progress);
+    if (hooks.solve_override && !is_null(prepared)) {
+        result_value = hooks.solve_override(object(program));
     } else if (NodeSolve solve = hooks.begin_solve(); is_null(prepared)) {
         result_value = object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                                {"attempts", array({})}, {"contactAttempts", array({})},

@@ -182,6 +182,11 @@ def row_tick(event, row):
 
 
 def schedule(route, allocation, stage='jump'):
+    # A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
+    for name, what in (('passages', 'passages'), ('hitEvents', 'wall hits'), ('ladderEvents', 'ladder events')):
+        if route.get(name):
+            raise NotImplementedError(f'a route with {what} is not supported (deprecated; see '
+                                      'docs/design/ROUTE_EVENT_EVALUATION.md)')
     native = _native()
     if native is not None:
         plan = native.schedule(route, list(allocation), stage)
@@ -284,20 +289,10 @@ def schedule(route, allocation, stage='jump'):
             raise ValueError('Constraint lies beyond its transition')
         walls.append({'mode': row['mode'], 't1': tick, 'cmp': row['cmp'], 'rhs': row['rhs'],
                       'name': row.get('name', 'route:' + str(row['leg']))})
-    from parkour_solver.constraints.avoidance import compile_passages
-    passage_rows, passage_failures = compile_passages(route, events)
-    walls.extend(passage_rows)
     from parkour_solver.constraints.hit_events import compile_hits
-    contacts, scene_contacts, hit_rows = compile_hits(route, events)
+    scene_contacts, hit_rows = compile_hits(route, events)
     walls.extend(hit_rows)
     extra = {}
-    if route.get('ladderEvents'):
-        from parkour_solver.movement.ladder.events import compile_ladder_events
-        ladder_rows, ladder_contacts, ladder_scene, ladder, sneak = compile_ladder_events(route, events, state)
-        walls.extend(ladder_rows)
-        contacts.extend(ladder_contacts)
-        scene_contacts.extend(ladder_scene)
-        extra = {'ladderTicks': ladder, 'sneak': sneak}
     for event, profile in zip(events, route.get('verticalProfiles', [])):
         if event['landing'] is None:
             continue
@@ -325,15 +320,14 @@ def schedule(route, allocation, stage='jump'):
     from parkour_solver.movement.contact_combinations import compile_contact_events, merge_contacts
     contact_rows, additional, additional_scene, vertical = compile_contact_events(route, events, state)
     walls.extend(contact_rows)
-    contacts = merge_contacts(contacts + additional)
+    contacts = merge_contacts(additional)
     scene_contacts = merge_contacts(scene_contacts + additional_scene, scene=True)
     if vertical:
         extra['verticalContacts'] = merge_contacts([dict(c, axis=1) for c in vertical])
     from parkour_solver.movement.units import shifted_unit, movement_program
     relative_units = route.get('movementUnits')
     if relative_units is None:
-        relative_units = [movement_program(duration, [e for e in route.get('ladderEvents', []) if e['leg'] == leg])
-                          for leg, duration in enumerate(route['airtimes'])]
+        relative_units = [movement_program(duration, []) for duration in route['airtimes']]
     units = []
     for event in events:
         if event['runTicks']:
@@ -345,7 +339,7 @@ def schedule(route, allocation, stage='jump'):
         extra['movementComposition'] = True
     return {'ticks': state, 'grounded': grounded, 'jump': jump, 'events': events,
             'supportChecks': supports_at, 'exitChecks': exit_checks, 'walls': walls,
-            'allocation': list(allocation), 'stage': stage, 'passageFailures': passage_failures,
+            'allocation': list(allocation), 'stage': stage, 'passageFailures': [],
             'contacts': contacts, 'sceneContacts': scene_contacts, **extra}
 
 

@@ -1157,3 +1157,10 @@ schedule generation, the contact layer, ladder choices, episodes and transfers
 - Not ported: `ladder/contacts.mixed_ladder_schedules` and `ladder/transfers.transfer_programs`, which nothing calls;
   the entry-probe path of `append_ladder_programs`, which no caller takes; and `generation.propose_choices` /
   `assess_proposal`, the Python frontier's helpers (the native frontier has its own).
+
+## 2026-11-28 note: route-level events deprecated
+
+The sections above describe dfs `evaluate` / `solve_route` hooks and Python handling of routes with passages, wall hits
+or ladder events. That route-level evaluation was deprecated and deleted on 2026-11-28; such routes are now refused
+("... is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)"), and the DFS tests supply solve
+results through `DfsHooks::solve_override` instead. See [route event evaluation](../../docs/design/ROUTE_EVENT_EVALUATION.md).

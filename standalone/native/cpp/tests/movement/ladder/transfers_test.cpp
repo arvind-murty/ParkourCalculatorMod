@@ -55,8 +55,6 @@ using test::worker;
 using test::coefficient_request;
 using test::compiler;
 
-using test::ladder_route;
-using test::solve_branches;
 
 bool any_between(const Value& list, std::size_t from, std::size_t before_end) {  // any(list[from:-before_end])
     const Array& all = items(list);
@@ -106,40 +104,6 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
                                                  vertical, compiler(), 5),
                                   "feasible")));
-    }
-}
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(LongLadderChainTests, DISABLED_FreshSolvesStartInsideFirstLadderWithoutTurningBackToItsCentre) {
-    REQUIRE_WORKER();
-    const std::vector<std::tuple<std::string, std::size_t, std::int64_t>> cases{{"three-climbing-ladders", 3, 50},
-                                                                                 {"five-climbing-ladders", 5, 99}};
-    for (const auto& [name, count, ticks] : cases) {
-        SCOPED_TRACE(name);
-        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
-        const Value request = read_json(recorded(as_text(key(e, "fixture"))));
-        const Value scene = prepare_scene(request);
-        const double start_z = num(items(key(key(scene, "initial"), "position")).at(2)).value;
-        EXPECT_GT(start_z, .5);
-        EXPECT_TRUE(py_eq(integer_value(0),
-                          key(key(items(key(key(e, "route"), "ladderEvents")).at(0), "schedule"), "entryState")));
-        const std::string goal = as_text(key(scene, "goalBlock"));
-        // Evidence saved before the profile rename names the input count `airtime`.
-        Object profile;
-        for (const auto& [k, v] : fields(items(key(e, "profiles")).at(0))) profile.emplace_back(k == "airtime" ? "duration" : k, v);
-        const Value compiled = ladder_route(scene, object(profile), key(key(e, "route"), "ladderEvents"), goal);
-        const Value checks = array(floor_checks(scene, {"start", goal}, items(key(compiled, "profiles")), nullptr));
-        const Value r = solve_branches(compiled, checks, key(scene, "collisionScene"), 45, 10);
-        EXPECT_TRUE(py_eq(text("feasible"), key(r, "status"))) << canonical_json(r);
-        const Value& b = key(r, "best");
-        EXPECT_TRUE(py_eq(integer_value(ticks), key(key(b, "plan"), "ticks")));
-        EXPECT_EQ(count, items(key(key(b, "route"), "ladderEvents")).size());
-        EXPECT_TRUE(py_truthy(key(key(b, "geometryCheck"), "feasible")));
-        EXPECT_GT(num(items(items(key(key(b, "candidate"), "positions")).at(1)).at(1)).value, start_z);
-        EXPECT_EQ(1, count_true(key(key(b, "plan"), "jump")));
-        EXPECT_FALSE(any_between(key(key(b, "candidate"), "onGround"), 1, 1));
     }
 }
 
@@ -364,101 +328,6 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
     Array exits;
     for (const Value& e : items(key(prefix, "episodes"))) exits.push_back(key(e, "exitState"));
     EXPECT_TRUE(py_eq(json("[6, 25, 43, 62, 81]"), array(exits)));
-}
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(MovementCompositionTests, DISABLED_UnitsRetimeTogetherWithRunsHitsAndSneak) {
-    const Airborne c = airborne_case();
-    Object route = fields(key(ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b"), "route"));
-    put(route, "maxTotalRunTicks", integer_value(2));
-    put(route, "runBounds", json("[[0, 2]]"));
-    const Value prepared = prepare_route(object(route));
-    const Value a = schedule(prepared, {0}), b = schedule(prepared, {2});
-    const Array& before_units = items(key(a, "movementUnits"));
-    const Array& after_units = items(key(b, "movementUnits"));
-    ASSERT_FALSE(after_units.empty());  // b['movementUnits'][0]
-    EXPECT_TRUE(py_eq(json(R"({"type": "normal", "start": 0, "end": 2, "grounded": true})"), after_units[0]));
-    for (std::size_t i = 0; i < before_units.size() && i + 1 < after_units.size(); ++i) {
-        SCOPED_TRACE(i);
-        const Value& before = before_units[i];
-        const Value& after = after_units[i + 1];
-        EXPECT_TRUE(py_eq(key(before, "type"), key(after, "type")));
-        EXPECT_TRUE(py_eq(integer_value(as_int(key(before, "start")) + 2), key(after, "start")));
-        EXPECT_TRUE(py_eq(integer_value(as_int(key(before, "end")) + 2), key(after, "end")));
-        for (const char* name : {"hitWindow", "occupiedStates", "hitInputs", "stopInputs", "sneakInputs"})
-            if (const Value* ticks = get(fields(before), name)) {
-                Array shifted;
-                for (const Value& t : items(*ticks)) shifted.push_back(integer_value(as_int(t) + 2));
-                EXPECT_TRUE(py_eq(array(shifted), key(after, name))) << name;
-            }
-    }
-}
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(MovementCompositionTests, DISABLED_LegacySavedRouteWithoutUnitsReconstructsTheSameProgram) {
-    const Airborne c = airborne_case();
-    const Value route = prepare_route(key(ladder_route(c.scene, key(c.program, "profile"), key(c.program, "ladderEvents"), "b"), "route"));
-    const Value expected = key(schedule(route, {0}), "movementUnits");
-    Object legacy = fields(route);
-    if (!get(legacy, "movementUnits")) throw std::invalid_argument("KeyError: 'movementUnits'");  // del route['movementUnits']
-    erase(legacy, "movementUnits");
-    EXPECT_TRUE(py_eq(expected, key(schedule(object(legacy), {0}), "movementUnits")));
-}
-
-// ---- MovementCompositionIntegrationTests (Python skips it without PKC_IPOPT_PYTHON)
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"), and ladder_route cannot copy the profile verbatim yet (see there); deferred item N1 fixes both,
-// and its Python test stays in the suite until then.
-TEST(MovementCompositionIntegrationTests, DISABLED_FiveAirborneLaddersAndBottomExitSolveFromEpisodeContracts) {
-    REQUIRE_WORKER();
-    const std::vector<std::pair<std::string, std::size_t>> cases{{"five-airborne-ladders", 5}, {"ladder-bottom-exit", 1}};
-    for (const auto& [name, count] : cases) {
-        SCOPED_TRACE(name);
-        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
-        const std::string fixture = recorded(as_text(key(e, "fixture")));
-        EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(fixture));
-        const Value scene = prepare_scene(read_json(fixture));
-        const Array& blocks = items(key(scene, "blocks"));
-        ASSERT_FALSE(blocks.empty());  // scene['blocks'][-1]
-        EpisodeOptions options;
-        options.max_inputs = 100;
-        options.initial_velocity = real(kRestCarry);
-        const Value p = compose_ladder_episodes(items(key(key(scene, "initial"), "position")).at(1), key(blocks.back(), "top"),
-                                                key(e, "episodes"), options);
-        const Value compiled = ladder_route(scene, key(p, "profile"), key(p, "ladderEvents"), "goal");
-        const Value checks = array(floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr));
-        const Value r = solve_branches(compiled, checks, key(scene, "collisionScene"), 30, 5);
-        EXPECT_TRUE(py_eq(text("feasible"), key(r, "status"))) << canonical_json(r);
-        const Value& b = key(r, "best");
-        EXPECT_TRUE(py_truthy(key(key(b, "geometryCheck"), "feasible")));
-        EXPECT_EQ(count, items(key(key(b, "route"), "ladderEvents")).size());
-        EXPECT_FALSE(any_between(key(key(b, "candidate"), "onGround"), 1, 1));
-        EXPECT_EQ(1, count_true(key(key(b, "plan"), "jump")));
-        if (name == "ladder-bottom-exit") {
-            const Value& s = key(items(key(key(b, "route"), "ladderEvents")).at(0), "schedule");
-            EXPECT_TRUE(py_eq(text("bottom"), key(s, "exitKind")));
-            const std::int64_t exit = as_int(key(s, "exitState"));
-            const Value& y = key(key(b, "candidate"), "y");
-            EXPECT_GE(num(items(y).at(static_cast<std::size_t>(exit - 1))).value, 20);
-            EXPECT_LT(num(items(y).at(static_cast<std::size_t>(exit))).value, 20);
-        }
-        const Value problem = prepare_problem(key(e, "problem"));
-        const Value candidate = validate(problem, key(key(e, "candidate"), "yaw"));
-        EXPECT_TRUE(py_truthy(key(candidate, "feasible")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
-        const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")},
-                              {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
-        EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
-                                                 vertical, compiler(), 5),
-                                  "feasible")));
-    }
 }
 
 }  // namespace

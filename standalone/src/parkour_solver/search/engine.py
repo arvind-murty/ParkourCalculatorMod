@@ -58,7 +58,7 @@ def segment_solids(scene, program, profile, through, gate):
     return result
 
 
-def evaluate_program(scene, program, compiler, adapter, work, motion_bound, *, seconds=3, candidate_seconds=1,
+def evaluate_program(scene, program, compiler, adapter, work, *, seconds=3, candidate_seconds=1,
                      python_executable=None, cancel_event=None, required_landing=None, scope=None, on_progress=None,
                      first_witness=False, guide_objective=None, solve_policy=None,
                      climb_families=False, final_route=None):
@@ -127,12 +127,10 @@ def evaluate_program(scene, program, compiler, adapter, work, motion_bound, *, s
     saved_repair=program.get('repairState',{})
     saved_policy=(saved_repair.get('context',{}).get('scope') or {}).get('scope',{}).get('solvePolicy')
     repair_route = route if final_route is None else final_route
-    # Under PKC_NATIVE_CORE the generator and the repair loop run natively for the routes they cover: no wall hits or
-    # ladder events.
+    # Under PKC_NATIVE_CORE the generator and the repair loop run natively.
     native = getattr(service, 'native', None)
     deadline = scoped.deadline
-    if (native is not None and
-            not any(r.get(k) for r in (route, repair_route) for k in ('hitEvents', 'ladderEvents'))):
+    if native is not None:
         variants = native.ConstraintVariants(route=route, profile=profiles[0], geometry=scene['collisionScene'],
             envelopes=envelopes, scope=scope, checks=list(checks),
             state=saved_repair.get('constraintGeneration') if saved_policy==policy else None, reference=reference,
@@ -164,7 +162,7 @@ def evaluate_program(scene, program, compiler, adapter, work, motion_bound, *, s
         improve=True, rank_equal_cost=policy['rankEqualCost'], optimize_goal=True,
         stop_on_feasible=policy['stopOnFeasible'], oracle_rejection=policy['oracleRejection'], climb_families=climb_families,
         python_executable=python_executable, cancel_event=cancel_event, geometry=scene['collisionScene'],
-        motion_bound=motion_bound, solid_blocks=owners, max_wall_hits=0,
+        solid_blocks=owners,
         candidate_filter=candidate_filter, work=scoped, resume_state=program.get('repairState'),
         repair_scope=dict(solveIdentity=identity, scope=scope, solvePolicy=policy, assemblyVersion=14),
         validation_scope=scope, initial_variants=variants if final_route is None else None, on_progress=on_progress,

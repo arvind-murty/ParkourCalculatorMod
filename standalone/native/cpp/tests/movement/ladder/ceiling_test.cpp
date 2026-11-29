@@ -159,7 +159,6 @@ using test::worker;
 using test::coefficient_request;
 using test::compiler;
 
-using test::solve_branches;
 
 struct ClimbingCase {
     Value scene, event, choice;
@@ -220,30 +219,6 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Value choice = ladder_event_choice(event);
     if (is_null(choice)) throw std::runtime_error("The climbing ceiling schedule was rejected");
     return {scene, event, choice};
-}
-
-// The module's complete_case: the climbing choice appended to an empty program, then the first open 'normal' choice
-// that lands on the goal, generated with interactionGate=None (a null gate reading the scene).
-struct CompleteCase {
-    Value scene, event;
-    Program program;
-};
-CompleteCase complete_case(bool beginning = false, bool ending = false) {
-    const ClimbingCase c = climbing_case(beginning, ending);
-    std::optional<Program> program = append_choice(empty_program(key(c.scene, "initial")), choice_from_value(c.choice));
-    if (!program) throw std::runtime_error("append_choice returned None");
-    GenerationContext context;
-    context.program = std::make_shared<const Program>(*program);
-    context.state = boundary_state(*program);
-    context.max_inputs = 30;
-    context.scene = std::make_shared<const GenerationScene>(c.scene);
-    std::optional<MovementChoice> finish;
-    for (MovementChoice& choice : generate_choices("normal", context))
-        if (!finish && choice.terminal_support.value == std::string("goal")) finish = std::move(choice);
-    if (!finish) throw std::runtime_error("StopIteration");
-    std::optional<Program> complete = append_choice(*program, *finish);
-    if (!complete) throw std::runtime_error("append_choice returned None");
-    return {c.scene, c.event, *complete};
 }
 
 // ---- LadderCeilingTests
@@ -562,74 +537,6 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
                                   "feasible")));
         EXPECT_TRUE(py_eq(integer_value(py_truthy(key(evidence, "endStop")) ? 10 : 12), key(key(evidence, "plan"), "ticks")));
     }
-}
-
-// Disabled: native compile_program rejects ladder events (src/gate.cpp, "native gate preparation does not support
-// ladder events"); deferred item N1 ports them, and its Python test stays in the suite until then.
-TEST(LadderCeilingNumericalTests, DISABLED_FreshJointSolvesForClimbingAndEachEndpointStopCombination) {
-    REQUIRE_WORKER();
-    std::map<std::pair<bool, bool>, Value> results;
-    for (const bool beginning : {false, true})
-        for (const bool ending : {false, true}) {
-            SCOPED_TRACE(std::string("beginning=") + (beginning ? "1" : "0") + " ending=" + (ending ? "1" : "0"));
-            const CompleteCase c = complete_case(beginning, ending);
-            const Value compiled = compile_program(c.scene, c.program, true);
-            const Value checks = array(floor_checks(c.scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr));
-            const Value geometry = key(c.scene, "collisionScene");
-            const Value result = solve_branches(compiled, checks, geometry, 15, 2);
-            EXPECT_TRUE(py_eq(text("feasible"), key(result, "status"))) << canonical_json(get_or_null(fields(result), "termination"));
-            const Value best = key(result, "best");
-            results[{beginning, ending}] = best;
-            EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
-            const Value& plan = key(best, "plan");
-            const Value& candidate = key(best, "candidate");
-            EXPECT_TRUE(py_eq(integer_value(ending ? 10 : 12), key(plan, "ticks")));
-            const Array& position = items(key(key(c.scene, "initial"), "position"));
-            const Array& velocity = items(key(key(c.scene, "initial"), "velocity"));
-            EXPECT_TRUE(py_eq(array({position.at(0), position.at(2)}), items(key(candidate, "positions")).at(0)));
-            EXPECT_TRUE(py_eq(array({velocity.at(0), velocity.at(2)}), items(key(candidate, "velocity")).at(0)));
-            const Array& y = items(key(candidate, "y"));
-            EXPECT_TRUE(py_eq(key(key(key(c.event, "schedule"), "trace"), "position"),
-                              array(Array(y.begin(), y.begin() + std::min<std::ptrdiff_t>(5, y.size())))));
-            bool sneaking = false;
-            for (const Value& v : items(key(plan, "sneak"))) sneaking = sneaking || py_truthy(v);
-            EXPECT_FALSE(sneaking);
-            EXPECT_TRUE(py_truthy(key(candidate, "feasible")));
-            const Object vertical{{"vertical", key(best, "vertical")}, {"y", key(candidate, "y")},
-                                  {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
-            for (const std::string mutation : {"missing", "mistimed", "wrong_box", "extra"}) {
-                Array contacts = items(key(plan, "sceneContacts"));
-                std::optional<std::size_t> selected;  // ceilings[0]
-                for (std::size_t i = 0; i < contacts.size() && !selected; ++i)
-                    if (py_equal(key(contacts[i], "axis"), integer_value(1)) && py_equal(key(contacts[i], "direction"), integer_value(1)))
-                        selected = i;
-                if (!selected) throw std::out_of_range("IndexError: ceilings[0]");
-                const Value chosen = contacts[*selected];
-                if (mutation == "missing") {
-                    contacts.erase(contacts.begin() + static_cast<std::ptrdiff_t>(*selected));
-                } else if (mutation == "mistimed") {
-                    contacts[*selected] = object(with(fields(chosen), "state", integer_value(as_int(key(chosen, "state")) + 1)));
-                } else if (mutation == "wrong_box") {
-                    Array boxes;
-                    for (const Value& box : items(key(chosen, "boxes"))) {
-                        Array moved;
-                        for (std::size_t i = 0; i < items(box).size(); ++i)
-                            moved.push_back(i == 0 || i == 3 ? value(add(num(items(box)[i]), whole(20))) : items(box)[i]);
-                        boxes.push_back(array(moved));
-                    }
-                    contacts[*selected] = object(with(fields(chosen), "boxes", array(boxes)));
-                } else {
-                    contacts.push_back(object(with(fields(chosen), "state", integer_value(3))));
-                }
-                const Object broken = with(fields(plan), "sceneContacts", array(contacts));
-                const Value checked = check_geometry(geometry, broken, fields(candidate), vertical, compiler(), 5);
-                EXPECT_FALSE(py_truthy(key(checked, "feasible"))) << mutation;
-            }
-        }
-    const auto y4 = [&](bool beginning, bool ending) {
-        return num(items(key(key(results.at({beginning, ending}), "candidate"), "y")).at(4)).value;
-    };
-    EXPECT_LT(y4(false, true), y4(false, false));
 }
 
 }  // namespace

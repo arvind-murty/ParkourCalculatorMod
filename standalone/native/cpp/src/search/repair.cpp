@@ -922,7 +922,9 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
         put(checked, "reason", text("vertical_schedule_mismatch"));
         return checked;
     }
-    if (!passages.empty()) throw Unsupported("passage Y checks run in Python");
+    if (!passages.empty())
+        throw Unsupported("the passage Y check is not supported (deprecated; see "
+                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     const Value verdict = o_.candidate_filter ? o_.candidate_filter(at(best, "plan"), at(best, "candidate"), vertical)
                                               : object({{"accepted", boolean(true)}});
     put(checked, "verdict", verdict);
@@ -1809,7 +1811,9 @@ Value RepairLoop::run() {
 }  // namespace
 
 std::string branch_key(const Array& rows, const Array& passages, const Array& hits) {
-    if (!passages.empty()) throw Unsupported("passage branch keys are built in Python");
+    if (!passages.empty())
+        throw Unsupported("a passage branch key is not supported (deprecated; see "
+                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     std::vector<Value> row_tuples, hit_tuples;
     for (const auto& r : rows) {
         const Object& row = fields(r);

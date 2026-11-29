@@ -6760,7 +6760,8 @@
       "old": "autonomy/tests/test_hit_events.py",
       "new": "tests/unit/movement/test_hit_events.py",
       "originalSha256": "c8d471b7040eb3bd4b2dbac3124f3d9ad9cfa0c13bb51e3da069632ddf3407fc",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_integration.py",
@@ -6820,8 +6821,7 @@
       "old": "autonomy/tests/test_long_ladder_chains.py",
       "new": "tests/unit/movement/test_long_ladder_chains.py",
       "originalSha256": "382961f1599638d7289a0b14dfa5ec12077196b5347b403d9bb00f18f28c1dab",
-      "immutable": false,
-      "retired": "2026-11-21"
+      "immutable": false
     },
     {
       "old": "autonomy/tests/test_minimum_runs.py",

@@ -462,8 +462,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         return f['goalRequest']['terminal']
 
     def native_node(program, nodes, f, active, span, start, identity):
-        """evaluate_node natively (search/dfs.hpp), recording into this search's state; None for a route the native
-        node solve leaves to Python."""
+        """evaluate_node natively (search/dfs.hpp), recording into this search's state."""
         from parkour_solver.observability.turns import record as observe, replay
         from parkour_solver.search import ordered_route
         from parkour_solver.search.engine import solve_services
@@ -510,8 +509,6 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
             observe=observed,replay=replayed,store=store,saved=nodes.get(identity),guide_plan=adapter.guide_plan,
             span=span,solve_interval=adapter.anchor_policy['solveEveryDecisionLevels'],numerical=numerical_backend,
             frame=f['id'],candidate_seconds=candidate_seconds)
-        if evaluated is None:
-            return None
         result,same=evaluated
         if same:
             result['program']=program
@@ -528,9 +525,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         # A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
         forward=(program.get('sideVariant') or {}).get('forward',False)
         if gate.native is not None:
-            evaluated=native_node(program,nodes,f,active,span,start,identity)
-            if evaluated is not None:
-                return evaluated
+            return native_node(program,nodes,f,active,span,start,identity)
         if not solve_due(program,adapter.anchor_policy['solveEveryDecisionLevels']):
             return dict(status='untested',program=program,**(dict(sideOutcome='tight') if forward else {}))
         saved=nodes.get(identity)
@@ -554,7 +549,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
             entry['repairState']=repair
             repair_progress()
         node_view=active.for_node(program)
-        result=evaluate_program(scene,program,compiler,node_view,work,motion,
+        result=evaluate_program(scene,program,compiler,node_view,work,
             seconds=max(.001,min(score_seconds,deadline-time.monotonic())),candidate_seconds=candidate_seconds,
             python_executable=python_executable,cancel_event=cancel_event,
             guide_objective=node_view.objective,first_witness=True,
@@ -719,7 +714,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         from parkour_solver.work import WORK_ONLY
         seconds = float('inf') if WORK_ONLY else FRAME_END_SECONDS
         began = time.monotonic()
-        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),own,motion,
+        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),own,
             seconds=seconds,candidate_seconds=seconds,python_executable=python_executable,
             cancel_event=cancel_event,final_route=chosen['witness']['route'],**args)
         if result['status']=='cancelled' or cancel_event is not None and cancel_event.is_set():
@@ -762,7 +757,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         active_adapter = stage_adapter(f)
         begin_repair(f['inFlight']['program'])
         args = evaluation_args(f,program)
-        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),work,motion,
+        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),work,
             seconds=max(.001,min(score_seconds,deadline-time.monotonic())),candidate_seconds=candidate_seconds,
             python_executable=python_executable,cancel_event=cancel_event,
             on_progress=progress if on_progress else None,**args)
@@ -1074,28 +1069,13 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
     if gate.core is not None and isinstance(adapter, AnchorAdapter) and getattr(accepted_program, 'native', False):
         # The loop runs natively (search/dfs_search.hpp) and owns the state, with each frame's movement frontier, its
         # decision checks and its leg solves, and the anchor adapter's stage views, discovery, advance and candidate
-        # checks (search/anchors/adapter.hpp). Python serves it gate preparations and the solve services; `evaluate`
-        # and `solve_route` solve, on the frame's Python stage view, the routes the native generator leaves to Python.
+        # checks (search/anchors/adapter.hpp). Python serves it gate preparations and the solve services.
         from parkour_solver.search import ordered_route
         from parkour_solver.search.engine import solve_services
         if 'anchorScene' not in native_scenes:
             native_scenes['anchorScene'] = gate.native.AnchorScene(scene)
         native_adapter = gate.native.AnchorAdapter(adapter.data, adapter.graph, adapter.anchor_policy, adapter.guide_plan,
                                                    semantic_settings(adapter.anchor_policy), native_scenes['anchorScene'])
-        frames = {}
-        def view(frame_id, request, cursor):
-            return stage_adapter(frames.setdefault(frame_id, dict(id=frame_id, goalRequest=request, semanticCursor=cursor,
-                                                                  goal=request['goal'])))
-        def evaluate(frame_id, request, cursor, program, options):
-            landing = options['landing']
-            final = dict(final_route=options['finalRoute']) if 'finalRoute' in options else {}
-            # A frame-end re-solve runs on its own work, outside the run's deadline and call budget.
-            return evaluate_program(dict(scene,goalBlock=landing),program,compiler,view(frame_id,request,cursor),
-                SearchWork() if options.get('ownWork') else work,motion,seconds=options['seconds'],
-                candidate_seconds=options.get('candidateSeconds',candidate_seconds),python_executable=python_executable,
-                cancel_event=cancel_event,on_progress=native.score_progress if options['progress'] else None,
-                required_landing=landing,first_witness=options['firstWitness'],
-                guide_objective=options['guideObjective'],solve_policy=options['policy'],climb_families=True,**final)
         def bounds(saved):
             from parkour_solver.search.bounds.flight import transfer_bounds
             transfer_bounds(scene, adapter.guide_plan, motion, gate, saved=saved, threshold=0., check=work.check)
@@ -1106,14 +1086,6 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         def begin_solve(program):
             return solve_services(None,program,work,gate,numerical_backend,
                 seconds=max(.001,min(score_seconds,deadline-time.monotonic())),cancel_event=cancel_event)
-        def solve_route(frame_id, request, cursor, program, progress):
-            node_view=view(frame_id,request,cursor).for_node(program)
-            policy=dict(purpose='node',stopOnFeasible=False,rankEqualCost=True,oracleRejection=True,numerical=numerical_backend)
-            return evaluate_program(scene,program,compiler,node_view,work,motion,
-                seconds=max(.001,min(score_seconds,deadline-time.monotonic())),candidate_seconds=candidate_seconds,
-                python_executable=python_executable,cancel_event=cancel_event,
-                guide_objective=node_view.objective,first_witness=True,
-                solve_policy=policy,climb_families=True,on_progress=progress)
         def count(name, by):
             work.counts[name] += by
         # Each publish is a native snapshot; a checkpoint saver reads its repair targets' paths from it.
@@ -1136,10 +1108,10 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
             cancelled=lambda: cancel_event is not None and cancel_event.is_set(),
             publish=on_progress, begin_repair=begun, repair_progress=repaired, check=work.check,
             solver_calls=lambda: work.counts['solverCalls'], count=count, accepted=work.accepted,
-            termination=lambda: work.termination, evaluate=evaluate, transfer_bounds=bounds, begin_leg=begin_leg,
+            termination=lambda: work.termination, transfer_bounds=bounds, begin_leg=begin_leg,
             prepare_leg=lambda program, landing: gate.prepare(program, scene=dict(scene, goalBlock=landing),
                                                               require_complete=True),
-            prepare=lambda program: gate.prepare(program, scene=scene), begin_solve=begin_solve, solve_route=solve_route,
+            prepare=lambda program: gate.prepare(program, scene=scene), begin_solve=begin_solve,
             compiler=compiler, solve=ordered_route.solve, cancel_event=cancel_event, python_executable=python_executable)
         def handed(result_state):  # the checkpoint encodes this result state from the native snapshot
             final = getattr(on_progress, 'native_final', None)

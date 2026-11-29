@@ -787,13 +787,6 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
     h.accepted = [work](const Value&) { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
-    h.evaluate = [](std::int64_t, const Value&, const Value&, const Value&, const Value&) -> Value {
-        throw Unsupported("a route with wall hits or ladder events: the native solve entry runs without either");
-    };
-    h.solve_route = [](std::int64_t, const Value&, const Value&, const Value&,
-                       const std::function<void(const Value&)>&) -> Value {
-        throw Unsupported("a route with wall hits or ladder events: the native solve entry runs without either");
-    };
     h.transfer_bounds = [&s, &gate, work](const Value& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };

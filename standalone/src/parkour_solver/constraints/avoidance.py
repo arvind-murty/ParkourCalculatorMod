@@ -1,9 +1,6 @@
-import math
-
 from parkour_solver.schema import SOLVER_MARGIN
 
 
-AXES = ('X', 'Y', 'Z')
 ORDER = {'Y': 0, 'X': 1, 'Z': 2}
 COUNT_KINDS = ('horizontal', 'vertical', 'total')
 
@@ -19,10 +16,6 @@ def phase_states(tick, phase, axis):
     if axis == 'Z':
         return [tick, tick+1] if phase == 'Z' else [tick]
     return [tick, tick+1] if phase == 'Y' else [tick+1]
-
-
-def outside(face, point, clearance=0):
-    return face['direction'] * (point[AXES.index(face['axis'])] - face['plane']) >= clearance
 
 
 def passage_kind(chain):
@@ -80,89 +73,20 @@ def gate_timeline(passages, events):
     return sorted(timeline, key=lambda gate: (gate['firstState'], gate['secondState'], gate['blockId'], gate['leg']))
 
 
-def intervals(chain, gates, begin, end):
-    start = begin
-    result = []
-    for i, gate in enumerate(gates):
-        if gate < start or gate > end:
-            return None
-        result.append((start, gate))
-        start = gate + int(consecutive(chain[i], chain[i + 1]))
-    if start > end:
-        return None
-    result.append((start, end))
-    return result
-
-
 def validate_passages(route):
-    # Source-era route files may carry these fields. They no longer restrict
-    # avoidance; explicit authored passage rows retain their existing meaning.
+    # Source-era route files may carry these fields. They no longer restrict avoidance.
     route.pop('passageCaps', None)
     passages = route.setdefault('passages', [])
     if not isinstance(passages, list):
         raise ValueError('Passages must be a list')
-    for passage in passages:
-        leg = passage.get('leg') if isinstance(passage, dict) else None
-        if type(leg) is not int or not 0 <= leg < len(route['airtimes']):
-            raise ValueError('Invalid passage leg')
-        chain, gates = passage.get('faces'), passage.get('gates')
-        if not isinstance(chain, list) or not 1 <= len(chain) or not isinstance(gates, list) or len(gates) != len(chain) - 1:
-            raise ValueError('Invalid blockage chain')
-        for face in chain:
-            if not isinstance(face, dict) or face.get('axis') not in AXES or type(face.get('direction')) is not int or face['direction'] not in (-1, 1):
-                raise ValueError('Invalid blockage face')
-            if type(face.get('plane')) not in (float, int) or not math.isfinite(face['plane']):
-                raise ValueError('Invalid blockage plane')
-        if any(a['axis'] == b['axis'] for a, b in zip(chain, chain[1:])):
-            raise ValueError('A blockage joins faces on different axes')
-        if any(type(k) is not int or not -1000 <= k <= route['airtimes'][leg] for k in gates):
-            raise ValueError('Invalid blockage gate offset')
-        if 'blockId' in passage and (not isinstance(passage['blockId'], str) or not passage['blockId']):
-            raise ValueError('Invalid passage block ID')
+    if passages:
+        raise NotImplementedError('a route with passages is not supported (deprecated; see '
+                                  'docs/design/ROUTE_EVENT_EVALUATION.md)')
 
 
 def face_clearance(route, leg, offset, face):
-    for hit in route.get('hitEvents', []) + route.get('contactEvents', []):
+    for hit in route.get('contactEvents', []):
         if hit['leg'] == leg and hit['offset'] + 1 == offset and hit['axis'] == face['axis'] \
                 and hit['plane'] == face['plane'] and hit['direction'] == -face['direction']:
             return 0.
-    for episode in route.get('ladderEvents', []):
-        wall, hits = episode['wall'], episode['schedule']['hit']
-        if episode['leg'] == leg and 0 < offset <= len(hits) and hits[offset - 1] \
-                and wall['axis'] == face['axis'] and wall['plane'] == face['plane'] and wall['direction'] == -face['direction']:
-            return 0.
     return SOLVER_MARGIN
-
-
-def compile_passages(route, events):
-    rows, failures = [], []
-    for passage in route['passages']:
-        if passage['leg'] >= len(events):
-            continue
-        event = events[passage['leg']]
-        if event['landing'] is None:
-            continue
-        ranges = intervals(passage['faces'], passage['gates'], -event['runTicks'], event['landing'] - event['jump'])
-        if ranges is None:
-            failures.append({'leg': passage['leg'], 'reason': 'passage_timing'})
-            continue
-        for face, (begin, end) in zip(passage['faces'], ranges):
-            if face['axis'] == 'Y':
-                continue
-            for offset in range(begin, end + 1):
-                rows.append({'mode': face['axis'], 't1': event['jump'] + offset,
-                             'cmp': 'GE' if face['direction'] > 0 else 'LE',
-                             'rhs': face['plane'] + face['direction'] * face_clearance(route, passage['leg'], offset, face),
-                             'name': 'blockage:' + str(passage.get('solidIndex'))})
-    return rows, failures
-
-
-def passage_y_valid(passage, event, profile):
-    ranges = intervals(passage['faces'], passage['gates'], -event['runTicks'], profile['duration'])
-    if ranges is None:
-        return False
-    for face, (begin, end) in zip(passage['faces'], ranges):
-        if face['axis'] == 'Y' and any(not outside(face, [0, profile['position'][max(0, t)], 0])
-                                     for t in range(begin, end + 1)):
-            return False
-    return True

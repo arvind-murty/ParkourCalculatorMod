@@ -410,7 +410,7 @@ using test::coefficient_request;
 using test::python_compiler;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
-// floor checks. motion_bound is read only by the wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116).
+// floor checks.
 Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");

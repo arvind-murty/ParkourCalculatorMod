@@ -8,9 +8,8 @@ import time
 
 from parkour_solver.search.ranking import candidate_rank
 from parkour_solver.search.ordered_route import find_route
-from parkour_solver.constraints.avoidance import blockage_usage, gate_timeline, passage_y_valid
+from parkour_solver.constraints.avoidance import blockage_usage, gate_timeline
 from parkour_solver.validation.scene import check_geometry
-from parkour_solver.constraints.hit_events import wall_hit_options
 from parkour_solver.search.repair_state import branch_key, compatible, context as repair_context
 
 # Close losers are kept only to recover when the route fails later; objectives are positions in blocks.
@@ -65,9 +64,8 @@ def branch_meta(variant):
 
 def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candidate_seconds, retries,
                            improve=False, rank_equal_cost=False, optimize_goal=False,
-                           python_executable=None, cancel_event=None, geometry=None, motion_bound=None,
-                           solid_blocks=None, max_wall_hits=0,
-                           max_wall_candidates=24, candidate_filter=None, work=None, resume_state=None, repair_scope=None,
+                           python_executable=None, cancel_event=None, geometry=None,
+                           solid_blocks=None, candidate_filter=None, work=None, resume_state=None, repair_scope=None,
                            on_progress=None, validation_scope=None, initial_variants=None,
                            stop_on_feasible=None, oracle_rejection=False, climb_families=False, numerical=None,
                            confirm=None, native=None):
@@ -75,14 +73,14 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
     (RelaxedDispatch.confirmed); `numerical` solves relaxed only and the walk at the end confirms.
 
     `native`: the native core, to run the loop natively (search/repair.hpp); `initial_variants` is then a native
-    generator, and the route has no passages, wall hits or ladder events."""
+    generator."""
     if native is not None:
         from parkour_solver.search import ordered_route
         return native.solve_contact_branches(
             route, profiles, checks, compiler, ordered_route.solve, seconds=seconds, candidate_seconds=candidate_seconds,
             retries=retries, improve=improve, rank_equal_cost=rank_equal_cost, optimize_goal=optimize_goal,
             stop_on_feasible=stop_on_feasible, python_executable=python_executable, cancel_event=cancel_event,
-            geometry=geometry, solid_blocks=solid_blocks, max_wall_hits=max_wall_hits, candidate_filter=candidate_filter,
+            geometry=geometry, solid_blocks=solid_blocks, candidate_filter=candidate_filter,
             work=work, resume_state=resume_state, repair_scope=repair_scope, on_progress=on_progress,
             validation_scope=validation_scope, initial_variants=initial_variants,
             oracle_rejection=oracle_rejection, climb_families=climb_families, numerical=numerical, confirm=confirm)
@@ -113,8 +111,6 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
     # Branches the current conflict-driven generator emitted; superseded when its obstacle set grows.
     generated = set(resume_state.get('generatedBranches', [])) if exact_resume else set()
     reference_yaw = copy.deepcopy(resume_state.get('referenceWarmYaw')) if resuming else None
-    hit_pool = wall_hit_options(route, profiles, geometry, solid_blocks, motion_bound, max_wall_candidates) \
-        if geometry is not None and max_wall_hits else {'options': [], 'generated': 0, 'candidateDrops': 0}
 
     def point(meta):
         family = families.get(meta['family']) if climbing and meta is not None else None
@@ -331,7 +327,7 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
             branch['warmYaw'] = warm_yaw
         return branch
 
-    def audit_point(best, branch, passages):
+    def audit_point(best, branch):
         plan, candidate = best['plan'], best['candidate']
         checked = dict(conflicts=contact_conflicts(checks, plan, candidate), accepted=False)
         if not checked['conflicts']:
@@ -339,8 +335,6 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
             checked['vertical'] = vertical
             if not vertical['feasible']:
                 checked['reason'] = 'vertical_schedule_mismatch'
-            elif any(not passage_y_valid(p, plan['events'][p['leg']], profiles[p['leg']]) for p in passages):
-                checked['reason'] = 'passage_y_mismatch'
             else:
                 verdict = candidate_filter(plan, candidate, vertical) if candidate_filter is not None else dict(accepted=True)
                 checked['verdict'] = verdict
@@ -429,7 +423,7 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
                 completion['oracleRejected'] = True
             return 'rejected'
         try:
-            checked = audit_point(result['best'], branch, saved['passages'])
+            checked = audit_point(result['best'], branch)
         except (TimeoutError, ValueError, RuntimeError, OSError):
             return None
         if not checked['accepted']:
@@ -604,15 +598,6 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
         in_flight = save_branch(score, rows, passages, hits, proposal_yaw, meta)
         settling = dict(meta=meta, rank=None, objective=None) if point(meta) is not None else None
         publish()
-        if len(hits) < max_wall_hits:
-            for index, hit in enumerate(hit_pool['options']):
-                if any(e['leg'] == hit['leg'] and e['axis'] == hit['axis'] and e['offset'] == hit['offset']
-                       for e in route.get('contactEvents', [])):
-                    continue
-                if any(h['leg'] == hit['leg'] and h['axis'] == hit['axis']
-                       and h['offset'] == hit['offset'] for h in hits):
-                    continue
-                offer(score + 10 + index * .01, rows, passages, hits + [hit], proposal_yaw)
         branch = build_branch(rows, passages, hits, reference_yaw if reference_yaw is not None else proposal_yaw)
         if best_result is not None:
             branch['maxTotalRunTicks'] = min(branch['maxTotalRunTicks'], best_result['best']['cost'])
@@ -624,7 +609,7 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
             key = (tuple(best['allocation']), best['plan']['ticks'], tuple(best['candidate']['yaw']),
                    digest(best['candidate']['controls']) if 'controls' in best['candidate'] else None)
             if key not in audit_cache:
-                audit_cache[key] = audit_point(best, branch, passages)
+                audit_cache[key] = audit_point(best, branch)
             return audit_cache[key]
 
         def enrich(best, checked):
@@ -682,7 +667,7 @@ def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candid
         conflicts = checked['conflicts'] if checked else []
         attempts.append({'branch': branch_key(rows, passages, hits), 'status': result['status'], 'constraintCount': len(rows),
                          'passageCount': len(passages),
-                         'wallHitCount': len(hits), 'wallHitGeneration': {k: v for k, v in hit_pool.items() if k != 'options'},
+                         'wallHitCount': len(hits), 'wallHitGeneration': {'generated': 0, 'candidateDrops': 0},
                          'passageKinds': [p['kind'] for p in choices.get(branch_key(rows, passages, hits), passages)],
                          'incumbentAuditErrors': audit_errors,
                          'conflicts': [{'block': c['block']['id'], 'state': c['state'], 'reason': c['reason']}

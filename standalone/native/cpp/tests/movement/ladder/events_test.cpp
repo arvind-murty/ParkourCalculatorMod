@@ -44,12 +44,6 @@ const Value& at_path(const Value& root, const std::vector<std::string>& path) {
 
 using test::compiler;
 
-using test::any_of;
-Value slice_from(const Value& list, std::size_t from) {  // list[from:]
-    const Array& all = items(list);
-    return from >= all.size() ? array({}) : array(Array(all.begin() + static_cast<std::ptrdiff_t>(from), all.end()));
-}
-
 // ---- ClimbableContractTests (tests/unit/movement/test_climbable_search.py)
 
 TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreRejected) {
@@ -64,44 +58,6 @@ TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreReject
                       key(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 13}})"))), "maxInteractions")));
     const Value scene = prepare_scene(r);
     EXPECT_THROW(prepare_scene(replaced(scene, {"collisionScene", "ladders"}, json("[[9, 9, 9]]"))), std::invalid_argument);
-}
-
-TEST(ClimbableContractTests, LadderEventsRetimeKeysHitsMembershipAndYTogether) {
-    const Value request = read_json(recorded("fixtures/ladder-schedule-generator.json"));
-    const Value generated = generate_ladder_schedules(request);
-    std::optional<Value> found;
-    for (const Value& s : items(key(generated, "schedules")))
-        if (!found && py_equal(key(s, "climbWindow"), json("[0, 6]")) && py_truthy(key(s, "endStop")) &&
-            !py_truthy(key(s, "beginningStop")) && !any_of(key(s, "sneak")))
-            found = s;
-    ASSERT_TRUE(found) << "StopIteration";
-    const Value& s = *found;
-    const Value column = json(R"({"x": 0, "z": 0, "minY": 0, "maxY": 5})");
-    const Value walls = climb_walls(column, json("[[1, 0, -1, 2, 5, 2]]"));
-    const Value wall = items(walls).at(0);
-    const Value channels = entry_channels(column, wall);
-    const Value event = object({{"leg", integer_value(0)}, {"schedule", s}, {"column", column}, {"wall", wall},
-                                {"entryFace", items(channels).at(0)},
-                                {"exitFace", json(R"({"axis": "Z", "direction": 1, "plane": 1})")}});
-    Object route = fields(json(R"({"version": 1, "initial": {"position": [-0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0]},
-        "blocks": [{"bounds": [-1, 0, 0, 1], "top": 2}, {"bounds": [0, 1, 1, 2], "top": 0}], "sharedMovement": true})"));
-    put(route, "airtimes", array({key(s, "ticks")}));
-    put(route, "ladderEvents", array({event}));
-    const Value r = prepare_route(object(route));
-    const Value a = schedule(r, {0}), b = schedule(r, {2});
-    Array shifted, later;
-    for (const Value& c : items(key(a, "contacts"))) shifted.push_back(integer_value(as_int(key(c, "state")) + 2));
-    for (const Value& c : items(key(b, "contacts"))) later.push_back(key(c, "state"));
-    EXPECT_TRUE(py_eq(array(shifted), array(later)));
-    EXPECT_TRUE(py_eq(slice_from(key(b, "ladderTicks"), 2), key(a, "ladderTicks")));
-    EXPECT_TRUE(py_eq(slice_from(key(b, "sneak"), 2), key(a, "sneak")));
-    bool fixed = false, reverse = false;
-    for (const Value& w : items(key(b, "walls"))) {
-        fixed = fixed || py_equal(key(w, "mode"), text("F"));
-        reverse = reverse || as_text(key(w, "name")).find("reverse") != std::string::npos;
-    }
-    EXPECT_FALSE(fixed);
-    EXPECT_FALSE(reverse);
 }
 
 TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {

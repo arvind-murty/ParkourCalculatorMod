@@ -758,12 +758,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
                        {"work", object({{"solverCalls", integer_value(0)}})}, {"fullSceneValidated", boolean(false)}});
     Object route = fields(at(fields(prepared), "route"));
     const Value& final_route = get_or_null(a, "finalRoute");
-    bool uncovered = false;
-    for (const Value* r : {&at(fields(prepared), "route"), &final_route})
-        if (!is_null(*r))
-            for (const char* key : {"hitEvents", "ladderEvents"})
-                uncovered = uncovered || py_truthy(get_or_null(fields(*r), key));
-    if (uncovered) return hooks_.evaluate(f.id, f.goal_request, f.semantic_cursor, program, args);
+    if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
     if (!get(route, "constraints")) put(route, "constraints", array({}));
     const double prepared_at = hooks_.monotonic();
     const Value& guide = get_or_null(a, "guideObjective");
@@ -1298,9 +1293,8 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
         state_.node_results[key] = std::move(node);
         publish();
     };
-    h.solve_route = [&](const Value& p, const std::function<void(const Value&)>& progress) {
-        return hooks_.solve_route(f.id, f.goal_request, f.semantic_cursor, p, progress);
-    };
+    if (hooks_.solve_override)
+        h.solve_override = [&](const Value& p) { return hooks_.solve_override(f.id, p, kNull, true); };
     NodeOptions o;
     const Value* saved = nodes.find(identity);
     o.saved = saved ? *saved : Value{nullptr};
@@ -1310,8 +1304,7 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
     o.numerical = options_.numerical_backend;
     o.frame = integer_value(f.id);
     o.candidate_seconds = options_.candidate_seconds;
-    // solve_route covers the routes the native node solve leaves to Python.
-    const NodeEvaluation evaluated = *pkc::evaluate_node(options_.scene, program, h, o);
+    const NodeEvaluation evaluated = pkc::evaluate_node(options_.scene, program, h, o);
     return evaluated.input_program ? set_key(evaluated.result, "program", program) : evaluated.result;
 }
 

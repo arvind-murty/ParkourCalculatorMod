@@ -1,6 +1,7 @@
 #include "pkc/gate.hpp"
 
 #include <regex>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -11,6 +12,7 @@ namespace {
 
 using test::golden;
 using test::identical;
+using test::json;
 using test::key;
 
 // Native InteractionGate.prepare's build must return exactly what the Python gate prepares (without its key).
@@ -45,6 +47,21 @@ TEST(GatePreparationTests, CompleteRoutesAndPythonErrorsCarryOver) {
     raises(prefix, true, "An open prefix is not a completed goal route");
     const Value empty = object(with(fields(prefix), "profile", object(with(fields(key(prefix, "profile")), "duration", integer_value(0)))));
     raises(empty, false, "An empty prefix is not a complete movement route");
+}
+
+// Ladder-event programs are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): refused, not prepared.
+TEST(GatePreparationTests, ALadderProgramIsRefused) {
+    const Value g = golden("native_core/gate");
+    const Value& entry = items(key(g, "scenes")).at(1);
+    const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
+    ASSERT_TRUE(gate_prepare(key(entry, "scene"), program_from_value(prefix), false).has_value());
+    const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"leg": 0}])")));
+    try {
+        gate_prepare(key(entry, "scene"), program_from_value(ladder), false);
+        ADD_FAILURE() << "no Unsupported";
+    } catch (const Unsupported& error) {
+        EXPECT_NE(std::string(error.what()).find("deprecated"), std::string::npos) << error.what();
+    }
 }
 
 }  // namespace
