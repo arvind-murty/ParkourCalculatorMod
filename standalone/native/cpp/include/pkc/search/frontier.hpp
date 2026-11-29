@@ -137,10 +137,10 @@ public:
 
     std::optional<Value> next();
     void close();
+    Value take(std::vector<Value>& items) const;  // take_first(items, priority); public for the C++ tests
 
 private:
     bool complete(const Value& program) const;
-    Value take(std::vector<Value>& items) const;
     bool restore();
     void commit(const Value& exclusions, std::int64_t screened, std::int64_t policy_rejections, const Value& node);
     void minimum_runs(ExpansionState& e);
