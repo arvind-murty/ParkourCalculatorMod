@@ -289,9 +289,6 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                         double available) -> Value {
         const double start = monotonic();
         Object plan = fields(schedule(route_value, allocation, stage));
-        if (py_truthy(get_or_null(plan, "passageFailures")))
-            return object({{"status", text("blocked")}, {"plan", object(plan)},
-                           {"certificate", object({{"reason", text("passage_timing")}})}});
         if (!py_truthy(at(plan, "ticks"))) {
             const Array& position = items(at(fields(at(route, "initial")), "position"));
             return object({{"status", text("feasible")},
