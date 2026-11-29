@@ -127,16 +127,16 @@ Every standalone workstream verifies in two tiers:
 
 | Area changed | Focused modules under `tests/` |
 | --- | --- |
-| Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` (C++), `test_movement_composition` |
+| Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` (C++) |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` (C++) |
-| Schedule composition/full original state | `test_movement_composition`, `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
+| Schedule composition/full original state | `movement/ladder/transfers_test.cpp` (C++), `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` (C++) |
 | Inner/terminal repair continuation | `search/repair_test.cpp` (C++) |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp` (C++), `scene/route_test.cpp` (C++), `scene/normalize_test.cpp` (C++), `validation/numerical_test.cpp` (C++) |
 | Stepping, ceilings, combinations | `test_stepping_cases`, `movement/generation_test.cpp` (C++), `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++) |
 | Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
-| Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_long_ladder_chains`, and in C++ `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp` |
+| Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` (C++) |
 | C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
 
 The numerics tests are C++ (`native/cpp/tests/numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling `test_solver` covered. Reuse these instead of creating a second acceptance oracle.
@@ -242,7 +242,7 @@ Follow the detailed acceptance section in the current plan. At minimum:
 
 [Orchestrator results](../research/orchestrator-fixes/README.md) records: final focused numerical gate 94 passes; wider numerical src/parkour_solver discovery 450 tests, 449 passes and one baseline failure (~742s); fast discovery 451 tests with 89 skips and the same failure; IPOPT 54 tests with nine skips and executed tests passing. The broad numerical process preceded the final queue-copy regression; the focused gate covered that addition. These numbers describe the pre-DFS source; current validation is recorded in the DFS experiment results.
 
-Known baseline: `test_ladder_composition.LadderRegionTests.test_repeated_ladder_ceiling_events_regenerate_the_complete_schedule`, reproduced unchanged on clean `3082f8fc`. Report it explicitly if encountered. Do not suppress it or casually fix an unrelated ladder mechanism during the non-ladder work.
+Known baseline: `LadderRegionTests.DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule` (`movement/ladder/episodes_test.cpp`, C++), disabled because its Python original already failed, reproduced unchanged on clean `3082f8fc`. Report it explicitly if encountered. Do not suppress it or casually fix an unrelated ladder mechanism during the non-ladder work.
 
 For new runs record source revision plus dirty diff, Python/runtime/compiler context, command, wall time, counts/skips/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute for explaining an exclusion or generation defect. Unknown outcomes remain in the audit. Documentation changes need local navigation/inventory validation, not solver reruns.
 

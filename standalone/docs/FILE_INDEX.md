@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 320791 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 320595 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 24607 |
-| [docs/TESTING.md](TESTING.md) | 30355 |
+| [docs/TESTING.md](TESTING.md) | 30391 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -86,7 +86,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8373 |
 | [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66343 |
 | [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | 39077 |
-| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 5966 |
+| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 6026 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 13690 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 25624 |
 | [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 23091 |
@@ -94,7 +94,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | 2449 |
 | [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3535 |
 | [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10265 |
-| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 9229 |
+| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 9225 |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2331 |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 6702 |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14429 |
@@ -2397,7 +2397,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/integration/__init__.py](../tests/integration/__init__.py) | 0 |
 | [tests/integration/test_generic_composition.py](../tests/integration/test_generic_composition.py) | 16466 |
 | [tests/integration/test_geometry_bounds.py](../tests/integration/test_geometry_bounds.py) | 4077 |
-| [tests/integration/test_movement_contacts.py](../tests/integration/test_movement_contacts.py) | 7289 |
 | [tests/integration/test_package_layout.py](../tests/integration/test_package_layout.py) | 5628 |
 | [tests/integration/test_profiling.py](../tests/integration/test_profiling.py) | 41515 |
 | [tests/research/__init__.py](../tests/research/__init__.py) | 0 |
@@ -2410,9 +2409,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/support/checkpoint_guidance.py](../tests/support/checkpoint_guidance.py) | 5152 |
 | [tests/support/coefficient_requests.py](../tests/support/coefficient_requests.py) | 865 |
 | [tests/support/depth_first.py](../tests/support/depth_first.py) | 632 |
-| [tests/support/ladder_composition.py](../tests/support/ladder_composition.py) | 1943 |
 | [tests/support/minimum_runs.py](../tests/support/minimum_runs.py) | 811 |
-| [tests/support/movement_contacts.py](../tests/support/movement_contacts.py) | 493 |
 | [tests/support/numerical_model.py](../tests/support/numerical_model.py) | 465 |
 | [tests/support/ordered_route.py](../tests/support/ordered_route.py) | 408 |
 | [tests/support/paths.py](../tests/support/paths.py) | 980 |
@@ -2427,10 +2424,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/io/__init__.py](../tests/unit/io/__init__.py) | 0 |
 | [tests/unit/io/test_checkpoint_store.py](../tests/unit/io/test_checkpoint_store.py) | 14936 |
 | [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
-| [tests/unit/movement/test_ladder_ceiling.py](../tests/unit/movement/test_ladder_ceiling.py) | 15764 |
-| [tests/unit/movement/test_ladder_composition.py](../tests/unit/movement/test_ladder_composition.py) | 6212 |
-| [tests/unit/movement/test_long_ladder_chains.py](../tests/unit/movement/test_long_ladder_chains.py) | 1967 |
-| [tests/unit/movement/test_movement_composition.py](../tests/unit/movement/test_movement_composition.py) | 8548 |
 | [tests/unit/movement/test_movement_generation.py](../tests/unit/movement/test_movement_generation.py) | 5496 |
 | [tests/unit/movement/test_stepping_cases.py](../tests/unit/movement/test_stepping_cases.py) | 33474 |
 | [tests/unit/numerics/__init__.py](../tests/unit/numerics/__init__.py) | 0 |
@@ -2450,9 +2443,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366775 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 366930 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 867 |
+| [tools/native-suite.json](../tools/native-suite.json) | 766 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

@@ -103,7 +103,7 @@ composition and ladder physics in both languages ([movement units](MOVEMENT_UNIT
 - The typed native `Profile` cannot carry a composed profile's `movementUnits`, so the native ladder route tests never
   ran (`648db0d7:standalone/native/cpp/tests/support/ladder.hpp:19-21`).
 - Repeated ladder-ceiling regeneration was already broken: its test fails in Python
-  (`tests/unit/movement/test_ladder_composition.py:47`, C++ `DISABLED_` twin in
+  (Python `test_ladder_composition`, since retired; C++ `DISABLED_` twin in
   `native/cpp/tests/movement/ladder/episodes_test.cpp`).
 - Route events sat beside the generator and encounter design production converged on, with their own seeds, rows and
   repair branches, so none of it was exercised by the search.

@@ -2,8 +2,6 @@
   "source": "Native gate selection: the dd738c98 acceptance modules plus package/profiler, exact-option continuation, geometry-driven encounter and disk-relaxation modules. Per-revision counts and reports live in docs/TESTING.md.",
   "modules": [
     "tests.integration.test_generic_composition",
-    "tests.unit.movement.test_movement_composition",
-    "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",
     "tests.unit.movement.test_stepping_cases",
     "tests.unit.io.test_checkpoint_store",

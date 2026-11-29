@@ -6790,13 +6790,15 @@
       "old": "autonomy/tests/test_ladder_ceiling.py",
       "new": "tests/unit/movement/test_ladder_ceiling.py",
       "originalSha256": "aa0635f1757bd53201e78479b92f1ea80ce11f31c948428f0233cde3df7bfa1d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_ladder_composition.py",
       "new": "tests/unit/movement/test_ladder_composition.py",
       "originalSha256": "c2713a11a51ef54dd6846f771eb3784392358851bf5233591577813b64dda0f5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_ladder_generation_speed.py",
@@ -6823,7 +6825,8 @@
       "old": "autonomy/tests/test_long_ladder_chains.py",
       "new": "tests/unit/movement/test_long_ladder_chains.py",
       "originalSha256": "382961f1599638d7289a0b14dfa5ec12077196b5347b403d9bb00f18f28c1dab",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_minimum_runs.py",
@@ -6836,13 +6839,15 @@
       "old": "autonomy/tests/test_movement_composition.py",
       "new": "tests/unit/movement/test_movement_composition.py",
       "originalSha256": "b7933c184779f1e56b122ae9745ec4eb0eb05f8f10cba2b18b80db06f7d07812",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_contacts.py",
       "new": "tests/integration/test_movement_contacts.py",
       "originalSha256": "550486268fb92ba9fbc740e39c6ea48565bc9743f8ded4717733c9ff03a5fb01",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_entry.py",
