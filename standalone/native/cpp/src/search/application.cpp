@@ -720,7 +720,23 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.progress = run.options.save_progress && run.options.store;
     if (h.progress) {
         run.saver = std::make_shared<SearchSaver>(run.options.store, run.options.metadata, outer_state, run.windows);
-        h.saver = run.saver;
+        if (const auto& observe = run.options.observe_publication) {
+            const std::shared_ptr<SearchSaver> saver = run.saver;
+            const auto saved = [saver, observe, outer_state](const char* hook, bool progress) {
+                return [saver, observe, outer_state, hook, progress](const Snapshot& state) {
+                    if (progress)
+                        saver->progress(state->state, state->repair);
+                    else
+                        saver->save(state->state, state->repair);
+                    observe(hook, outer_state, *state);
+                };
+            };
+            h.publish = saved("publish", false);
+            h.begin_repair = saved("begin_repair", false);
+            h.repair_progress = saved("repair_progress", true);
+        } else {
+            h.saver = run.saver;
+        }
     }
     h.check = [work] { work->check(); };
     h.solver_calls = [work] { return work->counts("solverCalls"); };

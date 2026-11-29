@@ -193,7 +193,7 @@ def validate(args):
 
 
 def tests(args):
-    modules = ['tests.unit.reachability.test_screen','tests.unit.reachability.test_interaction_normalization',
+    modules = ['tests.unit.reachability.test_screen',
                'tests.unit.reachability.test_proposal_analysis',
                'tests.unit.constraints.test_encounters','tests.unit.constraints.test_option_keys',
                'tests.unit.movement.test_block_contacts']

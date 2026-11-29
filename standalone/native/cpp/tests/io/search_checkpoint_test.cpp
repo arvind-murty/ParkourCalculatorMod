@@ -5,20 +5,26 @@
 // the saver's `saves` counter staying put while `patches` counts the publication.
 #include "pkc/io/search_checkpoint.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "pkc/io/store.hpp"
+#include "pkc/search/application.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
 #include "support/process.hpp"
+#include "support/numerics.hpp"
 #include "support/repair.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -29,6 +35,8 @@ using test::key;
 using test::py_eq;
 
 using test::StoreCase;
+using test::flat_scene;
+using test::worker;
 
 using SearchCheckpointTests = StoreCase;
 
@@ -193,6 +201,45 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
     EXPECT_FALSE(is_null(key(repair, "inFlight")));
     const Value second = invoke(route(), [](const Value&) { return outcome(); }, repair);
     EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
+}
+
+// NativeCheckpointTests: find_checkpoint_route(scene, compiler, anchor_search={}, seconds=8, max_solver_calls=20,
+// program_filter=InitialJumpDomain([0], max_inputs=28)) on flat_scene with maxInputs 28 and maxPrefixes 64 is solve_case
+// on that fixture, saving progress into the store. Python's CheckedWriter reads the store back after each repair
+// publication; SolveCaseOptions::observe_publication sees each publication of the search's saver, and every one is
+// read back here. The Python test's mirror half (the native saver against the Python one) goes with Python.
+using NativeCheckpointTests = StoreCase;
+
+TEST_F(NativeCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "Set PKC_IPOPT_PYTHON for native persistence checks";
+    Object request = fields(flat_scene());
+    Object movement = fields(key(object(request), "movementSearch"));
+    put(movement, "maxInputs", integer_value(28));
+    put(movement, "maxPrefixes", integer_value(64));
+    put(request, "movementSearch", object(movement));
+    const Value fixture = object({{"request", object(request)}, {"anchorSearch", json("{}")},
+                                  {"initialJumpInputs", json("[0]")},
+                                  {"settings", json(R"({"seconds": 8, "max_solver_calls": 20})")}});
+    std::int64_t checked = 0;
+    std::vector<bool> owners;
+    std::vector<std::string> hooks;
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.store = std::make_shared<CheckpointStore>(path.string());
+    options.metadata = json("{}");
+    options.save_progress = true;
+    options.observe_publication = [&](const std::string& hook, const Value& outer, const DfsSnapshot& snapshot) {
+        hooks.push_back(hook);
+        if (hook == "begin_repair") owners.push_back(!snapshot.repair.targets.empty());  // the decision check's entry
+        const Value live = object(with(fields(outer), "dfs", snapshot.state));
+        EXPECT_TRUE(py_eq(live, key(read_report(path.string()), "searchState"))) << hook << " " << hooks.size();
+        if (hook == "repair_progress") ++checked;
+    };
+    const Value run = solve_case(fixture, options);
+    EXPECT_TRUE(py_eq(key(run, "result"), key(read_report(path.string()), "result")));
+    EXPECT_GT(checked, 0);
+    EXPECT_NE(owners.end(), std::find(owners.begin(), owners.end(), true)) << "No internal-node checkpoint was exercised";
+    EXPECT_NE(hooks.end(), std::find(hooks.begin(), hooks.end(), "repair_progress"));
 }
 
 }  // namespace

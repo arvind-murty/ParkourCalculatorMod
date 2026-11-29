@@ -665,6 +665,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
         // lose the selected child.
         if (!node.selected) {
             if (!node.cursor) node.cursor.emplace();
+            if (inputs_.observe_option) inputs_.observe_option(item_value);
             std::optional<Value> chosen = option(item_value, *node.cursor);
             if (!chosen) {
                 s.pending.pop_back();

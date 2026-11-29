@@ -16,6 +16,8 @@ Value prepare_ladder_request(const Value& request);
 struct ScheduleStops {
     std::function<bool()> deadline_passed;  // time.monotonic() >= deadline; empty: no deadline
     std::function<bool()> cancelled;        // cancel_event.is_set(); empty: never
+    // Tests only, unset in production: trace each sneak mask without the occupied-height bounds, the full validation.
+    bool complete_traces = false;
 };
 
 // generate_ladder_schedules(request, cancel_event=..., deadline=...).

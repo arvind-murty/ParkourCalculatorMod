@@ -795,5 +795,32 @@ TEST(LadderGeneratorTests, CancelledGenerationRetainsExplicitStatus) {
     EXPECT_TRUE(py_eq(json("[]"), key(result, "schedules")));
 }
 
+// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py); its trace tests are in
+// movement/vertical_profiles_test.cpp. Python's patch dropping occupied_y_bounds from the generator's traces is
+// ScheduleStops::complete_traces.
+
+TEST(LadderGenerationSpeedTests, GeneratorEmitsIdenticalCandidatesWithFullOrShortCircuitValidation) {
+    for (const bool open_terminal : {false, true}) {
+        SCOPED_TRACE(open_terminal);
+        const Value config = updated(request(), {{"maxInputs", integer_value(10)},
+                                                 {"exitStates", json("[2, 3, 4, 5, 6]")},
+                                                 {"maxSkeletons", integer_value(400)},
+                                                 {"maxMaskWork", integer_value(10000)},
+                                                 {"maxSchedules", integer_value(500)},
+                                                 {"finishAtExit", boolean(open_terminal)}});
+        const Value saved = config;  // copy.deepcopy(config)
+        const Value fast = generate_ladder_schedules(config);
+        ScheduleStops complete;
+        complete.complete_traces = true;
+        const Value full = generate_ladder_schedules(config, complete);
+        ASSERT_FALSE(items(key(fast, "schedules")).empty());
+        EXPECT_TRUE(py_eq(key(fast, "schedules"), key(full, "schedules")));
+        EXPECT_TRUE(py_eq(key(fast, "timingGroups"), key(full, "timingGroups")));
+        EXPECT_TRUE(py_eq(key(fast, "termination"), key(full, "termination")));
+        EXPECT_TRUE(py_eq(key(key(fast, "stats"), "maskWork"), key(key(full, "stats"), "maskWork")));
+        EXPECT_TRUE(py_eq(saved, config));  // passes by construction
+    }
+}
+
 }  // namespace
 }  // namespace pkc

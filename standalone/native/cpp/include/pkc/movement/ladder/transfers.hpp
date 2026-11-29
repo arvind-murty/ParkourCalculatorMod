@@ -34,6 +34,10 @@ Value finish_programs(const Value& prefix, const Value& target_top, const Array&
 struct ChainOptions {  // iter_chain_programs' keyword arguments
     std::int64_t max_inputs = 200, max_entry = 14, max_interactions = 12, max_programs = 16, max_prefixes = 64,
                  max_pending = 256, max_contact_variants = 16, max_events = 3, min_climb_inputs = 0;
+    // Tests only, unset in production: the extension generator in place of append_ladder_programs.
+    std::function<Value(const Value& prefix, const Value& column, const Value& wall, const AppendOptions& options,
+                        const ContactStops& stops)>
+        append_programs{};
 };
 // iter_chain_programs(first, regions, solids, target, ...): {programs: [...] in yield order, report: {...}}.
 Value iter_chain_programs(const Value& first, const Array& regions, const Array& solids, const Value& target,
