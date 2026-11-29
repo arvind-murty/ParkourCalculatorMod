@@ -6771,7 +6771,8 @@
       "old": "autonomy/tests/test_interaction_normalization.py",
       "new": "tests/unit/reachability/test_interaction_normalization.py",
       "originalSha256": "05d8e6b2d52c4ab8458daff815c0e80db319c156fff17d94d4d911718fb8cfdd",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_ladder_bridge.py",
