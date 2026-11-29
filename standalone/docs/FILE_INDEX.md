@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319874 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319699 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -75,8 +75,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12104 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 24607 |
-| [docs/TESTING.md](TESTING.md) | 30391 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 24608 |
+| [docs/TESTING.md](TESTING.md) | 30453 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -2418,7 +2418,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/support/stepping_cases.py](../tests/support/stepping_cases.py) | 5338 |
 | [tests/unit/__init__.py](../tests/unit/__init__.py) | 0 |
 | [tests/unit/bridge/__init__.py](../tests/unit/bridge/__init__.py) | 0 |
-| [tests/unit/bridge/test_python_compiler.py](../tests/unit/bridge/test_python_compiler.py) | 25695 |
+| [tests/unit/bridge/test_python_compiler.py](../tests/unit/bridge/test_python_compiler.py) | 2052 |
 | [tests/unit/constraints/__init__.py](../tests/unit/constraints/__init__.py) | 51 |
 | [tests/unit/io/__init__.py](../tests/unit/io/__init__.py) | 0 |
 | [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
@@ -2439,7 +2439,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/docs_index.py](../tools/docs_index.py) | 6731 |
 | [tools/generate_coefficient_tables.py](../tools/generate_coefficient_tables.py) | 11126 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
-| [tools/goldens.py](../tools/goldens.py) | 29890 |
+| [tools/goldens.py](../tools/goldens.py) | 29876 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 366961 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |

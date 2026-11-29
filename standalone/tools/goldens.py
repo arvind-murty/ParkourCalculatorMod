@@ -515,7 +515,7 @@ def java_set(module):
 
 OUT_OF_DOMAIN_FORWARD = 'Legacy coefficients cover forward movement without strafe'
 JAVA_ARGUMENT_ERROR = 'java.lang.IllegalArgumentException: '
-# test_python_compiler's invalid 'empty' and 'short_sneak' shared requests: Java fails at a later check than the Python
+# The invalid empty-schedule and short-sneak shared requests: Java fails at a later check than the Python
 # bridge and the native core, which share their own text.
 JAVA_ONLY_ERRORS = {
     'java.lang.IllegalArgumentException: Compiled span outside TAS rows': 'Invalid movement schedule',

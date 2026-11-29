@@ -130,8 +130,8 @@ The explicit gate maintains the selected native module scope plus package,
 profiling and avoidance-generation/continuation controls; added regressions
 increase the total. Full discovery additionally includes dedicated ladder/climbable/vine
 capabilities and their recorded baseline; it is a different scope. Ordinary tests
-use the Python bridge; only the Java differential tests in
-`tests.unit.bridge.test_python_compiler` read `PKC_RUN_TICKS_COMPILER`, which is why
+use the Python bridge; only the coefficient-table check in
+`tests.unit.bridge.test_python_compiler` reads `PKC_RUN_TICKS_COMPILER`, which is why
 the gate command sets it. Native variables absent means skips, not native acceptance.
 See [testing](TESTING.md).
 Use a new gate directory; its report records source hashes, source stability,
