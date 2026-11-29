@@ -23,6 +23,9 @@ Value fixture(const std::string& relative_path);  // a file under standalone/tes
 testing::AssertionResult py_eq(const Value& expected, const Value& actual);
 const Value& key(const Value& object, std::string_view name);  // object[name], throwing when absent
 bool is(const Value& v, const char* expected);                 // Python v == expected, expected a str
+double number(const Value& v);                                 // float(v)
+Value with_field(const Value& row, std::string_view name, Value value);  // dict(row, name=value)
+bool almost_equal(double first, double second);                // assertAlmostEqual(first, second), places=7
 // tests/support/checkpoint_guidance.timeless: the value without wall-clock fields (keys holding "econds", "timings").
 Value timeless(const Value& value);
 
@@ -39,6 +42,7 @@ using Named = std::vector<std::pair<std::string, Value>>;  // keyword arguments 
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
 // tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
 std::string recorded(const std::string& relative);
+std::string read_bytes(const std::string& path);   // open(path, 'rb').read()
 std::string file_sha256(const std::string& path);  // hashlib.sha256(open(path, 'rb').read()).hexdigest()
 // copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
 Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement);

@@ -47,7 +47,7 @@ Value solve(const Value& request, double seconds) {
     return solve_numerical(request, seconds, std::nullopt, worker(), {}, {});
 }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 bool almost_equal(double a, double b, int places) {  // assertAlmostEqual(a, b, places)
     return std::round((a - b) * std::pow(10., places)) == 0;
 }

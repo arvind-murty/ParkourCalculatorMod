@@ -6,7 +6,9 @@
 #include <iterator>
 #include <optional>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
@@ -264,6 +266,20 @@ void expect_invalid(const std::function<void()>& call, const std::string& patter
     } catch (const std::invalid_argument& error) {
         EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
     }
+}
+
+double number(const Value& v) { return num(v).value; }
+
+Value with_field(const Value& row, std::string_view name, Value value) { return object(with(fields(row), name, std::move(value))); }
+
+bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }
+
+std::string read_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
 }
 
 }  // namespace pkc::test

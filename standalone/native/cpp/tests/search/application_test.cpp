@@ -70,7 +70,7 @@ bool replays(const Value& result) {
     return py_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
 }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 
 TEST(AnchorNativeTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value fixture = object({{"request", flat_scene()},

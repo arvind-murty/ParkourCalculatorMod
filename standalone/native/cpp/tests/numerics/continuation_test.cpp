@@ -43,7 +43,7 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-bool almost_equal(double a, double b) { return std::round((a - b) * 1e7) == 0; }  // assertAlmostEqual, places=7
+using test::almost_equal;
 
 TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
     Object r = request();

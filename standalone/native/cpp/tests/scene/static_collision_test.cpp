@@ -109,8 +109,7 @@ TEST(SharedContactTests, PairedContactsUseNewXForZAndRepeatedHitIsRejected) {
     EXPECT_FALSE(feasible(checked));
 }
 
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
-
+using test::almost_equal;
 using test::replaced;
 using test::coefficient_request;
 

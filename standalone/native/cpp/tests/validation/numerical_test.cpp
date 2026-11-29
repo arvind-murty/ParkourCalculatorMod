@@ -28,13 +28,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-std::string read_bytes(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + path);
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
+using test::read_bytes;
 
 // tests/support/paths.AUTONOMY_DATA: 'fixtures/...' is tests/fixtures/movement, 'experiments/...' is research.
 std::string movement_fixture(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/movement/" + name; }

@@ -54,8 +54,8 @@ using test::py_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
-double number(const Value& v) { return num(v).value; }
+using test::almost_equal;
+using test::number;
 using test::is;
 
 using test::recorded;

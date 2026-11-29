@@ -25,7 +25,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
+using test::with_field;
 
 // reachable_envelopes(problem) as the Python returns it: with its `model` entry, which the native result leaves out.
 Value envelopes(const Value& problem) {

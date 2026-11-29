@@ -124,13 +124,7 @@ Value types(const Value& units) {
     return array(out);
 }
 
-std::string read_bytes(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + path);
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
+using test::read_bytes;
 
 TEST(GenericCompositionTests, RepeatedSupportedUnitsDoNotStopReplayAtFirstLanding) {
     Program program = empty_program(scalar_value(initial()));

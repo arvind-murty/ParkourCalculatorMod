@@ -32,8 +32,7 @@ using test::py_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
-
+using test::with_field;
 using test::current_events;
 
 // setUpClass: the regression fixture, read once.

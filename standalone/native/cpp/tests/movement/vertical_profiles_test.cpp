@@ -20,8 +20,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-double number(const Value& v) { return num(v).value; }
-
+using test::number;
 using test::flags;
 Value repeated(std::size_t n, bool flag) { return array(Array(n, boolean(flag))); }
 

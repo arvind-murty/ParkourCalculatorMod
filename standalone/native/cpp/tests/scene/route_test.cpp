@@ -138,8 +138,7 @@ Array walls_starting(const Value& plan, const std::string& prefix) {
     return out;
 }
 
-// unittest assertAlmostEqual: round(first - second, 7) == 0.
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }
+using test::almost_equal;
 
 // tests/unit/movement/test_runoff.runoff_route.
 Value runoff_route() {
@@ -218,7 +217,7 @@ TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
 
 using test::route;
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
+using test::with_field;
 
 Value true_indices(const Value& flags) {
     Array out;

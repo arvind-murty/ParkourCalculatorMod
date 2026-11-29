@@ -49,8 +49,7 @@ using test::py_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
-// unittest assertAlmostEqual: round(first - second, 7) == 0.
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }
+using test::almost_equal;
 
 // Python round(x, 6) for the rhs values these tests print.
 double round6(double x) { return std::round(x * 1e6) / 1e6; }

@@ -44,7 +44,7 @@ using test::py_eq;
 
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
+using test::with_field;
 
 Box box_of(const Value& row) {
     Box out;

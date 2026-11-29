@@ -58,7 +58,7 @@ Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, dou
     return object({{"mode", text(mode)}, {"t1", integer_value(t1)}, {"cmp", text(cmp)}, {"rhs", real(rhs)}});
 }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 
 TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFalsePositive) {
     const Value envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
