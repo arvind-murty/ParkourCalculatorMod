@@ -24,6 +24,7 @@
 #include "schema.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
 
 namespace pkc {
 namespace {
@@ -35,11 +36,7 @@ using test::py_eq;
 using Box6 = std::array<double, 6>;
 using Point = std::array<double, 2>;
 
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(out);
-}
+using test::reals;
 
 Value box_value(const Box6& box) { return reals(std::vector<double>(box.begin(), box.end())); }
 
@@ -113,15 +110,8 @@ Source source(const Args& a) {
     return s;
 }
 
-std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit = SIZE_MAX) {
-    std::vector<Value> out;
-    while (out.size() < limit)
-        if (auto v = owner.next()) out.push_back(*v);
-        else break;
-    return out;
-}
-
-Value list_of(const std::vector<Value>& values) { return array(Array(values.begin(), values.end())); }
+using test::drain;
+using test::list_of;
 
 Array owner_items(const ConstraintVariants& owner) { return items(key(owner.state(), "items")); }
 

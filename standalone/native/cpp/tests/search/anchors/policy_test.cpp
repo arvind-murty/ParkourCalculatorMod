@@ -159,15 +159,7 @@ bool valid(const Value& structure) { return py_truthy(key(structure, "valid")); 
 
 Value settings(const Value& value, const Value& s) { return anchor_settings(value, s); }
 
-// assertRaisesRegex(ValueError, pattern): re.search on the message.
-void expect_invalid(const std::function<void()>& call, const std::string& pattern) {
-    try {
-        call();
-        ADD_FAILURE() << "no std::invalid_argument, expected /" << pattern << "/";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
-    }
-}
+using test::expect_invalid;
 
 std::vector<std::string> strings(const Value& list) {
     std::vector<std::string> out;

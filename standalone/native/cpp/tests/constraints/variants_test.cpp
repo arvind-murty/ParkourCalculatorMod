@@ -30,26 +30,12 @@ using test::option_source;
 using test::py_eq;
 using test::reals;
 
-std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit = SIZE_MAX) {
-    std::vector<Value> out;
-    while (out.size() < limit)
-        if (auto v = owner.next()) out.push_back(*v);
-        else break;
-    return out;
-}
-
-Value list_of(const std::vector<Value>& values) { return array(Array(values.begin(), values.end())); }
+using test::drain;
+using test::list_of;
 
 Value round_trip(const Value& v) { return json(dumps(v, false, false)); }  // json.loads(json.dumps(v, allow_nan=False))
 
-void expect_invalid(const std::function<void()>& call, const std::string& pattern) {
-    try {
-        call();
-        ADD_FAILURE() << "no std::invalid_argument, expected /" << pattern << "/";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
-    }
-}
+using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();

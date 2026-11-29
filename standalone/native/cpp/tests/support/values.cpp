@@ -4,8 +4,9 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
-#include <stdexcept>
 #include <optional>
+#include <regex>
+#include <stdexcept>
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
@@ -254,6 +255,15 @@ Array flags(const std::vector<bool>& values) {
     Array out;
     for (const bool v : values) out.push_back(boolean(v));
     return out;
+}
+
+void expect_invalid(const std::function<void()>& call, const std::string& pattern) {
+    try {
+        call();
+        ADD_FAILURE() << "no std::invalid_argument, expected /" << pattern << "/";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
+    }
 }
 
 }  // namespace pkc::test

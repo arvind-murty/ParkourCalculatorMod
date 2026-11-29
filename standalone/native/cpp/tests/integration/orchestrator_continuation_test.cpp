@@ -34,6 +34,7 @@
 #include "search/application_internal.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
 
 namespace pkc {
 namespace {
@@ -51,11 +52,7 @@ Value envelopes(const Value& model, const Value& y = kNull) {
 
 bool ruled_out(const Value& result) { return py_truthy(key(result, "ruledOut")); }
 
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(out);
-}
+using test::reals;
 
 Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, double rhs) {
     return object({{"mode", text(mode)}, {"t1", integer_value(t1)}, {"cmp", text(cmp)}, {"rhs", real(rhs)}});

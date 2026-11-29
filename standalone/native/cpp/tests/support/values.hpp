@@ -48,6 +48,8 @@ Value head(const Value& list, std::size_t n);  // list[:n]
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match);
 bool any_of(const Value& list);                      // any(list)
 Array flags(const std::vector<bool>& values);        // a list of Python bools
+// assertRaisesRegex(ValueError, pattern): re.search on the message.
+void expect_invalid(const std::function<void()>& call, const std::string& pattern);
 // tools/goldens.splitmix: the fuzz input stream a golden set was recorded from.
 class SplitMix {
 public:
