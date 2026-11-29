@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,8 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/comparison.hpp"
+#include "pkc/search/goals.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "search/application_internal.hpp"
@@ -132,11 +135,8 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
 // ---- tests/unit/reachability/test_proposal_analysis.py
 
 // Not ported: test_proposal_and_row_conditioning_share_physics_without_sharing_constraints (InteractionGate.condition has
-// no native counterpart), test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON
-// proposal; native proposals are never serialized) and
-// test_valid_owned_arrival_survives_an_impossible_unused_tail: its owned arrival passes the gate only with the stub
-// Coefficients compiler (magnitude 1 per tick); the native gate compiles the table coefficients, under which the
-// arrival's landing is unreachable (required_interaction_unreachable at input 11), and has no compiler seam.
+// no native counterpart) and test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON
+// proposal; native proposals are never serialized).
 
 std::int64_t metric(const Object& metrics, const std::string& name) {
     const Value* n = get(metrics, name);
@@ -274,6 +274,69 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     std::vector<std::int64_t> ordinals;
     for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
     EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
+}
+
+// tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
+// per tick, counting its calls; natively the gate's coefficient_compiler seam.
+struct Coefficients {
+    std::shared_ptr<std::int64_t> calls = std::make_shared<std::int64_t>(0);
+    Value operator()(const Value&, const Value& plan) const {
+        ++*calls;
+        const std::size_t n = static_cast<std::size_t>(as_int(key(plan, "ticks")));
+        return object({{"magnitude", array(Array(n, real(1.)))}, {"friction", array(Array(n, real(.9)))},
+                       {"base", array(Array(n, real(0.)))}});
+    }
+};
+
+// assess_proposal(dict(program=owned, fullProgram=full, projected=True), gate.check_program, gate) is inlined in the
+// native expansion (node.cpp's check): the owned screen, then the full program's when that passes.
+TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
+    const Value scene = test::flat_scene();
+    const Program arrival = program_from_value(test::flight(scene, 0));
+    const std::int64_t n = arrival.profile.duration;
+    GenerationContext context;  // dict(scene=scene, state=boundary_state(arrival), maxInputs=1, threshold=0., interactionGate=None)
+    context.program = std::make_shared<const Program>(arrival);
+    context.state = boundary_state(arrival);
+    context.max_inputs = 1;
+    context.threshold = Num{0., false};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    std::optional<MovementChoice> hold;
+    for (const MovementChoice& c : generate_choices("normal", context))
+        if (c.terminal_support.value == std::optional<std::string>("goal") && !c.profile.jump.at(0)) {
+            hold = c;
+            break;
+        }
+    ASSERT_TRUE(hold.has_value());  // next(...) of nothing raises
+    const std::optional<Program> appended = append_choice(arrival, *hold);
+    ASSERT_TRUE(appended.has_value());
+    Object full_value = fields(to_value(*appended));
+    Object profile = fields(at(full_value, "profile"));
+    Array rows = items(at(profile, "positionConstraints")), owners = items(at(profile, "constraintOwners"));
+    rows.push_back(object({{"mode", text("X")}, {"t1", integer_value(n + 1)}, {"cmp", text("GE")}, {"rhs", real(10000.)}}));
+    owners.push_back(integer_value(n + 1));
+    put(profile, "positionConstraints", array(rows));
+    put(profile, "constraintOwners", array(owners));
+    put(full_value, "profile", object(profile));
+    const Program full = program_from_value(object(full_value));
+    std::optional<Program> owned;  // min(..., key=duration)
+    for (LandingPrefix& prefix : landing_prefixes(scene, full, "goal", true))
+        if (!owned || prefix.program.profile.duration < owned->profile.duration) owned = std::move(prefix.program);
+    ASSERT_TRUE(owned.has_value());  // min of nothing raises
+    EXPECT_EQ(n, owned->profile.duration);
+    EXPECT_EQ("pre", owned->profile.landing_phase);
+    EXPECT_TRUE(py_eq(json("0"), key(comparison_label(*owned, 0, std::nullopt, "", "ordinary", {}, {}), "R")));
+    bool tail_row = false;
+    for (const PositionConstraint& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
+    EXPECT_FALSE(tail_row);
+    InteractionGate gate(scene);
+    const Coefficients compiler;
+    gate.coefficient_compiler = compiler;
+    const Value proof = gate.check_program(std::make_shared<const Program>(*owned), kNull).first;
+    Value full_proof = kNull;  // projected=True: the full program is screened when the owned one passes
+    if (is_null(proof)) full_proof = gate.check_program(std::make_shared<const Program>(full), kNull).first;
+    ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
+    EXPECT_TRUE(is_null(proof));
+    EXPECT_FALSE(is_null(full_proof));
 }
 
 // ---- Real11JointPrerequisiteTests
