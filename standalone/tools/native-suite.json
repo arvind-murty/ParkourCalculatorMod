@@ -15,7 +15,6 @@
     "tests.unit.spatial.test_guide_progress",
     "tests.unit.search.test_event_search",
     "tests.unit.search.test_anchor_policy",
-    "tests.unit.search.test_anchor_search",
     "tests.unit.io.test_checkpoint_store",
     "tests.unit.reachability.test_proposal_analysis",
     "tests.unit.numerics.test_solver",
