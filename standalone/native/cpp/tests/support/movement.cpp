@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "pkc/vertical.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -46,6 +47,41 @@ Value stepping_fixture(const std::string& name) {
     const auto renamed = files.find(name);
     const Value data = fixture("movement/stepping/" + (renamed == files.end() ? name : renamed->second) + ".json");
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
+}
+
+std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal,
+                                      const std::optional<std::set<std::string>>& cases) {
+    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
+    const auto context = [&](const Program& program) {
+        GenerationContext c;
+        c.program = std::make_shared<const Program>(program);
+        c.state = boundary_state(program);
+        c.max_inputs = 40;
+        c.threshold = Num{0., false};
+        c.scene = generation_scene;
+        return c;
+    };
+    const auto landed = [&](const std::optional<Program>& p) {
+        return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
+    };
+    const Value empty = pkc::empty_program(key(scene, "initial"), 0.);
+    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
+    std::vector<Program> result;
+    GenerationContext first_context = context(root);
+    first_context.cases = cases;
+    for (const MovementChoice& choice : generate_choices(kind, first_context)) {
+        const std::optional<Program> first = append_choice(root, choice, 60);
+        if (!first) continue;
+        if (landed(first)) {
+            result.push_back(*first);
+        } else if (!first->profile.grounded.back()) {
+            for (const MovementChoice& c : generate_choices("normal", context(*first))) {
+                const std::optional<Program> p = append_choice(*first, c, 60);
+                if (landed(p)) result.push_back(*p);
+            }
+        }
+    }
+    return result;
 }
 
 }  // namespace pkc::test

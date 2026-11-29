@@ -86,39 +86,7 @@ struct Ceiling {
     }
 };
 
-// tests/support/checkpoint_guidance.landing_programs(scene, kind, goal): programs of one `kind` choice from the start
-// state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
-std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal = "goal") {
-    const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    const auto context = [&](const Program& program) {
-        GenerationContext c;
-        c.program = std::make_shared<const Program>(program);
-        c.state = boundary_state(program);
-        c.max_inputs = 40;
-        c.threshold = Num{0., false};
-        c.scene = generation_scene;
-        return c;
-    };
-    const auto landed = [&](const std::optional<Program>& p) {
-        return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
-    };
-    const Value empty = pkc::empty_program(key(scene, "initial"), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
-    std::vector<Program> result;
-    for (const MovementChoice& choice : generate_choices(kind, context(root))) {
-        const std::optional<Program> first = append_choice(root, choice, 60);
-        if (!first) continue;
-        if (landed(first)) {
-            result.push_back(*first);
-        } else if (!first->profile.grounded.back()) {
-            for (const MovementChoice& c : generate_choices("normal", context(*first))) {
-                const std::optional<Program> p = append_choice(*first, c, 60);
-                if (landed(p)) result.push_back(*p);
-            }
-        }
-    }
-    return result;
-}
+using test::landing_programs;
 
 bool has_ceiling_event(const Program& p) {  // any(e.get('role') == 'ceiling' for e in p['profile']['contactEvents'])
     const Value events = key(to_value(p.profile), "contactEvents");
