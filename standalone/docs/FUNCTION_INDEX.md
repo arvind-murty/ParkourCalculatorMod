@@ -72,19 +72,15 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `consecutive` | [11](../src/parkour_solver/constraints/avoidance.py#L11) | function |
-| `phase_states` | [15](../src/parkour_solver/constraints/avoidance.py#L15) | function |
-| `outside` | [24](../src/parkour_solver/constraints/avoidance.py#L24) | function |
-| `passage_kind` | [28](../src/parkour_solver/constraints/avoidance.py#L28) | function |
-| `blockage_counts` | [33](../src/parkour_solver/constraints/avoidance.py#L33) | function |
-| `block_key` | [38](../src/parkour_solver/constraints/avoidance.py#L38) | function |
-| `blockage_usage` | [42](../src/parkour_solver/constraints/avoidance.py#L42) | function |
-| `gate_timeline` | [51](../src/parkour_solver/constraints/avoidance.py#L51) | function |
-| `intervals` | [83](../src/parkour_solver/constraints/avoidance.py#L83) | function |
-| `validate_passages` | [97](../src/parkour_solver/constraints/avoidance.py#L97) | function |
-| `face_clearance` | [124](../src/parkour_solver/constraints/avoidance.py#L124) | function |
-| `compile_passages` | [137](../src/parkour_solver/constraints/avoidance.py#L137) | function |
-| `passage_y_valid` | [160](../src/parkour_solver/constraints/avoidance.py#L160) | function |
+| `consecutive` | [8](../src/parkour_solver/constraints/avoidance.py#L8) | function |
+| `phase_states` | [12](../src/parkour_solver/constraints/avoidance.py#L12) | function |
+| `passage_kind` | [21](../src/parkour_solver/constraints/avoidance.py#L21) | function |
+| `blockage_counts` | [26](../src/parkour_solver/constraints/avoidance.py#L26) | function |
+| `block_key` | [31](../src/parkour_solver/constraints/avoidance.py#L31) | function |
+| `blockage_usage` | [35](../src/parkour_solver/constraints/avoidance.py#L35) | function |
+| `gate_timeline` | [44](../src/parkour_solver/constraints/avoidance.py#L44) | function |
+| `validate_passages` | [76](../src/parkour_solver/constraints/avoidance.py#L76) | function |
+| `face_clearance` | [87](../src/parkour_solver/constraints/avoidance.py#L87) | function |
 
 ## constraints/contacts.py
 
@@ -121,11 +117,9 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `validate_hits` | [9](../src/parkour_solver/constraints/hit_events.py#L9) | function |
-| `compile_hits` | [64](../src/parkour_solver/constraints/hit_events.py#L64) | function |
-| `wall_hit_options` | [108](../src/parkour_solver/constraints/hit_events.py#L108) | function |
-| `float_height` | [143](../src/parkour_solver/constraints/hit_events.py#L143) | function |
-| `hit_seed` | [148](../src/parkour_solver/constraints/hit_events.py#L148) | function |
+| `validate_hits` | [5](../src/parkour_solver/constraints/hit_events.py#L5) | function |
+| `compile_hits` | [37](../src/parkour_solver/constraints/hit_events.py#L37) | function |
+| `float_height` | [51](../src/parkour_solver/constraints/hit_events.py#L51) | function |
 
 ## constraints/variants.py
 
@@ -342,8 +336,7 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `validate_ladder_events` | [6](../src/parkour_solver/movement/ladder/events.py#L6) | function |
-| `compile_ladder_events` | [57](../src/parkour_solver/movement/ladder/events.py#L57) | function |
+| `validate_ladder_events` | [4](../src/parkour_solver/movement/ladder/events.py#L4) | function |
 
 ## movement/ladder/generation.py
 
@@ -480,9 +473,7 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `waypoint_seed` | [7](../src/parkour_solver/numerics/builders.py#L7) | function |
-| `ladder_waypoints` | [24](../src/parkour_solver/numerics/builders.py#L24) | function |
-| `numerical_problem` | [76](../src/parkour_solver/numerics/builders.py#L76) | function |
+| `numerical_problem` | [5](../src/parkour_solver/numerics/builders.py#L5) | function |
 
 ## numerics/constraints.py
 
@@ -664,22 +655,22 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `InteractionGate._cached` | [291](../src/parkour_solver/reachability/service.py#L291) | function |
 | `InteractionGate.prepare` | [304](../src/parkour_solver/reachability/service.py#L304) | function |
 | `InteractionGate._prepared` | [316](../src/parkour_solver/reachability/service.py#L316) | function |
-| `InteractionGate.analyze_model` | [342](../src/parkour_solver/reachability/service.py#L342) | function |
-| `InteractionGate.analyze` | [373](../src/parkour_solver/reachability/service.py#L373) | function |
-| `InteractionGate._analysis` | [378](../src/parkour_solver/reachability/service.py#L378) | function |
-| `InteractionGate.condition` | [400](../src/parkour_solver/reachability/service.py#L400) | function |
-| `InteractionGate.envelopes` | [408](../src/parkour_solver/reachability/service.py#L408) | function |
-| `InteractionGate.sequence` | [412](../src/parkour_solver/reachability/service.py#L412) | function |
-| `InteractionGate._sequenced` | [424](../src/parkour_solver/reachability/service.py#L424) | function |
-| `InteractionGate.check_program` | [443](../src/parkour_solver/reachability/service.py#L443) | function |
-| `InteractionGate.relaxation` | [492](../src/parkour_solver/reachability/service.py#L492) | function |
-| `InteractionGate.approach` | [510](../src/parkour_solver/reachability/service.py#L510) | function |
-| `InteractionGate.query` | [545](../src/parkour_solver/reachability/service.py#L545) | function |
-| `InteractionGate.query_many` | [548](../src/parkour_solver/reachability/service.py#L548) | function |
-| `InteractionGate.walk_off` | [579](../src/parkour_solver/reachability/service.py#L579) | function |
-| `InteractionGate.required` | [595](../src/parkour_solver/reachability/service.py#L595) | function |
-| `InteractionGate.context` | [622](../src/parkour_solver/reachability/service.py#L622) | function |
-| `InteractionGate.summary` | [625](../src/parkour_solver/reachability/service.py#L625) | function |
+| `InteractionGate.analyze_model` | [341](../src/parkour_solver/reachability/service.py#L341) | function |
+| `InteractionGate.analyze` | [372](../src/parkour_solver/reachability/service.py#L372) | function |
+| `InteractionGate._analysis` | [377](../src/parkour_solver/reachability/service.py#L377) | function |
+| `InteractionGate.condition` | [399](../src/parkour_solver/reachability/service.py#L399) | function |
+| `InteractionGate.envelopes` | [407](../src/parkour_solver/reachability/service.py#L407) | function |
+| `InteractionGate.sequence` | [411](../src/parkour_solver/reachability/service.py#L411) | function |
+| `InteractionGate._sequenced` | [423](../src/parkour_solver/reachability/service.py#L423) | function |
+| `InteractionGate.check_program` | [442](../src/parkour_solver/reachability/service.py#L442) | function |
+| `InteractionGate.relaxation` | [491](../src/parkour_solver/reachability/service.py#L491) | function |
+| `InteractionGate.approach` | [509](../src/parkour_solver/reachability/service.py#L509) | function |
+| `InteractionGate.query` | [544](../src/parkour_solver/reachability/service.py#L544) | function |
+| `InteractionGate.query_many` | [547](../src/parkour_solver/reachability/service.py#L547) | function |
+| `InteractionGate.walk_off` | [578](../src/parkour_solver/reachability/service.py#L578) | function |
+| `InteractionGate.required` | [594](../src/parkour_solver/reachability/service.py#L594) | function |
+| `InteractionGate.context` | [621](../src/parkour_solver/reachability/service.py#L621) | function |
+| `InteractionGate.summary` | [624](../src/parkour_solver/reachability/service.py#L624) | function |
 
 ## reachability/viability.py
 
@@ -741,8 +732,8 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `center_bounds` | [166](../src/parkour_solver/scene/route.py#L166) | function |
 | `row_tick` | [180](../src/parkour_solver/scene/route.py#L180) | function |
 | `schedule` | [184](../src/parkour_solver/scene/route.py#L184) | function |
-| `initial_guess` | [352](../src/parkour_solver/scene/route.py#L352) | function |
-| `derive_footprints` | [381](../src/parkour_solver/scene/route.py#L381) | function |
+| `initial_guess` | [341](../src/parkour_solver/scene/route.py#L341) | function |
+| `derive_footprints` | [370](../src/parkour_solver/scene/route.py#L370) | function |
 
 ## scene/static_collision.py
 
@@ -894,9 +885,9 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `ScopedWork.accepted` | [43](../src/parkour_solver/search/engine.py#L43) | function |
 | `segment_solids` | [47](../src/parkour_solver/search/engine.py#L47) | function |
 | `evaluate_program` | [61](../src/parkour_solver/search/engine.py#L61) | function |
-| `solve_services` | [194](../src/parkour_solver/search/engine.py#L194) | function |
-| `numerical_counts` | [231](../src/parkour_solver/search/engine.py#L231) | function |
-| `find_checkpoint_route` | [253](../src/parkour_solver/search/engine.py#L253) | function |
+| `solve_services` | [192](../src/parkour_solver/search/engine.py#L192) | function |
+| `numerical_counts` | [229](../src/parkour_solver/search/engine.py#L229) | function |
+| `find_checkpoint_route` | [251](../src/parkour_solver/search/engine.py#L251) | function |
 
 ## search/events/adapter.py
 
@@ -979,19 +970,18 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `candidate_rank` | [7](../src/parkour_solver/search/ranking.py#L7) | function |
-| `objective_seed` | [13](../src/parkour_solver/search/ranking.py#L13) | function |
-| `passage_seed` | [28](../src/parkour_solver/search/ranking.py#L28) | function |
+| `candidate_rank` | [6](../src/parkour_solver/search/ranking.py#L6) | function |
+| `objective_seed` | [12](../src/parkour_solver/search/ranking.py#L12) | function |
 
 ## search/repair.py
 
 | Symbol | Line | Kind |
 | --- | ---: | --- |
-| `usable` | [23](../src/parkour_solver/search/repair.py#L23) | function |
-| `node_alternatives` | [29](../src/parkour_solver/search/repair.py#L29) | function |
-| `alarmed` | [50](../src/parkour_solver/search/repair.py#L50) | function |
-| `branch_meta` | [61](../src/parkour_solver/search/repair.py#L61) | function |
-| `solve_contact_branches` | [66](../src/parkour_solver/search/repair.py#L66) | function |
+| `usable` | [22](../src/parkour_solver/search/repair.py#L22) | function |
+| `node_alternatives` | [28](../src/parkour_solver/search/repair.py#L28) | function |
+| `alarmed` | [49](../src/parkour_solver/search/repair.py#L49) | function |
+| `branch_meta` | [60](../src/parkour_solver/search/repair.py#L60) | function |
+| `solve_contact_branches` | [65](../src/parkour_solver/search/repair.py#L65) | function |
 
 ## search/repair_state.py
 

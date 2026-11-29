@@ -296,8 +296,8 @@ vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases`; rep
 `phaseReferences` for retiming. Integer gates are convenient labels. These new
 phase covers are never fed to the authored full-leg passage compiler: actual rows
 are in the route constraints. `best.passages`, timeline and descriptive counts
-also expose the selected covers. Authored fixed passages retain their existing
-compiler/validation contract.
+also expose the selected covers. Authored route passages are refused
+([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
 
 `ConstraintVariants.state.metrics` records actual phase checks/exclusions,
 meaningful nodes/children/options, duplicates/dominance and analysis cache work.

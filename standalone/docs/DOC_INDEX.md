@@ -48,6 +48,7 @@ control work; inclusion here is not authorization to implement a historical plan
 | [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | Design contract; check decisions index for implemented/deferred scope: Fixed-decision continuous-solve contract |
 | [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | Design contract; check decisions index for implemented/deferred scope: Deferred pruning and orchestration improvements |
 | [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | Design contract; check decisions index for implemented/deferred scope: Deferred plan: physical block revisits and momentum preparation |
+| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract; check decisions index for implemented/deferred scope: Route event evaluation (deprecated) |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | Design contract; check decisions index for implemented/deferred scope: Scene surfaces |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract; check decisions index for implemented/deferred scope: Search order: total ticks, then objective |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract; check decisions index for implemented/deferred scope: Stepping terminology and cases |

@@ -777,7 +777,7 @@ PYBIND11_MODULE(_pkc_native, m) {
     }, py::arg("blocks"), py::arg("standing") = false, "scene/geometry.route_footprints");
     m.def("support_center_interval", &pkc::support_center_interval, "scene/geometry.support_center_interval");
     m.def("prepare_scene", [](py::handle request) { return to_python(pkc::prepare_scene(convert(request))); },
-          "scene/normalize.prepare_scene; raises NativeUnsupported for scenes with climbable cells");
+          "scene/normalize.prepare_scene");
     m.def("prepare_route", [](py::handle request) { return to_python(pkc::prepare_route(convert(request))); },
           "scene/route.prepare_route; raises NativeUnsupported for routes with passages, wall hits or ladder "
           "events");

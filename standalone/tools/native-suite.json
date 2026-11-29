@@ -3,7 +3,6 @@
   "modules": [
     "tests.unit.movement.test_block_contacts",
     "tests.integration.test_generic_composition",
-    "tests.unit.movement.test_hit_events",
     "tests.unit.movement.test_movement_composition",
     "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",

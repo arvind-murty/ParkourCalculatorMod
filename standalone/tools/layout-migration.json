@@ -6758,7 +6758,8 @@
       "old": "autonomy/tests/test_hit_events.py",
       "new": "tests/unit/movement/test_hit_events.py",
       "originalSha256": "c8d471b7040eb3bd4b2dbac3124f3d9ad9cfa0c13bb51e3da069632ddf3407fc",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_integration.py",

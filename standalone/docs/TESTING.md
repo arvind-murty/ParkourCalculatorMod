@@ -133,7 +133,7 @@ Every standalone workstream verifies in two tiers:
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` (C++) |
 | Inner/terminal repair continuation | `search/repair_test.cpp` (C++) |
 | Landings/run-off/normal obstacles | `test_block_contacts`, `scene/route_test.cpp` (C++), `test_obstacles`, `validation/numerical_test.cpp` (C++) |
-| Stepping, ceilings, combinations | `test_stepping_cases`, `movement/generation_test.cpp` (C++), `test_hit_events`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
+| Stepping, ceilings, combinations | `test_stepping_cases`, `movement/generation_test.cpp` (C++), `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++), `test_integration` |
 | Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_long_ladder_chains`, and in C++ `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp` |
@@ -165,6 +165,9 @@ Porting a Python test file:
   samples the Python test checked; call it in the Python's order, never inside one function call's arguments (their
   order is unspecified). The standard library's distributions differ between libc++ and libstdc++: do not use them.
 - A Python `subprocess.run(..., timeout=...)` becomes `test::run(program, arguments, timeout)`.
+- A DFS test that stubs a leg, frame-end or decision-check solve sets `DfsHooks::solve_override` (`NodeHooks::solve_override`
+  when it calls `evaluate_node` directly), which runs after the real gate preparation; only faked programs (a faked
+  generator's, `DfsHooks::frame_source`, or a direct check's) get a faked preparation (`search/dfs_test.cpp`).
 - Where the Python test passes a partial dict that the strict converters (`program_from_value`) reject, build the
   typed value with only the fields the contract reads (`search/bounds/remaining_test.cpp`).
 - A test of a Python-only function with no native counterpart is not ported; list it for a decision (drop it, or port
