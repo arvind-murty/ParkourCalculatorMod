@@ -226,6 +226,12 @@ Value prepare_route(const Value& request) {
 
 Value schedule(const Value& route_value, const std::vector<std::int64_t>& allocation, const std::string& stage) {
     const Object& route = fields(route_value);
+    // A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
+    for (const auto& [name, what] : {std::pair{"passages", "passages"}, {"hitEvents", "wall hits"},
+                                     {"ladderEvents", "ladder events"}})
+        if (py_truthy(get_or_null(route, name)))
+            throw Unsupported(std::string("a route with ") + what +
+                              " is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)");
     const Array& airtimes = items(at(route, "airtimes"));
     const Array& kinds = items(at(route, "kinds"));
     const Array& blocks = items(at(route, "blocks"));

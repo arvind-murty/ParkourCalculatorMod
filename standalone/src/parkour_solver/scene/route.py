@@ -182,6 +182,11 @@ def row_tick(event, row):
 
 
 def schedule(route, allocation, stage='jump'):
+    # A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
+    for name, what in (('passages', 'passages'), ('hitEvents', 'wall hits'), ('ladderEvents', 'ladder events')):
+        if route.get(name):
+            raise NotImplementedError(f'a route with {what} is not supported (deprecated; see '
+                                      'docs/design/ROUTE_EVENT_EVALUATION.md)')
     native = _native()
     if native is not None:
         plan = native.schedule(route, list(allocation), stage)

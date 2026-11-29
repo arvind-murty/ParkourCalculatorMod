@@ -129,7 +129,9 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(movement_fixture(as_text(key(summary, "fixture"))))));
     EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
     const Value best = key(result, "best");
-    const Value plan = schedule(key(best, "route"), ints(key(best, "allocation")));
+    // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
+    const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
+    EXPECT_TRUE(py_eq(key(key(best, "plan"), "events"), key(plan, "events")));
     const Value timeline = array(gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
     EXPECT_TRUE(py_eq(key(summary, "blockageTimeline"), timeline));
     const Array& events = items(timeline);
@@ -169,8 +171,22 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         const Value yaw = key(key(best, "candidate"), "yaw");
         const Value checked = validate(request, yaw);
         EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
-        const Value plan = schedule(key(best, "route"), ints(key(best, "allocation")));
-        const Value rebuilt = validate(prepare_problem(object(with(fields(request), "walls", key(plan, "walls")))), yaw);
+        // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
+        // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
+        const Value saved = key(best, "plan");
+        const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
+        EXPECT_TRUE(py_eq(key(saved, "events"), key(plan, "events")));
+        EXPECT_TRUE(py_eq(key(saved, "ticks"), key(plan, "ticks")));
+        Array walls = items(key(plan, "walls"));
+        std::size_t blockage = 0;
+        for (const Value& wall : items(key(saved, "walls")))
+            if (as_text(key(wall, "name")).rfind("blockage:", 0) == 0) {
+                walls.push_back(wall);
+                ++blockage;
+            }
+        EXPECT_EQ(py_truthy(get_or_null(fields(key(best, "route")), "passages")), blockage > 0);
+        EXPECT_EQ(items(key(saved, "walls")).size(), items(key(plan, "walls")).size() + blockage);
+        const Value rebuilt = validate(prepare_problem(object(with(fields(request), "walls", array(walls)))), yaw);
         EXPECT_TRUE(py_truthy(key(rebuilt, "feasible"))) << canonical_json(rebuilt);
         EXPECT_TRUE(py_eq(key(summary, "ticks"), key(plan, "ticks")));
         EXPECT_TRUE(py_eq(grounded_and_landing(plan), key(checked, "onGround")));
