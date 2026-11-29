@@ -60,6 +60,8 @@ std::int64_t step_kinds(const Object& route) {
     return count;
 }
 
+}  // namespace
+
 // ranking.objective_seed(problem).
 Value objective_seed(const Object& problem) {
     const Object& objective = fields(at(problem, "objective"));
@@ -78,6 +80,8 @@ Value objective_seed(const Object& problem) {
     }
     return array(std::move(seed));
 }
+
+namespace {
 
 // scene/route.derive_footprints(route, compiler, seconds).
 void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
