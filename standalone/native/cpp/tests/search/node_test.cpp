@@ -652,6 +652,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
         o.continuation = without(r.state, airborne);
         r = frontier(s, o);
     }
+    ASSERT_GT(N - *A, 1);  // otherwise the kept list below is empty and the equality holds trivially
     Array expected;
     for (std::int64_t k = 1; k < N - *A; ++k) expected.push_back(array({lid, integer_value(k), text("kept")}));
     EXPECT_TRUE(py_eq(array(expected), candidates(r.state, text("kept"), lid)));
