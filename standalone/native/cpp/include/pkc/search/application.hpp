@@ -46,6 +46,9 @@ struct SolveCaseOptions {
     decltype(EvaluateHooks::observe_repair) observe_repair;
     // Tests only, unset in production: the relaxed dispatch's alarm fraction; unset keeps disk's ALARM_FRACTION.
     std::optional<double> alarm_fraction;
+    // Tests only, unset in production: sees each snapshot the search's saver published, after it, with its DfsHooks
+    // name ('publish', 'begin_repair', 'repair_progress') and the event search state the saver fills (dfs null).
+    std::function<void(const std::string& hook, const Value& outer, const DfsSnapshot& snapshot)> observe_publication;
 };
 
 // application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.
