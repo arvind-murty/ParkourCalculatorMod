@@ -5,7 +5,6 @@
     "tests.unit.movement.test_movement_composition",
     "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",
-    "tests.unit.movement.test_obstacles",
     "tests.unit.movement.test_stepping_cases",
     "tests.unit.spatial.test_guide_progress",
     "tests.unit.search.test_event_search",

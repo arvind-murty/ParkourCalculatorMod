@@ -934,7 +934,7 @@ movement prefix. This is a design assessment only, not a production change.
 [finite landing-cover guides](../../src/parkour_solver/spatial/anchor_guides.py),
 [face and handoff rules](../../src/parkour_solver/constraints/avoidance.py),
 [current generator](../../src/parkour_solver/constraints/variants.py), and
-[signed/vertical/mixed passage regressions](../../tests/unit/movement/test_obstacles.py).
+[signed/vertical/mixed passage regressions (deleted with the route-passage deprecation)](../../docs/design/ROUTE_EVENT_EVALUATION.md).
 
 ## 14. Known entry faces, overflight, jump boundaries and compound encounters
 
@@ -1079,7 +1079,7 @@ known/ambiguous entry faces, unwanted landings, cross-jump ownership and resume.
 [full-prefix scope](../../src/parkour_solver/search/identity.py),
 [retained earlier rows](../../src/parkour_solver/spatial/checkpoints.py),
 [current avoidance windows](../../src/parkour_solver/constraints/variants.py), and
-[compound/interleaving regression contracts](../../tests/unit/movement/test_obstacles.py).
+[compound/interleaving regression contracts (deleted with the route-passage deprecation)](../../docs/design/ROUTE_EVENT_EVALUATION.md).
 
 ## 15. One encounter per segment, underpass/contact composition, and current coupling
 

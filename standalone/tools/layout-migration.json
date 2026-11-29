@@ -6866,7 +6866,8 @@
       "old": "autonomy/tests/test_obstacles.py",
       "new": "tests/unit/movement/test_obstacles.py",
       "originalSha256": "b1f26ad0d290f2e55bf74c583690d8f3f61ce7adf96676e6fee1a17b090a7d74",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_orchestrator_continuation.py",

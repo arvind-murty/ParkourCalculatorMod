@@ -15,7 +15,7 @@ C++, which the binding raises as `NativeUnsupported`). The repair's passage Y ch
 same refusal for saved branch state (`native/cpp/src/search/repair.cpp`). Guards that sat behind these entry points
 (`find_route`'s, both DFS checks of a prepared route, the binding's wall-hit repair argument) could no longer fire and
 were removed. The deleted `outside` helper also took the `outside` assertions of the kept expanded-box test
-(`tests/unit/movement/test_obstacles.py`).
+(`ObstacleGeometryTests.BodyClearanceUsesTheHeadAndTheActualBottom` in `native/cpp/tests/scene/normalize_test.cpp`).
 
 ## What it was
 

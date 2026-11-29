@@ -7,7 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/scene/geometry.hpp"
+#include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -92,6 +95,14 @@ TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentS
         }
         EXPECT_THROW(prepare_scene(request), std::invalid_argument);
     }
+}
+
+TEST(ObstacleGeometryTests, BodyClearanceUsesTheHeadAndTheActualBottom) {
+    const double half_width = f32(0.6) / 2, body_height = f32(1.8);  // HALF_WIDTH, BODY_HEIGHT
+    const Value box = test::value_of(expanded_box(test::box_of(json("[1, 0, 1, 2, 4, 2]"))));
+    const Value expected = array({Value{1 - half_width}, Value{-body_height}, Value{1 - half_width},
+                                  Value{2 + half_width}, Value{std::int64_t{4}}, Value{2 + half_width}});
+    EXPECT_TRUE(py_eq(expected, box));
 }
 
 }  // namespace
