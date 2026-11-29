@@ -193,7 +193,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
 // node directly, as the Python assigns the state without the constructor.
 TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingNextObstacle) {
     const Value rows = array({ge_row("X", 1, .8), ge_row("Z", 1, .8)});
-    const Value suffix = ge_row("Z", 2, .1);
+    const Value suffix = array({ge_row("Z", 2, .1)});
     int expanded = 0;
     auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
     ASSERT_TRUE(py_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
@@ -206,7 +206,8 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     restored->mutable_state().pending = {legacy};
     EXPECT_TRUE(py_eq(json("[]"), list_of(drain(*restored))));
     EXPECT_EQ(0, expanded) << "Expanded rejected legacy prefix";
-    EXPECT_EQ(1u, restored->mutable_state().screen_exclusions.size());  // screened, not skipped
+    // Derived from ConstraintVariants::excluded: one call for the ruled-out pending node (screened, not skipped).
+    EXPECT_EQ(1u, restored->mutable_state().screen_exclusions.size());
 }
 
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
