@@ -176,15 +176,6 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
     const double t = monotonic();
     const Value prepared = hooks.prepare(object(program));
     const double prepared_at = monotonic();
-    bool uncovered = false;
-    if (!is_null(prepared)) {
-        const Object& route = fields(at(fields(prepared), "route"));
-        for (const char* key : {"hitEvents", "ladderEvents"})
-            uncovered = uncovered || py_truthy(get_or_null(route, key));
-    }
-    if (uncovered)
-        throw Unsupported("a route with wall hits or ladder events is not supported (deprecated; see "
-                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     hooks.begin();
     std::function<void(const Value&)> on_progress;
     if (hooks.progress)

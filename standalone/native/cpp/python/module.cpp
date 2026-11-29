@@ -1265,13 +1265,10 @@ PYBIND11_MODULE(_pkc_native, m) {
           [](py::handle route, py::handle profiles, py::handle checks, py::object compiler, py::object solve,
              double seconds, double candidate_seconds, std::int64_t retries, bool improve, bool rank_equal_cost,
              bool optimize_goal, py::object stop_on_feasible, py::object python_executable, py::object cancel_event,
-             py::handle geometry, py::handle solid_blocks, std::int64_t max_wall_hits, py::object candidate_filter,
+             py::handle geometry, py::handle solid_blocks, py::object candidate_filter,
              py::object work, py::handle resume_state, py::handle repair_scope, py::object on_progress,
              py::handle validation_scope, pkc::ConstraintVariants* initial_variants, bool oracle_rejection,
              bool climb_families, py::object numerical, py::object confirm) {
-              if (max_wall_hits)
-                  throw pkc::Unsupported("a wall-hit repair is not supported (deprecated; see "
-                                         "docs/design/ROUTE_EVENT_EVALUATION.md)");
               const pkc::SolveHooks hooks = solve_hooks(compiler, solve, work, cancel_event, python_executable);
               pkc::RepairOptions options;
               options.seconds = seconds;
@@ -1308,7 +1305,7 @@ PYBIND11_MODULE(_pkc_native, m) {
           py::arg("seconds"), py::arg("candidate_seconds"), py::arg("retries"), py::arg("improve") = false,
           py::arg("rank_equal_cost") = false, py::arg("optimize_goal") = false, py::arg("stop_on_feasible") = py::none(),
           py::arg("python_executable") = py::none(), py::arg("cancel_event") = py::none(), py::arg("geometry") = py::none(),
-          py::arg("solid_blocks") = py::none(), py::arg("max_wall_hits") = 0, py::arg("candidate_filter") = py::none(),
+          py::arg("solid_blocks") = py::none(), py::arg("candidate_filter") = py::none(),
           py::arg("work") = py::none(), py::arg("resume_state") = py::none(), py::arg("repair_scope") = py::none(),
           py::arg("on_progress") = py::none(), py::arg("validation_scope") = py::none(),
           py::arg("initial_variants") = nullptr, py::arg("oracle_rejection") = false,

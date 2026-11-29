@@ -213,7 +213,6 @@ class GenericNumericalTests(unittest.TestCase):
         result = solve_contact_branches(compiled['route'], compiled['profiles'],
             floor_checks(scene, [scene['startBlock'], scene['goalBlock']], compiled['profiles']), self.compiler,
             seconds=15, candidate_seconds=2, retries=1, geometry=scene['collisionScene'],
-            motion_bound=dict(storedSpeedNorm=2, movementAfterSupportCheck=2),
             python_executable=os.environ['PKC_IPOPT_PYTHON'])
         self.assertEqual(result['status'], 'feasible', result)
         self.assertTrue(result['best']['geometryCheck']['feasible'])

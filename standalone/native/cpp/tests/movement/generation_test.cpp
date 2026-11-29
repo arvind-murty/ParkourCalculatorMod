@@ -166,7 +166,6 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     EXPECT_EQ(3, bonk->profile.duration);
     const Value compiled = compile_program(scene, *bonk, true);
     const SolveHooks compiler = python_compiler();
-    // motion_bound is read only by the wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116).
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 1;

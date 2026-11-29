@@ -549,7 +549,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
             entry['repairState']=repair
             repair_progress()
         node_view=active.for_node(program)
-        result=evaluate_program(scene,program,compiler,node_view,work,motion,
+        result=evaluate_program(scene,program,compiler,node_view,work,
             seconds=max(.001,min(score_seconds,deadline-time.monotonic())),candidate_seconds=candidate_seconds,
             python_executable=python_executable,cancel_event=cancel_event,
             guide_objective=node_view.objective,first_witness=True,
@@ -714,7 +714,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         from parkour_solver.work import WORK_ONLY
         seconds = float('inf') if WORK_ONLY else FRAME_END_SECONDS
         began = time.monotonic()
-        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),own,motion,
+        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),own,
             seconds=seconds,candidate_seconds=seconds,python_executable=python_executable,
             cancel_event=cancel_event,final_route=chosen['witness']['route'],**args)
         if result['status']=='cancelled' or cancel_event is not None and cancel_event.is_set():
@@ -757,7 +757,7 @@ def search_goals(scene, compiler, adapter, work, motion, *, cfg, accepted_progra
         active_adapter = stage_adapter(f)
         begin_repair(f['inFlight']['program'])
         args = evaluation_args(f,program)
-        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),work,motion,
+        result = evaluate_program(args.pop('scene'),program,compiler,args.pop('adapter'),work,
             seconds=max(.001,min(score_seconds,deadline-time.monotonic())),candidate_seconds=candidate_seconds,
             python_executable=python_executable,cancel_event=cancel_event,
             on_progress=progress if on_progress else None,**args)

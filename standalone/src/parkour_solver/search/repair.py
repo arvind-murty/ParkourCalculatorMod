@@ -64,7 +64,7 @@ def branch_meta(variant):
 
 def solve_contact_branches(route, profiles, checks, compiler, *, seconds, candidate_seconds, retries,
                            improve=False, rank_equal_cost=False, optimize_goal=False,
-                           python_executable=None, cancel_event=None, geometry=None, motion_bound=None,
+                           python_executable=None, cancel_event=None, geometry=None,
                            solid_blocks=None, candidate_filter=None, work=None, resume_state=None, repair_scope=None,
                            on_progress=None, validation_scope=None, initial_variants=None,
                            stop_on_feasible=None, oracle_rejection=False, climb_families=False, numerical=None,

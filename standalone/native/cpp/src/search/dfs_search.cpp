@@ -758,14 +758,6 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
                        {"work", object({{"solverCalls", integer_value(0)}})}, {"fullSceneValidated", boolean(false)}});
     Object route = fields(at(fields(prepared), "route"));
     const Value& final_route = get_or_null(a, "finalRoute");
-    bool uncovered = false;
-    for (const Value* r : {&at(fields(prepared), "route"), &final_route})
-        if (!is_null(*r))
-            for (const char* key : {"hitEvents", "ladderEvents"})
-                uncovered = uncovered || py_truthy(get_or_null(fields(*r), key));
-    if (uncovered)
-        throw Unsupported("a route with wall hits or ladder events is not supported (deprecated; see "
-                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
     if (!get(route, "constraints")) put(route, "constraints", array({}));
     const double prepared_at = hooks_.monotonic();
