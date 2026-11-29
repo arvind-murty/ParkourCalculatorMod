@@ -222,8 +222,11 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         return verdict;
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
-    Object result = fields(solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair,
-                                                  is_null(options.final_route) ? &variants : nullptr));
+    ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
+    Object result = fields(
+        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants));
+    if (hooks.observe_repair)
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, at(result, "best"));
     mark("physicalSearchAndValidation");
     const Value generation_value = variants.state();
     const Object& generation = fields(generation_value);

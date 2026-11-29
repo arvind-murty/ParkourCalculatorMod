@@ -30,6 +30,9 @@ struct EvaluateHooks {
     std::function<Value()> work_summary;               // the scoped work's local summary
     // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
+    // Tests only, unset in production: sees each repair call's route, generator use, solve policy and result's best.
+    std::function<void(const Value& route, bool initial_variants, const Value& solve_policy, const Value& best)>
+        observe_repair;
 };
 
 struct EvaluateOptions {

@@ -42,6 +42,10 @@ struct SolveCaseOptions {
     std::function<void(const ConstraintVariants& variants)> observe_variants;
     // Tests only, unset in production: the frames' program source (DfsHooks::frame_source); empty uses the Frontier.
     decltype(DfsHooks::frame_source) frame_source;
+    // Tests only, unset in production: sees each node solve's repair call (EvaluateHooks::observe_repair).
+    decltype(EvaluateHooks::observe_repair) observe_repair;
+    // Tests only, unset in production: the relaxed dispatch's alarm fraction; unset keeps disk's ALARM_FRACTION.
+    std::optional<double> alarm_fraction;
 };
 
 // application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.

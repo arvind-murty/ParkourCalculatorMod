@@ -524,6 +524,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
             core->remember_answer(kind, fingerprint, result);
         };
         relaxed.pipeline = numerical == "relaxed_pipeline";
+        if (run.options.alarm_fraction) relaxed.alarm_fraction = *run.options.alarm_fraction;
         const auto& observer = run.options.request_observer;
         const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
             return [relaxed, &observer, mode, name](const Value& problem, double s, bool stop_on_feasible,
@@ -563,6 +564,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     h.accepted = [work](const Value&) { work->accepted(); };
     h.work_summary = [scoped] { return scoped->local.summary(); };
     h.observe_variants = run.options.observe_variants;
+    h.observe_repair = run.options.observe_repair;
     return out;
 }
 
