@@ -23,11 +23,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-class StoreCase : public testing::Test {
-protected:
-    test::TemporaryDirectory directory;
-    std::filesystem::path path = directory.path() / "report.json.gz";
-};
+using test::StoreCase;
 
 using CheckpointStoreTests = StoreCase;
 
