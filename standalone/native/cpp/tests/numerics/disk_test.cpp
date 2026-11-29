@@ -38,8 +38,7 @@ const DiskLimits kDefaults;                                   // CAP, MAX_ITER, 
 const double kAlarmFraction = RelaxedServices{}.alarm_fraction;  // ALARM_FRACTION
 const double kMaterialGap = RelaxedServices{}.material_gap;      // MATERIAL_GAP
 
-Value read(const std::string& name) { return test::fixture("numerics/" + name); }
-
+using test::read;
 using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 using test::with_field;

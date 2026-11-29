@@ -39,8 +39,7 @@ using test::key;
 using test::problem;
 using test::py_eq;
 
-Value read(const std::string& name) { return test::fixture("numerics/" + name); }
-
+using test::read;
 using test::worker;
 
 Value solve(const Value& request, double seconds) {

@@ -30,6 +30,7 @@
 #include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
 #include "support/py_random.hpp"
 #include "search/application_internal.hpp"
 #include "support/search.hpp"
@@ -54,10 +55,7 @@ bool ruled_out(const Value& result) { return py_truthy(key(result, "ruledOut"));
 
 using test::reals;
 
-Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, double rhs) {
-    return object({{"mode", text(mode)}, {"t1", integer_value(t1)}, {"cmp", text(cmp)}, {"rhs", real(rhs)}});
-}
-
+using test::wall;
 using test::number;
 
 TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFalsePositive) {

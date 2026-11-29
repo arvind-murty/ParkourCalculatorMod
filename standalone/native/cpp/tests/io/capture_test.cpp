@@ -21,7 +21,7 @@ using test::key;
 using test::problem;
 using test::py_eq;
 
-Value read(const std::string& name) { return test::fixture("numerics/" + name); }
+using test::read;
 
 TEST(CaptureTests, ClimbSignaturesIncludeEntryAndIdleLadderStates) {
     const Value source = read("real11-ladder-evidence.json.gz");

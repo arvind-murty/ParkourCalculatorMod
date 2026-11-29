@@ -21,9 +21,7 @@ using test::problem;
 using test::py_eq;
 using test::repeated;
 
-Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, double rhs) {
-    return object({{"mode", text(mode)}, {"t1", integer_value(t1)}, {"cmp", text(cmp)}, {"rhs", real(rhs)}});
-}
+using test::wall;
 
 Value relative(const std::string& mode, std::int64_t t1, std::int64_t t2, const std::string& op,
                const std::string& cmp, double rhs) {
