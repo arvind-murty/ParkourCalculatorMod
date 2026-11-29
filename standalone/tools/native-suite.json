@@ -8,7 +8,6 @@
     "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",
     "tests.unit.movement.test_obstacles",
-    "tests.unit.search.test_search_fixes",
     "tests.unit.movement.test_stepping_cases",
     "tests.unit.reachability.test_interaction_normalization",
     "tests.unit.spatial.test_guide_progress",
