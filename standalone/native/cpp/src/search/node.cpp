@@ -229,6 +229,16 @@ bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& a
     return !scene.audit(program, anchors, reached).reason;
 }
 
+std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene, const std::vector<std::string>& anchors,
+                                                        std::int64_t group_end, const std::string& task_block,
+                                                        const Program& program) {
+    std::set<std::string> excluded;
+    for (const auto& d : scene.visit_state(program).departed) excluded.insert(d);
+    for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(scene.owner(anchors[a]));
+    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(scene.owner(task_block));
+    return [excluded](const std::string& name) { return !excluded.count(name); };
+}
+
 Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
                     const Array& magnitudes, const Array& frictions) {
     const auto [dx, dz] = leg;
@@ -335,11 +345,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.decision_point = get_or_null(decision.annotations, "decisionPoint");
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
-    std::set<std::string> excluded;
-    for (const auto& d : search.anchors->visit_state(*program).departed) excluded.insert(d);
-    for (std::size_t a = f.group_end + 1; a < f.anchors.size(); ++a) excluded.insert(search.anchors->owner(f.anchors[a]));
-    if (f.group_end < static_cast<std::int64_t>(f.anchors.size())) excluded.insert(search.anchors->owner(f.task_block));
-    context.feet_allowed_fn = [excluded](const std::string& name) { return !excluded.count(name); };
+    context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
     const Value* turnaround = get(decision.annotations, "decisionTurnaround");
     if (!(turnaround && py_truthy(*turnaround))) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
