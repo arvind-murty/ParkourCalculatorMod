@@ -193,8 +193,9 @@ def validate(args):
 
 
 def tests(args):
-    modules = ['tests.unit.reachability.test_proposal_analysis']
-    modules = args.test_modules or modules
+    if not args.test_modules:
+        raise SystemExit('tests needs --test-modules: every default module was ported to C++ and retired')
+    modules = args.test_modules
     counts = {name:0 for name in NAMES}
     functions = {}
     targets = {name:getattr(native(),name) for name in NAMES}

@@ -6890,7 +6890,8 @@
       "old": "autonomy/tests/test_proposal_analysis.py",
       "new": "tests/unit/reachability/test_proposal_analysis.py",
       "originalSha256": "1e75c58f88dbfb2abcd242f216d52fef55efe186aa4a2c49ff04f3c5ce045c97",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_repair_resume.py",

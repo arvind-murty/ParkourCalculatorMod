@@ -137,7 +137,7 @@ Every standalone workstream verifies in two tiers:
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++) |
 | Movement bridge: coefficients, scene checks, footprints, selection | `bridge/java_bridge_test.cpp` (C++, recorded Java replies), `test_python_compiler` (bridge selection; the coefficient-table check needs `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` (C++) |
-| C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
+| C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests --test-modules <modules>` |
 
 The numerics tests are C++ (`native/cpp/tests/numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling `test_solver` covered. Reuse these instead of creating a second acceptance oracle.
 

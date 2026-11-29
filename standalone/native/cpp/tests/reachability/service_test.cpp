@@ -134,9 +134,8 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
 
 // ---- tests/unit/reachability/test_proposal_analysis.py
 
-// Not ported: test_proposal_and_row_conditioning_share_physics_without_sharing_constraints (InteractionGate.condition has
-// no native counterpart) and test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON
-// proposal; native proposals are never serialized).
+// Not ported: test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON proposal; native
+// proposals are never serialized).
 
 std::int64_t metric(const Object& metrics, const std::string& name) {
     const Value* n = get(metrics, name);
@@ -287,6 +286,32 @@ struct Coefficients {
                        {"base", array(Array(n, real(0.)))}});
     }
 };
+
+// The Python test's InteractionGate.condition step is left out: it has no caller in production and no native
+// counterpart.
+TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharingConstraints) {
+    const Value scene = test::flat_scene();
+    const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
+    InteractionGate gate(scene);
+    const Coefficients compiler;
+    gate.coefficient_compiler = compiler;
+    const auto first = gate.analysis(p);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first, gate.analysis(p));
+    EXPECT_TRUE(is_null(key(first->envelopes, "contradiction")));
+    EXPECT_EQ(1, *compiler.calls);
+    const auto prepared = gate.prepared(p);
+    ASSERT_TRUE(prepared);
+    Object plan = fields(key(prepared->result, "plan"));
+    Array walls = items(at(plan, "walls"));
+    walls.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "LE", "rhs": 10000.0})"));
+    put(plan, "walls", array(walls));
+    const Value other =
+        gate.analyze_model(key(prepared->result, "route"), object(plan), key(prepared->result, "vertical"), kNull);
+    EXPECT_TRUE(py_eq(first->coefficient, key(other, "coefficient")));
+    EXPECT_NE(first->key, as_text(key(other, "key")));
+    EXPECT_EQ(1, *compiler.calls);
+}
 
 // assess_proposal(dict(program=owned, fullProgram=full, projected=True), gate.check_program, gate) is inlined in the
 // native expansion (node.cpp's check): the owned screen, then the full program's when that passes.

@@ -1,7 +1,6 @@
 {
   "source": "Native gate selection: the dd738c98 acceptance modules plus package/profiler, exact-option continuation, geometry-driven encounter and disk-relaxation modules. Per-revision counts and reports live in docs/TESTING.md.",
   "modules": [
-    "tests.unit.reachability.test_proposal_analysis",
     "tests.integration.test_package_layout",
     "tests.integration.test_profiling",
     "tests.unit.bridge.test_python_compiler"

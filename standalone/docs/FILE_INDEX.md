@@ -75,8 +75,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12104 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 24608 |
-| [docs/TESTING.md](TESTING.md) | 30475 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 24526 |
+| [docs/TESTING.md](TESTING.md) | 30500 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47562 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -353,7 +353,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/numerics/worker_test.cpp](../native/cpp/tests/numerics/worker_test.cpp) | 6452 |
 | [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 8666 |
 | [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 18443 |
-| [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 20377 |
+| [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 21513 |
 | [native/cpp/tests/scene/ladders_test.cpp](../native/cpp/tests/scene/ladders_test.cpp) | 10726 |
 | [native/cpp/tests/scene/normalize_test.cpp](../native/cpp/tests/scene/normalize_test.cpp) | 4740 |
 | [native/cpp/tests/scene/route_test.cpp](../native/cpp/tests/scene/route_test.cpp) | 13859 |
@@ -2422,7 +2422,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
 | [tests/unit/numerics/__init__.py](../tests/unit/numerics/__init__.py) | 0 |
 | [tests/unit/reachability/__init__.py](../tests/unit/reachability/__init__.py) | 0 |
-| [tests/unit/reachability/test_proposal_analysis.py](../tests/unit/reachability/test_proposal_analysis.py) | 8695 |
 | [tests/unit/search/__init__.py](../tests/unit/search/__init__.py) | 0 |
 | [tests/unit/spatial/__init__.py](../tests/unit/spatial/__init__.py) | 0 |
 
@@ -2437,16 +2436,16 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29876 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 367054 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 367085 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 574 |
+| [tools/native-suite.json](../tools/native-suite.json) | 520 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |
 | [tools/profiling/__init__.py](../tools/profiling/__init__.py) | 66 |
 | [tools/profiling/bookkeeping.py](../tools/profiling/bookkeeping.py) | 13069 |
 | [tools/profiling/calibrate.py](../tools/profiling/calibrate.py) | 3572 |
-| [tools/profiling/cpp_pruning.py](../tools/profiling/cpp_pruning.py) | 19063 |
+| [tools/profiling/cpp_pruning.py](../tools/profiling/cpp_pruning.py) | 19124 |
 | [tools/profiling/enumeration.py](../tools/profiling/enumeration.py) | 5300 |
 | [tools/profiling/enumeration_calibrate.py](../tools/profiling/enumeration_calibrate.py) | 4444 |
 | [tools/profiling/enumeration_compare.py](../tools/profiling/enumeration_compare.py) | 3565 |
