@@ -34,61 +34,7 @@ const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
 Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
 
-// tests/support/archived_events.current_events: archived contact and case events get `boxes` (and contacts
-// `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
-Value current_events(const Value& node) {
-    if (is_list(node)) {
-        Array out;
-        for (const Value& item : items(node)) out.push_back(current_events(item));
-        return array(out);
-    }
-    if (!is_object(node)) return node;
-    Object o = fields(node);
-    if (get(o, "airtime") && !get(o, "postExitTicks")) {
-        const Value airtime = at(o, "airtime");
-        erase(o, "airtime");
-        put(o, "duration", airtime);
-    }
-    if (get(o, "box") && ((get(o, "axis") && get(o, "direction") && get(o, "offset")) || get(o, "case"))) {
-        const Value box = at(o, "box");
-        erase(o, "box");
-        put(o, "boxes", array({box}));
-        if (!get(o, "case")) {
-            const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "surface", kNull);
-            put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
-        }
-    }
-    const Value* reason = get(o, "reason");
-    if (reason && is_object(get_or_null(o, "block")) && !get(o, "region") &&
-        (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
-        const Object& block = fields(at(o, "block"));
-        if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
-            const auto b = center_bounds(block);
-            put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
-        }
-    }
-    if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
-        bool landing = false;
-        for (const Value& r : items(*rows))
-            landing = landing || (is_object(r) && py_equal(get_or_null(fields(r), "name"), text("normal:landing")));
-        if (landing) {
-            const Value* owner_list = get(o, "constraintOwners");
-            Array kept_rows, kept_owners;
-            for (std::size_t i = 0; i < items(*rows).size(); ++i) {
-                const Value& r = items(*rows)[i];
-                if (py_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
-                kept_rows.push_back(r);
-                kept_owners.push_back(owner_list ? items(*owner_list).at(i) : integer_value(0));
-            }
-            const bool owned = owner_list != nullptr;
-            put(o, "positionConstraints", array(kept_rows));
-            if (owned) put(o, "constraintOwners", array(kept_owners));
-        }
-    }
-    for (auto& [name, item] : o) item = current_events(item);
-    return object(std::move(o));
-}
+using test::current_events;
 
 // setUpClass: the regression fixture, read once.
 const Value& data() {
