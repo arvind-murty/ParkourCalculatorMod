@@ -23,6 +23,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/scene/static_collision.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs_state.hpp"
@@ -272,18 +273,20 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
 
 using test::saved_and_resumed;
 
-// persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=...) with no node evaluator, screen,
-// filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are the defaults
-// (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every child here
-// is complete) and its NodeSearch has a neutral frame whose screen passes every proposal; `choices` replaces
-// generate_choices.
+// persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=..., screen=...) with no node
+// evaluator, filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are
+// the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
+// child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
+// passes); `choices` replaces generate_choices (empty: generated), `initial` the initial programs.
 Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
                              const AnchorScene& anchors,
-                             const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices) {
+                             const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices,
+                             const std::function<Value(Program&)>& screen = {},
+                             const std::optional<std::vector<Value>>& initial = std::nullopt) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = {empty_program(key(scene, "initial"), 0.)};
+    options.initial_programs = initial ? *initial : std::vector<Value>{empty_program(key(scene, "initial"), 0.)};
     options.policy_context = kNull;
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
@@ -298,7 +301,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };
-    hooks.node_search = [scene, settings, &gate, &anchors, choices](Value&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, choices, screen](Value&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
@@ -314,7 +317,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         search.gate = &gate;
         search.anchors = &anchors;
         search.choices_fn = choices;
-        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        search.screen_fn = [screen](Program& p, NodeEffects&) { return screen ? screen(p) : Value{nullptr}; };
         return search;
     };
     hooks.apply = [](const NodeEffects&, const Value&) {};
@@ -406,6 +409,75 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("Incompatible movement generation")) << error.what();
     }
+}
+
+TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
+    const Value scene = flat_scene();
+    // maxPrefixes 4, not 1: with the real gate the root's normal proposals are a hop back onto start and a run tick,
+    // and the first goal arrival needs four expansions (the Python's gate-free run lands on goal from the root).
+    const Value cfg = with_settings(movement_settings(scene), R"({"maxPrefixes": 4, "types": ["normal"]})");
+    InteractionGate gate(scene);
+    const AnchorScene anchors(scene);
+    Object root = fields(empty_program(key(scene, "initial"), 0.));
+    put(root, "terminalSupport", key(scene, "startBlock"));
+    const std::vector<Value> initial{object(root)};
+    const auto recording = [](std::vector<std::string>& screened) {
+        return [&screened](Program& p) {
+            screened.push_back(program_search_key(p));
+            return Value{nullptr};
+        };
+    };
+    // An uninterrupted run of the same settings, for what the resumed run must reproduce.
+    std::vector<std::string> reference_screened;
+    Generation reference;
+    std::vector<Value> reference_values;
+    {
+        Frontier source = persistent_programs(reference, scene, cfg, gate, anchors, {}, recording(reference_screened), initial);
+        reference_values = drain(source);
+        source.close();
+    }
+    ASSERT_FALSE(reference_values.empty());
+    std::vector<std::string> interrupted_screened;
+    Generation report;
+    {
+        Frontier source = persistent_programs(report, scene, cfg, gate, anchors, {}, [&interrupted_screened](Program& p) -> Value {
+            interrupted_screened.push_back(program_search_key(p));
+            throw Timeout("screen_deadline");
+        }, initial);
+        drain(source);
+        source.close();
+    }
+    ASSERT_EQ(1u, interrupted_screened.size());  // the screen was interrupted at its first proposal
+    EXPECT_EQ("screen_deadline", report.report.value().termination);
+    const Continuation state = saved_and_resumed(report.report.value().continuation);
+    // Python saves the proposal in flight as expansion['choice']; natively the batch commits nothing when its screen
+    // throws, so the root's expansion stays at its first type's cursor 0 and no Python proposal is saved.
+    ASSERT_TRUE(state.expansion.value.has_value());
+    const ExpansionState& expansion = *state.expansion.value;
+    EXPECT_EQ(0, as_int(key(key(expansion.program, "profile"), "duration")));
+    EXPECT_EQ(0, expansion.kind);
+    EXPECT_EQ(0, expansion.cursor);
+    EXPECT_EQ(0, state.generated);
+    EXPECT_FALSE(expansion.choice.has_value());
+    std::vector<std::string> resumed_screened;
+    Generation resumed;
+    resumed.report.emplace().continuation = state;
+    std::vector<Value> values;
+    {
+        Frontier source = persistent_programs(resumed, scene, cfg, gate, anchors, {}, recording(resumed_screened), initial);
+        values = drain(source);
+        source.close();
+    }
+    EXPECT_FALSE(values.empty());
+    // The interrupted proposal is the first one screened again; the resumed session also expands the prefix whose
+    // expansion was in flight, so the reference run's screens and emissions are a prefix of its own.
+    ASSERT_FALSE(resumed_screened.empty());
+    EXPECT_EQ(interrupted_screened.at(0), resumed_screened.at(0));
+    ASSERT_LE(reference_screened.size(), resumed_screened.size());
+    EXPECT_TRUE(std::equal(reference_screened.begin(), reference_screened.end(), resumed_screened.begin()));
+    ASSERT_LE(reference_values.size(), values.size());
+    for (std::size_t i = 0; i < reference_values.size(); ++i)
+        EXPECT_EQ(program_search_key(program_from_value(reference_values[i])), program_search_key(program_from_value(values[i])));
 }
 
 std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // list(itertools.islice(source, n))
