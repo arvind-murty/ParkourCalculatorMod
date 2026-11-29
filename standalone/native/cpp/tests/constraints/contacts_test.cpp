@@ -86,9 +86,7 @@ std::vector<std::string> check_blocks(const Array& checks) {  // [c['block']['id
     return out;
 }
 
-// Native divergence: floor_checks reads scene['collisionScene'] up front (src/constraints/contacts.cpp:87) and has no
-// support_planes exposed_tops branch, so this support_planes scene throws KeyError where the Python passes.
-TEST(FloorContactTests, DISABLED_HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
+TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
     Object scene = fields(prepare_scene(descending_scene()));
     Array blocks = items(at(scene, "blocks"));
     blocks.push_back(json(R"({"id": "unselected", "bounds": [5, 6, 0, 1], "top": 2.5})"));
@@ -100,9 +98,7 @@ TEST(FloorContactTests, DISABLED_HigherIntermediateFloorIsCheckedEvenIfItIsNotIn
     EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
 }
 
-// Native divergence: floor_checks reads scene['collisionScene'] up front (src/constraints/contacts.cpp:87) and has no
-// support_planes exposed_tops branch, so this support_planes scene throws KeyError where the Python passes.
-TEST(FloorContactTests, DISABLED_EqualHeightLandingDoesNotForbidTheSelectedFloor) {
+TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     Object request = fields(descending_scene());
     Array blocks = items(at(request, "blocks"));
     blocks.at(1) = object(with(fields(blocks.at(1)), "top", integer_value(2)));

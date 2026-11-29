@@ -84,11 +84,16 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
                    const Value* envelopes) {
     const Object& scene = fields(scene_value);
     const Array& blocks = items(at(scene, "blocks"));
-    const Value& solids_value = at(fields(at(scene, "collisionScene")), "solids");
-    const Array& solids = items(solids_value);
+    const Value* collision = get(scene, "collisionScene");
+    static const Array kNone;
+    const Array& solids = collision ? items(at(fields(*collision), "solids")) : kNone;
     std::optional<SceneGeometry> geometry;
-    auto tops = [&](const Object& block) {
-        if (!geometry) geometry.emplace(solids_value);
+    auto tops = [&](const Object& block) -> Array {
+        if (!collision) {
+            const auto b = center_bounds(block);
+            return {array({real(b[0].value), real(b[2].value), real(b[1].value), real(b[3].value)})};
+        }
+        if (!geometry) geometry.emplace(at(fields(*collision), "solids"));
         return exposed_tops(*geometry, block);
     };
     auto block_by_id = [&](const std::string& id) -> const Object& {
