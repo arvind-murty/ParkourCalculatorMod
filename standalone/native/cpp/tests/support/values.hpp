@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -26,6 +28,9 @@ Value golden(const std::string& set);
 // The same canonical JSON (what test_native_core compared): int and float distinct, floats bit for bit, dict keys
 // unordered; names the first differing path.
 testing::AssertionResult identical(const Value& expected, const Value& actual);
+using Named = std::vector<std::pair<std::string, Value>>;  // keyword arguments in call order
+// tests/unit/movement/test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
+Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
 // tools/goldens.splitmix: the fuzz input stream a golden set was recorded from.
 class SplitMix {
 public:

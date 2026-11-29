@@ -127,4 +127,15 @@ std::uint64_t SplitMix::next() {
     return z ^ (z >> 31);
 }
 
+Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks) {
+    Array list;
+    for (const auto& [id, box] : blocks) list.push_back(object({{"id", text(id)}, {"boxes", array({box})}}));
+    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -6, -10, 20, 12, 10], "startBlock": "start", "goalBlock": "goal",
+        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
+    put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
+    put(request, "blocks", array(list));
+    return object(request);
+}
+
 }  // namespace pkc::test
