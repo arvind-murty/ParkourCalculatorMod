@@ -54,6 +54,8 @@ struct GenerationContext {
     bool gate_key = true;  // false: the Python context has no 'interactionGate' key, which the screening helpers reject
     std::shared_ptr<const GenerationScene> scene;  // context['scene'], read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // InteractionGate.approach's '_prefixKey' digest
+    // Test seam: called before each corner_rows of the stepping generators (stepping.corner_rows); empty in production.
+    std::function<void()> observe_corner_rows;
 
     bool feet_allowed(const std::string& name) const { return !feet_allowed_fn || feet_allowed_fn(name); }
     void budget() const {
