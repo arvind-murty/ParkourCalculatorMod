@@ -18,6 +18,7 @@
 #include "pkc/search/repair.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -110,26 +111,7 @@ bool block_supports(const Value& route, std::int64_t block, const Value& positio
                     kind);
 }
 
-// PythonCompiler.check_scene under PKC_NATIVE_CORE, with _exchange's budget check, as check_geometry calls it.
-SolveHooks python_compiler() {
-    SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        const Value result = check_scene(object(message), seconds);
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
-    return h;
-}
+using test::python_compiler;
 
 // {key: checked[key] for key in ('y', 'vy', 'onGround')} plus vertical=request['vertical'].
 Object vertical_of(const Value& checked, const Value& request) {

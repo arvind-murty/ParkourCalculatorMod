@@ -38,6 +38,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -392,66 +393,9 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
     }
 }
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
-
-// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the GenericNumericalTests skip, as the Python ones do.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
-
-// bridge/compiler.coefficient_request(route, plan).
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-// A PythonCompiler under the native core (each reply under _exchange's budget) with numerics.solver.solve on the IPOPT
-// worker built beside the tests (python_executable=PKC_IPOPT_PYTHON).
-SolveHooks python_compiler() {
-    const auto within = [](double seconds, const std::function<Value()>& call) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = call();
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
-    SolveHooks h;
-    h.compile = [within](const Value& route, const Value& plan, double seconds) {
-        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
-    };
-    h.derive_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
-    };
-    h.derive_standing_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
-    };
-    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                             double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return within(seconds, [&] { return check_scene(object(message), seconds); });
-    };
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                 const std::function<void(const Value&)>& on_incumbent) {
-        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
-    };
-    return h;
-}
+using test::worker;
+using test::coefficient_request;
+using test::python_compiler;
 
 // select(program, scene, kind, predicate): the first generated choice (interactionGate=None) the predicate accepts,
 // appended to the program; the predicate reads the choice dict.

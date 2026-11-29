@@ -40,6 +40,7 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/solver.hpp"
+#include "support/compiler.hpp"
 #include "tools/executable.hpp"
 #include "support/values.hpp"
 
@@ -184,57 +185,9 @@ Value current_events(const Value& node) {
     return object(std::move(o));
 }
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
-
-// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the solve tests skip, as the Python ones do.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
-
-// bridge/compiler.coefficient_request(route, plan).
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-// PythonCompiler under the native core: check_scene (as validation/scene.check_geometry calls it), compile and solve.
-SolveHooks compiler() {
-    SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_null(contacts) ? array({}) : contacts}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
-    };
-    h.compile = [](const Value& route, const Value& plan, double seconds) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = compile_coefficients(coefficient_request(route, plan));
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
-    // numerics.solver.solve with python_executable=PKC_IPOPT_PYTHON: the IPOPT worker built beside the tests.
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                 const std::function<void(const Value&)>& on_incumbent) {
-        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
-    };
-    return h;
-}
+using test::worker;
+using test::coefficient_request;
+using test::compiler;
 
 // search/repair.solve_contact_branches(route, profiles, checks, compiler, seconds=..., candidate_seconds=...,
 // retries=1, geometry=..., motion_bound=..., python_executable=PKC_IPOPT_PYTHON). motion_bound is read only by the

@@ -19,6 +19,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -45,9 +46,7 @@ TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
 using test::json;
 using test::py_eq;
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
+using test::worker;
 
 // The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
 #define REQUIRE_WORKER() \

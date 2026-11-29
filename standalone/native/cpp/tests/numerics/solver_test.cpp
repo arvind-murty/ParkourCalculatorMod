@@ -25,6 +25,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/compiler.hpp"
 #include "support/process.hpp"
 #include "support/numerics.hpp"
 #include "support/values.hpp"
@@ -40,14 +41,7 @@ using test::py_eq;
 
 Value read(const std::string& name) { return test::fixture("numerics/" + name); }
 
-std::filesystem::path build_dir() {
-    return std::filesystem::path(executable_path("")).parent_path().parent_path();
-}
-std::string worker() { return (build_dir() / "pkc_numerics_worker").string(); }
-
-// The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
+using test::worker;
 
 Value solve(const Value& request, double seconds) {
     return solve_numerical(request, seconds, std::nullopt, worker(), {}, {});

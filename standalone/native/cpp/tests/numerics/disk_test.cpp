@@ -87,10 +87,8 @@ Value attempt(const Value& content, const std::vector<DiskCut>& cuts = {},
     return DiskProblem(content, kDefaults.cap, kDefaults.max_iter, cuts, level).run();
 }
 
+using test::worker;
 // The IPOPT worker built beside the tests; without it the IPOPT tests skip, as Python's do without PKC_IPOPT_PYTHON.
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
 

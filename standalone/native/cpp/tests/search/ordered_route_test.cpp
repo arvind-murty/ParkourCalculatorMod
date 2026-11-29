@@ -27,6 +27,7 @@
 #include "search/application_internal.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -89,46 +90,11 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
 
 // ---- tests.integration.test_integration
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
-
-// The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
-
-// bridge/compiler.coefficient_request(route, plan).
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-// PythonCompiler._exchange's budget check after a reply.
-void check_budget(std::chrono::steady_clock::time_point deadline) {
-    if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-}
-
-std::chrono::steady_clock::time_point deadline_after(double seconds) {
-    return std::chrono::steady_clock::now() +
-           std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
-}
-
-// PythonCompiler.compile under PKC_NATIVE_CORE.
-Value compile(const Value& route, const Value& plan, double seconds) {
-    const auto deadline = deadline_after(seconds);
-    const Value result = compile_coefficients(coefficient_request(route, plan));
-    check_budget(deadline);
-    return result;
-}
+using test::worker;
+using test::coefficient_request;
+using test::check_budget;
+using test::deadline_after;
+using test::compile;
 
 // PythonCompiler.derive_footprints / derive_standing_footprints under PKC_NATIVE_CORE.
 Value footprints(const Value& route, double seconds, bool standing) {
@@ -138,30 +104,8 @@ Value footprints(const Value& route, double seconds, bool standing) {
     return result;
 }
 
-// PythonCompiler.check_scene under PKC_NATIVE_CORE.
-Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
-                  const Value& contacts = kNull) {
-    const auto deadline = deadline_after(seconds);
-    const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
-                                             {"movement", movement}, {"expectedGround", ground},
-                                             {"contacts", py_truthy(contacts) ? contacts : array({})}}),
-                                     seconds);
-    check_budget(deadline);
-    return result;
-}
-
-// A PythonCompiler as find_route's services, with numerics.solver.solve on the native worker.
-SolveHooks python_compiler() {
-    SolveHooks hooks;
-    hooks.compile = compile;
-    hooks.derive_footprints = [](const Value& route, double seconds) { return footprints(route, seconds, false); };
-    hooks.derive_standing_footprints = [](const Value& route, double seconds) { return footprints(route, seconds, true); };
-    hooks.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                     const std::function<void(const Value&)>& on_incumbent) {
-        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
-    };
-    return hooks;
-}
+using test::scene_check;
+using test::python_compiler;
 
 Value movement_fixture(const std::string& name) { return test::fixture("movement/" + name); }
 

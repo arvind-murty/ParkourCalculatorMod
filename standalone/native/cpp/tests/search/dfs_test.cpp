@@ -36,6 +36,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -740,9 +741,7 @@ bool contains_value(const Value& list, const Value& item) {
     return false;
 }
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
+using test::worker;
 
 // The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the whole-run parts skip.
 #define REQUIRE_WORKER() \

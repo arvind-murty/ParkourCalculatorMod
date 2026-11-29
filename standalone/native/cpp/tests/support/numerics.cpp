@@ -1,9 +1,11 @@
 #include "support/numerics.hpp"
 
 #include <cmath>
+#include <filesystem>
 
 #include "pkc/numerics/model.hpp"
 #include "support/values.hpp"
+#include "tools/executable.hpp"
 
 namespace pkc::test {
 
@@ -28,6 +30,10 @@ Object problem(std::int64_t ticks) {
 Value alarmed(const std::string& kind) {
     static const Value requests = key(fixture("post_alarm/alarmed-requests.json.gz"), "requests");
     return prepare_problem(object(with(fields(key(key(requests, kind), "problem")), "objectiveMode", text("configured"))));
+}
+
+std::string worker() {
+    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
 }
 
 }  // namespace pkc::test

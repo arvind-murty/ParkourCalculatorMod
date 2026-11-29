@@ -28,6 +28,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -62,22 +63,7 @@ std::string file_sha256(const std::string& path) {
     return sha256_hex(bytes);
 }
 
-// PythonCompiler.check_scene under the native core, as validation/scene.check_geometry calls it.
-SolveHooks compiler() {
-    SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_null(contacts) ? array({}) : contacts}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
-    };
-    return h;
-}
+using test::compiler;
 
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {  // next(x for x in list if ...)
     for (const Value& v : items(list))
