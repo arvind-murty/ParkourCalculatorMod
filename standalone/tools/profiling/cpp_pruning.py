@@ -193,10 +193,7 @@ def validate(args):
 
 
 def tests(args):
-    modules = ['tests.unit.reachability.test_screen',
-               'tests.unit.reachability.test_proposal_analysis',
-               'tests.unit.constraints.test_encounters','tests.unit.constraints.test_option_keys',
-               'tests.unit.movement.test_block_contacts']
+    modules = ['tests.unit.reachability.test_proposal_analysis','tests.unit.movement.test_block_contacts']
     modules = args.test_modules or modules
     counts = {name:0 for name in NAMES}
     functions = {}
