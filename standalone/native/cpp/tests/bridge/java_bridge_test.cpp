@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -7,12 +8,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "pkc/coefficients.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/vertical.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -20,6 +23,7 @@ namespace {
 
 using test::golden;
 using test::identical;
+using test::json;
 using test::key;
 
 // The Java bridge's replies to every message a gate run sent it (tools/goldens.py java), once per request.
@@ -109,6 +113,38 @@ TEST(JavaBridgeTests, StandingFootprintsReplyLikeJava) {
     EXPECT_GT(replies_like_java("standingFootprints",
                                 [](const Value& request) { return footprints_reply(request, true); }),
               0);
+}
+
+
+// ---- tests/unit/bridge/test_python_compiler.py: PythonBridgeTests (the Python bridge's services are the native ones)
+
+TEST(PythonBridgeTests, SupportEdgesAreTheExactStrictOverlapLimits) {
+    const double half = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+    for (const auto& [lo, hi] : std::vector<std::pair<double, double>>{{0, 1}, {half, 2}, {-1, -half}, {-half, half},
+                                                                        {729, 730}, {-1095.5, -1093}, {1e9, 1e9 + 1},
+                                                                        {-2.5e-17, 3e-17}}) {
+        SCOPED_TRACE(std::to_string(lo) + " " + std::to_string(hi));
+        const auto [first, last] = support_center_interval(lo, hi);
+        const auto supports = [&, lo = lo, hi = hi](double center) { return center + half > lo && center - half < hi; };
+        EXPECT_TRUE(supports(first) && supports(last));
+        EXPECT_FALSE(supports(std::nextafter(first, -INFINITY)));
+        EXPECT_FALSE(supports(std::nextafter(last, INFINITY)));
+    }
+}
+
+// PythonCompiler._exchange sends a footprints message to route_footprints, a sceneCheck to check_scene and any other
+// message to the coefficient compiler.
+TEST(PythonBridgeTests, MalformedRequestsAreValueErrors) {
+    const Value scene = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -4, -5, 5, 7, 5],
+                                 "solids": [[-4, -1, -4, 4, 0, 4]]})");
+    const Value footprints = json(R"({"action": "footprints", "blocks": [{"top": 0}, {"top": 0}]})");
+    EXPECT_THROW(route_footprints(key(footprints, "blocks"), false), std::invalid_argument);
+    Object check = fields(json(R"({"action": "sceneCheck", "positions": [[0, 0, 0]], "movement": [[0, 0]],
+                                   "expectedGround": [true, true]})"));
+    put(check, "scene", scene);
+    EXPECT_THROW(check_scene(object(check), 5.), std::invalid_argument);
+    EXPECT_THROW(compile_coefficients(json(R"({"grounded": [true], "jump": [true], "inputs": {"forward": 0.5, "strafe": 0.0}})")),
+                 std::invalid_argument);
 }
 
 }  // namespace
