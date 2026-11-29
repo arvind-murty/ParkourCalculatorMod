@@ -36,7 +36,8 @@ Value prefix(const Value& list, std::size_t n) {
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
 }
 
-// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py)
+// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py); its generator test is in
+// movement/ladder/schedules_test.cpp.
 
 TEST(LadderGenerationSpeedTests, InvalidOccupiedHeightStopsAtTheFirstFailure) {
     const Value result = trace(object({{"position", integer_value(1)}, {"velocity", real(kClimbCarry)}}),
