@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319698 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319594 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 24608 |
-| [docs/TESTING.md](TESTING.md) | 30463 |
+| [docs/TESTING.md](TESTING.md) | 30475 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47562 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -341,7 +341,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/movement/ladder/schedules_test.cpp](../native/cpp/tests/movement/ladder/schedules_test.cpp) | 45313 |
 | [native/cpp/tests/movement/ladder/transfers_test.cpp](../native/cpp/tests/movement/ladder/transfers_test.cpp) | 18074 |
 | [native/cpp/tests/movement/normal_test.cpp](../native/cpp/tests/movement/normal_test.cpp) | 29083 |
-| [native/cpp/tests/movement/unit_generation_test.cpp](../native/cpp/tests/movement/unit_generation_test.cpp) | 7746 |
+| [native/cpp/tests/movement/unit_generation_test.cpp](../native/cpp/tests/movement/unit_generation_test.cpp) | 9206 |
 | [native/cpp/tests/movement/units_test.cpp](../native/cpp/tests/movement/units_test.cpp) | 10296 |
 | [native/cpp/tests/movement/vertical_profiles_test.cpp](../native/cpp/tests/movement/vertical_profiles_test.cpp) | 6345 |
 | [native/cpp/tests/numerics/constraints_test.cpp](../native/cpp/tests/numerics/constraints_test.cpp) | 6306 |
@@ -2422,7 +2422,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/constraints/__init__.py](../tests/unit/constraints/__init__.py) | 51 |
 | [tests/unit/io/__init__.py](../tests/unit/io/__init__.py) | 0 |
 | [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
-| [tests/unit/movement/test_movement_generation.py](../tests/unit/movement/test_movement_generation.py) | 5496 |
 | [tests/unit/numerics/__init__.py](../tests/unit/numerics/__init__.py) | 0 |
 | [tests/unit/reachability/__init__.py](../tests/unit/reachability/__init__.py) | 0 |
 | [tests/unit/reachability/test_proposal_analysis.py](../tests/unit/reachability/test_proposal_analysis.py) | 8695 |
@@ -2440,9 +2439,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29876 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366992 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 367023 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 676 |
+| [tools/native-suite.json](../tools/native-suite.json) | 624 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

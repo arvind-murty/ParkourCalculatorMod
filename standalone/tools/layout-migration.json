@@ -6861,7 +6861,8 @@
       "old": "autonomy/tests/test_movement_generation.py",
       "new": "tests/unit/movement/test_movement_generation.py",
       "originalSha256": "97ca9fe7a14440f439b22cdad59057c5c3a82940ee3cef6476acbbe818849709",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_units.py",

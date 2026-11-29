@@ -32,6 +32,33 @@ Object context(const Object& options = {}) {
 
 // ---- MovementGenerationTests (tests/unit/movement/test_movement_generation.py)
 
+// The Python test also checked that each registered generator was called; native has no registry.
+TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveGrammars) {
+    const Array choices = generate_unit_programs(context());
+    std::set<std::vector<std::string>> grammars;
+    for (const Value& c : choices) {
+        std::vector<std::string> types;
+        for (const Value& u : items(key(c, "units")))
+            if (as_text(key(u, "type")) != "normal") types.push_back(as_text(key(u, "type")));
+        grammars.insert(types);
+    }
+    const std::set<std::vector<std::string>> expected{{"ladder_fall"},
+                                                      {"ladder_climb"},
+                                                      {"ladder_fall", "ladder_climb"},
+                                                      {"ladder_climb", "ladder_fall"},
+                                                      {"ladder_fall", "ladder_climb", "ladder_fall"}};
+    EXPECT_EQ(expected, grammars);
+    std::vector<bool> ladder_ticks(11, false);
+    std::fill(ladder_ticks.begin() + 1, ladder_ticks.begin() + 8, true);
+    for (const Value& c : choices) {
+        const UnitMasks masks = compile_units(10, items(key(c, "units")));
+        EXPECT_EQ(ladder_ticks, masks.ladder_ticks);
+        std::vector<bool> hit;
+        for (const Value& h : items(key(c, "hit"))) hit.push_back(py_truthy(h));
+        EXPECT_EQ(hit, masks.hit);
+    }
+}
+
 TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
     const Array choices = generate_unit_programs(context());
     std::optional<Value> found;
