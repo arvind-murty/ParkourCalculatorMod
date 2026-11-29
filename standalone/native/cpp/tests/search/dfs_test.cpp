@@ -396,9 +396,16 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         h.prepare = [](const Value&) { return faked_preparation(); };
         h.prepare_leg = [](const Value&, const Value&) { return faked_preparation(); };
     } else {
-        h.prepare = [&preparation, scene](const Value& program) { return preparation.prepare(program, scene, false); };
-        h.prepare_leg = [&preparation, scene](const Value& program, const Value& landing) {
-            return preparation.prepare(program, object(with(fields(scene), "goalBlock", landing)), true);
+        // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
+        auto prepared = [](Value p) {
+            if (is_null(p)) ADD_FAILURE() << "real route preparation returned null";
+            return p;
+        };
+        h.prepare = [&preparation, scene, prepared](const Value& program) {
+            return prepared(preparation.prepare(program, scene, false));
+        };
+        h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
+            return prepared(preparation.prepare(program, object(with(fields(scene), "goalBlock", landing)), true));
         };
     }
     h.solve_override = stub;
