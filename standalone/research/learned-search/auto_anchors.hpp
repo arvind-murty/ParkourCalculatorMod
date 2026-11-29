@@ -44,6 +44,7 @@ struct AnchorPlan {
         int to;
         double distance;
         double bound;
+        int ticks;  // the shortest airtime of any jump along it, the one the carried speed uses
     };
     std::vector<Node> nodes;
     std::vector<Edge> edges;

@@ -173,6 +173,7 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
             for (std::size_t j = 0; j < n; ++j) {
                 if (i == j) continue;
                 double best = -1, bound = -1;
+                int fewest = 0;
                 for (const auto& a : faces)
                     for (const auto& b : faces) {
                         if (a.node != static_cast<int>(i) || b.node != static_cast<int>(j)) continue;
@@ -187,9 +188,10 @@ AnchorPlan plan_anchors(const pkc::Value& request, double margin) {
                         if (plan.nodes[i].period < 12) ticks = std::min(ticks, plan.nodes[i].period);
                         if (dy > 0 && dy <= kStepHeight) ticks = std::min(ticks, 2);
                         speed[j] = std::max(speed[j], landing_speed(plan.nodes[i].speed, ticks));
+                        fewest = fewest ? std::min(fewest, ticks) : ticks;
                     }
                 if (best >= 0) {
-                    plan.edges.push_back({static_cast<int>(i), static_cast<int>(j), best, bound});
+                    plan.edges.push_back({static_cast<int>(i), static_cast<int>(j), best, bound, fewest});
                     preds[j].push_back(static_cast<int>(i));
                 }
             }
@@ -268,7 +270,8 @@ pkc::Value plan_value(const AnchorPlan& plan) {
                                      {"speed", pkc::real(plan.nodes[k].speed)}}));
     for (const auto& e : plan.edges)
         edges.push_back(pkc::object({{"from", label(e.from)}, {"to", label(e.to)},
-                                     {"distance", pkc::real(e.distance)}, {"bound", pkc::real(e.bound)}}));
+                                     {"distance", pkc::real(e.distance)}, {"bound", pkc::real(e.bound)},
+                                     {"ticks", pkc::integer_value(e.ticks)}}));
     for (int k : plan.dominators) dominators.push_back(label(k));
     return pkc::object({{"anchors", names(plan.anchors)},
                         {"skippedMergedFaces", names(plan.skipped)},

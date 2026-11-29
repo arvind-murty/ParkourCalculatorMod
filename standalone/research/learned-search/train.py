@@ -1,8 +1,9 @@
 """Baseline hold model and its offline replay, on the dataset `features.py` writes.
 
-python research/learned-search/train.py LABEL_DIR [OUT_JSON]
+python research/learned-search/train.py LABEL_DIR [--without-graph]
 
-Needs LightGBM and numpy (not the solver's environment). Folds leave one map family out: the IP
+Needs LightGBM and numpy (not the solver's environment). The model uses the `graph*` lookahead features unless
+`--without-graph` is given; results go to `train-results.json` or `train-results-without-graph.json`. Folds leave one map family out: the IP
 tier, the Launchpad tier (P2), the MAP-Elites archive (P3, whose mutants share parents, so both archive runs stay
 together) and the random baselines; each family's rows are scored by a model trained on the others.
 
@@ -35,6 +36,7 @@ NUMERIC = ('tick', 'frameTicks', 'ticksAdded', 'jumpsAdded', 'groundTicksAdded',
            'groundTicks', 'runTicks', 'steppingUnits', 'ceilingUnits', 'speed', 'speedAlong', 'speedAcross', 'along',
            'across', 'legLength', 'toGo', 'toTarget', 'heightToTarget', 'heightAdded', 'depth', 'frameIndex',
            'anchorsLeft')
+GRAPH = ('graphJumps', 'graphTicks', 'graphOut', 'airborne')
 CATEGORICAL = ('minimumRun', 'kind', 'lastUnitType', 'lastUnitCase')
 THRESHOLD_STEPS = 200
 
@@ -44,22 +46,22 @@ def load(label_dir):
         return [json.loads(line) for line in handle]
 
 
-def matrix(rows):
+def matrix(rows, numeric):
     cases = sorted({case for row in rows for case in row['features']['casesAdded']})
     levels = {name: sorted({str(row['features'][name]) for row in rows}) for name in CATEGORICAL}
-    columns = list(NUMERIC) + ['turnaround'] + list(CATEGORICAL) + ['case_' + case for case in cases]
+    columns = list(numeric) + ['turnaround'] + list(CATEGORICAL) + ['case_' + case for case in cases]
     data = []
     for row in rows:
         f = row['features']
         turnaround = math.nan if f['turnaround'] is None else float(f['turnaround'])
-        data.append([float(f[name]) for name in NUMERIC] + [turnaround] +
+        data.append([float(f[name]) for name in numeric] + [turnaround] +
                     [float(levels[name].index(str(f[name]))) for name in CATEGORICAL] +
                     [float(f['casesAdded'].count(case)) for case in cases])
     return np.array(data), columns
 
 
-def model_scores(rows):
-    x, columns = matrix(rows)
+def model_scores(rows, numeric):
+    x, columns = matrix(rows, numeric)
     y = np.array([row['useful'] for row in rows], dtype=float)
     family = np.array([FAMILIES[row['set']] for row in rows])
     scores = np.full(len(rows), math.nan)
@@ -177,16 +179,17 @@ def nested(rows, scores):
     return {'total': {**total, 'savedShare': total['saved'] / total['solves']}, **parts}
 
 
-def main(label_dir, out_path=None):
+def main(label_dir, *flags):
     rows = load(label_dir)
-    model, importance = model_scores(rows)
+    with_graph = '--without-graph' not in flags
+    model, importance = model_scores(rows, NUMERIC + GRAPH if with_graph else NUMERIC)
     ticks = -np.array([row['features']['frameTicks'] + row['features']['ticksAdded'] for row in rows], dtype=float)
     report = {'rows': len(rows), 'positives': sum(row['useful'] for row in rows),
               'scores': {name: {'nested': nested(rows, scores), 'tuned': evaluate(rows, scores)}
                          for name, scores in (('model', model), ('ticks', ticks), ('hand', hand_scores(rows)))},
               'importance': importance}
     text = json.dumps(report, indent=1)
-    Path(out_path or Path(label_dir) / 'train-results.json').write_text(text)
+    Path(label_dir, 'train-results.json' if with_graph else 'train-results-without-graph.json').write_text(text)
     for name, result in report['scores'].items():
         for family, part in result['nested'].items():
             print(name, 'nested', family, f"saved {part['saved']}/{part['solves']} changed {part['changed']} "

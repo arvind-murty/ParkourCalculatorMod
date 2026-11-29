@@ -230,7 +230,9 @@ hold decision comes before the candidate's own solve) and what the candidate's p
 `train.py LABEL_DIR` (needs LightGBM and numpy, a separate environment from the solver's) trains a hold model with
 one map family held out per fold and replays the recorded frame trees under hold thresholds; `train_test.py` checks
 the replay. Results: [results/hold-model-baseline.md](results/hold-model-baseline.md). The model saves 25.6% of
-node solves with no frame changed, against 22.9% for holding by ticks rank.
+node solves with no frame changed, against 22.9% for holding by ticks rank. `features.py plans LABEL_DIR AUTO_ANCHORS`
+adds a bare-bones lookahead from the automatic-anchor jump graph (fewest jumps and air ticks to the frame's anchor,
+whose edges now carry their shortest airtime); it does not improve the holds.
 
 ## Build and test
 
@@ -246,7 +248,7 @@ ctest --test-dir build/learned-search --output-on-failure
 `make_case_test` rebuilds Real11 and every file in `calibration/` and compares them with the
 files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
-airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum and the dominator chain on small courses. `launchpad_generator_test` checks the
+airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum, the edges' shortest airtimes (flat, slab boost, grind) and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
 distractor. `guide_points_test` checks the bend at a pillar corner, route enumeration, and the natural-jump chain against four spans of the oracle's own solves (a run-up, a hop under a ceiling, a jump 0.5 up, and a hop back from rest).
 

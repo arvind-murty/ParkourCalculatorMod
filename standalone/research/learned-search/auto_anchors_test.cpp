@@ -50,6 +50,15 @@ int main() {
     AnchorPlan line = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[0,0,4,1,1,5]]},
         {"id":"b3","boxes":[[0,0,8,1,1,9]]},{"id":"b4","boxes":[[0,0,12,1,1,13]]})", "b1", "b4"));
     passed &= expect(line.anchors == std::vector<std::string>{"b2", "b3"}, "a line anchors every middle block, in order");
+    auto edge_ticks = [](const AnchorPlan& plan, const std::string& from, const std::string& to) {
+        for (const auto& e : plan.edges)
+            if (plan.nodes[e.from].blocks[0] == from && plan.nodes[e.to].blocks[0] == to) return e.ticks;
+        return -1;
+    };
+    passed &= expect(edge_ticks(line, "b1", "b2") == 12, "a flat jump's edge takes 12 ticks");
+    AnchorPlan slab = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[0,0,3,1,1.5,4]]})",
+                                          "b1", "b2"));
+    passed &= expect(edge_ticks(slab, "b1", "b2") == 2, "a jump up to half a block can be a 2-tick slab boost");
     // Two branches (b2 left, b3 right) both reach b4: neither is guaranteed, b4 is.
     AnchorPlan fork = plan_anchors(course(R"({"id":"b1","boxes":[[0,0,0,1,1,1]]},{"id":"b2","boxes":[[-2,0,3,-1,1,4]]},
         {"id":"b3","boxes":[[2,0,3,3,1,4]]},{"id":"b4","boxes":[[0,0,6,1,1,7]]},{"id":"b5","boxes":[[0,0,10,1,1,11]]})",
@@ -77,6 +86,7 @@ int main() {
     passed &= expect(flat_fails, "a gap past flat momentum is out of reach without a ceiling");
     AnchorPlan hitter = plan_anchors(course(runway + R"(,{"id":"b3","boxes":[[0,3,5,1,4,8]]})", "b1", "b4"));
     passed &= expect(hitter.anchors == std::vector<std::string>{"b2"}, "a head-hitter runway reaches past flat momentum");
+    passed &= expect(edge_ticks(hitter, "b2", "b4") == 2, "a jump from under a 2-block ceiling can be a 2-tick grind");
     std::cout << (passed ? "PASSED" : "FAILED") << '\n';
     return passed ? 0 : 1;
 }

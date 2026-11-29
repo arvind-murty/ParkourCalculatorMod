@@ -58,6 +58,36 @@ arrival.
 arrival) and the minimum-run key. Its holds are mostly same-face hops (1,963), unkeyed candidates (1,551) and ceiling
 hops (1,434).
 
+## Bare-bones lookahead (graph features)
+
+The natural-jump chain carries hand-set preferences and physics shortcuts, so instead of adding its outputs, a
+bare-bones lookahead was tested. It comes from the automatic-anchor jump graph (a sound over-approximation of reach),
+from the candidate's support block to the frame's anchor:
+- the fewest jumps;
+- the fewest air ticks, using each edge's shortest airtime;
+- the block's out-degree;
+- whether the candidate is airborne.
+
+These are bounds; they hold no route, ranking or momentum model.
+
+| Model | Nested total | IP | P2 | P3 | Random | Tuned, all |
+|---|---|---|---|---|---|---|
+| Without graph features | 4,725 | 2 | 543 | 4,103 | 77 | 6,590 |
+| With graph features | 3,779 | 0 | 518 | 3,194 | 67 | 6,519 |
+
+With thresholds tuned per family, the graph features change savings by at most 80 solves in any family (with against
+without: IP 33 against 27 of 937, P2 603 against 613 of 1,546, P3 5,900 against 5,980 of 15,727, random 84 against 91
+of 262). The nested drop comes from the P3 threshold, which is picked on the
+other, much smaller families: 0.653 with the graph and 0.58 without, against P3's own best of 0.079 and 0.156.
+`graphJumps` ranks fourth by gain and mostly stands in for node against arrival, which the model already had (every
+arrival is 0 jumps from its anchor).
+
+So the lookahead adds nothing measurable here. One caveat: the labels and the replay are per frame, while a lookahead's
+value is in what happens after the anchor, which a frame-local label cannot reward.
+
+Six archive runs made before the reach became momentum-aware (`fd5cdd19`) were anchored with one more block than the
+current graph finds; every frame goal is still a graph node, so their features are unaffected.
+
 ## Limits
 
 - Only solved candidates are rows. Candidates whose solve was infeasible, and screened ones, keep no program in the

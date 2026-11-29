@@ -1,5 +1,6 @@
 """Baseline features for the training rows of `labels.py`, from recorded solver values only.
 
+python research/learned-search/features.py plans LABEL_DIR AUTO_ANCHORS_BINARY
 python research/learned-search/features.py LABEL_DIR
 
 Writes `LABEL_DIR/dataset.jsonl`: each label row plus a `features` object. The hold decision is made before the
@@ -7,12 +8,21 @@ candidate is solved, so nothing here reads the candidate's own solved values. Th
 solved decision point and move (the frame's start: the run's initial state, or the previous frame's arrival from its
 witness). The candidate contributes only what its program fixes before the solve: the ticks it adds, their jumps and
 ground ticks, its units and their cases, its vertical profile, and the minimum-run key that generated it.
+
+`plans` writes each run's automatic-anchor jump graph to `LABEL_DIR/plans/<set>/<run>.json` (`auto_anchors --plan`
+on the run's case). With it, the `graph*` features give a bare-bones lookahead from the candidate's support block (its
+planned landing, or its last landing while airborne) to the frame's anchor: the fewest jumps, the fewest air ticks
+(each edge's shortest airtime) and the block's out-degree. The graph over-approximates reach, so both are lower
+bounds; they hold no route, ranking or momentum model.
 """
 import gzip
+import heapq
 import importlib.util
 import json
 import math
+import subprocess
 import sys
+from collections import deque
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location('labels', Path(__file__).with_name('labels.py'))
@@ -84,12 +94,87 @@ def features(run, frame, start, row, program):
     return out
 
 
+def case_path(run):
+    """The case the run solved: the map's `map-auto.json` beside an `oracle` directory, else `<run dir>.json`."""
+    source = Path(run['source'])
+    return source.parent / 'map-auto.json' if source.name == 'oracle' else Path(str(source) + '.json')
+
+
+def plans(label_dir, binary):
+    out = Path(label_dir)
+    scratch = out / 'plans' / 'case.json'
+    for path in sorted((out / 'runs').glob('*/*.json.gz')):
+        with gzip.open(path, 'rt') as source:
+            run = json.load(source)
+        target = out / 'plans' / path.parent.name / (path.name[:-len('.json.gz')] + '.json')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([binary, '--input', str(case_path(run)), '--output', str(scratch), '--plan', str(target)],
+                       check=True, capture_output=True)
+    scratch.unlink(missing_ok=True)
+
+
+class Graph:
+    def __init__(self, plan, blocks):
+        self.node_of = {block: node['node'] for node in plan['nodes'] for block in node['node'].split('+')}
+        self.out = {node['node']: [] for node in plan['nodes']}
+        self.into = {node['node']: [] for node in plan['nodes']}
+        for edge in plan['edges']:
+            self.out[edge['from']].append(edge)
+            self.into[edge['to']].append(edge)
+        self.block_of_box = {tuple(box): block['id'] for block in blocks for box in block['boxes']}
+        self.to_goal = {}
+
+    def distances(self, goal_block):
+        """Per graph node: (fewest jumps, fewest air ticks) to the node holding `goal_block`."""
+        if goal_block not in self.to_goal:
+            goal = self.node_of[goal_block]
+            jumps, queue = {goal: 0}, deque([goal])
+            while queue:
+                node = queue.popleft()
+                for edge in self.into[node]:
+                    if edge['from'] not in jumps:
+                        jumps[edge['from']] = jumps[node] + 1
+                        queue.append(edge['from'])
+            ticks, heap = {}, [(0, goal)]
+            while heap:
+                cost, node = heapq.heappop(heap)
+                if node in ticks:
+                    continue
+                ticks[node] = cost
+                for edge in self.into[node]:
+                    if edge['from'] not in ticks:
+                        heapq.heappush(heap, (cost + edge['ticks'], edge['from']))
+            self.to_goal[goal_block] = {node: (jumps[node], ticks[node]) for node in jumps}
+        return self.to_goal[goal_block]
+
+    def support(self, program):
+        """The block the candidate stands on or last left, and whether it is airborne at its end."""
+        if program.get('terminalSupport'):
+            return program['terminalSupport'], False
+        landings = [event for event in program['profile']['contactEvents'] if event.get('role') == 'landing']
+        if not landings:
+            return None, True
+        return self.block_of_box.get(tuple(landings[-1]['boxes'][0])), True
+
+    def features(self, frame, program):
+        block, airborne = self.support(program)
+        node = self.node_of.get(block)
+        jumps, ticks = self.distances(frame['goal']['block']).get(node, (math.nan, math.nan))
+        return {'graphJumps': jumps, 'graphTicks': ticks, 'graphOut': len(self.out.get(node, [])) if node else math.nan,
+                'airborne': airborne}
+
+
 def build(label_dir):
     out = Path(label_dir)
     with open(out / 'dataset.jsonl', 'w') as handle:
         for path in sorted((out / 'runs').glob('*/*.json.gz')):
             with gzip.open(path, 'rt') as source:
                 run = json.load(source)
+            plan_path = out / 'plans' / path.parent.name / (path.name[:-len('.json.gz')] + '.json')
+            graph = None
+            if plan_path.exists():
+                blocks = json.loads(case_path(run).read_text())['request']['blocks']
+                graph = Graph(json.loads(plan_path.read_text()), blocks)
             starts = frame_starts(run)
             frames = {frame['id']: frame for frame in run['frames']}
             for row in labels.label_run(run):
@@ -98,10 +183,15 @@ def build(label_dir):
                     program = frame['nodes'][row['id']]['program']
                 else:
                     program = next(r['program'] for r in frame['records'] if r['id'] == row['id'])
-                record = {'set': path.parent.name, 'run': path.name[:-len('.json.gz')], **row,
-                          'features': features(run, frame, starts[frame['id']], row, program)}
+                values = features(run, frame, starts[frame['id']], row, program)
+                if graph:
+                    values.update(graph.features(frame, program))
+                record = {'set': path.parent.name, 'run': path.name[:-len('.json.gz')], **row, 'features': values}
                 handle.write(json.dumps(record) + '\n')
 
 
 if __name__ == '__main__':
-    build(sys.argv[1])
+    if sys.argv[1] == 'plans':
+        plans(*sys.argv[2:])
+    else:
+        build(sys.argv[1])
