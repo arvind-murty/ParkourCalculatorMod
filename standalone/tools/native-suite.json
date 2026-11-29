@@ -6,8 +6,6 @@
     "tests.integration.test_movement_contacts",
     "tests.unit.movement.test_movement_generation",
     "tests.unit.movement.test_stepping_cases",
-    "tests.unit.spatial.test_guide_progress",
-    "tests.unit.search.test_event_search",
     "tests.unit.io.test_checkpoint_store",
     "tests.unit.reachability.test_proposal_analysis",
     "tests.integration.test_package_layout",

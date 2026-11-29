@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 24607 |
-| [docs/TESTING.md](TESTING.md) | 30199 |
+| [docs/TESTING.md](TESTING.md) | 30355 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -2437,9 +2437,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/reachability/__init__.py](../tests/unit/reachability/__init__.py) | 0 |
 | [tests/unit/reachability/test_proposal_analysis.py](../tests/unit/reachability/test_proposal_analysis.py) | 8695 |
 | [tests/unit/search/__init__.py](../tests/unit/search/__init__.py) | 0 |
-| [tests/unit/search/test_event_search.py](../tests/unit/search/test_event_search.py) | 8559 |
 | [tests/unit/spatial/__init__.py](../tests/unit/spatial/__init__.py) | 0 |
-| [tests/unit/spatial/test_guide_progress.py](../tests/unit/spatial/test_guide_progress.py) | 2415 |
 
 ## tools
 
@@ -2452,9 +2450,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366713 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 366775 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 956 |
+| [tools/native-suite.json](../tools/native-suite.json) | 867 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

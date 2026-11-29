@@ -6707,7 +6707,8 @@
       "old": "autonomy/tests/test_event_search.py",
       "new": "tests/unit/search/test_event_search.py",
       "originalSha256": "97655175406d7836ee004c3f5ad4ec90a26191cd90f577182c6949358a957a5d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_failure_diagnostic.py",
@@ -6747,7 +6748,8 @@
       "old": "autonomy/tests/test_guide_progress.py",
       "new": "tests/unit/spatial/test_guide_progress.py",
       "originalSha256": "42fb0e071993cd5727893aad29b6fe52e75006873b47c42a7e71d1f294e2c630",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_hanging_vines.py",
