@@ -28,6 +28,7 @@
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
 #include "support/compiler.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -375,24 +376,7 @@ TEST(IntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
 
 // ---- tests.unit.search.test_search (SearchTests; ScheduleTests are in scene/route_test.cpp)
 
-// tests/support/ordered_route.route (also in scene/route_test.cpp).
-Value route(int jumps = 2) {
-    Array blocks, airtimes, run_bounds;
-    for (int i = 0; i < jumps + 1; ++i)
-        blocks.push_back(object({{"bounds", array({integer_value(3 * i), integer_value(3 * i + 1), integer_value(0),
-                                                   integer_value(1)})},
-                                 {"top", integer_value(1)}}));
-    for (int i = 0; i < jumps; ++i) {
-        airtimes.push_back(integer_value(12));
-        run_bounds.push_back(json("[0, 2]"));
-    }
-    return object({{"version", integer_value(1)},
-                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90})")},
-                   {"blocks", array(blocks)},
-                   {"airtimes", array(airtimes)},
-                   {"runBounds", array(run_bounds)},
-                   {"maxTotalRunTicks", integer_value(4)}});
-}
+using test::route;
 
 using Allocation = std::vector<std::int64_t>;
 using Evaluate = std::function<Value(const Allocation&, const std::string&, const Value&, double)>;

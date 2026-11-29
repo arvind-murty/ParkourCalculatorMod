@@ -8,6 +8,24 @@
 
 namespace pkc::test {
 
+Value route(int jumps) {
+    Array blocks, airtimes, run_bounds;
+    for (int i = 0; i < jumps + 1; ++i)
+        blocks.push_back(object({{"bounds", array({integer_value(3 * i), integer_value(3 * i + 1), integer_value(0),
+                                                   integer_value(1)})},
+                                 {"top", integer_value(1)}}));
+    for (int i = 0; i < jumps; ++i) {
+        airtimes.push_back(integer_value(12));
+        run_bounds.push_back(json("[0, 2]"));
+    }
+    return object({{"version", integer_value(1)},
+                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90})")},
+                   {"blocks", array(blocks)},
+                   {"airtimes", array(airtimes)},
+                   {"runBounds", array(run_bounds)},
+                   {"maxTotalRunTicks", integer_value(4)}});
+}
+
 Object flat_request() {
     return fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
