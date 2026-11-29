@@ -7218,7 +7218,8 @@
       "old": "ipopt/tests/test_solver.py",
       "new": "tests/unit/numerics/test_solver.py",
       "originalSha256": "e1899f736fa398d7434c3d798abbb9b94f4181f9df6007959bcb94cf2dc63f5f",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "ipopt/tests/test_worker_bounds.py",

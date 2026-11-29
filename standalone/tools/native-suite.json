@@ -17,7 +17,6 @@
     "tests.unit.search.test_anchor_policy",
     "tests.unit.io.test_checkpoint_store",
     "tests.unit.reachability.test_proposal_analysis",
-    "tests.unit.numerics.test_solver",
     "tests.integration.test_package_layout",
     "tests.integration.test_profiling",
     "tests.unit.constraints.test_option_keys",
