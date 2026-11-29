@@ -315,7 +315,7 @@ class InteractionGate:
 
     def _prepared(self, program, *, scene=None, require_complete=False):
         """The cached preparation: a dict, or under PKC_NATIVE_CORE a native one for the routes it covers
-        (collision-box scenes without ladder events), whose dict is built only when Python reads it. `program` may
+        (collision-box scenes), whose dict is built only when Python reads it. `program` may
         be a native program from `_sequenced`."""
         from parkour_solver.movement.program import compile_program, program_physics_key
         from parkour_solver.scene.route import prepare_route, schedule

@@ -8,15 +8,14 @@ It was deleted from both languages on 2026-11-28. Ladders and intentional wall h
 will be designed fresh for the C++ search ([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-preserved-solver-follow-ups));
 this note records the old design as inspiration, not as a port target.
 
-`prepare_route` now refuses non-empty `passages`, `hitEvents` and `ladderEvents`, and Python's `compile_program` and
-the native solve entry's gate refuse ladder programs, with "... is not supported (deprecated; see
-docs/design/ROUTE_EVENT_EVALUATION.md)" (`NotImplementedError` in Python, `Unsupported`, which the binding raises as
-`NativeUnsupported`, in C++; `native/cpp/src/search/application_internal.hpp:177-179`). The other
-guards that named the old feature keep their place with the same wording: `find_route`
-(`native/cpp/src/search/ordered_route.cpp:279-281`), the repair's passage Y check and passage branch key
-(`native/cpp/src/search/repair.cpp:925-927`, `:1814-1816`), the binding's wall-hit repair
-(`native/cpp/python/module.cpp:1271-1273`) and both DFS checks of a prepared route
-(`native/cpp/src/search/dfs.cpp:185-187`, `native/cpp/src/search/dfs_search.cpp:766-768`).
+`prepare_route` and `schedule` (for a saved route that skipped preparation) refuse non-empty `passages`, `hitEvents`
+and `ladderEvents`, and `compile_program` and the gate's preparation refuse ladder programs, all with "... is not
+supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)" (`NotImplementedError` in Python; `Unsupported` in
+C++, which the binding raises as `NativeUnsupported`). The repair's passage Y check and passage branch key keep the
+same refusal for saved branch state (`native/cpp/src/search/repair.cpp`). Guards that sat behind these entry points
+(`find_route`'s, both DFS checks of a prepared route, the binding's wall-hit repair argument) could no longer fire and
+were removed. The deleted `outside` helper also took the `outside` assertions of the kept expanded-box test
+(`tests/unit/movement/test_obstacles.py`).
 
 ## What it was
 
@@ -97,7 +96,7 @@ composition and ladder physics in both languages ([movement units](MOVEMENT_UNIT
 ## Lessons
 
 - Integer gates were only labels: production passages carry exact phase spans and are never rebuilt from gates
-  (`src/parkour_solver/constraints/encounters.py:248-250`).
+  (`src/parkour_solver/constraints/encounters.py:249-251`).
 - Ladder routes needed bespoke seeds (waypoints and a wall-facing fallback, above), and narrow climbing skeletons
   returned unknown at full solve ([movement units](MOVEMENT_UNITS.md), line 60).
 - Bounded generation is no proof of optimality or infeasibility ([movement units](MOVEMENT_UNITS.md), line 49).
