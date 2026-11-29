@@ -36,7 +36,26 @@ Value prefix(const Value& list, std::size_t n) {
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
 }
 
-// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py)
+// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py). Dropped: the first two
+// tests' call counts of the Python vertical_move inside the Python trace (their values are checked here), and
+// test_generator_emits_identical_candidates_with_full_or_short_circuit_validation, whose inputs never reach the
+// occupied-height short-circuit.
+
+const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+
+TEST(LadderGenerationSpeedTests, OpenTraceSkipsTheExtraFloorPrediction) {
+    const Value result = trace(object({{"position", integer_value(2)}, {"velocity", real(kRestCarry)}}),
+                               repeated(11, false), repeated(10, false), repeated(10, false));
+    EXPECT_TRUE(py_eq(integer_value(10), key(result, "ticks")));
+}
+
+TEST(LadderGenerationSpeedTests, LandingKeepsExactDownwardClipPrediction) {
+    const Value result = trace_ladder_schedule(json(R"({"position": 0.15, "velocity": -0.15})"), repeated(4, false),
+                                               repeated(3, false), repeated(3, false), kNull, integer_value(0),
+                                               integer_value(0), kNull, kNull, true, real(.005));
+    EXPECT_TRUE(py_eq(integer_value(2), key(result, "ticks")));
+    EXPECT_TRUE(py_eq(json("[false, false, true]"), key(result, "onGround")));
+}
 
 TEST(LadderGenerationSpeedTests, InvalidOccupiedHeightStopsAtTheFirstFailure) {
     const Value result = trace(object({{"position", integer_value(1)}, {"velocity", real(kClimbCarry)}}),

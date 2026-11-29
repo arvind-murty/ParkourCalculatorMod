@@ -161,7 +161,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/movement/ladder/choices.hpp](../native/cpp/include/pkc/movement/ladder/choices.hpp) | 1823 |
 | [native/cpp/include/pkc/movement/ladder/episodes.hpp](../native/cpp/include/pkc/movement/ladder/episodes.hpp) | 787 |
 | [native/cpp/include/pkc/movement/ladder/events.hpp](../native/cpp/include/pkc/movement/ladder/events.hpp) | 591 |
-| [native/cpp/include/pkc/movement/ladder/schedules.hpp](../native/cpp/include/pkc/movement/ladder/schedules.hpp) | 1100 |
+| [native/cpp/include/pkc/movement/ladder/schedules.hpp](../native/cpp/include/pkc/movement/ladder/schedules.hpp) | 947 |
 | [native/cpp/include/pkc/movement/ladder/settings.hpp](../native/cpp/include/pkc/movement/ladder/settings.hpp) | 239 |
 | [native/cpp/include/pkc/movement/ladder/transfers.hpp](../native/cpp/include/pkc/movement/ladder/transfers.hpp) | 2465 |
 | [native/cpp/include/pkc/movement/normal.hpp](../native/cpp/include/pkc/movement/normal.hpp) | 2248 |
@@ -243,7 +243,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/movement/ladder/choices_internal.hpp](../native/cpp/src/movement/ladder/choices_internal.hpp) | 464 |
 | [native/cpp/src/movement/ladder/episodes.cpp](../native/cpp/src/movement/ladder/episodes.cpp) | 10221 |
 | [native/cpp/src/movement/ladder/events.cpp](../native/cpp/src/movement/ladder/events.cpp) | 9705 |
-| [native/cpp/src/movement/ladder/schedules.cpp](../native/cpp/src/movement/ladder/schedules.cpp) | 28069 |
+| [native/cpp/src/movement/ladder/schedules.cpp](../native/cpp/src/movement/ladder/schedules.cpp) | 27927 |
 | [native/cpp/src/movement/ladder/schedules_internal.hpp](../native/cpp/src/movement/ladder/schedules_internal.hpp) | 4277 |
 | [native/cpp/src/movement/ladder/settings.cpp](../native/cpp/src/movement/ladder/settings.cpp) | 2381 |
 | [native/cpp/src/movement/ladder/transfers.cpp](../native/cpp/src/movement/ladder/transfers.cpp) | 26666 |
@@ -338,12 +338,12 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/movement/ladder/ceiling_test.cpp](../native/cpp/tests/movement/ladder/ceiling_test.cpp) | 36413 |
 | [native/cpp/tests/movement/ladder/episodes_test.cpp](../native/cpp/tests/movement/ladder/episodes_test.cpp) | 14621 |
 | [native/cpp/tests/movement/ladder/events_test.cpp](../native/cpp/tests/movement/ladder/events_test.cpp) | 9165 |
-| [native/cpp/tests/movement/ladder/schedules_test.cpp](../native/cpp/tests/movement/ladder/schedules_test.cpp) | 47044 |
+| [native/cpp/tests/movement/ladder/schedules_test.cpp](../native/cpp/tests/movement/ladder/schedules_test.cpp) | 45313 |
 | [native/cpp/tests/movement/ladder/transfers_test.cpp](../native/cpp/tests/movement/ladder/transfers_test.cpp) | 27136 |
 | [native/cpp/tests/movement/normal_test.cpp](../native/cpp/tests/movement/normal_test.cpp) | 29237 |
 | [native/cpp/tests/movement/unit_generation_test.cpp](../native/cpp/tests/movement/unit_generation_test.cpp) | 7746 |
 | [native/cpp/tests/movement/units_test.cpp](../native/cpp/tests/movement/units_test.cpp) | 10296 |
-| [native/cpp/tests/movement/vertical_profiles_test.cpp](../native/cpp/tests/movement/vertical_profiles_test.cpp) | 5158 |
+| [native/cpp/tests/movement/vertical_profiles_test.cpp](../native/cpp/tests/movement/vertical_profiles_test.cpp) | 6345 |
 | [native/cpp/tests/numerics/constraints_test.cpp](../native/cpp/tests/numerics/constraints_test.cpp) | 6306 |
 | [native/cpp/tests/numerics/continuation_test.cpp](../native/cpp/tests/numerics/continuation_test.cpp) | 9893 |
 | [native/cpp/tests/numerics/disk_test.cpp](../native/cpp/tests/numerics/disk_test.cpp) | 38935 |
@@ -2434,7 +2434,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/movement/test_hit_events.py](../tests/unit/movement/test_hit_events.py) | 2382 |
 | [tests/unit/movement/test_ladder_ceiling.py](../tests/unit/movement/test_ladder_ceiling.py) | 18916 |
 | [tests/unit/movement/test_ladder_composition.py](../tests/unit/movement/test_ladder_composition.py) | 9205 |
-| [tests/unit/movement/test_ladder_generation_speed.py](../tests/unit/movement/test_ladder_generation_speed.py) | 5158 |
 | [tests/unit/movement/test_long_ladder_chains.py](../tests/unit/movement/test_long_ladder_chains.py) | 4266 |
 | [tests/unit/movement/test_movement_composition.py](../tests/unit/movement/test_movement_composition.py) | 13067 |
 | [tests/unit/movement/test_movement_generation.py](../tests/unit/movement/test_movement_generation.py) | 5496 |
@@ -2460,7 +2459,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366589 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 366620 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
 | [tools/native-suite.json](../tools/native-suite.json) | 1132 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
