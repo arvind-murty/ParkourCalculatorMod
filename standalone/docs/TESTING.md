@@ -129,7 +129,7 @@ Every standalone workstream verifies in two tiers:
 | --- | --- |
 | Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` (C++) |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` (C++) |
-| Schedule composition/full original state | `movement/ladder/transfers_test.cpp` (C++), `movement/units_test.cpp` and `movement/unit_generation_test.cpp` (C++), `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
+| Schedule composition/full original state | `movement/ladder/transfers_test.cpp` (C++), `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp` (C++), `scene/static_collision_test.cpp` (C++) |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` (C++) |
 | Inner/terminal repair continuation | `search/repair_test.cpp` (C++) |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp` (C++), `scene/route_test.cpp` (C++), `scene/normalize_test.cpp` (C++), `validation/numerical_test.cpp` (C++) |

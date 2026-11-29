@@ -336,10 +336,11 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 
 // persistent_programs(scene, settings=..., report=..., context_adapter=<interactionGate=None>) with no node evaluator,
 // screen, filter or run policy, and the budget closure Python builds from cancel_event and deadline (as DfsSearch
-// builds it, src/search/dfs_search.cpp:633). The only test using it cancels before any expansion (the budget check is
-// the frontier's first act, src/search/frontier.cpp:488-489), so the generation and screen hooks never run.
+// builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the generators (Python's registered
+// test generator).
+using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
 Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
-                             const AnchorScene& anchors, std::function<void()> budget) {
+                             const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
@@ -360,7 +361,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         throw std::runtime_error("no node evaluator");
     };
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene](Value&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](Value&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
@@ -375,7 +376,8 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         f.policy_context = kNull;
         search.gate = &gate;
         search.anchors = &anchors;
-        search.choices_fn = [generation_scene](const std::string& kind, const GenerationContext& context) {
+        search.choices_fn = [generation_scene, choices](const std::string& kind, const GenerationContext& context) {
+            if (choices) return choices(kind, context);
             GenerationContext ungated = context;
             ungated.gate = nullptr;
             ungated.scene = generation_scene;
@@ -388,6 +390,38 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     hooks.ordinary = [](const Value&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+// The Python test registered a new movement type; native types are a closed set, so the same out-of-order generator
+// runs as the one existing type the settings allow.
+TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLogic) {
+    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    InteractionGate gate(scene);
+    const AnchorScene anchors(scene);
+    const std::string goal = as_text(key(scene, "goalBlock"));
+    const Choices generator = [goal](const std::string& kind, const GenerationContext& context) {
+        std::vector<MovementChoice> out;
+        for (std::int64_t duration : {2, 1}) {
+            std::vector<VerticalContact> contacts;
+            for (std::int64_t t = 0; t < duration; ++t)
+                contacts.push_back(VerticalContact{t + 1, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt,
+                                                   std::nullopt});
+            const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005, false});
+            const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
+                                                                         "post", {});
+            if (choice) out.push_back(*choice);
+        }
+        return out;
+    };
+    const Value settings = movement_settings(
+        object(with(fields(scene), "movementSearch", json(R"({"types": ["normal"], "maxInputs": 3})"))));
+    Generation report;
+    Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
+    std::vector<std::int64_t> durations;
+    while (std::optional<Value> p = source.next()) durations.push_back(as_int(key(key(*p, "profile"), "duration")));
+    EXPECT_EQ((std::vector<std::int64_t>{1, 2}), durations);
+    ASSERT_TRUE(report.report.has_value());
+    EXPECT_TRUE(report.report->continuation.exhausted);
 }
 
 double monotonic() {  // time.monotonic()

@@ -623,7 +623,7 @@ this configuration change.
 [finite-contact constraints](../../src/parkour_solver/movement/contact_combinations.py),
 [ceiling fixture](../../tests/fixtures/movement/ceiling-bonk.json),
 [native ceiling checks](../../native/cpp/tests/movement/generation_test.cpp), and
-[composition checks](../../tests/integration/test_generic_composition.py).
+[composition checks](../../native/cpp/tests/movement/normal_test.cpp).
 
 ## 11. Do landing, ceiling and stepping precede obstacle-avoidance generation?
 
@@ -1260,7 +1260,7 @@ implementation or obstacle-order policy was applied in this investigation.
 [interval/travel propagation](../../src/parkour_solver/reachability/intervals.py),
 supplied-window planner (`search/compat/decision_windows.py`, removed 2026-11-19),
 [automatic entry path](../../src/parkour_solver/search/events/engine.py), and
-[rerun composition regression](../../tests/integration/test_generic_composition.py).
+[rerun composition regression](../../native/cpp/tests/movement/normal_test.cpp).
 
 ## 16. Plan document, supplied-window provenance and commitment boundaries
 

@@ -6743,7 +6743,8 @@
       "old": "autonomy/tests/test_generic_composition.py",
       "new": "tests/integration/test_generic_composition.py",
       "originalSha256": "ca3bfcaec11762b4e2f587f82ed1510b2285831c20dd6109d1e1e27d980e150a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_guide_progress.py",
