@@ -21,6 +21,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/node.hpp"
@@ -263,6 +264,84 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true, true)));
 }
 
+// build_route_domain(s, dict(kind='landing', block='goal')).to_dict() with GENERATORS' names.
+Value landing_domain(const Value& s) {
+    return build_route_domain(s, json(R"({"kind": "landing", "block": "goal"})"), std::nullopt, 20000,
+                              {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"});
+}
+
+// AnchorAdapter(data, build_event_graph(data), settings(dict(anchors=anchors), s))'s guide_plan (with its encounter
+// groups over the domain's scene, as the native session builds it) and the program_objective over it.
+struct GuideView {
+    Value guide_plan;
+    std::vector<std::string> anchors;
+    std::shared_ptr<AnchorScene> scene;
+    Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
+};
+
+GuideView guide_view(const Value& data, const Value& s, const std::vector<std::string>& anchors) {
+    Array names;
+    for (const auto& a : anchors) names.push_back(text(a));
+    const Value policy = settings(object({{"anchors", array(names)}}), s);
+    Object plan = fields(build_guides(data, policy));
+    const Value& domain_scene = key(data, "scene");
+    InteractionGate tables(domain_scene);
+    put(plan, "groups", encounter_groups(domain_scene, strings(at(plan, "anchors")), tables, AnchorScene(domain_scene)));
+    return {object(std::move(plan)), anchors, std::make_shared<AnchorScene>(domain_scene)};
+}
+
+// AnchorAdapter(data, build_event_graph(data), settings(dict(anchors=anchors), s)) over the landing domain, and its
+// stage view for_goal(request, cursor), which copies the cursor: program_allowed, candidate and the feetAllowed that
+// view.context(ctx) sets, natively feet_allowed_fn over the view's scene, anchors, group end and task block.
+struct AdapterView {
+    Value data;
+    GuideView guide;
+    std::unique_ptr<AnchorAdapter> adapter;
+    AdapterView(const Value& s, const std::vector<std::string>& anchors)
+        : data(landing_domain(s)), guide(guide_view(data, s, anchors)) {
+        Array names;
+        for (const auto& a : anchors) names.push_back(text(a));
+        const Value policy = settings(object({{"anchors", array(names)}}), s);
+        adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan,
+                                                  semantic_settings(policy), guide.scene);
+    }
+    std::string task_block() const { return as_text(key(key(data, "task"), "block")); }
+    bool program_allowed(const Value& cursor, const Program& program) const {
+        return pkc::program_allowed(*guide.scene, guide.anchors, as_int(key(cursor, "groupEnd")),
+                                    as_int(key(cursor, "anchorIndex")), task_block(), program);
+    }
+    std::function<bool(const std::string&)> feet_allowed(const Value& cursor, const Program& program) const {
+        return feet_allowed_fn(*guide.scene, guide.anchors, as_int(key(cursor, "groupEnd")), task_block(), program);
+    }
+};
+
+const Value kPositions = json(R"({"positions": [[0.5, 0.5], [0.5, 0.5]]})");  // dict(positions=[[.5, .5]]*2)
+
+std::set<std::string> goal_blocks(const Value& requests) {
+    std::set<std::string> out;
+    for (const Value& r : items(requests)) out.insert(as_text(key(key(r, "goal"), "block")));
+    return out;
+}
+
+TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
+    const Value s = scene("[5, 0, 0, 6, 2.5, 1]");
+    AdapterView view(s, {"mid"});
+    const Program root = history(s, {});
+    const Value cursor = view.adapter->initial_cursor({to_value(root)});
+    EXPECT_TRUE(py_eq(json("[0, 1]"), array({key(cursor, "anchorIndex"), key(cursor, "groupEnd")})));
+    const Value goals = view.adapter->next_goals(cursor, {to_value(root)}, kNull, [] {});
+    const Value requests = key(goals, "requests");
+    EXPECT_EQ((std::set<std::string>{"goal"}), goal_blocks(requests));
+    ASSERT_FALSE(items(requests).empty());  // requests[0]
+    const Value request = items(requests).at(0);
+    const Program skipped = history(s, {"goal"}), visited = history(s, {"mid", "goal"});
+    EXPECT_FALSE(view.program_allowed(cursor, skipped));
+    EXPECT_TRUE(view.program_allowed(cursor, visited));
+    const auto candidate = view.adapter->candidate(to_value(skipped), request, cursor, false);
+    EXPECT_TRUE(py_eq(text("missing_prior_anchor"), key(candidate(json("{}"), kPositions, json("{}"), kNull), "reason")));
+    EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
+}
+
 TEST(AnchorPolicyTests, OwnerReturnsExcludedButAllSameOwnerJumpsPreserved) {
     const Value s = scene();
     const AnchorScene a(s);
@@ -301,32 +380,6 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
                                json(R"({"solveEveryDecisionLevels": 0})"), nan_margin,
                                json(R"({"turnaround": {"degrees": 180}})")})
         EXPECT_THROW(settings(value, s), std::invalid_argument);
-}
-
-// build_route_domain(s, dict(kind='landing', block='goal')).to_dict() with GENERATORS' names.
-Value landing_domain(const Value& s) {
-    return build_route_domain(s, json(R"({"kind": "landing", "block": "goal"})"), std::nullopt, 20000,
-                              {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"});
-}
-
-// AnchorAdapter(data, build_event_graph(data), settings(dict(anchors=anchors), s))'s guide_plan (with its encounter
-// groups over the domain's scene, as the native session builds it) and the program_objective over it.
-struct GuideView {
-    Value guide_plan;
-    std::vector<std::string> anchors;
-    std::shared_ptr<AnchorScene> scene;
-    Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
-};
-
-GuideView guide_view(const Value& data, const Value& s, const std::vector<std::string>& anchors) {
-    Array names;
-    for (const auto& a : anchors) names.push_back(text(a));
-    const Value policy = settings(object({{"anchors", array(names)}}), s);
-    Object plan = fields(build_guides(data, policy));
-    const Value& domain_scene = key(data, "scene");
-    InteractionGate tables(domain_scene);
-    put(plan, "groups", encounter_groups(domain_scene, strings(at(plan, "anchors")), tables, AnchorScene(domain_scene)));
-    return {object(std::move(plan)), anchors, std::make_shared<AnchorScene>(domain_scene)};
 }
 
 // spatial/checkpoints.direction_objective((target[0]-point[0], target[2]-point[2])).
@@ -442,6 +495,30 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     observe(disabled, g, program, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
     EXPECT_TRUE(disabled.decisions.items.empty());  // assertNotIn('decisions', disabled)
     EXPECT_NO_THROW(dumps(observations_value(observations), false, false));
+}
+
+// Not ported: hasattr(node, 'contact_regions') and set(ctx) == {'program', 'feetAllowed'} check a Python attribute and
+// the context dict's keys; natively the node is a candidate function and the rule returns only the feetAllowed
+// predicate.
+TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
+    const Value s = scene();
+    AdapterView view(s, {"mid"});
+    const Program root = history(s, {});
+    const Value cursor = view.adapter->initial_cursor({to_value(root)});
+    const Value goals = view.adapter->next_goals(cursor, {to_value(root)}, kNull, [] {});
+    const Value requests = key(goals, "requests");
+    EXPECT_EQ((std::set<std::string>{"mid"}), goal_blocks(requests));
+    ASSERT_FALSE(items(requests).empty());  // requests[0]
+    const Value request = items(requests).at(0);
+    const Program p = history(s, {"start"});
+    const auto node = view.adapter->candidate(to_value(p), request, cursor, true);
+    EXPECT_TRUE(py_truthy(key(node(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    const auto bound = view.adapter->candidate(to_value(p), request, cursor, false);
+    EXPECT_FALSE(py_truthy(key(bound(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    const auto feet_allowed = view.feet_allowed(cursor, p);
+    EXPECT_TRUE(feet_allowed("optional"));
+    EXPECT_TRUE(feet_allowed("start"));
+    EXPECT_FALSE(feet_allowed("goal"));
 }
 
 TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
