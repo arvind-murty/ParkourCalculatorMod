@@ -34,6 +34,8 @@ struct VariantInputs {
     std::int64_t settled = 0;
     // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
     std::function<void()> check;
+    // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
+    std::function<void(const Value& item)> observe_option;
 };
 
 class ConstraintVariants {
