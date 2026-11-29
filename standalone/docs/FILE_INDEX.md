@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40988 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321591 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321711 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -321,7 +321,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/bridge/java_bridge_test.cpp](../native/cpp/tests/bridge/java_bridge_test.cpp) | 6377 |
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4256 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1428 |
-| [native/cpp/tests/constraints/contacts_test.cpp](../native/cpp/tests/constraints/contacts_test.cpp) | 41101 |
+| [native/cpp/tests/constraints/contacts_test.cpp](../native/cpp/tests/constraints/contacts_test.cpp) | 47355 |
 | [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 43052 |
 | [native/cpp/tests/constraints/hit_events_test.cpp](../native/cpp/tests/constraints/hit_events_test.cpp) | 2272 |
 | [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 12626 |
@@ -334,13 +334,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/movement/cases_test.cpp](../native/cpp/tests/movement/cases_test.cpp) | 52746 |
 | [native/cpp/tests/movement/contact_combinations_test.cpp](../native/cpp/tests/movement/contact_combinations_test.cpp) | 26933 |
 | [native/cpp/tests/movement/contacts_test.cpp](../native/cpp/tests/movement/contacts_test.cpp) | 17222 |
-| [native/cpp/tests/movement/generation_test.cpp](../native/cpp/tests/movement/generation_test.cpp) | 17496 |
-| [native/cpp/tests/movement/ladder/ceiling_test.cpp](../native/cpp/tests/movement/ladder/ceiling_test.cpp) | 31690 |
+| [native/cpp/tests/movement/generation_test.cpp](../native/cpp/tests/movement/generation_test.cpp) | 15791 |
+| [native/cpp/tests/movement/ladder/ceiling_test.cpp](../native/cpp/tests/movement/ladder/ceiling_test.cpp) | 36413 |
 | [native/cpp/tests/movement/ladder/episodes_test.cpp](../native/cpp/tests/movement/ladder/episodes_test.cpp) | 14621 |
 | [native/cpp/tests/movement/ladder/events_test.cpp](../native/cpp/tests/movement/ladder/events_test.cpp) | 9165 |
 | [native/cpp/tests/movement/ladder/schedules_test.cpp](../native/cpp/tests/movement/ladder/schedules_test.cpp) | 45313 |
 | [native/cpp/tests/movement/ladder/transfers_test.cpp](../native/cpp/tests/movement/ladder/transfers_test.cpp) | 24323 |
-| [native/cpp/tests/movement/normal_test.cpp](../native/cpp/tests/movement/normal_test.cpp) | 26083 |
+| [native/cpp/tests/movement/normal_test.cpp](../native/cpp/tests/movement/normal_test.cpp) | 29237 |
 | [native/cpp/tests/movement/unit_generation_test.cpp](../native/cpp/tests/movement/unit_generation_test.cpp) | 7746 |
 | [native/cpp/tests/movement/units_test.cpp](../native/cpp/tests/movement/units_test.cpp) | 10296 |
 | [native/cpp/tests/movement/vertical_profiles_test.cpp](../native/cpp/tests/movement/vertical_profiles_test.cpp) | 5093 |
@@ -380,8 +380,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/support/compiler.hpp](../native/cpp/tests/support/compiler.hpp) | 1662 |
 | [native/cpp/tests/support/ladder.cpp](../native/cpp/tests/support/ladder.cpp) | 5998 |
 | [native/cpp/tests/support/ladder.hpp](../native/cpp/tests/support/ladder.hpp) | 1751 |
-| [native/cpp/tests/support/movement.cpp](../native/cpp/tests/support/movement.cpp) | 2197 |
-| [native/cpp/tests/support/movement.hpp](../native/cpp/tests/support/movement.hpp) | 804 |
+| [native/cpp/tests/support/movement.cpp](../native/cpp/tests/support/movement.cpp) | 3914 |
+| [native/cpp/tests/support/movement.hpp](../native/cpp/tests/support/movement.hpp) | 1318 |
 | [native/cpp/tests/support/numerics.cpp](../native/cpp/tests/support/numerics.cpp) | 1738 |
 | [native/cpp/tests/support/numerics.hpp](../native/cpp/tests/support/numerics.hpp) | 919 |
 | [native/cpp/tests/support/process.cpp](../native/cpp/tests/support/process.cpp) | 2612 |
