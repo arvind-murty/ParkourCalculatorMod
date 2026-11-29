@@ -37,7 +37,7 @@ struct ChainOptions {  // iter_chain_programs' keyword arguments
     // Tests only, unset in production: the extension generator in place of append_ladder_programs.
     std::function<Value(const Value& prefix, const Value& column, const Value& wall, const AppendOptions& options,
                         const ContactStops& stops)>
-        append_programs;
+        append_programs{};
 };
 // iter_chain_programs(first, regions, solids, target, ...): {programs: [...] in yield order, report: {...}}.
 Value iter_chain_programs(const Value& first, const Array& regions, const Array& solids, const Value& target,
