@@ -31,7 +31,7 @@ using test::py_eq;
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
 bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+using test::is;
 bool any_of(const Value& list) {
     for (const Value& v : items(list))
         if (py_truthy(v)) return true;

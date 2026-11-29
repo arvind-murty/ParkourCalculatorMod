@@ -195,4 +195,6 @@ Value current_events(const Value& node) {
     return object(std::move(o));
 }
 
+bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+
 }  // namespace pkc::test

@@ -50,7 +50,7 @@ using test::py_eq;
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+using test::is;
 
 // tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
 std::string recorded(const std::string& relative) {

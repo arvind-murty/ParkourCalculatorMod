@@ -56,7 +56,7 @@ const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
 bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
 double number(const Value& v) { return num(v).value; }
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+using test::is;
 
 // tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
 std::string recorded(const std::string& relative) {
