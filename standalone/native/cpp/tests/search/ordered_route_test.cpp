@@ -519,5 +519,13 @@ TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
     EXPECT_TRUE(py_eq(json("[0.5, 0.5]"), items(key(key(seen[0], "candidate"), "positions")).at(0)));  // position[::2]
 }
 
+
+TEST(SearchFixTests, CustomProjectionControlsFallbackDirection) {
+    Object problem = fields(json(R"({"yaw": [0], "base": [0], "objective": {"axis": "X", "sense": "MAX", "customYaw": 0}})"));
+    EXPECT_TRUE(py_eq(json("[10.0]"), objective_seed(problem)));
+    put(problem, "objective", json(R"({"axis": "X", "sense": "MAX", "customYaw": -180})"));
+    EXPECT_TRUE(py_eq(json("[-10.0]"), objective_seed(problem)));
+}
+
 }  // namespace
 }  // namespace pkc

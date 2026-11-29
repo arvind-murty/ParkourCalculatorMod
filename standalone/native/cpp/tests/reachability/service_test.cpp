@@ -1,13 +1,24 @@
 #include "pkc/reachability/service.hpp"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/numerics/disk.hpp"
 #include "pkc/screen.hpp"
+#include "pkc/search/node.hpp"
+#include "pkc/search/ordered_route.hpp"
+#include "search/application_internal.hpp"
+#include "support/compiler.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -15,7 +26,9 @@ namespace {
 
 using test::golden;
 using test::identical;
+using test::json;
 using test::key;
+using test::py_eq;
 
 // The Python result of InteractionGate.analyze for a native analysis (NativeAnalysis.to_python): its envelopes alias
 // the model.
@@ -108,6 +121,155 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
         }
     }
     EXPECT_GT(checked, 0);
+}
+
+
+// ---- tests/unit/reachability/test_proposal_analysis.py
+
+// Not ported: test_proposal_and_row_conditioning_share_physics_without_sharing_constraints (InteractionGate.condition has
+// no native counterpart), test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON
+// proposal; native proposals are never serialized) and test_b3_lower_higher_conjunction_rejects_before_wall_and_corner_fanout
+// (its corner_rows-never-called assertion has no native observer), and
+// test_valid_owned_arrival_survives_an_impossible_unused_tail: its owned arrival passes the gate only with the stub
+// Coefficients compiler (magnitude 1 per tick); the native gate compiles the table coefficients, under which the
+// arrival's landing is unreachable (required_interaction_unreachable at input 11), and has no compiler seam.
+
+std::int64_t metric(const Object& metrics, const std::string& name) {
+    const Value* n = get(metrics, name);
+    return n ? as_int(*n) : 0;
+}
+
+// The Python test's InteractionGate.prepare is the native Gate's: the session cache over the core, with the asking
+// program's warm yaw.
+TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
+    const Value scene = test::flat_scene();
+    const Value p = test::flight(scene, 0);
+    Compiler compiler(false);
+    GateCache cache;
+    Gate gate(std::make_shared<InteractionGate>(scene), cache, compiler, 1);
+    const std::int64_t n = as_int(key(key(p, "profile"), "duration"));
+    std::vector<Value> programs;
+    for (double k : {1., 2.})
+        programs.push_back(object(with(fields(p), "guideSeedYaw", array(Array(static_cast<std::size_t>(n), real(k))))));
+    programs.push_back(p);
+    for (const Value& program : programs) {
+        GateCache fresh_cache;
+        Gate fresh(std::make_shared<InteractionGate>(scene), fresh_cache, compiler, 1);
+        EXPECT_TRUE(py_eq(fresh.prepare(program, scene, false), gate.prepare(program, scene, false)));
+    }
+    EXPECT_EQ(1, metric(cache.metrics, "preparationMisses"));
+}
+
+// screen_program(scene, p, compiler, 1., gate=gate) is gate.check_program(p, None); the stub compiler's calls are the
+// gate's coefficient misses.
+TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsRealContradiction) {
+    const Value scene = test::flat_scene();
+    Object p = fields(test::flight(scene, 0));
+    Object profile = fields(at(p, "profile"));
+    Array rows = items(at(profile, "positionConstraints")), owners = items(at(profile, "constraintOwners"));
+    rows.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "GE", "rhs": 10000.0})"));
+    owners.push_back(at(profile, "duration"));
+    put(profile, "positionConstraints", array(rows));
+    put(profile, "constraintOwners", array(owners));
+    put(p, "profile", object(profile));
+    InteractionGate gate(scene);
+    const auto program = std::make_shared<const Program>(program_from_value(object(p)));
+    const Value first = gate.check_program(program, kNull).first;
+    const Value second = gate.check_program(program, kNull).first;
+    EXPECT_TRUE(py_eq(first, second));
+    EXPECT_TRUE(py_eq(json("1"), key(key(first, "proof"), "state")));
+    EXPECT_TRUE(py_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
+    EXPECT_EQ(1, metric(gate.metrics(), "coefficientMisses"));
+}
+
+// disk.solve's calls: every kind's solved runs and cache hits, and its solved runs alone (one per new content).
+std::pair<std::int64_t, std::int64_t> disk_calls() {
+    std::int64_t calls = 0, solved = 0;
+    const Value stats = disk_stats();
+    for (const auto& [kind, counters] : fields(stats)) {
+        const std::int64_t s = metric(fields(counters), "solved");
+        calls += s + metric(fields(counters), "cacheHits");
+        solved += s;
+    }
+    return {calls, solved};
+}
+
+// The Python records disk.solve's contents; the native decided cache is keyed by content across kinds, so two calls
+// of which one is solved are two calls with one content.
+TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
+    const Value scene = test::flat_scene();
+    Value p = test::flight(scene, 2);
+    const Value objective = json(R"({"axis": "X", "sense": "MAX", "customYaw": 30.0})");
+    const auto [calls_before, solved_before] = disk_calls();
+    auto core = std::make_shared<InteractionGate>(scene);
+    const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
+    EXPECT_TRUE(is_null(proof));
+    if (!is_null(selection)) {  // check_program appends a run-off's selection to program['walkOffs']
+        const Value* walk_offs = get(fields(p), "walkOffs");
+        Array all = walk_offs ? items(*walk_offs) : Array{};
+        all.push_back(selection);
+        p = object(with(fields(p), "walkOffs", array(all)));
+    }
+    // A decision check's bare branch: the prepared route optimizing the decision objective.
+    Compiler compiler(false);
+    GateCache cache;
+    Gate gate(core, cache, compiler, 1);
+    Object route = fields(key(gate.prepare(p, scene, false), "route"));
+    put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
+    put(route, "guideObjective", objective);
+    const SolveHooks hooks = test::python_compiler();
+    RelaxedServices relaxed;
+    relaxed.full = hooks.solve;
+    relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) { return core->answer(kind, fingerprint); };
+    relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const Value& result) {
+        core->remember_answer(kind, fingerprint, result);
+    };
+    RouteSearch search;
+    search.seconds = 5;
+    search.candidate_seconds = 1;
+    search.retries = 0;
+    search.stop_on_feasible = false;
+    search.numerical = [relaxed](const Value& problem, double seconds, bool stop_on_feasible,
+                                 const std::function<void(const Value&)>& on_incumbent) {
+        return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
+    };
+    const Value result = find_route(object(route), hooks, search);
+    EXPECT_TRUE(py_eq(json(R"("feasible")"), key(result, "status")));
+    // The creation screen and the candidate solve share one content.
+    const auto [calls_after, solved_after] = disk_calls();
+    EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{2, 1}),
+              (std::pair<std::int64_t, std::int64_t>{calls_after - calls_before, solved_after - solved_before}));
+}
+
+// propose_choices(..., start=3) is expand_type from cursor 3. The Python patches append_choice to count its calls;
+// here choices 0-2 consume a different boundary state, so composing any of them throws.
+TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
+    const Value scene = test::flat_scene();
+    test::FrontierRun run(scene);
+    Program root = program_from_value(pkc::empty_program(key(scene, "initial"), 0.));
+    root.terminal_support.value = as_text(key(scene, "startBlock"));
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(root);
+    context.state = boundary_state(root);
+    context.max_inputs = 20;
+    context.threshold = Num{0., false};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    std::vector<MovementChoice> good;
+    for (const MovementChoice& c : generate_choices("normal", context))
+        if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
+    ASSERT_EQ(2u, good.size());
+    MovementChoice wrong = good[0];
+    wrong.initial.position = Num{wrong.initial.position.value + 1, false};
+    EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
+    const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
+    NodeSearch search = run.node_search();
+    search.choices_fn = [&](const std::string&, const GenerationContext&) { return choices; };
+    const Array& position = items(key(key(scene, "initial"), "position"));
+    const double x = num(position.at(0)).value, z = num(position.at(2)).value;
+    const Expansion expansion = expand_type(search, root, "normal", 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
+    std::vector<std::int64_t> ordinals;
+    for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
+    EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
 }
 
 }  // namespace

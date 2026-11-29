@@ -1,4 +1,5 @@
 #include "pkc/movement/ladder/choices.hpp"
+#include "choices_internal.hpp"
 
 #include <algorithm>
 #include <set>
@@ -117,6 +118,8 @@ Object profile_from_trace(const Object& trace, const Array& contacts, const std:
     return profile;
 }
 
+}  // namespace
+
 // program.movement_choice(kind, initial, trace, contacts=contacts, units=units, ladder_events=ladder_events)
 Value movement_choice_value(const std::string& kind, const Value& initial, const Object& trace, const Array& contacts,
                             const Array& units, const Array& ladder_events) {
@@ -137,6 +140,8 @@ Value movement_choice_value(const std::string& kind, const Value& initial, const
                    {"terminalSupport", kNull},
                    {"interaction", boolean(kind != "normal")}});
 }
+
+namespace {
 
 std::int64_t truthy_count(const Array& values) {
     return std::count_if(values.begin(), values.end(), [](const Value& v) { return py_truthy(v); });

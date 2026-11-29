@@ -22,7 +22,13 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "schema.hpp"
+#include "pkc/program.hpp"
+#include "pkc/reachability/service.hpp"
+#include "search/application_internal.hpp"
+#include "search/engine_internal.hpp"
+#include "support/block_table.hpp"
 #include "support/search.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -804,6 +810,97 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     for (std::size_t i = 0; i < variants.size(); ++i)
         for (std::size_t j = i + 1; j < variants.size(); ++j)
             if (chosen[i] != chosen[j]) EXPECT_FALSE(py_equal(key(variants[i], "family"), key(variants[j], "family")));
+}
+
+
+// ---- BlockTableEncounterTests
+
+// BlockTableEncounterTests.assert_dropped_members_are_clear: InteractionGate.prepare is the native Gate's (its route
+// carries no warmYaw, as a program without guideSeedYaw gives), segment_solids reads the core's face tables.
+std::int64_t assert_dropped_members_are_clear(const Value& scene, const std::vector<Program>& roots) {
+    const Value& collision = key(scene, "collisionScene");
+    const Array& solids = items(key(collision, "solids"));
+    std::int64_t dropped = 0;
+    auto core = std::make_shared<InteractionGate>(scene);
+    GateCache cache;
+    Compiler compiler(false);
+    Gate gate(core, cache, compiler, 10);
+    const auto reachable_faces = [core](const std::string& face) {
+        const FaceTable& table = core->reachable_faces(face);
+        Array members;
+        for (std::int64_t solid : table.solids) members.push_back(Value{solid});
+        return object({{"ticks", table.ticks ? Value{*table.ticks} : kNull}, {"solids", array(std::move(members))}});
+    };
+    const std::vector<NumBox>& boxes = core->geometry().boxes();
+    for (const Program& node : test::nodes(roots, *core)) {
+        const Value node_value = to_value(node);
+        const Value prepared = node.profile.duration ? gate.prepare(node_value, scene, false) : kNull;
+        if (is_null(prepared)) continue;
+        const Value &route = key(prepared, "route"), &profile = items(key(prepared, "profiles")).at(0),
+                    &plan = key(prepared, "plan");
+        const Value envelopes = key(core->analyze_model(route, plan, key(prepared, "vertical"), kNull), "envelopes");
+        const std::int64_t through = as_int(key(plan, "ticks"));
+        Array indices;
+        for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
+        const auto reachable = segment_solids(scene, node_value, fields(profile), through, reachable_faces);
+        std::map<std::int64_t, std::set<std::int64_t>> reached;
+        for (const auto& [begin, members] : reachable) reached[begin] = std::set<std::int64_t>(members.begin(), members.end());
+        VariantInputs inputs;
+        inputs.route = route;
+        inputs.profile = profile;
+        inputs.geometry = collision;
+        inputs.envelopes = envelopes;
+        inputs.scope = object({{"through", integer_value(through)}, {"solidIndices", array(indices)}});
+        inputs.segment_solids = reachable;
+        ConstraintVariants kept(std::move(inputs), std::nullopt, kNull);
+        for (const Value& item : kept.mutable_state().items) {
+            if (!get(fields(item), "clusterId")) continue;
+            const auto found = reached.find(as_int(key(item, "begin")));
+            if (found == reached.end()) continue;
+            for (const Value& member : items(key(item, "members"))) EXPECT_TRUE(found->second.count(as_int(member)));
+        }
+        for (const auto& [begin, end] : landing_segments(fields(profile), through)) {
+            const auto found = reached.find(begin);
+            if (found == reached.end()) continue;
+            for (std::int64_t member = 0; member < static_cast<std::int64_t>(solids.size()); ++member) {
+                if (found->second.count(member)) continue;
+                // No possible phase: wherever the member is Y-active, the envelope rules it out.
+                Array bounds;
+                for (const Num& v : expanded_box(test::box_of(solids.at(member)))) bounds.push_back(value(v));
+                for (std::int64_t tick = begin; tick < end; ++tick)
+                    for (const char* phase : {"Y", "X", "Z"}) {
+                        const Array& y = items(key(key(items(key(envelopes, "phases")).at(tick), phase), "Y"));
+                        if (boxes[member][1].value < d(y[1]) && d(y[0]) < boxes[member][4].value) {
+                            const Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)},
+                                                         {"bounds", array(bounds)}, {"interior", boolean(true)}});
+                            const Value interaction =
+                                object({{"alternatives", array({object({{"regions", array({region})}})})}});
+                            EXPECT_TRUE(py_truthy(key(interaction_reachability(envelopes, interaction), "ruledOut")))
+                                << member << " " << begin << " " << tick << " " << phase;
+                        }
+                    }
+                ++dropped;
+            }
+        }
+    }
+    return dropped;
+}
+
+TEST(BlockTableEncounterTests, Real11MembersTheTableDropsHaveNoPossiblePhase) {
+    std::int64_t dropped = 0;
+    for (const auto& [scene, roots] : test::real11_inputs()) dropped += assert_dropped_members_are_clear(scene, roots);
+    EXPECT_GT(dropped, 0);
+}
+
+TEST(BlockTableEncounterTests, RandomSceneMembersTheTableDropsHaveNoPossiblePhase) {
+    test::PyRandom rng(20261118);
+    std::int64_t dropped = 0;
+    for (int index = 0; index < 20; ++index) {
+        SCOPED_TRACE(index);
+        const Value scene = prepare_scene(test::random_box_request(rng));
+        dropped += assert_dropped_members_are_clear(scene, {test::empty_program(key(scene, "initial"))});
+    }
+    EXPECT_GT(dropped, 0);
 }
 
 }  // namespace

@@ -6923,7 +6923,8 @@
       "old": "autonomy/tests/test_screen.py",
       "new": "tests/unit/reachability/test_screen.py",
       "originalSha256": "117a20f310fccf4f9ff98ec13640838b7b130a75fd69d618b0848cdecf7e10d0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_search.py",
@@ -6936,7 +6937,8 @@
       "old": "autonomy/tests/test_search_fixes.py",
       "new": "tests/unit/search/test_search_fixes.py",
       "originalSha256": "051310cc871b96b132da2994bd603c9addc9992cbeed2e9acfc8235bb8078792",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_semantic_routes.py",

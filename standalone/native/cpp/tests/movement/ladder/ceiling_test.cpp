@@ -36,9 +36,11 @@
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "gate_internal.hpp"
+#include "movement/ladder/choices_internal.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
@@ -424,6 +426,74 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
     events.push_back(ceiling_contact(pkc::ceiling_options({box}).at(0), 2));
     const Value changed = object(with(fields(schedule), "contactEvents", array(events)));
     EXPECT_THROW(own_schedule_ceilings(changed, kNull), std::invalid_argument);
+}
+
+// movement_choice(kind, initial, trace, units=, ladder_events=) is the native movement_choice_value; replay(state, 1,
+// ladder=[True, False]) is trace_ladder_schedule with replay's arguments.
+TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateContactOrEffect) {
+    const Value initial = object({{"position", integer_value(1)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
+                                  {"previousHorizontalCollision", boolean(false)}});
+    const Value box = json("[1, 0, 0, 2, 3, 1]");
+    const Value wall = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
+                               {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
+                               {"surface", kNull}, {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
+                               {"role", text("contact")}});
+    const Value ceiling = ceiling_contact(pkc::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
+    ChoiceParts parts;
+    parts.finite = contact_events_from_value(array({wall, ceiling}));
+    VerticalContact contact;
+    contact.state = 1;
+    contact.plane = num(key(ceiling, "plane"));
+    contact.direction = 1;
+    parts.vertical = {contact};
+    const ScalarState start{true, whole(1), false, flt(kRestCarry)};
+    const auto approach = event_choice(GenerationContext{}, "ceiling", start, 1, true, parts);
+    ASSERT_TRUE(approach.has_value());
+    const std::optional<Program> program = append_choice(empty_program(initial), *approach);
+    ASSERT_TRUE(program.has_value());
+    const Value before = to_value(*program);
+    const ScalarState climbing = boundary_state(*program, true);
+    const Value state = object({{"position", value(climbing.position)}, {"velocity", value(climbing.velocity)},
+                                {"onGround", boolean(climbing.on_ground)},
+                                {"previousHorizontalCollision", boolean(climbing.previous_horizontal_collision)}});
+    EXPECT_TRUE(py_eq(real(kClimbCarry), key(state, "velocity")));
+    TraceArgs replay;  // replay(state, 1, ladder=[True, False])
+    replay.jump = json("[null]");
+    replay.contacts = json("[]");
+    replay.stop_on_landing = false;
+    const Value traced = trace(state, json("[true, false]"), json("[false]"), json("[false]"), replay);
+    Object event = fields(json(R"({"column": {"id": "entry", "x": 0, "z": 0, "minY": 1, "maxY": 2},
+        "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},
+        "entryFace": {"family": "side", "channel": "side:Z:-1", "axis": "Z", "direction": -1, "plane": 0},
+        "exitFace": {"axis": "Z", "direction": 1, "plane": 1}})"));
+    Object schedule = fields(json(R"({"ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
+                                      "sneak": [false], "ladderTicks": [true, false]})"));
+    put(schedule, "trace", traced);
+    put(event, "schedule", object(schedule));
+    const Value child = movement_choice_value(
+        "ladder_fall", state, fields(traced), {},
+        items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])")),
+        {object(event)});
+    ASSERT_FALSE(is_null(child));
+    const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
+    ASSERT_TRUE(combined.has_value());
+    // append_choice takes the program by const reference, so this mutation check passes by construction.
+    EXPECT_TRUE(py_eq(before, to_value(*program)));
+    const Value c = to_value(*combined);
+    const Value profile = key(c, "profile");
+    EXPECT_TRUE(py_eq(json("[false, true, false]"), key(profile, "ladderTicks")));
+    EXPECT_TRUE(py_eq(real(kClimbCarry), items(key(profile, "velocity")).at(1)));
+    EXPECT_TRUE(py_eq(key(ceiling, "plane"), items(key(profile, "position")).at(1)));
+    std::size_t vertical = 0;
+    for (const Value& e : items(key(profile, "contactEvents"))) vertical += as_text(key(e, "axis")) == "Y";
+    EXPECT_EQ(1u, vertical);
+    const Value unit = items(key(c, "movementUnits")).at(0);
+    EXPECT_TRUE(py_eq(json(R"("ladder_climb")"), key(unit, "type")));
+    Array effects;
+    for (const Value& e : items(key(unit, "effects"))) effects.push_back(key(e, "type"));
+    EXPECT_TRUE(py_eq(json(R"(["ladder_ceiling"])"), array(effects)));
+    const Value events = key(key(items(key(c, "ladderEvents")).at(0), "schedule"), "ladderCeilingEvents");
+    EXPECT_TRUE(py_eq(json(R"("entry")"), key(items(events).at(0), "ownerRegion")));
 }
 
 TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterRetiming) {

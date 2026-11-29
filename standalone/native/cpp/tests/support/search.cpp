@@ -2,6 +2,8 @@
 
 #include <chrono>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "pkc/canonical.hpp"
 #include "pkc/movement/settings.hpp"
@@ -9,6 +11,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/comparison.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -117,6 +120,29 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     hooks.ordinary = [this](const Value& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+Value flight(const Value& base, std::int64_t runs) {
+    auto scene = std::make_shared<const GenerationScene>(base);
+    const auto step = [&scene](const Program& parent, bool jump, const std::string& support) {
+        GenerationContext context;
+        context.program = std::make_shared<Program>(parent);
+        context.state = boundary_state(parent);
+        context.max_inputs = 20;
+        context.threshold = Num{0., false};
+        context.scene = scene;
+        for (const MovementChoice& c : generate_choices("normal", context))
+            if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support.value &&
+                *c.terminal_support.value == support) {
+                const std::optional<Program> child = append_choice(parent, c);
+                if (!child) throw std::invalid_argument("append_choice returned None");
+                return *child;
+            }
+        throw std::out_of_range("StopIteration: no " + support + " choice");
+    };
+    Program p = program_from_value(empty_program(key(base, "initial"), 0.));
+    for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
+    return to_value(step(p, true, "goal"));
 }
 
 }  // namespace pkc::test

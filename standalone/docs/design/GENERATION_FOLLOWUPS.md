@@ -88,7 +88,7 @@ Commands (from `standalone/`):
 export PKC_IPOPT_PYTHON=$PWD/../.venv-guidance/bin/python
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 "$PKC_IPOPT_PYTHON" -B -m tools.profiling.run --input cases/real11/physical-anchors.json --output runs/<new> --seconds 300 --profile-mode bookkeeping
-PYTHONPATH=src:. "$PKC_IPOPT_PYTHON" -B -m unittest tests.unit.constraints.test_encounters tests.integration.test_profiling
+PYTHONPATH=src:. "$PKC_IPOPT_PYTHON" -B -m unittest tests.integration.test_profiling && ctest --test-dir build/native/cpp -R EncounterTests
 PKC_RUN_TICKS_COMPILER=$PWD/build/native/compiler.json "$PKC_IPOPT_PYTHON" -B tools/native_gate.py --output /Users/arvindmurty/CS/pkc-archive/gates/<new>
 python -m tools.docs_index && python -m tools.validate_layout
 ```
@@ -351,7 +351,7 @@ accepts a bound dict.
 
 ### Tests and docs
 
-- `tests/unit/constraints/test_encounters.py`: a flush B6/B7-shaped pair is one item
+- `native/cpp/tests/constraints/encounters_test.cpp`: a flush B6/B7-shaped pair is one item
   and yields no alternative containing a redundant B7 row; extend
   `test_small_exact_paths_are_covered...` with an L-shaped two-box cluster (every
   sampled path clear of both boxes satisfies some variant); a path that stays west
@@ -583,7 +583,7 @@ today.
 
 ### 7.8 Tests
 
-- `tests/unit/constraints/test_encounters.py`: two emitted variants with different
+- `native/cpp/tests/constraints/encounters_test.cpp`: two emitted variants with different
   switch ticks share a family and differ in `switches`; with
   `required_alternatives` of two landing rectangles, variants with different
   rectangles have different families.

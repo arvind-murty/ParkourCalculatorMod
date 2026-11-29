@@ -1,5 +1,7 @@
 #include "pkc/constraints/variants.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -12,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include "constraints/variant_state.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
@@ -46,6 +49,40 @@ TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     std::set<std::string> keys;
     for (const Value& o : options) keys.insert(owner->effective_key(items(key(o, "rows"))));
     EXPECT_EQ(options.size(), keys.size());
+}
+
+// The analyze calls an owner has made so far: each one counts an analysis hit or miss right after its check().
+std::int64_t analyses(ConstraintVariants& owner) {
+    std::int64_t total = 0;
+    for (const auto& [name, count] : owner.mutable_state().metrics)
+        if (name == "analysisHits" || name == "analysisMisses") total += count;
+    return total;
+}
+
+// The Python replaces owner.analyze to raise on its second call. analyze begins with check() and counts its
+// analysis before any other check, so a dry run that records the completed analyses at each check finds the check
+// call that opens the second analyze: the one right before the first check that sees two.
+TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
+    ConstraintVariants* watched = nullptr;
+    std::vector<std::int64_t> seen;
+    auto dry = option_source(4, kNull, [&] { seen.push_back(watched ? analyses(*watched) : 0); });
+    watched = dry.get();
+    drain(*dry);
+    const auto second = std::find_if(seen.begin(), seen.end(), [](std::int64_t n) { return n >= 2; });
+    ASSERT_NE(seen.end(), second);
+    ASSERT_NE(seen.begin(), second);
+    ASSERT_EQ(1, *(second - 1));
+    const std::size_t interrupted_call = static_cast<std::size_t>(second - seen.begin());  // 1-based index of that check
+    std::size_t calls = 0;
+    auto owner = option_source(4, kNull, [&] {
+        if (++calls == interrupted_call) throw Timeout("analysis interrupted");
+    });
+    EXPECT_THROW(owner->next(), Timeout);
+    const Value state = owner->state();
+    ASSERT_FALSE(items(key(state, "pending")).empty());
+    EXPECT_NE(nullptr, get(fields(items(key(state, "pending")).back()), "selected"));
+    const Value saved = round_trip(state);
+    EXPECT_TRUE(py_eq(list_of(drain(*option_source(4, saved))), list_of(drain(*option_source()))));
 }
 
 TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives) {

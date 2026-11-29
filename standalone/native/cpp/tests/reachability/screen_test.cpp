@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "envelopes_internal.hpp"
 #include "py_math.hpp"
+#include "schema.hpp"
 #include "support/py_random.hpp"
 #include "support/values.hpp"
 
@@ -288,6 +290,44 @@ TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
     EXPECT_TRUE(contains(items(json(R"(["PrimalInfeasible", "AlmostPrimalInfeasible"])")), key(proof, "status")))
         << dumps(key(proof, "status"), false, false);
     EXPECT_FALSE(py_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
+}
+
+// disk.STATS[kind][counter], zero when not counted yet.
+std::int64_t disk_count(const std::string& kind, const std::string& counter) {
+    const Value stats = disk_stats();
+    const Value* counters = get(fields(stats), kind);
+    const Value* n = counters ? get(fields(*counters), counter) : nullptr;
+    return n ? as_int(*n) : 0;
+}
+
+// The Python stubs disk._attempt with a limit outcome and checks its (cap, max_iter) arguments. The native screen
+// takes the limits as a parameter instead: with one iteration each, the first run and its retry both stop at the
+// iteration limit (a retried run whose status is MaxIterations), and interaction_reachability then reads that verdict
+// from the decided cache, which disk_stats counts.
+TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
+    const Value empty = json("{}");
+    DiskLimits limited;
+    limited.max_iter = 1;
+    limited.retry_max_iter = 1;
+    const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
+                       hits = disk_count("screen", "cacheHits");
+    const Value limit = disk_screen(disk_model(1.25), json("[]"), nullptr, limited);
+    EXPECT_TRUE(py_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
+                      array({key(limit, "outcome"), key(limit, "status"), key(key(limit, "proof"), "reason")})));
+    EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
+    EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
+    for (int i = 0; i < 2; ++i) {
+        const Value checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
+        EXPECT_TRUE(py_eq(json(R"([true, "disk_control_relaxation_infeasible"])"),
+                          array({key(checked, "ruledOut"), key(checked, "reason")})));
+    }
+    EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
+    EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
+    EXPECT_TRUE(py_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
+    const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
+    EXPECT_TRUE(py_eq(json(R"("infeasible")"), key(disk_screen(disk_model(1.7), json("[]"), nullptr, DiskLimits{}), "outcome")));
+    EXPECT_EQ(after, disk_count("screen", "solved"));
+    EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
 
 TEST(DiskScreenTests, ScreenObjectiveIsTheModelObjectiveUnlessConstantZeroElseTheSuppliedOne) {
