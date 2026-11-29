@@ -14,9 +14,13 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/screen.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/adapter.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "search/application_internal.hpp"
+#include "search/node_internal.hpp"
 #include "support/compiler.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -24,6 +28,7 @@
 namespace pkc {
 namespace {
 
+using test::current_events;
 using test::golden;
 using test::identical;
 using test::json;
@@ -128,8 +133,7 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
 
 // Not ported: test_proposal_and_row_conditioning_share_physics_without_sharing_constraints (InteractionGate.condition has
 // no native counterpart), test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON
-// proposal; native proposals are never serialized) and test_b3_lower_higher_conjunction_rejects_before_wall_and_corner_fanout
-// (its corner_rows-never-called assertion has no native observer), and
+// proposal; native proposals are never serialized) and
 // test_valid_owned_arrival_survives_an_impossible_unused_tail: its owned arrival passes the gate only with the stub
 // Coefficients compiler (magnitude 1 per tick); the native gate compiles the table coefficients, under which the
 // arrival's landing is unreachable (required_interaction_unreachable at input 11), and has no compiler seam.
@@ -270,6 +274,54 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     std::vector<std::int64_t> ordinals;
     for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
     EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
+}
+
+// ---- Real11JointPrerequisiteTests
+
+// The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the
+// cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
+// generate_choices('stepping'). The Python's PythonCompiler is the native compile_coefficients.
+TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndCornerFanout) {
+    const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
+    const Value saved = key(key(data, "contexts"), "b3->b4");
+    const Program p = program_from_value(key(saved, "parent"));
+    const Value scene = prepare_scene(key(data, "request"));
+    const Value& domain = key(data, "domain");
+    const Value& policy = key(data, "policy");
+    Object plan = fields(build_guides(domain, policy));
+    const Value& domain_scene = key(domain, "scene");
+    InteractionGate tables(domain_scene);
+    std::vector<std::string> names;
+    for (const Value& n : items(at(plan, "anchors"))) names.push_back(as_text(n));
+    put(plan, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+    const auto anchor_scene = std::make_shared<AnchorScene>(domain_scene);
+    const AnchorAdapter adapter(domain, key(data, "graph"), policy, object(plan), semantic_settings(policy), anchor_scene);
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(p);
+    context.state = boundary_state(p);
+    context.max_inputs = 200 - p.profile.duration;
+    context.threshold = Num{0., false};
+    // The recorded cursor predates encounter groups; b3->b4 is a one-pair group.
+    const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
+    const std::int64_t group_end = adapter.group_end(anchor_index);
+    EXPECT_EQ(anchor_index, group_end);
+    std::vector<std::string> anchors;
+    for (const Value& a : items(key(policy, "anchors"))) anchors.push_back(as_text(a));
+    context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
+                                              as_text(key(key(domain, "task"), "block")), p);
+    std::int64_t corner_calls = 0;
+    context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
+    GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs
+    ungated.scene = std::make_shared<const GenerationScene>(scene);
+    generate_choices("stepping", ungated);
+    ASSERT_GT(corner_calls, 0);
+    corner_calls = 0;
+    InteractionGate gate(scene);
+    context.gate = &gate;
+    const std::vector<MovementChoice> choices = generate_choices("stepping", context);
+    EXPECT_EQ(0, corner_calls);  // patch('...stepping.corner_rows', side_effect=AssertionError('late corner fanout'))
+    EXPECT_TRUE(choices.empty());
+    EXPECT_GE(metric(gate.metrics(), "sequenceExclusions"), 2);
 }
 
 }  // namespace
