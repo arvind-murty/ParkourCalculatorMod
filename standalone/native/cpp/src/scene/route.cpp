@@ -375,23 +375,12 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
                                 {"rhs", at(row, "rhs")},
                                 {"name", name ? *name : text("route:" + std::to_string(leg))}}));
     }
-    auto [passage_rows, passage_failures] = compile_passages(route, events);
-    walls.insert(walls.end(), passage_rows.begin(), passage_rows.end());
     CompiledHits hits = compile_hits(route, events);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
-    Array contacts = hits.contacts, scene_contacts = hits.scene_contacts;
+    Array contacts, scene_contacts = hits.scene_contacts;
     Object extra;
     std::vector<bool> ladder, sneak;
     bool masked = false;  // extra holds ladderTicks and sneak
-    if (py_truthy(get_or_null(route, "ladderEvents"))) {
-        CompiledLadders ladders = compile_ladder_events(route, events, state);
-        walls.insert(walls.end(), ladders.rows.begin(), ladders.rows.end());
-        contacts.insert(contacts.end(), ladders.contacts.begin(), ladders.contacts.end());
-        scene_contacts.insert(scene_contacts.end(), ladders.scene_contacts.begin(), ladders.scene_contacts.end());
-        ladder = std::move(ladders.ladder);
-        sneak = std::move(ladders.sneak);
-        masked = true;
-    }
     const Array route_events = listed(route, "contactEvents");
     for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
         const Object& event = fields(events[i]);
@@ -467,13 +456,8 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     if (const Value* units_value = get(route, "movementUnits"); units_value && !is_null(*units_value)) {
         relative = items(*units_value);
     } else {
-        const Array ladder_events = listed(route, "ladderEvents");
-        for (std::size_t leg = 0; leg < airtimes.size(); ++leg) {
-            Array leg_events;
-            for (const auto& e : ladder_events)
-                if (as_int(at(fields(e), "leg")) == static_cast<std::int64_t>(leg)) leg_events.push_back(e);
-            relative.push_back(array(movement_program(as_int(airtimes[leg]), leg_events)));
-        }
+        for (std::size_t leg = 0; leg < airtimes.size(); ++leg)
+            relative.push_back(array(movement_program(as_int(airtimes[leg]), Array{})));
     }
     Array units;
     for (const auto& event_value : events) {
@@ -505,7 +489,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
                    {"walls", array(std::move(walls))},
                    {"allocation", array(std::move(allocated_list))},
                    {"stage", text(stage)},
-                   {"passageFailures", array(std::move(passage_failures))},
+                   {"passageFailures", array({})},
                    {"contacts", array(std::move(merged_contacts))},
                    {"sceneContacts", array(std::move(merged_scene))}};
     for (auto& field : extra) plan.push_back(std::move(field));

@@ -779,7 +779,8 @@ PYBIND11_MODULE(_pkc_native, m) {
     m.def("prepare_scene", [](py::handle request) { return to_python(pkc::prepare_scene(convert(request))); },
           "scene/normalize.prepare_scene; raises NativeUnsupported for scenes with climbable cells");
     m.def("prepare_route", [](py::handle request) { return to_python(pkc::prepare_route(convert(request))); },
-          "scene/route.prepare_route; raises NativeUnsupported for routes with ladder events");
+          "scene/route.prepare_route; raises NativeUnsupported for routes with passages, wall hits or ladder "
+          "events");
     m.def("schedule", [](py::handle route, std::vector<std::int64_t> allocation, std::string stage) {
         return to_python(pkc::schedule(convert(route), allocation, stage));
     }, py::arg("route"), py::arg("allocation"), py::arg("stage") = "jump", "scene/route.schedule");
