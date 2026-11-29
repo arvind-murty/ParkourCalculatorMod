@@ -9,7 +9,7 @@ from parkour_solver.movement.ceiling_profiles import ceiling_contact, ceiling_op
 from parkour_solver.movement.contact_profiles import contact_opportunities
 from parkour_solver.movement.ladder.ceiling import own_ceiling_contacts, own_schedule_ceilings, predict_ceiling_sequences
 from parkour_solver.scene.ladders import ladder_regions, climb_walls, entry_channels, exit_faces
-from parkour_solver.movement.program import empty_program, boundary_state, append_choice, compile_program, movement_choice
+from parkour_solver.movement.program import empty_program, boundary_state, append_choice, movement_choice
 from parkour_solver.movement.contacts import contact_variants, mixed_schedule_pool, contact_signature
 from parkour_solver.movement.generation import generate_choices
 from parkour_solver.movement.units import ladder_units, shifted_unit
@@ -236,48 +236,6 @@ class LadderCeilingNumericalTests(unittest.TestCase):
                 vertical = dict(vertical=problem['vertical'], **{k: checked[k] for k in ('y', 'vy', 'onGround')})
                 self.assertTrue(check_geometry(evidence['geometry'], evidence['plan'], candidate, vertical, self.compiler, 5)['feasible'])
                 self.assertEqual(evidence['plan']['ticks'], 10 if evidence['endStop'] else 12)
-
-    def test_fresh_joint_solves_for_climbing_and_each_endpoint_stop_combination(self):
-        from parkour_solver.constraints.contacts import floor_checks
-        from parkour_solver.search.repair import solve_contact_branches
-        from parkour_solver.validation.scene import check_geometry
-        results = {}
-        for beginning in (False, True):
-            for ending in (False, True):
-                with self.subTest(beginning=beginning, ending=ending):
-                    scene, event, program = complete_case(beginning, ending)
-                    compiled = compile_program(scene, program)
-                    result = solve_contact_branches(compiled['route'], compiled['profiles'],
-                        floor_checks(scene, ['start', 'goal'], compiled['profiles']), self.compiler,
-                        seconds=15, candidate_seconds=2, retries=1, geometry=scene['collisionScene'],
-                        motion_bound=dict(storedSpeedNorm=2, movementAfterSupportCheck=2),
-                        python_executable=os.environ['PKC_IPOPT_PYTHON'])
-                    self.assertEqual(result['status'], 'feasible', result.get('termination'))
-                    best = result['best']
-                    results[beginning, ending] = best
-                    self.assertTrue(best['geometryCheck']['feasible'])
-                    self.assertEqual(best['plan']['ticks'], 10 if ending else 12)
-                    self.assertEqual(best['candidate']['positions'][0], scene['initial']['position'][::2])
-                    self.assertEqual(best['candidate']['velocity'][0], scene['initial']['velocity'][::2])
-                    self.assertEqual(best['candidate']['y'][:5], event['schedule']['trace']['position'])
-                    self.assertFalse(any(best['plan']['sneak']))
-                    self.assertTrue(best['candidate']['feasible'])
-                    vertical = dict(vertical=best['vertical'], **{k: best['candidate'][k] for k in ('y', 'vy', 'onGround')})
-                    for mutation in ('missing', 'mistimed', 'wrong_box', 'extra'):
-                        broken = copy.deepcopy(best['plan'])
-                        ceilings = [c for c in broken['sceneContacts'] if c['axis'] == 1 and c['direction'] == 1]
-                        selected = ceilings[0]
-                        if mutation == 'missing':
-                            broken['sceneContacts'].remove(selected)
-                        elif mutation == 'mistimed':
-                            selected['state'] += 1
-                        elif mutation == 'wrong_box':
-                            selected['boxes'] = [[v + (20 if i in (0, 3) else 0) for i, v in enumerate(box)] for box in selected['boxes']]
-                        else:
-                            broken['sceneContacts'].append(dict(selected, state=3))
-                        checked = check_geometry(scene['collisionScene'], broken, best['candidate'], vertical, self.compiler, 5)
-                        self.assertFalse(checked['feasible'], mutation)
-        self.assertLess(results[False, True]['candidate']['y'][4], results[False, False]['candidate']['y'][4])
 
 
 if __name__ == '__main__':

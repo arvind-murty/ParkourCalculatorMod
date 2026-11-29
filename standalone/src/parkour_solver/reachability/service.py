@@ -328,8 +328,7 @@ class InteractionGate:
         key=('prepared',digest(dict(scene={k:v for k,v in scene.items() if k!='movementSearch'},
             program=program.physics_key() if typed else program_physics_key(program),complete=require_complete)))
         def build():
-            if typed or (self.native is not None and scene['sceneModel']=='collision_boxes'
-                         and not program.get('ladderEvents')):
+            if typed or (self.native is not None and scene['sceneModel']=='collision_boxes'):
                 return self.native.prepare(scene,program,require_complete,key[1])
             compiled=compile_program(scene,program,require_complete=require_complete)
             route=prepare_route(compiled['route']);plan=schedule(route,[0])

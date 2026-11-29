@@ -432,6 +432,9 @@ def compile_program(scene, program, *, require_complete=True):
         raise ValueError('An empty prefix is not a complete movement route')
     if require_complete and (not program['profile']['grounded'][-1] or program['terminalSupport'] != scene['goalBlock']):
         raise ValueError('An open prefix is not a completed goal route')
+    if program['ladderEvents']:
+        raise NotImplementedError('a ladder program is not supported (deprecated; see '
+                                  'docs/design/ROUTE_EVENT_EVALUATION.md)')
     by_id = {b['id']: b for b in scene['blocks']}
     supports = [dict(id=name+'@'+str(index), bounds=by_id[name]['bounds'], top=by_id[name]['top'])
                 for index, name in enumerate([scene['startBlock'], scene['goalBlock']])]
@@ -446,8 +449,7 @@ def compile_program(scene, program, *, require_complete=True):
                            'runBounds': [[0, scene['maxRunTicksPerJump']]]})
     route['profileDerivation'] = {'kind': 'selected_height_profiles', 'suppliedAirtimes': False,
                                   'verticalModel': 'parkour_solver.physics.vertical', 'solidSideFaces': False}
-    route.update(sharedMovement=True, ceilingEvents=[], verticalProfiles=[profile],
-                 ladderEvents=[dict(event, leg=0) for event in program['ladderEvents']],
+    route.update(sharedMovement=True, ceilingEvents=[], verticalProfiles=[profile], ladderEvents=[],
                  contactEvents=[dict(event, leg=0) for event in profile.get('contactEvents', [])])
     route.update(maxTotalRunTicks=0, runBounds=[[0, 0]])
     if not require_complete:

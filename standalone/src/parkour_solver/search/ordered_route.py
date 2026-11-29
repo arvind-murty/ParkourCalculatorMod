@@ -9,7 +9,7 @@ from parkour_solver.validation.numerical import validate_controls
 from parkour_solver.schema import number
 from parkour_solver.scene.route import derive_footprints, initial_guess, prepare_route, schedule, supports
 from parkour_solver.numerics.builders import numerical_problem
-from parkour_solver.search.ranking import objective_seed, passage_seed
+from parkour_solver.search.ranking import objective_seed
 
 
 def search_allocations(route, evaluate, *, seconds=60, improve=False, rank_equal_cost=False,
@@ -147,8 +147,6 @@ def find_route(request, compiler, *, seconds=60, candidate_seconds=2, retries=1,
     def evaluate(allocation, stage, parent, available):
         start = time.monotonic()
         plan = schedule(route, allocation, stage)
-        if plan['passageFailures']:
-            return {'status': 'blocked', 'plan': plan, 'certificate': {'reason': 'passage_timing'}}
         if not plan['ticks']:
             return {'status': 'feasible', 'candidate': {'yaw': [], 'positions': [[route['initial']['position'][0],
                                                                                  route['initial']['position'][2]]]},
@@ -164,44 +162,9 @@ def find_route(request, compiler, *, seconds=60, candidate_seconds=2, retries=1,
             problem = numerical_problem(route, plan, coefficients, parent)
             if work is not None:
                 work.proposal(problem)
-            if route['passages']:
-                problem['yaw'] = passage_seed(problem, route, plan)
-            if route['hitEvents']:
-                from parkour_solver.constraints.hit_events import hit_seed
-                problem['yaw'] = hit_seed(problem, route, plan)
-            if route['ladderEvents']:
-                from parkour_solver.numerics.builders import waypoint_seed
-                from parkour_solver.scene.route import center_bounds
-                waypoints = []
-                for event in plan['events']:
-                    if event['landing'] is not None:
-                        target = center_bounds(route['blocks'][event['leg'] + 1])
-                        waypoints.append((event['landing'] - 1, [(target[a] + target[a + 1]) / 2 for a in (0, 2)]))
-                from parkour_solver.numerics.builders import ladder_waypoints
-                selections = [(plan['events'][e['leg']]['jump'], e) for e in route['ladderEvents']
-                              if e['leg'] < len(plan['events']) and plan['events'][e['leg']]['landing'] is not None]
-                waypoints.extend(ladder_waypoints(problem, selections))
-                problem['yaw'] = waypoint_seed(problem, waypoints)
             polish = optimize_goal and stage == 'jump' and len(allocation) == len(route['airtimes'])
             early_stop = not polish if stop_on_feasible is None else stop_on_feasible
             fallback = objective_seed(problem) if polish else initial_guess(route, plan)
-            if route['ladderEvents']:
-                fallback = initial_guess(route, plan)
-                normal = fallback[:]
-                for selected in route['ladderEvents']:
-                    if selected['leg'] >= len(plan['events']):
-                        continue
-                    event = plan['events'][selected['leg']]
-                    if event['landing'] is None:
-                        continue
-                    wall = selected['wall']
-                    angle = (0 if wall['direction'] > 0 else math.pi) if wall['axis'] == 'X' else (math.pi / 2 if wall['direction'] > 0 else -math.pi / 2)
-                    for tick in range(event['jump'], event['landing']):
-                        normal[tick] = math.degrees(angle - problem['base'][tick])
-                if validate(problem, normal)['feasible']:
-                    fallback = normal
-                if validate(problem, fallback)['feasible']:
-                    problem['yaw'], fallback = fallback, problem['yaw']
             if fallback != problem['yaw']:
                 problem['fallbackYaw'] = fallback
             def checked_candidate(returned, failures=None):

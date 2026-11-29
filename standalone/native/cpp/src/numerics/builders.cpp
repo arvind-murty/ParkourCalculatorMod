@@ -1,5 +1,4 @@
-// Port of numerics/builders.numerical_problem. waypoint_seed and
-// ladder_waypoints seed ladder events and stay in Python with the ladder code.
+// Port of numerics/builders.numerical_problem.
 #include "pkc/numerics/builders.hpp"
 
 #include <algorithm>
@@ -33,7 +32,7 @@ Value numerical_problem(const Value& route_value, const Value& plan_value, const
     if (const Value* ladder = get(plan, "ladderTicks")) put(problem, "ladderTicks", *ladder);
     const Value* warm = get(route, "warmYaw");
     if ((!parent || is_null(*parent)) && warm && py_truthy(*warm)) {
-        // The parent answer's facings, kept apart from `yaw`, which passage_seed may replace.
+        // The parent answer's facings, kept apart from `yaw`.
         const Array& yaw = items(*warm);
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(as_int(at(plan, "ticks")), yaw.size()));
         put(problem, "warmYaw", array(Array(yaw.begin(), yaw.begin() + ticks)));
