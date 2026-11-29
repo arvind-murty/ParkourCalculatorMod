@@ -100,7 +100,8 @@ def run_key(run_dir):
 
 def used_records(run):
     """Per frame id: the used record ids, the chosen record id (the one the earliest frame opened from it continues,
-    or the route's final arrival), and the route's record ids."""
+    or the route's final arrival), and the route's record ids. Equally good routes (same ticks and objective, found
+    in different frames) all count as the route."""
     by_id = {frame['id']: frame for frame in run['frames']}
     used = {frame['id']: set() for frame in run['frames']}
     chosen = {}
@@ -112,16 +113,18 @@ def used_records(run):
     finals = [(frame, record) for frame in run['frames'] if frame['index'] == last for record in frame['records']
               if record['status'] == 'feasible' and (record['arrival'], record['value']) == (run['ticks'],
                                                                                             run['objective'])]
-    if len(finals) != 1:
-        raise ValueError(f'{len(finals)} final arrivals with the route ticks {run["ticks"]} and objective '
-                         f'{run["objective"]}')
-    frame, record = finals[0]
-    route = {frame['id']: {record['id']}}
-    used[frame['id']].add(record['id'])
-    chosen[frame['id']] = record['id']
-    while frame['parent'] is not None:
-        route[frame['parent']['frame']] = {frame['parent']['candidate']}
-        frame = by_id[frame['parent']['frame']]
+    if not finals:
+        raise ValueError(f'no final arrival with the route ticks {run["ticks"]} and objective {run["objective"]}')
+    route = {}
+    for frame, record in finals:
+        if frame['id'] in chosen:
+            raise ValueError(f'frame {frame["id"]} has two final arrivals with the route ticks and objective')
+        route.setdefault(frame['id'], set()).add(record['id'])
+        used[frame['id']].add(record['id'])
+        chosen[frame['id']] = record['id']
+        while frame['parent'] is not None:
+            route.setdefault(frame['parent']['frame'], set()).add(frame['parent']['candidate'])
+            frame = by_id[frame['parent']['frame']]
     return used, chosen, route
 
 

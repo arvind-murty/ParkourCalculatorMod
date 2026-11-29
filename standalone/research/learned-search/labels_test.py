@@ -77,7 +77,14 @@ class LabelTest(unittest.TestCase):
         rows = by_id(labels.label_run(tied))
         self.assertEqual((rows['r4']['onRoute'], rows['r5']['onRoute']), (True, False))
 
-    def test_route_needs_one_final_arrival(self):
+    def test_equally_good_routes_all_count(self):
+        tied = run()
+        tied['frames'][2]['records'].append(record('r6', 'g', 5, 60))
+        rows = by_id(labels.label_run(tied))
+        self.assertEqual({key for key, row in rows.items() if row['onRoute']},
+                         {'a', 'b', 'c', 'r1', 'e', 'f', 'r4', 'd', 'r2', 'g', 'r6'})
+
+    def test_route_needs_a_final_arrival(self):
         broken = run()
         broken['ticks'] = 61
         with self.assertRaises(ValueError):
