@@ -78,6 +78,8 @@ struct DfsHooks {
     std::function<Value(std::int64_t frame, const Value& request, const Value& cursor, const Value& program,
                         const std::function<void(const Value&)>& progress)>
         solve_route;
+    // Tests only, unset in production: a prepared leg's or (`node`) decision check's result in place of the solve.
+    std::function<Value(std::int64_t frame, const Value& program, const Value& options, bool node)> solve_override;
     // Tests only, unset in production: a frame's program source in place of the native Frontier, as a test fakes
     // iter_movement_programs. Called once per generation batch with the target scene, the frame's parents, its
     // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node

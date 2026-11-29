@@ -193,6 +193,8 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     Value result_value;
     if (uncovered) {
         result_value = hooks.solve_route(object(program), on_progress);
+    } else if (hooks.solve_override && !is_null(prepared)) {
+        result_value = hooks.solve_override(object(program));
     } else if (NodeSolve solve = hooks.begin_solve(); is_null(prepared)) {
         result_value = object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                                {"attempts", array({})}, {"contactAttempts", array({})},

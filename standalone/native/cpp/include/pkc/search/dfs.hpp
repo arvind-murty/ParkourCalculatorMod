@@ -46,6 +46,8 @@ struct NodeHooks {
     // The node solve in Python (evaluate_program with the node view) for a route the native one leaves there, with the
     // check's progress callback (empty without one); unset, evaluate_node returns nullopt for such a route.
     std::function<Value(const Value& program, const std::function<void(const Value& repair)>& progress)> solve_route;
+    // Tests only, unset in production: a prepared program's result in place of the node solve.
+    std::function<Value(const Value& program)> solve_override;
 };
 
 struct NodeOptions {

@@ -764,6 +764,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
             for (const char* key : {"hitEvents", "ladderEvents"})
                 uncovered = uncovered || py_truthy(get_or_null(fields(*r), key));
     if (uncovered) return hooks_.evaluate(f.id, f.goal_request, f.semantic_cursor, program, args);
+    if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
     if (!get(route, "constraints")) put(route, "constraints", array({}));
     const double prepared_at = hooks_.monotonic();
     const Value& guide = get_or_null(a, "guideObjective");
@@ -1301,6 +1302,8 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
     h.solve_route = [&](const Value& p, const std::function<void(const Value&)>& progress) {
         return hooks_.solve_route(f.id, f.goal_request, f.semantic_cursor, p, progress);
     };
+    if (hooks_.solve_override)
+        h.solve_override = [&](const Value& p) { return hooks_.solve_override(f.id, p, kNull, true); };
     NodeOptions o;
     const Value* saved = nodes.find(identity);
     o.saved = saved ? *saved : Value{nullptr};
