@@ -132,7 +132,7 @@ Every standalone workstream verifies in two tiers:
 | Schedule composition/full original state | `test_movement_composition`, `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` (C++) |
 | Inner/terminal repair continuation | `search/repair_test.cpp` (C++) |
-| Landings/run-off/normal obstacles | `test_block_contacts`, `scene/route_test.cpp` (C++), `test_obstacles`, `validation/numerical_test.cpp` (C++) |
+| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp` (C++), `scene/route_test.cpp` (C++), `test_obstacles`, `validation/numerical_test.cpp` (C++) |
 | Stepping, ceilings, combinations | `test_stepping_cases`, `movement/generation_test.cpp` (C++), `test_hit_events`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++), `test_integration` |
 | Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |

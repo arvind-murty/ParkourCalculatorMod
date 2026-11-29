@@ -6554,7 +6554,8 @@
       "old": "autonomy/tests/test_block_contacts.py",
       "new": "tests/unit/movement/test_block_contacts.py",
       "originalSha256": "ba3f238f8977e00aa03c3ae4c06778c931dd4d3334b3c69777fa6da7eb9899d5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_block_profiles.py",
