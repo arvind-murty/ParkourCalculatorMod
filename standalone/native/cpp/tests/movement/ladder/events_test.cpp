@@ -32,38 +32,10 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
-// tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
-std::string recorded(const std::string& relative) {
-    if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);
-    if (relative.rfind("experiments/", 0) == 0) return kStandalone + "/research/" + relative.substr(12);
-    throw std::invalid_argument("Unrecognized recorded fixture location: " + relative);
-}
-
-std::string file_sha256(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + path);
-    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return sha256_hex(bytes);
-}
-
-// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
-Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
-    if (depth == path.size()) return replacement;
-    if (is_list(root)) {
-        Array out = items(root);
-        Value& slot = out.at(std::stoul(path[depth]));
-        slot = replaced(slot, path, depth + 1, replacement);
-        return array(out);
-    }
-    Object out = fields(root);
-    put(out, path[depth], replaced(at(out, path[depth]), path, depth + 1, replacement));
-    return object(out);
-}
-Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
-    return replaced(root, path, 0, replacement);
-}
+using test::recorded;
+using test::file_sha256;
+using test::replaced;
 const Value& at_path(const Value& root, const std::vector<std::string>& path) {
     const Value* v = &root;
     for (const std::string& segment : path) v = is_list(*v) ? &items(*v).at(std::stoul(segment)) : &at(fields(*v), segment);
@@ -72,11 +44,7 @@ const Value& at_path(const Value& root, const std::vector<std::string>& path) {
 
 using test::compiler;
 
-bool any_of(const Value& list) {
-    for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
-    return false;
-}
+using test::any_of;
 Value slice_from(const Value& list, std::size_t from) {  // list[from:]
     const Array& all = items(list);
     return from >= all.size() ? array({}) : array(Array(all.begin() + static_cast<std::ptrdiff_t>(from), all.end()));

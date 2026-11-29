@@ -2,7 +2,9 @@
 // path, so a port of an assertEqual compares what the Python test compared.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +37,17 @@ Value current_events(const Value& node);
 using Named = std::vector<std::pair<std::string, Value>>;  // keyword arguments in call order
 // tests/unit/movement/test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
+// tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
+std::string recorded(const std::string& relative);
+std::string file_sha256(const std::string& path);  // hashlib.sha256(open(path, 'rb').read()).hexdigest()
+// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
+Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement);
+Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement);
+Value head(const Value& list, std::size_t n);  // list[:n]
+// next(x for x in list if ...)
+const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match);
+bool any_of(const Value& list);                      // any(list)
+Array flags(const std::vector<bool>& values);        // a list of Python bools
 // tools/goldens.splitmix: the fuzz input stream a golden set was recorded from.
 class SplitMix {
 public:

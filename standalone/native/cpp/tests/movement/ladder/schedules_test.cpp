@@ -37,11 +37,7 @@ const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
 double number(const Value& v) { return num(v).value; }
 
-Array flags(const std::vector<bool>& values) {
-    Array out;
-    for (const bool v : values) out.push_back(boolean(v));
-    return out;
-}
+using test::flags;
 // A list of bools compared as Python compares them in tuples: a bool, or an int equal to one (True == 1); anything
 // else (2, a string) is not equal to any bool, so it fails here.
 std::vector<bool> bools(const Value& list) {
@@ -90,11 +86,7 @@ const Value& py_index(const Value& list, std::int64_t i) {  // list[i], negative
     const std::int64_t n = static_cast<std::int64_t>(all.size());
     return all.at(static_cast<std::size_t>(i < 0 ? i + n : i));
 }
-bool any_of(const Value& list) {
-    for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
-    return false;
-}
+using test::any_of;
 
 // dict.update on a copy.
 Value updated(const Value& base, std::initializer_list<std::pair<const char*, Value>> changes) {

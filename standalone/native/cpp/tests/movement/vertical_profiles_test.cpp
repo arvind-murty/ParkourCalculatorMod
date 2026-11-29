@@ -22,11 +22,7 @@ using test::py_eq;
 
 double number(const Value& v) { return num(v).value; }
 
-Array flags(const std::vector<bool>& values) {
-    Array out;
-    for (const bool v : values) out.push_back(boolean(v));
-    return out;
-}
+using test::flags;
 Value repeated(std::size_t n, bool flag) { return array(Array(n, boolean(flag))); }
 
 // trace_ladder_schedule(initial, ladder, sneak, hit, occupied_y_bounds=...) with the other keyword defaults.

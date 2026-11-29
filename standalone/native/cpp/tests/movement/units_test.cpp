@@ -19,6 +19,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -32,20 +33,13 @@ const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
 bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
 using test::is;
-bool any_of(const Value& list) {
-    for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
-    return false;
-}
+using test::any_of;
 std::vector<bool> bools(const Value& list) {
     std::vector<bool> out;
     for (const Value& v : items(list)) out.push_back(py_truthy(v));
     return out;
 }
-Value head(const Value& list, std::size_t n) {  // list[:n]
-    const Array& all = items(list);
-    return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
-}
+using test::head;
 const Value& last(const Value& list) {  // list[-1]
     const Array& all = items(list);
     if (all.empty()) throw std::out_of_range("IndexError");
@@ -57,11 +51,7 @@ Array types_of(const Array& units) {
     return out;
 }
 
-const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {  // next(x for x in list if ...)
-    for (const Value& v : items(list))
-        if (match(v)) return v;
-    throw std::runtime_error("StopIteration");
-}
+using test::first_where;
 
 // compose_ladder_episodes' keyword arguments as the Python binding passes them (initial_velocity=REST_CARRY).
 EpisodeOptions episode_options(std::int64_t max_inputs) {
@@ -71,53 +61,8 @@ EpisodeOptions episode_options(std::int64_t max_inputs) {
     return options;
 }
 
-// tests/support/ladder_composition.airborne_case: (scene, episodes, program).
-struct Airborne {
-    Value scene, episodes, program;
-};
-Airborne airborne_case() {
-    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-8, -5, -8, 8, 12, 8],
-        "blocks": [{"id": "start", "boxes": [[-1, 0, -1, 1, 1, 0]]}, {"id": "a", "boxes": [[1, 0, 0, 2, 2, 1]]},
-                   {"id": "b", "boxes": [[1, 0, 2, 2, 3, 3]]}], "startBlock": "start", "goalBlock": "b",
-        "climbableCells": [[0, 0, 0], [0, 1, 0], [0, 0, 2], [0, 1, 2], [0, 2, 2]],
-        "maxJumps": 1, "maxRunTicksPerJump": 0, "maxTotalRunTicks": 0, "maxContactCombinations": 0})"));
-    request.insert(request.begin() + 3,
-                   {"initial", object({{"position", json("[0.6, 1, -0.2]")},
-                                       {"velocity", array({real(.1), real(kRestCarry), real(.3)})}})});
-    const Value request_value = object(request);
-    const Value scene = prepare_scene(request_value);
-    const Value columns = ladder_columns(key(request_value, "climbableCells"));
-    const Value& solids = key(key(scene, "collisionScene"), "solids");
-    Array walls;
-    for (const Value& c : items(columns)) {
-        const Value climb = climb_walls(c, solids);
-        walls.push_back(first_where(climb, [](const Value& w) {
-            return is(key(w, "axis"), "X") && py_equal(key(w, "direction"), integer_value(1));
-        }));
-    }
-    const std::vector<std::tuple<std::size_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t>> parts{
-        {0, 1, 6, 0, 5}, {1, 11, 25, 10, 24}};
-    Array episodes;
-    for (const auto& [i, entry, leave, from, to] : parts) {
-        const Value& col = items(columns).at(i);
-        const Value& wall = walls.at(i);
-        const Value channels = entry_channels(col, wall);
-        const Value face = first_where(channels, [](const Value& f) {
-            return is(key(f, "family"), "side") && py_equal(key(f, "direction"), integer_value(-1));
-        });
-        const Value exits = exit_faces(col, json("[0.7, 2.5]"));
-        const Value exit_face = first_where(exits, [](const Value& f) {
-            return is(key(f, "axis"), "Z") && py_equal(key(f, "direction"), integer_value(1));
-        });
-        Array hits;
-        for (std::int64_t t = from; t < to; ++t) hits.push_back(integer_value(t));
-        episodes.push_back(object({{"column", col}, {"wall", wall}, {"entryState", integer_value(entry)},
-                                   {"exitState", integer_value(leave)}, {"hitInputs", array(hits)}, {"entryFace", face},
-                                   {"exitFace", exit_face}, {"exitKind", text("top")}}));
-    }
-    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), episode_options(60));
-    return {scene, array(episodes), program};
-}
+using test::Airborne;
+using test::airborne_case;
 
 // The module's schedule(first, end, entry=1, leave=8, kind='side', stops=()).
 Object schedule(std::optional<std::int64_t> first = std::nullopt, std::int64_t end = 0, const std::string& kind = "side",

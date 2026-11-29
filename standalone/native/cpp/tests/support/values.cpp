@@ -1,6 +1,10 @@
 #include "support/values.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
 #include <optional>
 
 #include "pkc/canonical.hpp"
@@ -196,5 +200,60 @@ Value current_events(const Value& node) {
 }
 
 bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+
+const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
+
+std::string recorded(const std::string& relative) {
+    if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);
+    if (relative.rfind("experiments/", 0) == 0) return kStandalone + "/research/" + relative.substr(12);
+    throw std::invalid_argument("Unrecognized recorded fixture location: " + relative);
+}
+
+std::string file_sha256(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return sha256_hex(bytes);
+}
+
+Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
+    if (depth == path.size()) return replacement;
+    if (is_list(root)) {
+        Array out = items(root);
+        Value& slot = out.at(std::stoul(path[depth]));
+        slot = replaced(slot, path, depth + 1, replacement);
+        return array(out);
+    }
+    Object out = fields(root);
+    put(out, path[depth], replaced(at(out, path[depth]), path, depth + 1, replacement));
+    return object(out);
+}
+
+Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
+    return replaced(root, path, 0, replacement);
+}
+
+Value head(const Value& list, std::size_t n) {
+    const Array& all = items(list);
+    return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
+}
+
+const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {
+    for (const Value& v : items(list))
+        if (match(v)) return v;
+    throw std::runtime_error("StopIteration");
+}
+
+bool any_of(const Value& list) {
+    for (const Value& v : items(list))
+        if (py_truthy(v)) return true;
+    return false;
+}
+
+Array flags(const std::vector<bool>& values) {
+    Array out;
+    for (const bool v : values) out.push_back(boolean(v));
+    return out;
+}
 
 }  // namespace pkc::test

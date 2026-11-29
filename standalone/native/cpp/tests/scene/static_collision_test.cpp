@@ -111,24 +111,7 @@ TEST(SharedContactTests, PairedContactsUseNewXForZAndRepeatedHitIsRejected) {
 
 bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
 
-// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
-Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
-    if (depth == path.size()) return replacement;
-    const std::string& segment = path[depth];
-    if (is_list(root)) {
-        Array out = items(root);
-        Value& slot = out.at(std::stoul(segment));
-        slot = replaced(slot, path, depth + 1, replacement);
-        return array(out);
-    }
-    Object out = fields(root);
-    put(out, segment, replaced(at(out, segment), path, depth + 1, replacement));
-    return object(out);
-}
-Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
-    return replaced(root, path, 0, replacement);
-}
-
+using test::replaced;
 using test::coefficient_request;
 
 // bridge/python_compiler.PythonCompiler.compile under the native core: the coefficient compile of the request.
