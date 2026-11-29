@@ -58,14 +58,14 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3797 |
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43182 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
-| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9808 |
+| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9819 |
 | [docs/CODE_MAP.md](CODE_MAP.md) | 60918 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27301 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 320595 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 319874 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -2414,7 +2414,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/support/ordered_route.py](../tests/support/ordered_route.py) | 408 |
 | [tests/support/paths.py](../tests/support/paths.py) | 980 |
 | [tests/support/proposal_analysis.py](../tests/support/proposal_analysis.py) | 313 |
-| [tests/support/repair_resume.py](../tests/support/repair_resume.py) | 1435 |
 | [tests/support/route_regions.py](../tests/support/route_regions.py) | 587 |
 | [tests/support/stepping_cases.py](../tests/support/stepping_cases.py) | 5338 |
 | [tests/unit/__init__.py](../tests/unit/__init__.py) | 0 |
@@ -2422,7 +2421,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/unit/bridge/test_python_compiler.py](../tests/unit/bridge/test_python_compiler.py) | 25695 |
 | [tests/unit/constraints/__init__.py](../tests/unit/constraints/__init__.py) | 51 |
 | [tests/unit/io/__init__.py](../tests/unit/io/__init__.py) | 0 |
-| [tests/unit/io/test_checkpoint_store.py](../tests/unit/io/test_checkpoint_store.py) | 14936 |
 | [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
 | [tests/unit/movement/test_movement_generation.py](../tests/unit/movement/test_movement_generation.py) | 5496 |
 | [tests/unit/movement/test_stepping_cases.py](../tests/unit/movement/test_stepping_cases.py) | 33474 |
@@ -2443,9 +2441,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366930 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 366961 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 766 |
+| [tools/native-suite.json](../tools/native-suite.json) | 723 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

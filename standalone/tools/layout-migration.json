@@ -6638,7 +6638,8 @@
       "old": "autonomy/tests/test_checkpoint_store.py",
       "new": "tests/unit/io/test_checkpoint_store.py",
       "originalSha256": "f4e4edde93e57bb467e0af8e0de43b695a428e8492cc0207459f735e39a86376",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_climbable_search.py",

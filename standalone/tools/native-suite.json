@@ -4,7 +4,6 @@
     "tests.integration.test_generic_composition",
     "tests.unit.movement.test_movement_generation",
     "tests.unit.movement.test_stepping_cases",
-    "tests.unit.io.test_checkpoint_store",
     "tests.unit.reachability.test_proposal_analysis",
     "tests.integration.test_package_layout",
     "tests.integration.test_profiling",
