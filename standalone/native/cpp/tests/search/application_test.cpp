@@ -19,6 +19,8 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -45,25 +47,14 @@ TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
 using test::json;
 using test::py_eq;
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
+using test::worker;
 
 // The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "Set PKC_IPOPT_PYTHON for relaxed automatic search"
 
-// tests/support/checkpoint_guidance.flat_scene(), unprepared.
-Object flat_request() {
-    return fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
-        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
-}
-
-Value flat_scene() { return prepare_scene(object(flat_request())); }
+using test::flat_request;
+using test::flat_scene;
 
 using VariantObserver = std::function<void(const ConstraintVariants& variants)>;
 
@@ -79,7 +70,7 @@ bool replays(const Value& result) {
     return py_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
 }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 
 TEST(AnchorNativeTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value fixture = object({{"request", flat_scene()},

@@ -22,7 +22,7 @@ Value label(std::int64_t t, std::int64_t j, std::int64_t r, const std::string& m
                    {"comparisonContext", text(context)}, {"basis", text("anchor_arrival")}, {"validated", boolean(true)}});
 }
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
+using test::with_field;
 
 const Object& context() {
     static const Object c = fields(json(R"({"purpose": "hard_anchor", "backend": "automatic_anchor", "hardLatched": true,

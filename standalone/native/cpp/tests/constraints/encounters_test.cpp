@@ -22,7 +22,9 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "schema.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
 
 namespace pkc {
 namespace {
@@ -34,11 +36,7 @@ using test::py_eq;
 using Box6 = std::array<double, 6>;
 using Point = std::array<double, 2>;
 
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(out);
-}
+using test::reals;
 
 Value box_value(const Box6& box) { return reals(std::vector<double>(box.begin(), box.end())); }
 
@@ -112,15 +110,8 @@ Source source(const Args& a) {
     return s;
 }
 
-std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit = SIZE_MAX) {
-    std::vector<Value> out;
-    while (out.size() < limit)
-        if (auto v = owner.next()) out.push_back(*v);
-        else break;
-    return out;
-}
-
-Value list_of(const std::vector<Value>& values) { return array(Array(values.begin(), values.end())); }
+using test::drain;
+using test::list_of;
 
 Array owner_items(const ConstraintVariants& owner) { return items(key(owner.state(), "items")); }
 
@@ -516,15 +507,7 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
     }
 }
 
-// tests/support/checkpoint_guidance.flat_scene.
-Value flat_scene() {
-    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
-        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
-}
+using test::flat_scene;
 
 TEST(EncounterTests, LegacyLocalCapFieldsAreRemovedFromNormalizedPolicy) {
     Object request = fields(flat_scene());

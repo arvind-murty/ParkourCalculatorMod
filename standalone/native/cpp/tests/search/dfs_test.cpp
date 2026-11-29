@@ -36,6 +36,8 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "support/numerics.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -113,15 +115,7 @@ Value extend(const Value& s, const Value& parent, const std::string& target, std
 // evaluate_program is DfsHooks::evaluate (legs and frame ends) and ::solve_route (decision checks), reached through a
 // gate preparation with a hit event; the real frontier's arrivals replace the faked generator's programs.
 
-// tests/support/checkpoint_guidance.flat_scene(), unprepared.
-Object flat_request() {
-    return fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
-        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
-}
+using test::flat_request;
 
 // Scene F: run_recovery_tree's scene (flat_scene plus the finish block), with maxInputs 40 for its two-jump finishes.
 Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
@@ -740,9 +734,7 @@ bool contains_value(const Value& list, const Value& item) {
     return false;
 }
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
+using test::worker;
 
 // The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the whole-run parts skip.
 #define REQUIRE_WORKER() \

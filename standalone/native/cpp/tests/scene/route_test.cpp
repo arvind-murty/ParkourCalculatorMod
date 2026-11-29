@@ -10,6 +10,7 @@
 
 #include "pkc/canonical.hpp"
 #include "schema.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -137,8 +138,7 @@ Array walls_starting(const Value& plan, const std::string& prefix) {
     return out;
 }
 
-// unittest assertAlmostEqual: round(first - second, 7) == 0.
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }
+using test::almost_equal;
 
 // tests/unit/movement/test_runoff.runoff_route.
 Value runoff_route() {
@@ -215,26 +215,9 @@ TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
     EXPECT_TRUE(py_eq(json("2"), key(walls_named(p, "route:0").at(0), "t1")));
 }
 
-// tests/support/ordered_route.route.
-Value route(int jumps = 2) {
-    Array blocks, airtimes, run_bounds;
-    for (int i = 0; i < jumps + 1; ++i)
-        blocks.push_back(object({{"bounds", array({integer_value(3 * i), integer_value(3 * i + 1), integer_value(0),
-                                                   integer_value(1)})},
-                                 {"top", integer_value(1)}}));
-    for (int i = 0; i < jumps; ++i) {
-        airtimes.push_back(integer_value(12));
-        run_bounds.push_back(json("[0, 2]"));
-    }
-    return object({{"version", integer_value(1)},
-                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90})")},
-                   {"blocks", array(blocks)},
-                   {"airtimes", array(airtimes)},
-                   {"runBounds", array(run_bounds)},
-                   {"maxTotalRunTicks", integer_value(4)}});
-}
+using test::route;
 
-Value with_field(const Value& row, const std::string& name, Value value) { return object(with(fields(row), name, value)); }
+using test::with_field;
 
 Value true_indices(const Value& flags) {
     Array out;

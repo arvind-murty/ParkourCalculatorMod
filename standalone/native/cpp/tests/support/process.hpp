@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 namespace pkc::test {
 
 struct Completed {
@@ -28,6 +30,13 @@ public:
 
 private:
     std::filesystem::path path_;
+};
+
+// tests/unit/io/test_checkpoint_store.StoreCase: a fresh report.json.gz path per test.
+class StoreCase : public testing::Test {
+protected:
+    TemporaryDirectory directory;
+    std::filesystem::path path = directory.path() / "report.json.gz";
 };
 
 }  // namespace pkc::test

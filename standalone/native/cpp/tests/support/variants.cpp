@@ -14,6 +14,16 @@ Value reals(const std::vector<double>& values) {
     return array(out);
 }
 
+std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit) {
+    std::vector<Value> out;
+    while (out.size() < limit)
+        if (auto v = owner.next()) out.push_back(*v);
+        else break;
+    return out;
+}
+
+Value list_of(const std::vector<Value>& values) { return array(Array(values.begin(), values.end())); }
+
 Value envelopes(const Value& model, const Value& y) {
     Object e = fields(reachable_envelopes(model, y, std::nullopt));
     e.emplace_back("model", model);

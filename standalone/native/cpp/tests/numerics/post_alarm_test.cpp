@@ -33,7 +33,7 @@ const std::map<std::string, double> kIpopt = {
     {"prodSeed", -385.96199530132577}, {"polish", 496.51754119429324}, {"shortTick", 754.6119201657268}};
 const double kG = 1e-2;  // post_alarm.G; the native G is private to src/numerics/post_alarm.cpp
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 Value seq(std::initializer_list<Value> values) { return array(Array(values)); }
 

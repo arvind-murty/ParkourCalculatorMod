@@ -110,19 +110,7 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
 
 // ---- tests/unit/movement/test_block_contacts.py: ParentExtensionTests
 
-using Named = std::vector<std::pair<std::string, Value>>;
-
-// test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
-Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks) {
-    Array list;
-    for (const auto& [id, box] : blocks) list.push_back(object({{"id", text(id)}, {"boxes", array({box})}}));
-    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes",
-        "geometryBounds": [-10, -6, -10, 20, 12, 10], "startBlock": "start", "goalBlock": "goal",
-        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
-    put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
-    put(request, "blocks", array(list));
-    return object(request);
-}
+using test::boxes_request;
 
 Value program_or_none(const std::optional<Program>& program) { return program ? to_value(*program) : kNull; }
 

@@ -1,0 +1,119 @@
+#include "support/compiler.hpp"
+
+#include <functional>
+#include <stdexcept>
+
+#include "pkc/coefficients.hpp"
+#include "pkc/numerics/solver.hpp"
+#include "pkc/scene/geometry.hpp"
+#include "pkc/scene/static_collision.hpp"
+#include "support/values.hpp"
+
+namespace pkc::test {
+
+std::chrono::steady_clock::time_point deadline_after(double seconds) {
+    return std::chrono::steady_clock::now() +
+           std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+}
+
+void check_budget(std::chrono::steady_clock::time_point deadline) {
+    if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+}
+
+Value coefficient_request(const Value& route, const Value& plan) {
+    const Object& r = fields(route);
+    const Object& p = fields(plan);
+    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
+    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+        put(message, "sharedMovement", boolean(true));
+        const Value* contacts = get(p, "sceneContacts");
+        put(message, "contacts", contacts ? *contacts : array({}));
+        for (const char* name : {"sneak", "ladderTicks", "vertical"})
+            if (const Value* v = get(p, name)) put(message, name, *v);
+    }
+    return object(message);
+}
+
+Value compile(const Value& route, const Value& plan, double seconds) {
+    const auto deadline = deadline_after(seconds);
+    const Value result = compile_coefficients(coefficient_request(route, plan));
+    check_budget(deadline);
+    return result;
+}
+
+Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
+                  const Value& contacts) {
+    const auto deadline = deadline_after(seconds);
+    const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
+                                             {"movement", movement}, {"expectedGround", ground},
+                                             {"contacts", py_truthy(contacts) ? contacts : array({})}}),
+                                     seconds);
+    check_budget(deadline);
+    return result;
+}
+
+SolveHooks python_compiler() {
+    const auto within = [](double seconds, const std::function<Value()>& call) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                      std::chrono::duration<double>(seconds));
+        const Value result = call();
+        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        return result;
+    };
+    SolveHooks h;
+    h.compile = [within](const Value& route, const Value& plan, double seconds) {
+        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
+    };
+    h.derive_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
+    };
+    h.derive_standing_footprints = [within](const Value& route, double seconds) {
+        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
+    };
+    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
+                             double seconds, const Value& contacts, const Object& contract) {
+        for (const auto& [name, _] : contract)
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+                throw std::invalid_argument("Unsupported scene contract");
+        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
+                       {"movement", movement},         {"expectedGround", ground},
+                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+        for (const auto& [name, v] : contract) put(message, name, v);
+        return within(seconds, [&] { return check_scene(object(message), seconds); });
+    };
+    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
+    return h;
+}
+
+SolveHooks compiler() {
+    SolveHooks h;
+    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
+                       double seconds, const Value& contacts, const Object& contract) {
+        for (const auto& [name, _] : contract)
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+                throw std::invalid_argument("Unsupported scene contract");
+        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
+                       {"movement", movement},         {"expectedGround", ground},
+                       {"contacts", is_null(contacts) ? array({}) : contacts}};
+        for (const auto& [name, v] : contract) put(message, name, v);
+        return check_scene(object(message), seconds);
+    };
+    h.compile = [](const Value& route, const Value& plan, double seconds) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                      std::chrono::duration<double>(seconds));
+        const Value result = compile_coefficients(coefficient_request(route, plan));
+        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        return result;
+    };
+    // numerics.solver.solve with python_executable=PKC_IPOPT_PYTHON: the IPOPT worker built beside the tests.
+    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Value&)>& on_incumbent) {
+        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+    };
+    return h;
+}
+
+}  // namespace pkc::test

@@ -32,9 +32,9 @@ Value updated(const Value& row, std::initializer_list<std::pair<const char*, Val
 
 Value check(const Object& request, const Value& yaw) { return validate(prepare_problem(object(request)), yaw); }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 const Value& at2(const Value& rows, std::size_t i, std::size_t j) { return items(items(rows)[i])[j]; }
-bool almost_equal(double a, double b) { return std::round((a - b) * 1e7) == 0; }  // assertAlmostEqual, places=7
+using test::almost_equal;
 
 // ---- ModelTests
 

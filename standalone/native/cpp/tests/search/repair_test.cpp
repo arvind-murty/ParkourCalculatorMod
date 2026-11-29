@@ -24,6 +24,7 @@
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "support/repair.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -34,35 +35,17 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-// tests/support/repair_resume.route.
-Value route() {
-    return json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
-                    "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-}
-
-// tests/support/repair_resume.best(value).
-Value best(const Value& value) {
-    return object({{"allocation", json("[0]")}, {"cost", integer_value(0)}, {"plan", json(R"({"ticks": 2, "events": []})")},
-                   {"candidate", object({{"yaw", array({value, value})}, {"positions", json("[[0, 0], [0, 0], [0, 0]]")},
-                                         {"objective", value}})}});
-}
-
-// tests/support/repair_resume.outcome(value).
-Value outcome(const Value& value = integer_value(1)) {
-    return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")}, {"best", best(value)}});
-}
-
-// tests/support/repair_resume.VERTICAL.
-Value vertical() {
-    return json(R"({"feasible": true, "vertical": {}, "y": [1, 1, 1], "vy": [0, 0, 0], "onGround": [true, true, true]})");
-}
+using test::repair_resume::route;
+using test::repair_resume::best;
+using test::repair_resume::outcome;
+using test::repair_resume::vertical;
 
 const char* const kUnknown = R"({"status": "unknown", "termination": "done", "best": null, "attempts": []})";
 
 Value round_trip(const Value& v) { return json(dumps(v, false, false)); }  // json.loads(json.dumps(v))
 
-using Find = std::function<Value(const Value& request, const RouteSearch& search)>;
-using Filter = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)>;
+using test::repair_resume::Find;
+using test::repair_resume::Filter;
 
 // self.fail(message) inside a patched find_route: an AssertionError that leaves the loop.
 Find fail(const std::string& message) {
@@ -76,17 +59,9 @@ Find returns(const Value& result) {
     return [result](const Value&, const RouteSearch&) { return result; };
 }
 
-Filter accepts(bool accepted) {
-    return [accepted](const Value&, const Value&, const Value&) { return object({{"accepted", boolean(accepted)}}); };
-}
+using test::repair_resume::accepts;
 
-// The keyword arguments the tests give RepairHarness.invoke.
-struct Extra {
-    std::shared_ptr<SearchWork> work;  // None: SearchWork(1)
-    Value resume_state, repair_scope;
-    std::function<void(const Value&)> on_progress;
-    std::function<bool()> cancelled;  // cancel_event
-};
+using test::repair_resume::Extra;
 
 Extra resuming(const Value& resume_state, std::shared_ptr<SearchWork> work = nullptr, const Value& repair_scope = kNull) {
     Extra extra;
@@ -96,30 +71,7 @@ Extra resuming(const Value& resume_state, std::shared_ptr<SearchWork> work = nul
     return extra;
 }
 
-// tests/support/repair_resume.RepairHarness.invoke(request, find, filter_candidate, **kwargs).
-Value invoke(const Value& request, const Find& find, const Filter& filter_candidate, Extra extra = {}) {
-    const std::shared_ptr<SearchWork> work = extra.work ? extra.work : std::make_shared<SearchWork>(1);
-    SolveHooks hooks;
-    hooks.work_check = [work] { work->check(); };
-    hooks.work_accepted = [work](const Value&) { work->accepted(); };
-    hooks.cancelled = extra.cancelled;
-    RepairOptions o;
-    o.seconds = 1;
-    o.candidate_seconds = .1;
-    o.retries = 0;
-    o.rank_equal_cost = true;
-    o.optimize_goal = true;
-    o.candidate_filter = filter_candidate;
-    o.resume_state = extra.resume_state;
-    o.repair_scope = extra.repair_scope;
-    o.on_progress = extra.on_progress;
-    o.route_search = [&](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
-        work->before_solve();
-        return find(r, search);
-    };
-    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    return solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr);
-}
+using test::repair_resume::invoke;
 
 Value rows_x_ge(std::initializer_list<int> values) {
     Array rows;

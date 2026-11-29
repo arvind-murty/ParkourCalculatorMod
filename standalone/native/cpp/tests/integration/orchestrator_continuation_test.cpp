@@ -30,9 +30,12 @@
 #include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
+#include "support/numerics.hpp"
 #include "support/py_random.hpp"
 #include "search/application_internal.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
 
 namespace pkc {
 namespace {
@@ -50,17 +53,10 @@ Value envelopes(const Value& model, const Value& y = kNull) {
 
 bool ruled_out(const Value& result) { return py_truthy(key(result, "ruledOut")); }
 
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(out);
-}
+using test::reals;
 
-Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, double rhs) {
-    return object({{"mode", text(mode)}, {"t1", integer_value(t1)}, {"cmp", text(cmp)}, {"rhs", real(rhs)}});
-}
-
-double number(const Value& v) { return num(v).value; }
+using test::wall;
+using test::number;
 
 TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFalsePositive) {
     const Value envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
@@ -191,15 +187,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
     }
 }
 
-// tests/support/checkpoint_guidance.flat_scene().
-Value flat_scene() {
-    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
-        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
-}
+using test::flat_scene;
 
 // tests/support/checkpoint_guidance.programs(scene, tick, limit): up to `limit` distinct ungated programs (a null gate,
 // interactionGate=None) of the scene's movement types that end exactly at `tick`, shortest first.
@@ -282,16 +270,7 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
 }
 
-// json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
-Continuation saved_and_resumed(const Continuation& continuation) {
-    DfsState state;
-    auto frame = std::make_shared<Frame>();
-    frame->generation.report.emplace();
-    frame->generation.report->continuation = continuation;
-    state.frames.push_back(frame);
-    const DfsState resumed = dfs_state_from_value(loads(dumps(to_value(state), false, true)));
-    return resumed.frames.at(0)->generation.report.value().continuation;
-}
+using test::saved_and_resumed;
 
 // persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=...) with no node evaluator, screen,
 // filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are the defaults

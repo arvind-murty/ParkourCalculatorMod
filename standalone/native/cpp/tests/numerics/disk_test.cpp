@@ -38,11 +38,10 @@ const DiskLimits kDefaults;                                   // CAP, MAX_ITER, 
 const double kAlarmFraction = RelaxedServices{}.alarm_fraction;  // ALARM_FRACTION
 const double kMaterialGap = RelaxedServices{}.material_gap;      // MATERIAL_GAP
 
-Value read(const std::string& name) { return test::fixture("numerics/" + name); }
-
-double number(const Value& v) { return num(v).value; }
+using test::read;
+using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
-Value with_field(const Value& row, std::string_view name, Value v) { return object(with(fields(row), name, std::move(v))); }
+using test::with_field;
 Value without(const Value& row, std::string_view name) {
     Object out = fields(row);
     erase(out, name);
@@ -87,10 +86,8 @@ Value attempt(const Value& content, const std::vector<DiskCut>& cuts = {},
     return DiskProblem(content, kDefaults.cap, kDefaults.max_iter, cuts, level).run();
 }
 
+using test::worker;
 // The IPOPT worker built beside the tests; without it the IPOPT tests skip, as Python's do without PKC_IPOPT_PYTHON.
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
 

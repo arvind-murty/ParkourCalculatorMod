@@ -43,7 +43,7 @@ Value small_request() {
     return object(request);
 }
 
-Value with_field(const Value& row, const std::string& name, Value v) { return object(with(fields(row), name, std::move(v))); }
+using test::with_field;
 
 const Value& first_where(const Value& rows, const std::function<bool(const Value&)>& predicate) {
     for (const Value& r : items(rows))
@@ -120,7 +120,7 @@ Value variants(const Array& solids, std::int64_t horizon, std::int64_t max_varia
     return contact_variants(solids, horizon, {}, 0, std::nullopt, existing, max_variants, max_events, stops);
 }
 
-double number(const Value& v) { return num(v).value; }
+using test::number;
 
 Value event_axes(const Value& schedule) {  // [(e['offset'], e['axis']) for e in s['contactEvents']]
     Array out;

@@ -24,6 +24,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -81,17 +82,7 @@ Value value_of(const HeldAlternative& h) {
     return object(out);
 }
 
-// json.loads(json.dumps(state)): the continuation saved and read back inside a DfsState (frames -> generation ->
-// report -> continuation), the only codec the headers expose, through JSON text.
-Continuation saved_and_resumed(const Continuation& continuation) {
-    DfsState state;
-    auto frame = std::make_shared<Frame>();
-    frame->generation.report.emplace();
-    frame->generation.report->continuation = continuation;
-    state.frames.push_back(frame);
-    const DfsState resumed = dfs_state_from_value(loads(dumps(to_value(state), false, true)));
-    return resumed.frames.at(0)->generation.report.value().continuation;
-}
+using test::saved_and_resumed;
 
 TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     const auto fresh = [] {
@@ -202,15 +193,7 @@ TEST(AnchorSearchTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
 }
 
 
-// tests/support/checkpoint_guidance.flat_scene().
-Value flat_scene() {
-    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -5, -10, 20, 12, 10],
-        "initial": {"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
-        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
-        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}, {"id": "goal", "boxes": [[5, 0, -1, 6, 1, 1]]}],
-        "movementSearch": {"types": ["normal"], "maxInputs": 30, "maxPrefixes": 96, "maxQueuedPrefixes": 128,
-                           "maxChoicesPerType": 16}})"));
-}
+using test::flat_scene;
 
 // persistent_programs(scene, settings, report, initial_programs, threshold=0., node_evaluator, policy_context,
 // deadline) with no screen, program filter, run policy or context adapter: the native Frontier's hooks are those

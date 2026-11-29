@@ -40,6 +40,8 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/solver.hpp"
+#include "support/compiler.hpp"
+#include "support/ladder.hpp"
 #include "tools/executable.hpp"
 #include "support/values.hpp"
 
@@ -51,48 +53,15 @@ using test::key;
 using test::py_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
-const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
-double number(const Value& v) { return num(v).value; }
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+using test::almost_equal;
+using test::number;
+using test::is;
 
-// tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
-std::string recorded(const std::string& relative) {
-    if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);
-    if (relative.rfind("experiments/", 0) == 0) return kStandalone + "/research/" + relative.substr(12);
-    throw std::invalid_argument("Unrecognized recorded fixture location: " + relative);
-}
-
-std::string file_sha256(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + path);
-    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return sha256_hex(bytes);
-}
-
-// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
-Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
-    if (depth == path.size()) return replacement;
-    if (is_list(root)) {
-        Array out = items(root);
-        Value& slot = out.at(std::stoul(path[depth]));
-        slot = replaced(slot, path, depth + 1, replacement);
-        return array(out);
-    }
-    Object out = fields(root);
-    put(out, path[depth], replaced(at(out, path[depth]), path, depth + 1, replacement));
-    return object(out);
-}
-Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
-    return replaced(root, path, 0, replacement);
-}
-
-Array flags(const std::vector<bool>& values) {
-    Array out;
-    for (const bool v : values) out.push_back(boolean(v));
-    return out;
-}
+using test::recorded;
+using test::file_sha256;
+using test::replaced;
+using test::flags;
 
 // movement/ceiling_profiles.ceiling_options(solids, members) and ceiling_contact(option, tick).
 std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
@@ -184,70 +153,11 @@ Value current_events(const Value& node) {
     return object(std::move(o));
 }
 
-std::string worker() {
-    return (std::filesystem::path(executable_path("")).parent_path().parent_path() / "pkc_numerics_worker").string();
-}
+using test::worker;
+using test::coefficient_request;
+using test::compiler;
 
-// The IPOPT worker stands in for PKC_IPOPT_PYTHON: without it the solve tests skip, as the Python ones do.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the IPOPT integration tests"
-
-// bridge/compiler.coefficient_request(route, plan).
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-// PythonCompiler under the native core: check_scene (as validation/scene.check_geometry calls it), compile and solve.
-SolveHooks compiler() {
-    SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_null(contacts) ? array({}) : contacts}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
-    };
-    h.compile = [](const Value& route, const Value& plan, double seconds) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = compile_coefficients(coefficient_request(route, plan));
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
-    // numerics.solver.solve with python_executable=PKC_IPOPT_PYTHON: the IPOPT worker built beside the tests.
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                 const std::function<void(const Value&)>& on_incumbent) {
-        return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
-    };
-    return h;
-}
-
-// search/repair.solve_contact_branches(route, profiles, checks, compiler, seconds=..., candidate_seconds=...,
-// retries=1, geometry=..., motion_bound=..., python_executable=PKC_IPOPT_PYTHON). motion_bound is read only by the
-// wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116), so the native options have no field for it.
-Value solve_branches(const Value& compiled, const Value& checks, const Value& geometry, double seconds,
-                     double candidate_seconds) {
-    RepairOptions options;
-    options.seconds = seconds;
-    options.candidate_seconds = candidate_seconds;
-    options.retries = 1;
-    options.geometry = geometry;
-    return solve_contact_branches(key(compiled, "route"), key(compiled, "profiles"), checks, compiler(), options, nullptr);
-}
+using test::solve_branches;
 
 struct ClimbingCase {
     Value scene, event, choice;

@@ -1,10 +1,20 @@
 #include "support/values.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/movement/contact_combinations.hpp"
+#include "pkc/scene/route.hpp"
+#include "schema.hpp"
 
 namespace pkc::test {
 namespace {
@@ -125,6 +135,151 @@ std::uint64_t SplitMix::next() {
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
     return z ^ (z >> 31);
+}
+
+Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks) {
+    Array list;
+    for (const auto& [id, box] : blocks) list.push_back(object({{"id", text(id)}, {"boxes", array({box})}}));
+    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -6, -10, 20, 12, 10], "startBlock": "start", "goalBlock": "goal",
+        "maxWallHits": 0, "maxContactCombinations": 0, "movementSearch": {"types": ["normal"], "maxInputs": 30}})"));
+    put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
+    put(request, "blocks", array(list));
+    return object(request);
+}
+
+Value current_events(const Value& node) {
+    if (is_list(node)) {
+        Array out;
+        for (const Value& item : items(node)) out.push_back(current_events(item));
+        return array(out);
+    }
+    if (!is_object(node)) return node;
+    Object o = fields(node);
+    if (get(o, "airtime") && !get(o, "postExitTicks")) {
+        const Value airtime = at(o, "airtime");
+        erase(o, "airtime");
+        put(o, "duration", airtime);
+    }
+    if (get(o, "box") && ((get(o, "axis") && get(o, "direction") && get(o, "offset")) || get(o, "case"))) {
+        const Value box = at(o, "box");
+        erase(o, "box");
+        put(o, "boxes", array({box}));
+        if (!get(o, "case")) {
+            const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
+            put(o, "surface", kNull);
+            put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
+        }
+    }
+    const Value* reason = get(o, "reason");
+    if (reason && is_object(get_or_null(o, "block")) && !get(o, "region") &&
+        (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
+        const Object& block = fields(at(o, "block"));
+        if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
+            const auto b = center_bounds(block);
+            put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
+        }
+    }
+    if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
+        bool landing = false;
+        for (const Value& r : items(*rows))
+            landing = landing || (is_object(r) && py_equal(get_or_null(fields(r), "name"), text("normal:landing")));
+        if (landing) {
+            const Value* owner_list = get(o, "constraintOwners");
+            Array kept_rows, kept_owners;
+            for (std::size_t i = 0; i < items(*rows).size(); ++i) {
+                const Value& r = items(*rows)[i];
+                if (py_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
+                kept_rows.push_back(r);
+                kept_owners.push_back(owner_list ? items(*owner_list).at(i) : integer_value(0));
+            }
+            const bool owned = owner_list != nullptr;
+            put(o, "positionConstraints", array(kept_rows));
+            if (owned) put(o, "constraintOwners", array(kept_owners));
+        }
+    }
+    for (auto& [name, item] : o) item = current_events(item);
+    return object(std::move(o));
+}
+
+bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+
+const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
+
+std::string recorded(const std::string& relative) {
+    if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);
+    if (relative.rfind("experiments/", 0) == 0) return kStandalone + "/research/" + relative.substr(12);
+    throw std::invalid_argument("Unrecognized recorded fixture location: " + relative);
+}
+
+std::string file_sha256(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return sha256_hex(bytes);
+}
+
+Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
+    if (depth == path.size()) return replacement;
+    if (is_list(root)) {
+        Array out = items(root);
+        Value& slot = out.at(std::stoul(path[depth]));
+        slot = replaced(slot, path, depth + 1, replacement);
+        return array(out);
+    }
+    Object out = fields(root);
+    put(out, path[depth], replaced(at(out, path[depth]), path, depth + 1, replacement));
+    return object(out);
+}
+
+Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
+    return replaced(root, path, 0, replacement);
+}
+
+Value head(const Value& list, std::size_t n) {
+    const Array& all = items(list);
+    return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
+}
+
+const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {
+    for (const Value& v : items(list))
+        if (match(v)) return v;
+    throw std::runtime_error("StopIteration");
+}
+
+bool any_of(const Value& list) {
+    for (const Value& v : items(list))
+        if (py_truthy(v)) return true;
+    return false;
+}
+
+Array flags(const std::vector<bool>& values) {
+    Array out;
+    for (const bool v : values) out.push_back(boolean(v));
+    return out;
+}
+
+void expect_invalid(const std::function<void()>& call, const std::string& pattern) {
+    try {
+        call();
+        ADD_FAILURE() << "no std::invalid_argument, expected /" << pattern << "/";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_TRUE(std::regex_search(error.what(), std::regex(pattern))) << error.what() << " !~ /" << pattern << "/";
+    }
+}
+
+double number(const Value& v) { return num(v).value; }
+
+Value with_field(const Value& row, std::string_view name, Value value) { return object(with(fields(row), name, std::move(value))); }
+
+bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }
+
+std::string read_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
 }
 
 }  // namespace pkc::test

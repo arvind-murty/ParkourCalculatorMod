@@ -21,11 +21,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-bool any_of(const Value& list) {
-    for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
-    return false;
-}
+using test::any_of;
 
 // The module's context(**options).
 Object context(const Object& options = {}) {

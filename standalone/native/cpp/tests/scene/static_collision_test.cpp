@@ -12,6 +12,7 @@
 #include "pkc/coefficients.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -23,45 +24,10 @@ using test::py_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
 
-std::chrono::steady_clock::time_point deadline_after(double seconds) {
-    return std::chrono::steady_clock::now() +
-           std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
-}
-
-// PythonCompiler._exchange's budget check after a reply.
-void check_budget(std::chrono::steady_clock::time_point deadline) {
-    if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-}
-
-// PythonCompiler.compile under PKC_NATIVE_CORE: compile_request(coefficient_request(route, plan)).
-Value compile(const Value& route, const Value& plan, double seconds) {
-    const auto deadline = deadline_after(seconds);
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    const Value result = compile_coefficients(object(message));
-    check_budget(deadline);
-    return result;
-}
-
-// PythonCompiler.check_scene under PKC_NATIVE_CORE.
-Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
-                  const Value& contacts = kNull) {
-    const auto deadline = deadline_after(seconds);
-    const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
-                                             {"movement", movement}, {"expectedGround", ground},
-                                             {"contacts", py_truthy(contacts) ? contacts : array({})}}),
-                                     seconds);
-    check_budget(deadline);
-    return result;
-}
+using test::deadline_after;
+using test::check_budget;
+using test::compile;
+using test::scene_check;
 
 bool feasible(const Value& checked) { return py_truthy(key(checked, "feasible")); }
 
@@ -143,40 +109,9 @@ TEST(SharedContactTests, PairedContactsUseNewXForZAndRepeatedHitIsRejected) {
     EXPECT_FALSE(feasible(checked));
 }
 
-bool almost_equal(double first, double second) { return std::round((first - second) * 1e7) == 0.; }  // places=7
-
-// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
-Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement) {
-    if (depth == path.size()) return replacement;
-    const std::string& segment = path[depth];
-    if (is_list(root)) {
-        Array out = items(root);
-        Value& slot = out.at(std::stoul(segment));
-        slot = replaced(slot, path, depth + 1, replacement);
-        return array(out);
-    }
-    Object out = fields(root);
-    put(out, segment, replaced(at(out, segment), path, depth + 1, replacement));
-    return object(out);
-}
-Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
-    return replaced(root, path, 0, replacement);
-}
-
-// bridge/compiler.coefficient_request.
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
+using test::almost_equal;
+using test::replaced;
+using test::coefficient_request;
 
 // bridge/python_compiler.PythonCompiler.compile under the native core: the coefficient compile of the request.
 Value compile(const Value& route, const Value& plan) { return compile_coefficients(coefficient_request(route, plan)); }
