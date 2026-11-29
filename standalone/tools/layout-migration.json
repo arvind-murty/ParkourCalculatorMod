@@ -6533,7 +6533,8 @@
       "old": "autonomy/tests/test_anchor_policy.py",
       "new": "tests/unit/search/test_anchor_policy.py",
       "originalSha256": "9d361a25280169c9dba7de28ce1d4b59b8b952509ab58e2276ca2eb43b245815",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_anchor_search.py",
@@ -6797,7 +6798,8 @@
       "old": "autonomy/tests/test_ladder_generation_speed.py",
       "new": "tests/unit/movement/test_ladder_generation_speed.py",
       "originalSha256": "1b026d0e8701071ba1d3ce8a66524d20f6f7d569adb98f94cc11ea5806c58836",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_ladder_schedules.py",

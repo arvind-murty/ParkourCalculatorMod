@@ -137,21 +137,29 @@ Value motion_bound(const Value& scene, Compiler& compiler, double seconds) {
                    {"groundMagnitude", magnitude.at(0)}});
 }
 
-}  // namespace
+// movement/profiles.ordinary_jump_profile's landed flight: its duration, per-state Y position, carry and ground flag,
+// and the target contact.
+struct OrdinaryJump {
+    std::int64_t duration = 0;
+    std::vector<Num> positions, velocities;
+    std::vector<bool> grounded;
+    std::vector<VerticalContactRow> contacts;
+};
 
-// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold): its duration and positions,
-// or nullopt when the jump never lands.
-std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
-                                                                                  const Num& target_top,
-                                                                                  const Num& threshold) {
+// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold), or nullopt when the jump never
+// lands.
+std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& target_top, const Num& threshold) {
     constexpr std::int64_t kMaxInputs = 200;
     std::vector<std::optional<Num>> jumps(kMaxInputs);
     jumps[0] = flt(kJumpVelocity);
     const std::vector<bool> sneak(kMaxInputs, false);
-    std::vector<VerticalContactRow> contacts;
+    OrdinaryJump out;
+    std::vector<VerticalContactRow>& contacts = out.contacts;
     Num y = source_top, vy = flt(rest_carry());
     bool ground = true;
-    std::vector<double> positions{y.value};
+    out.positions = {y};
+    out.velocities = {vy};
+    out.grounded = {ground};
     for (std::int64_t tick = 0; tick < kMaxInputs; ++tick) {
         Array failures;
         StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
@@ -166,10 +174,46 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
         vy = vertical_carry(step.carry, false, false);
         y = step.proposed;
         ground = step.ground;
-        positions.push_back(y.value);
-        if (ground) return std::make_pair(tick + 1, std::move(positions));
+        out.positions.push_back(y);
+        out.velocities.push_back(vy);
+        out.grounded.push_back(ground);
+        if (ground) {
+            out.duration = tick + 1;
+            return out;
+        }
     }
     return std::nullopt;
+}
+
+}  // namespace
+
+// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold): its duration and positions,
+// or nullopt when the jump never lands.
+std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
+                                                                                  const Num& target_top,
+                                                                                  const Num& threshold) {
+    const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
+    if (!jump) return std::nullopt;
+    std::vector<double> positions;
+    for (const Num& y : jump->positions) positions.push_back(y.value);
+    return std::make_pair(jump->duration, std::move(positions));
+}
+
+Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold) {
+    const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
+    if (!jump) return kNull;
+    Array positions, velocities, grounded, contacts, jumps{boolean(true)};
+    for (const Num& y : jump->positions) positions.push_back(value(y));
+    for (const Num& vy : jump->velocities) velocities.push_back(value(vy));
+    for (bool g : jump->grounded) grounded.push_back(boolean(g));
+    for (const VerticalContactRow& c : jump->contacts)
+        contacts.push_back(object({{"state", integer_value(c.state)}, {"plane", value(c.plane)},
+                                   {"direction", integer_value(c.direction)}}));
+    for (std::int64_t tick = 1; tick < jump->duration; ++tick) jumps.push_back(boolean(false));
+    return object({{"duration", integer_value(jump->duration)}, {"landingPhase", text("pre")},
+                   {"position", array(std::move(positions))}, {"velocity", array(std::move(velocities))},
+                   {"grounded", array(std::move(grounded))}, {"contacts", array(std::move(contacts))},
+                   {"jump", array(std::move(jumps))}});
 }
 
 // reachability/service.query_interaction(request, context) without a session or budget.

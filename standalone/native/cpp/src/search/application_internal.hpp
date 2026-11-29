@@ -331,6 +331,9 @@ Value empty_program(const Value& initial_value, double threshold);
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
                                                                                   const Num& target_top,
                                                                                   const Num& threshold);
+// The same flight as ordinary_jump_profile's profile dict {duration, landingPhase, position, velocity, grounded,
+// contacts, jump}, or null.
+Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
 // reachability/service.query_interaction(request, context) without a session or budget.
 Value query_interaction(const Value& request_value, const Value& context);
 // search/bounds/flight.transfer_bound(scene, guides, source, target, motion, service, threshold=0., check=check).

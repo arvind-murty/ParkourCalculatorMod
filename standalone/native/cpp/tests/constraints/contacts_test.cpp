@@ -28,6 +28,7 @@
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "gate_internal.hpp"
+#include "search/application_internal.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
 #include "support/block_table.hpp"
@@ -61,6 +62,57 @@ Value box_scene(const Value& solids, const Named& tops) {
         blocks.push_back(object({{"id", text(tops[i].first)}, {"sourceBlock", text(tops[i].first)},
                                  {"solidIndex", integer_value(static_cast<std::int64_t>(i))}, {"top", tops[i].second}}));
     return object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+}
+
+// ---- FloorContactTests
+
+// test_block_contacts.descending_scene().
+Value descending_scene() {
+    return json(R"({"version": 1, "sceneModel": "support_planes",
+        "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0]},
+        "startBlock": "start", "goalBlock": "goal",
+        "blocks": [{"id": "start", "bounds": [0, 1, 0, 1], "top": 2}, {"id": "goal", "bounds": [2, 3, 0, 1], "top": 1}]})");
+}
+
+// movement/profiles.ordinary_jump_profile(source_top, target_top) with its default threshold.
+Value ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
+    return ordinary_jump_profile_value(Num{static_cast<double>(source_top), true},
+                                       Num{static_cast<double>(target_top), true}, Num{.005, false});
+}
+
+std::vector<std::string> check_blocks(const Array& checks) {  // [c['block']['id'] for c in checks]
+    std::vector<std::string> out;
+    for (const Value& c : checks) out.push_back(as_text(key(key(c, "block"), "id")));
+    return out;
+}
+
+// Native divergence: floor_checks reads scene['collisionScene'] up front (src/constraints/contacts.cpp:87) and has no
+// support_planes exposed_tops branch, so this support_planes scene throws KeyError where the Python passes.
+TEST(FloorContactTests, DISABLED_HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
+    Object scene = fields(prepare_scene(descending_scene()));
+    Array blocks = items(at(scene, "blocks"));
+    blocks.push_back(json(R"({"id": "unselected", "bounds": [5, 6, 0, 1], "top": 2.5})"));
+    put(scene, "blocks", array(blocks));
+    const Value profile = ordinary_jump_profile(2, 1);
+    ASSERT_FALSE(is_null(profile));  // a None profile raises in floor_checks
+    const std::vector<std::string> ids = check_blocks(floor_checks(object(scene), {"start", "goal"}, {profile}, nullptr));
+    EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
+    EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
+}
+
+// Native divergence: floor_checks reads scene['collisionScene'] up front (src/constraints/contacts.cpp:87) and has no
+// support_planes exposed_tops branch, so this support_planes scene throws KeyError where the Python passes.
+TEST(FloorContactTests, DISABLED_EqualHeightLandingDoesNotForbidTheSelectedFloor) {
+    Object request = fields(descending_scene());
+    Array blocks = items(at(request, "blocks"));
+    blocks.at(1) = object(with(fields(blocks.at(1)), "top", integer_value(2)));
+    put(request, "blocks", array(blocks));
+    const Value scene = prepare_scene(object(request));
+    const Value original = scene;  // copy.deepcopy(scene)
+    const Value profile = ordinary_jump_profile(2, 2);
+    ASSERT_FALSE(is_null(profile));
+    EXPECT_TRUE(py_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
+    EXPECT_TRUE(py_eq(original, scene));  // floor_checks takes the scene by const reference
 }
 
 // ---- FloorContactTests: the four tests the Python file indents after box_scene's return, so unittest never

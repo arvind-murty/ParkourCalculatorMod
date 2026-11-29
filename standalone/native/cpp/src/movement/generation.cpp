@@ -171,8 +171,10 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 } else {
                     for (std::int64_t xdir : {-1, 1})
                         for (std::int64_t zdir : {-1, 1})
-                            if (convex_corner(context, *block, xdir, zdir, y) && entered("X", -xdir))
+                            if (convex_corner(context, *block, xdir, zdir, y) && entered("X", -xdir)) {
+                                if (context.observe_corner_rows) context.observe_corner_rows();
                                 options.push_back({corner_rows(box, landing, landing + 1, xdir, zdir, higher.boxes), {}});
+                            }
                 }
                 for (const auto& [constraint, regions] : options) {
                     if (!fresh(made, {text(c), array(constraint)})) continue;
@@ -290,6 +292,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 entry_backward(context, "X", -xdir, bounding, label(id, "corner_jump_cancel")))
                                 continue;
                             for (const Array& clear : clearances) {
+                                if (context.observe_corner_rows) context.observe_corner_rows();
                                 const Array rows = concat(corner_rows(box, 0, 1, xdir, zdir, face.boxes), clear);
                                 if (!fresh(made, {text("corner_jump_cancel"), array(rows)})) continue;
                                 const Object event{{"case", text("corner_jump_cancel")}, {"input", integer_value(0)},
