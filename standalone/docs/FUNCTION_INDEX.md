@@ -732,8 +732,8 @@ Line numbers are a snapshot; symbol names are the stable lookup keys. Private he
 | `center_bounds` | [166](../src/parkour_solver/scene/route.py#L166) | function |
 | `row_tick` | [180](../src/parkour_solver/scene/route.py#L180) | function |
 | `schedule` | [184](../src/parkour_solver/scene/route.py#L184) | function |
-| `initial_guess` | [341](../src/parkour_solver/scene/route.py#L341) | function |
-| `derive_footprints` | [370](../src/parkour_solver/scene/route.py#L370) | function |
+| `initial_guess` | [346](../src/parkour_solver/scene/route.py#L346) | function |
+| `derive_footprints` | [375](../src/parkour_solver/scene/route.py#L375) | function |
 
 ## scene/static_collision.py
 

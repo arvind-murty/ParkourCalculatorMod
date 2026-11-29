@@ -1,6 +1,6 @@
 # One-input contact checkpoints
 
-The geometry-only [wall reversal fixture](../../tests/fixtures/movement/wall-reversal.json) has carried +X velocity and a finite wall beyond the start/goal supports. It supplies no wall-hit time, contact plane, recorded facing or airtime. The route search generated one X hit on input 0, cancelled normal carry and moved outward on input 1. It finished on the goal after 12 inputs with zero added runs, shared scene acceptance and independently validated scalar constraints. Cold search took about 6.96 seconds locally.
+The geometry-only [wall reversal fixture](../../fixtures/wall-reversal.json) has carried +X velocity and a finite wall beyond the start/goal supports. It supplies no wall-hit time, contact plane, recorded facing or airtime. The route search generated one X hit on input 0, cancelled normal carry and moved outward on input 1. It finished on the goal after 12 inputs with zero added runs, shared scene acceptance and independently validated scalar constraints. Cold search took about 6.96 seconds locally.
 
 [wall-request.json](wall-request.json) is the compiled request with the found yaw witness; [wall-result.json](wall-result.json) records its trajectory, generated hit and movement metadata. Its yaw is a warm validation witness, not an input to cold discovery. The independent geometry checks use intended movement before clipping. Sprint is cancelled on the following input and the carried air factor changes one input later.
 

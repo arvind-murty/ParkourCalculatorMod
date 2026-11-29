@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321451 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321371 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -1878,7 +1878,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/obstacle-clusters/2026-11-17/cold-summary.json](../research/obstacle-clusters/2026-11-17/cold-summary.json) | 6029 |
 | [research/obstacle-clusters/2026-11-17/native-report.json](../research/obstacle-clusters/2026-11-17/native-report.json) | 18941 |
 | [research/obstacle-clusters/README.md](../research/obstacle-clusters/README.md) | 2619 |
-| [research/one-tick-contacts/README.md](../research/one-tick-contacts/README.md) | 3708 |
+| [research/one-tick-contacts/README.md](../research/one-tick-contacts/README.md) | 3693 |
 | [research/one-tick-contacts/ceiling-request.json](../research/one-tick-contacts/ceiling-request.json) | 3624 |
 | [research/one-tick-contacts/ceiling-result.json](../research/one-tick-contacts/ceiling-result.json) | 10182 |
 | [research/one-tick-contacts/wall-ceiling-request.json](../research/one-tick-contacts/wall-ceiling-request.json) | 4855 |
