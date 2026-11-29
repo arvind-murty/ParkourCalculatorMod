@@ -847,9 +847,8 @@ struct NodeCheck {
         o.solve_interval = 1;
         o.numerical = "relaxed_pipeline";
         o.frame = integer_value(0);
-        const std::optional<NodeEvaluation> checked = evaluate_node(s, p, h, o);
-        if (!checked) throw std::logic_error("evaluate_node left the faked node solve unrun");
-        return checked->input_program ? set_key(checked->result, "program", program) : checked->result;
+        const NodeEvaluation checked = evaluate_node(s, p, h, o);
+        return checked.input_program ? set_key(checked.result, "program", program) : checked.result;
     }
 };
 
@@ -1581,11 +1580,10 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     put(q, "sideVariant", json(R"({"forward": true, "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"}})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
-    const std::optional<NodeEvaluation> checked =
+    const NodeEvaluation checked =
         evaluate_node(object(with(fields(s), "goalBlock", text("mid"))), object(q), NodeHooks{}, options);
-    ASSERT_TRUE(checked.has_value());
     EXPECT_TRUE(py_eq(json(R"(["untested", "tight"])"),
-                      array({key(checked->result, "status"), key(checked->result, "sideOutcome")})));
+                      array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
 }
 
 

@@ -277,7 +277,8 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     if (search.candidate_seconds <= 0) fail("Candidate seconds must be positive");
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");
     if (!listed(route, "passages").empty() || !listed(route, "hitEvents").empty() || !listed(route, "ladderEvents").empty())
-        throw Unsupported("routes with passages, wall hits or ladder events solve in Python");
+        throw Unsupported("a route with passages, wall hits or ladder events is not supported (deprecated; see "
+                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
     const Value route_value = object(route);

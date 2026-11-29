@@ -59,25 +59,17 @@ struct DfsHooks {
     // progress, ownWork, candidateSeconds}, runs natively after the gate's preparation: gate.prepare(program,
     // scene=dict(scene, goalBlock=landing), require_complete=True) as prepare_leg, then solve_services without an
     // adapter (its numerical backend and seconds, on a fresh SearchWork outside the run's budget when `own_work`, as a
-    // frame-end re-solve runs) as begin_leg; the native adapter serves the candidate check. `evaluate` is the
-    // Python solve, on the stage view of the frame's goal request and cursor, for a route the native one leaves there
-    // (passages, wall hits, ladder events). With progress, the solve reports through DfsSearch::score_progress.
+    // frame-end re-solve runs) as begin_leg; the native adapter serves the candidate check. A prepared route with wall
+    // hits or ladder events throws Unsupported. With progress, the solve reports through DfsSearch::score_progress.
     std::function<Value(const Value& program, const Value& landing)> prepare_leg;
     std::function<NodeSolve(const Value& program, const std::string& numerical, double seconds, bool own_work)>
         begin_leg;
-    std::function<Value(std::int64_t frame, const Value& request, const Value& cursor, const Value& program,
-                        const Value& options)>
-        evaluate;
     // bounds/flight.transfer_bounds(scene, guide_plan, motion, gate, saved=..., ...): the saved records after it.
     std::function<Value(const Value& saved)> transfer_bounds;
     // A decision check's services: gate.prepare(program, scene=scene); solve_services without an adapter (the
-    // native adapter serves the node view's objective and candidate check); the Python node solve, on the node view
-    // of the frame's goal request and cursor, for a route the native one leaves there (see NodeHooks).
+    // native adapter serves the node view's objective and candidate check).
     std::function<Value(const Value& program)> prepare;
     std::function<NodeSolve(const Value& program)> begin_solve;
-    std::function<Value(std::int64_t frame, const Value& request, const Value& cursor, const Value& program,
-                        const std::function<void(const Value&)>& progress)>
-        solve_route;
     // Tests only, unset in production: a prepared leg's or (`node`) decision check's result in place of the solve.
     std::function<Value(std::int64_t frame, const Value& program, const Value& options, bool node)> solve_override;
     // Tests only, unset in production: a frame's program source in place of the native Frontier, as a test fakes

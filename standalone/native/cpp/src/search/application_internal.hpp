@@ -175,7 +175,8 @@ public:
     Value prepare(const Value& program_value, const Value& scene, bool require_complete) {
         const Object& program = fields(program_value);
         if (py_truthy(get_or_null(program, "ladderEvents")))
-            throw Unsupported("ladder programs prepare in Python; the native solve entry runs without ladders");
+            throw Unsupported("a ladder program is not supported (deprecated; see "
+                              "docs/design/ROUTE_EVENT_EVALUATION.md)");
         const Program typed = program_from_value(program_value);
         const std::string key = digest(object({{"scene", without_key(scene, "movementSearch")},
                                                {"program", text(program_physics_key(typed))},

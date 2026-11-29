@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,9 +42,6 @@ struct NodeHooks {
     // publish()
     std::function<void(const std::string& identity, const Value& record, const Value& node_result, const Value& recovery)>
         store;
-    // The node solve in Python (evaluate_program with the node view) for a route the native one leaves there, with the
-    // check's progress callback (empty without one); unset, evaluate_node returns nullopt for such a route.
-    std::function<Value(const Value& program, const std::function<void(const Value& repair)>& progress)> solve_route;
     // Tests only, unset in production: a prepared program's result in place of the node solve.
     std::function<Value(const Value& program)> solve_override;
 };
@@ -67,10 +63,9 @@ struct NodeEvaluation {
     bool input_program;  // `program` is the caller's program, with every assign applied
 };
 
-// evaluate_node(program, nodes, unused, f). A prepared route with passages, wall hits or ladder events is solved by
-// `hooks.solve_route`, or without it gives nullopt before the check begins (only a saved repair state may have been
-// assigned).
-std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& program, const NodeHooks& hooks,
-                                            const NodeOptions& options);
+// evaluate_node(program, nodes, unused, f). A prepared route with wall hits or ladder events throws Unsupported before
+// the check begins (only a saved repair state may have been assigned).
+NodeEvaluation evaluate_node(const Value& scene, const Value& program, const NodeHooks& hooks,
+                             const NodeOptions& options);
 
 }  // namespace pkc
