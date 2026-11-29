@@ -225,6 +225,13 @@ the node solves below it, infeasible ones included. The search reopens frames fr
 by index; the module docstring has the exact definitions. `python research/learned-search/labels_test.py` checks
 them on a hand-built run.
 
+`features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
+hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
+`train.py LABEL_DIR` (needs LightGBM and numpy, a separate environment from the solver's) trains a hold model with
+one map family held out per fold and replays the recorded frame trees under hold thresholds; `train_test.py` checks
+the replay. Results: [results/hold-model-baseline.md](results/hold-model-baseline.md). The model saves 25.6% of
+node solves with no frame changed, against 22.9% for holding by ticks rank.
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
