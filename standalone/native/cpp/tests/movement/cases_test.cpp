@@ -37,6 +37,7 @@
 #include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -87,16 +88,7 @@ Program empty_program(const Value& initial) {
     return program_from_value(object(program));
 }
 
-// tests/support/stepping_cases._context.
-GenerationContext context(const Program& program, InteractionGate& gate) {
-    GenerationContext c;
-    c.program = std::make_shared<const Program>(program);
-    c.state = boundary_state(program);
-    c.max_inputs = 40;
-    c.threshold = Num{0., false};
-    c.gate = &gate;
-    return c;
-}
+using test::context;
 
 // The same context with interactionGate=None: no gate, the context's own scene.
 GenerationContext ungated_context(const Program& program, const Value& scene) {
@@ -189,28 +181,8 @@ Program fixture_program(const std::string& name) {
     return wanted.at(0);
 }
 
-// The rest state the Exposure tests generate from: position 1., REST_CARRY, on the ground.
-const Value& rest_state() {
-    static const Value state = object({{"position", real(1.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
-                                       {"previousHorizontalCollision", boolean(false)}});
-    return state;
-}
-
-// The Python's dict(profile=dict(duration=0)) as a typed program: the empty program at the scalar state.
-Program scalar_program(const Value& scalar) {
-    const Object& s = fields(scalar);
-    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
-        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
-    put(profile, "position", array({at(s, "position")}));
-    put(profile, "velocity", array({at(s, "velocity")}));
-    put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
-    put(program, "initial", scalar);
-    put(program, "profile", object(profile));
-    return program_from_value(object(program));
-}
+using test::rest_state;
+using test::scalar_program;
 
 using Row = std::tuple<std::string, std::string, double>;
 using Side = std::vector<Row>;

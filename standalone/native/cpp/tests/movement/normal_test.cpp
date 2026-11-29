@@ -39,6 +39,7 @@
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -224,14 +225,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     EXPECT_TRUE(py_eq(saved, to_value(program)));
 }
 
-// tests/support/stepping_cases.fixture.
-Value stepping_fixture(const std::string& name) {
-    static const std::map<std::string, std::string> files{{"corner_blip", "corner_blip_up"},
-                                                          {"corner_blip_up", "corner_blip_up-low"}};
-    const auto renamed = files.find(name);
-    const Value data = test::fixture("movement/stepping/" + (renamed == files.end() ? name : renamed->second) + ".json");
-    return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
-}
+using test::stepping_fixture;
 
 // movement/program.empty_program(scene['initial']) with its default threshold.
 Program default_program(const Value& scene) { return program_from_value(pkc::empty_program(key(scene, "initial"), .005)); }

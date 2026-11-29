@@ -29,6 +29,7 @@
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
+#include "support/movement.hpp"
 #include "support/py_random.hpp"
 #include "support/values.hpp"
 
@@ -93,22 +94,7 @@ const Value& landing_state() {
     return state;
 }
 
-// The native context needs a typed program where the Python passes none or dict(profile=dict(duration=0)): the
-// empty program at the context's scalar state.
-Program scalar_program(const Value& scalar) {
-    const Object& s = fields(scalar);
-    Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
-        "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
-    put(profile, "position", array({at(s, "position")}));
-    put(profile, "velocity", array({at(s, "velocity")}));
-    put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
-    put(program, "initial", scalar);
-    put(program, "profile", object(profile));
-    return program_from_value(object(program));
-}
+using test::scalar_program;
 
 // normal_choices(dict(scene=scene, state=state, maxInputs=30, threshold=0., interactionGate=None)).
 GenerationContext landing_context(const Value& scene) {
@@ -674,15 +660,7 @@ TEST(BlockTableTests, Real11ExtendedTableKindsForB5) {
               table.blocks);
 }
 
-GenerationContext context(const Program& program, InteractionGate& gate) {
-    GenerationContext c;
-    c.program = std::make_shared<const Program>(program);
-    c.state = boundary_state(program);
-    c.max_inputs = 40;
-    c.threshold = Num{0., false};
-    c.gate = &gate;
-    return c;
-}
+using test::context;
 
 // tests/support/block_table.generated: the choices of each open generator, with the launch face when given.
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
@@ -821,14 +799,7 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
     return {{scene, {empty_program(key(scene, "initial"))}}, {prepare_scene(key(fixture, "request")), {prefix}}};
 }
 
-// tests/support/stepping_cases.fixture and fixture_names.
-Value stepping_fixture(const std::string& name) {
-    static const std::map<std::string, std::string> files{{"corner_blip", "corner_blip_up"},
-                                                          {"corner_blip_up", "corner_blip_up-low"}};
-    const auto renamed = files.find(name);
-    const Value data = test::fixture("movement/stepping/" + (renamed == files.end() ? name : renamed->second) + ".json");
-    return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
-}
+using test::stepping_fixture;
 
 std::vector<std::string> stepping_fixture_names() {
     const std::set<std::string> retired{"blip-wall", "corner_blip_up", "corner_blip_up-low"};

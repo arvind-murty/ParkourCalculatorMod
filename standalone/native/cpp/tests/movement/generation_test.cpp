@@ -30,6 +30,7 @@
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -42,12 +43,7 @@ using test::py_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 
-// The tests' scalar state: position 1., REST_CARRY, on the ground, no previous horizontal hit.
-const Value& rest_state() {
-    static const Value state = object({{"position", real(1.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
-                                       {"previousHorizontalCollision", boolean(false)}});
-    return state;
-}
+using test::rest_state;
 
 // The native context needs a typed program where the Python passes none or dict(profile=dict(duration=0)): the
 // empty program (movement/program.empty_program) at the context's scalar state.
