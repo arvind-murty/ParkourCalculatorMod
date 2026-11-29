@@ -13,6 +13,7 @@
 #include <string>
 
 #include "pkc/io/store.hpp"
+#include "pkc/search/dfs_search.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -39,6 +40,8 @@ struct SolveCaseOptions {
     // Test seam: sees each constraint-variant generator a node solve builds (EvaluateHooks::observe_variants); empty
     // sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
+    // Tests only, unset in production: the frames' program source (DfsHooks::frame_source); empty uses the Frontier.
+    decltype(DfsHooks::frame_source) frame_source;
 };
 
 // application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.
