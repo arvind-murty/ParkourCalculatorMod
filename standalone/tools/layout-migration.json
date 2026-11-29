@@ -6923,7 +6923,8 @@
       "old": "autonomy/tests/test_screen.py",
       "new": "tests/unit/reachability/test_screen.py",
       "originalSha256": "117a20f310fccf4f9ff98ec13640838b7b130a75fd69d618b0848cdecf7e10d0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_search.py",
