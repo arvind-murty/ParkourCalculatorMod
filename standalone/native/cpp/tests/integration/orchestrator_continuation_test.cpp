@@ -1,5 +1,5 @@
-// tests/integration/test_orchestrator_continuation's ported tests, across envelopes.cpp, constraints/variants.cpp and
-// search/frontier.cpp.
+// tests/integration/test_orchestrator_continuation's ported tests, across envelopes.cpp, constraints/variants.cpp,
+// search/frontier.cpp and search/comparison.cpp.
 #include <algorithm>
 #include <cstddef>
 #include <functional>
@@ -513,6 +513,16 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     ASSERT_FALSE(actual.empty());
     EXPECT_FALSE(py_eq(array({key(*first, "rows"), key(*first, "selectedPassages")}),
                        array({key(actual[0], "rows"), key(actual[0], "selectedPassages")})));
+}
+
+// processing_key(p, identity) is the queue key production builds (DfsSearch::priority): priority_key of the program's
+// comparison_label from tick 0 in ordinary mode. The partial dict becomes a Program with only those profile fields.
+TEST(QueueKeyTests, QueueKeyCountsEffectiveGroundedInputs) {
+    Program p;
+    p.profile.duration = 4;
+    p.profile.grounded = {true, true, false, false, false};
+    p.profile.jump = {false, true, true, false};
+    EXPECT_TRUE(py_eq(json(R"([4, -1, 1, "x"])"), priority_key(comparison_label(p, 0, std::nullopt, "x", "ordinary", {}, {}))));
 }
 
 }  // namespace

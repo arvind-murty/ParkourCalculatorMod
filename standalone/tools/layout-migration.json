@@ -6866,7 +6866,8 @@
       "old": "autonomy/tests/test_orchestrator_continuation.py",
       "new": "tests/integration/test_orchestrator_continuation.py",
       "originalSha256": "b1015889407afeb0dfe4e3832997a806d1740db14b377d898c73431cdf4fc49d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_proposal_analysis.py",
