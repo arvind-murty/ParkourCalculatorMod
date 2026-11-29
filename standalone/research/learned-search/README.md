@@ -209,6 +209,22 @@ ticks and flights per jump, from the landings) exactly in the horizontal plane w
 and reports the best support slack: positive means the plan exists, walls and vertical motion aside. On seed 1's
 opening it gives 0.026; without the run tick, or with the last flight a tick shorter, -0.126 and -0.115.
 
+## Training labels
+
+`labels.py` turns exhausted oracle runs into training rows, one per solved decision node and per anchor arrival
+(needs the solver's Python environment to read the reports):
+
+```sh
+python research/learned-search/labels.py unpack runs/learned-search/labels p2a='runs/learned-search/p2-batch1/seed*/oracle/summary.json' ...
+python research/learned-search/labels.py label runs/learned-search/labels
+```
+
+A row is `useful` when an arrival its frame continued from (or the route's final arrival) lies below it,
+`reachesGoal` when an arrival leading to a complete route does, and `onRoute` for the best route only. Its cost is
+the node solves below it, infeasible ones included. The search reopens frames from other arrivals, so frames repeat
+by index; the module docstring has the exact definitions. `python research/learned-search/labels_test.py` checks
+them on a hand-built run.
+
 ## Build and test
 
 From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
