@@ -70,6 +70,15 @@ Value landing_boxes(const Program& program, std::int64_t cut) {
     return first ? first->second : Value{nullptr};
 }
 
+// compiler.compile(route, plan, seconds) for a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
+// compile_coefficients of its coefficient request.
+Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Value& prepared,
+               const Value& request) {
+    if (!compiler) return compile_coefficients(request);
+    const Object& p = fields(prepared);
+    return compiler(at(p, "route"), at(p, "plan"));
+}
+
 }  // namespace
 
 const std::set<std::string>& FaceTable::of(const std::string& kind) const {
@@ -244,7 +253,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
         const Value request = coefficient_request(prepared->result);
         auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
                                          [&]() -> std::shared_ptr<const Value> {
-            return std::make_shared<const Value>(compile_coefficients(request));
+            return std::make_shared<const Value>(compiled(coefficient_compiler, prepared->result, request));
         });
         return std::make_shared<const GateAnalysis>(analyze_prepared(
             prepared->result, *coefficient, true,
@@ -258,7 +267,7 @@ Value InteractionGate::analyze_model(const Value& route, const Value& plan, cons
     const Value request = coefficient_request(prepared);
     auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
                                      [&]() -> std::shared_ptr<const Value> {
-        return std::make_shared<const Value>(compile_coefficients(request));
+        return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
     });
     const Value model = analysis_model(prepared, *coefficient, false);
     const Value& y = at(fields(vertical), "y");
