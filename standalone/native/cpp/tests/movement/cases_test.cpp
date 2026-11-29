@@ -228,6 +228,66 @@ std::vector<Side> sorted(std::vector<Side> v) {
 
 Forward forward_of(double x, double z, double dx, double dz) { return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3, false}}; }
 
+// The Python test's step-height half went through case_profile(..., finish_at=1, jump_at_start=False), a form
+// production never calls (native inlines only the production durations, node.cpp); the rule it reached is
+// vertical_step's normal_step height check, asserted here directly.
+TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
+    const double jump_rise = f32(.42);
+    // kind, y, vy, ground, jumps, plane, metadata, expected y, expected ground
+    const Value cases = array({
+        array({text("normal_step"), integer_value(1), real(kRestCarry), boolean(true), boolean(false), real(1.5),
+               json("{}"), real(1.5), boolean(true)}),
+        array({text("slab_boost"), integer_value(1), real(kRestCarry), boolean(true), boolean(true), real(1.5),
+               json("{}"), real(1.5), boolean(false)}),
+        json(R"(["blip", 1.2, -0.4, false, false, 1.5, {"lowerHeight": 1, "higherHeight": 1.5}, 1.5, true])"),
+        json(R"(["blip_up", 1.6, -0.8, false, false, 1.6, {"lowerHeight": 1, "higherHeight": 1.5}, 1.6, true])"),
+        json(R"(["corner_blip", 1.2, -0.4, false, false, 1.2, {"lowerHeight": 1, "higherHeight": 1.5}, 1.2, true])"),
+        json(R"(["corner_blip_up", 1.2, -0.4, false, false, 1.2, {"lowerHeight": 1, "higherHeight": 1.125}, 1.2, true])"),
+        array({text("corner_jump_cancel"), integer_value(1), real(kRestCarry), boolean(true), boolean(true),
+               integer_value(1), json(R"({"higherHeight": 1.5})"), integer_value(1), boolean(false)}),
+        array({text("grind"), integer_value(1), real(kRestCarry), boolean(true), boolean(true), integer_value(1),
+               json(R"({"clearance": 0.1})"), integer_value(1), boolean(false)})});
+    for (const Value& row : items(cases)) {
+        const Array& c = items(row);
+        const std::string kind = as_text(c[0]);
+        const bool ground = py_truthy(c[3]);
+        const std::vector<std::optional<Num>> jump{py_truthy(c[4]) ? std::optional<Num>(Num{jump_rise, false})
+                                                                   : std::nullopt};
+        auto step = [&](double plane_shift, Array* failures) {
+            Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
+                           {"plane", real(num(c[5]).value + plane_shift)}, {"case", text(kind)}};
+            for (const auto& [k, v] : fields(c[6])) contact.emplace_back(k, v);
+            return vertical_step(vertical_rows({object(contact)}), jump, {false}, Num{.005, false}, 0, num(c[1]),
+                                 num(c[2]), false, ground, 0, failures);
+        };
+        Array failures;
+        const StepResult result = step(0, &failures);
+        EXPECT_TRUE(failures.empty()) << kind;
+        EXPECT_EQ(result.proposed.value, num(c[7]).value) << kind;
+        EXPECT_EQ(result.carry.value, 0.) << kind;
+        EXPECT_EQ(result.ground, py_truthy(c[8])) << kind;
+        Array shifted;
+        step(1, &shifted);
+        EXPECT_FALSE(shifted.empty()) << kind;
+    }
+    for (double height : {.1, .42, .5, f32(.6), .60001, .75, 1.25}) {
+        const Value contact = object({{"state", integer_value(1)}, {"direction", integer_value(-1)},
+                                      {"plane", real(1 + height)}, {"case", text("normal_step")}});
+        Array failures;
+        const StepResult result = vertical_step(vertical_rows({contact}), {std::nullopt}, {false}, Num{.005, false}, 0,
+                                                Num{1., false}, Num{kRestCarry, false}, false, true, 0, &failures);
+        if (height <= f32(.6)) {
+            EXPECT_TRUE(failures.empty()) << height;
+            EXPECT_EQ(result.proposed.value, 1 + height) << height;
+            EXPECT_TRUE(result.ground) << height;
+        } else {
+            ASSERT_EQ(failures.size(), 1u) << height;
+            EXPECT_TRUE(py_eq(json(R"({"state": 1, "reason": "invalid_movement_case", "case": "normal_step"})"),
+                              failures[0])) << height;
+        }
+    }
+}
+
 TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
     const double jump_rise = f32(.42);
     const Value cases = array({

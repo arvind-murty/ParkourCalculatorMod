@@ -6978,7 +6978,8 @@
       "old": "autonomy/tests/test_stepping_cases.py",
       "new": "tests/unit/movement/test_stepping_cases.py",
       "originalSha256": "454e870d776921bf1da66ff81389af02e55985ea615f34c9051a9424a7a06273",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_terminal_goals.py",
