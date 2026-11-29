@@ -81,7 +81,9 @@ struct DfsHooks {
     // Tests only, unset in production: a frame's program source in place of the native Frontier, as a test fakes
     // iter_movement_programs. Called once per generation batch with the target scene, the frame's parents, its
     // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node
-    // evaluator; the returned function yields the next program, nullopt once the source is done.
+    // evaluator; the returned function yields the next program, nullopt once the batch or source is done. The source
+    // sets generation.continuation's exhausted itself (that is how the frame ends), and the generation and evaluator
+    // references are valid only during that batch.
     using ProgramSource = std::function<std::optional<Value>()>;
     using NodeEvaluator = std::function<Value(Value& program, OrderedMap<Value>& nodes)>;
     std::function<ProgramSource(const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
