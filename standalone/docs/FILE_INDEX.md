@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40877 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29236 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 322187 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 322095 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 69373 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -76,7 +76,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 24607 |
-| [docs/TESTING.md](TESTING.md) | 29669 |
+| [docs/TESTING.md](TESTING.md) | 29735 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47564 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
@@ -104,7 +104,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12360 |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 31036 |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | 8680 |
-| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 65976 |
+| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 65989 |
 | [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | 17131 |
 | [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | 15424 |
 | [docs/research/PRUNING_RESEARCH.md](research/PRUNING_RESEARCH.md) | 285642 |
@@ -199,7 +199,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 8253 |
 | [native/cpp/include/pkc/search/engine.hpp](../native/cpp/include/pkc/search/engine.hpp) | 2872 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 726 |
-| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 8747 |
+| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 8805 |
 | [native/cpp/include/pkc/search/goals.hpp](../native/cpp/include/pkc/search/goals.hpp) | 1171 |
 | [native/cpp/include/pkc/search/identity.hpp](../native/cpp/include/pkc/search/identity.hpp) | 932 |
 | [native/cpp/include/pkc/search/node.hpp](../native/cpp/include/pkc/search/node.hpp) | 7563 |
@@ -326,7 +326,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 10715 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1294 |
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2024 |
-| [native/cpp/tests/integration/orchestrator_continuation_test.cpp](../native/cpp/tests/integration/orchestrator_continuation_test.cpp) | 28261 |
+| [native/cpp/tests/integration/orchestrator_continuation_test.cpp](../native/cpp/tests/integration/orchestrator_continuation_test.cpp) | 28865 |
 | [native/cpp/tests/io/capture_test.cpp](../native/cpp/tests/io/capture_test.cpp) | 5998 |
 | [native/cpp/tests/io/search_checkpoint_test.cpp](../native/cpp/tests/io/search_checkpoint_test.cpp) | 9815 |
 | [native/cpp/tests/io/store_test.cpp](../native/cpp/tests/io/store_test.cpp) | 8131 |
@@ -365,7 +365,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/search/dfs_state_test.cpp](../native/cpp/tests/search/dfs_state_test.cpp) | 1319 |
 | [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 120751 |
 | [native/cpp/tests/search/feasibility_test.cpp](../native/cpp/tests/search/feasibility_test.cpp) | 2630 |
-| [native/cpp/tests/search/frontier_test.cpp](../native/cpp/tests/search/frontier_test.cpp) | 41668 |
+| [native/cpp/tests/search/frontier_test.cpp](../native/cpp/tests/search/frontier_test.cpp) | 43722 |
 | [native/cpp/tests/search/node_test.cpp](../native/cpp/tests/search/node_test.cpp) | 44944 |
 | [native/cpp/tests/search/ordered_route_test.cpp](../native/cpp/tests/search/ordered_route_test.cpp) | 27018 |
 | [native/cpp/tests/search/repair_test.cpp](../native/cpp/tests/search/repair_test.cpp) | 60614 |
@@ -2395,7 +2395,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/integration/test_generic_composition.py](../tests/integration/test_generic_composition.py) | 18852 |
 | [tests/integration/test_geometry_bounds.py](../tests/integration/test_geometry_bounds.py) | 4077 |
 | [tests/integration/test_movement_contacts.py](../tests/integration/test_movement_contacts.py) | 11263 |
-| [tests/integration/test_orchestrator_continuation.py](../tests/integration/test_orchestrator_continuation.py) | 11427 |
 | [tests/integration/test_package_layout.py](../tests/integration/test_package_layout.py) | 5628 |
 | [tests/integration/test_profiling.py](../tests/integration/test_profiling.py) | 41515 |
 | [tests/research/__init__.py](../tests/research/__init__.py) | 0 |
@@ -2465,9 +2464,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/goldens.py](../tools/goldens.py) | 29890 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 366403 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 366434 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native-suite.json](../tools/native-suite.json) | 1512 |
+| [tools/native-suite.json](../tools/native-suite.json) | 1456 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 19119 |
 | [tools/native_gate.py](../tools/native_gate.py) | 1679 |
 | [tools/paths.py](../tools/paths.py) | 567 |

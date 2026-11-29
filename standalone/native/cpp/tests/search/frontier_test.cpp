@@ -94,6 +94,43 @@ Value value_of(const HeldAlternative& h) {
 
 using test::saved_and_resumed;
 
+// take_first(items, key) is the frontier's take with `key` as its priority hook; nothing else of the frontier runs.
+Frontier taking(Generation& generation, std::function<Value(const Value& program, const std::string& identity)> priority) {
+    FrontierOptions options;
+    options.scene = test::flat_scene();
+    options.settings = movement_settings(options.scene);
+    FrontierHooks hooks;
+    hooks.priority = std::move(priority);
+    return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+TEST(AnchorSearchTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
+    Generation generation;
+    Frontier frontier = taking(generation, [](const Value& p, const std::string& identity) {
+        return array({key(p, "T"), integer_value(-std::get<std::int64_t>(key(p, "J").data)), text(identity)});
+    });
+    const std::vector<std::pair<Value, Value>> cases{
+        {json(R"([{"T": 3, "J": 1, "id": "a"}, {"T": 2, "J": 1, "id": "z"}, {"T": 2, "J": 2, "id": "y"},
+                  {"T": 2, "J": 2, "id": "b"}])"),
+         text("y")},
+        {json(R"([{"T": 5, "J": 0, "id": "q"}, {"T": 4, "J": 0, "id": "p"}])"), text("p")},
+        {json(R"([{"T": 1, "J": 0, "id": "same"}, {"T": 1, "J": 0, "id": "same", "copy": true}])"), kNull}};
+    for (const auto& [listed, expected] : cases) {
+        const Array& all = items(listed);
+        std::vector<Value> queue(all.begin(), all.end());
+        const Value taken = frontier.take(queue);
+        std::optional<std::size_t> wanted;
+        for (std::size_t i = 0; i < all.size() && !wanted; ++i)
+            if (is_null(expected) ? i == 0 : py_equal(key(all[i], "id"), expected)) wanted = i;
+        ASSERT_TRUE(wanted.has_value());
+        // assertIs: Values have no identity, so the item is matched by value, which no other item in its list shares.
+        for (std::size_t i = 0; i < all.size(); ++i)
+            if (i != *wanted) ASSERT_FALSE(py_equal(all[i], all[*wanted]));
+        EXPECT_TRUE(py_eq(all[*wanted], taken));
+        EXPECT_EQ(all.size() - 1, queue.size());
+    }
+}
+
 TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;

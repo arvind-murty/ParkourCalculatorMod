@@ -130,7 +130,7 @@ Every standalone workstream verifies in two tiers:
 | Avoidance passages and encounters | `test_encounters`, `test_option_keys`, `test_obstacles`, `test_movement_composition` |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` (C++) |
 | Schedule composition/full original state | `test_movement_composition`, `movement/units_test.cpp` (C++), `test_movement_generation`, `test_generic_composition`, `scene/static_collision_test.cpp` (C++) |
-| Reachability/scope/retention/persistent generation | `test_orchestrator_continuation`, `test_search_fixes`, `test_screen` |
+| Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp` (C++), `test_search_fixes`, `test_screen` |
 | Inner/terminal repair continuation | `search/repair_test.cpp` (C++), `test_search_fixes` |
 | Landings/run-off/normal obstacles | `test_block_contacts`, `scene/route_test.cpp` (C++), `test_obstacles`, `validation/numerical_test.cpp` (C++) |
 | Stepping, ceilings, combinations | `test_stepping_cases`, `movement/generation_test.cpp` (C++), `test_hit_events`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` (C++) |
@@ -141,7 +141,7 @@ Every standalone workstream verifies in two tiers:
 
 The numerics tests are C++ (`native/cpp/tests/numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), apart from the few Python tests still waiting for a decision in `tests/unit/numerics/` and `test_solver` (worker lifecycle, independent validation and failure handling). Reuse these instead of creating a second acceptance oracle.
 
-Useful existing contracts in `test_orchestrator_continuation`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
+Useful existing contracts in `integration/orchestrator_continuation_test.cpp` (C++): all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
 
 ## C++ tests
 
@@ -248,7 +248,7 @@ DFS acceptance at `498c054c`: [results and logs](../research/dfs-interactions/RE
 
 ## Generic event discovery
 
-The new focused suites are `spatial/event_routes_test.cpp` (C++), `test_interaction_normalization`, `test_guide_progress`, and `test_event_search` (`test_event_routes` tested the generic event discovery the anchor adapter superseded and was dropped with deferred item N2). They cover raw incidence/contact provenance, immutable content-checked snapshots, airborne attachment, conservative role/window proofs, interrupted preparation/closure/witness work, cyclic revisits and latent branches, finite local anchors and checked shortcuts, dynamic next goals, atomic pending-child ownership, explicit schema/settings rejection, and absence of inherited raw-cell filters. Pair them with `test_depth_first`, `test_orchestrator_continuation`, `search/repair_test.cpp` (C++) and `test_semantic_search`; supplied schema1/2 and archived cell-walk controls remain regression evidence.
+The new focused suites are `spatial/event_routes_test.cpp` (C++), `test_interaction_normalization`, `test_guide_progress`, and `test_event_search` (`test_event_routes` tested the generic event discovery the anchor adapter superseded and was dropped with deferred item N2). They cover raw incidence/contact provenance, immutable content-checked snapshots, airborne attachment, conservative role/window proofs, interrupted preparation/closure/witness work, cyclic revisits and latent branches, finite local anchors and checked shortcuts, dynamic next goals, atomic pending-child ownership, explicit schema/settings rejection, and absence of inherited raw-cell filters. Pair them with `test_depth_first`, `integration/orchestrator_continuation_test.cpp` (C++), `search/repair_test.cpp` (C++) and `test_semantic_search`; supplied schema1/2 and archived cell-walk controls remain regression evidence.
 
 [Event implementation evidence](../research/event-route-discovery/README.md) records the source-specific new native gate. `native_gate.py` uses the exact earlier47-module scope plus the five new suites, recording test/source hashes and exclusions. Run it only to a new report location when preserving an earlier result. Coverage has three fields: raw geometry admits the realized trace, semantic projection is represented, and useful compatible guides were materialized unseeded. None substitutes for cold discovery or native replay.
 
