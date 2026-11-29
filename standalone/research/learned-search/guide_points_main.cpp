@@ -4,8 +4,9 @@
 // one block per step (blocks the solver merges into one face can be listed separately).
 // With --rank B1,B2,... (a block sequence from --from to --to, mapped to graph nodes) it prints one JSON line instead:
 // that route's rank among the enumerated routes (1 + the number ranked strictly better; null when it is not among
-// them), the route count, how many are reached, the route's chain (with its landings: step, x, z, tick, run ticks before) and largest
-// turn, and the best route. --start-at X,Z and --start-velocity VX,VZ start every chain at that point and velocity.
+// them), the route count, how many are reached, the route's chain (with its landings: step, x, z, tick, run ticks
+// before, the landing tick's move) and largest turn, and the best route. --start-at X,Z and --start-velocity VX,VZ
+// start every chain at that point and velocity.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -132,7 +133,8 @@ int main(int argc, char** argv) {
                   << (rows[best].chain.reached ? "true" : "false") << ", \"landings\": [";
         for (std::size_t i = 0; i < c.landings.size(); ++i)
             std::cout << (i ? ", " : "") << "[" << c.landings[i].step << ", " << c.landings[i].x << ", " << c.landings[i].z
-                      << ", " << c.landings[i].tick << ", " << c.landings[i].runs << "]";
+                      << ", " << c.landings[i].tick << ", " << c.landings[i].runs << ", " << c.landings[i].vx << ", "
+                      << c.landings[i].vz << "]";
         std::cout << "]}\n";
         return 0;
     }

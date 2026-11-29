@@ -36,7 +36,7 @@ def build(row, request):
     rest = row['startMove'] is None
     kinds, checks, last, on = [], [], 0, 0
     first = not rest
-    for step, _, _, tick, runs in row['landings']:
+    for step, _, _, tick, runs, *_ in row['landings']:
         flight = tick - last - runs
         start = len(kinds)
         if first or last > 0:

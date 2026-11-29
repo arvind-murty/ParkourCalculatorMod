@@ -185,18 +185,19 @@ ranking routes needs the natural-jump chain, not path length.
   8 ticks before a jump or hop, with Minecraft's tick order.
 - Landing speed comes from splitting the jump into its boost and its air sprint: a shortened jump keeps less speed,
   and a hop back can land moving forward.
-- A ceiling cuts a jump only on the ticks the head is under it.
+- A ceiling cuts a jump only on the ticks the head is under it. A jump lands on the first move that brings the feet
+  down to the target top (0.5 up: the 10th move).
 
 Checks on Real11 (2026-11-25):
 - **b1 to b7 from rest:** the solver's route (b1 b2 b3 b4 b5 b7) is reached in 53 ticks; the solver's own takes 52
   after its opening hop. A route takes about 5 s, so ranking all routes between these anchors takes minutes.
-- **b20 to b22, the turnaround after the user's b7 to b20 curve:** from b20's edge with at least 0.36 speed toward
-  b22 the chain lands it in 9 ticks, passing beside b21, but it cannot build that speed on b20's runway under the
-  b16 and b17 ceilings, nor on routes that revisit b19.
+- **b20 to b22, the turnaround after the user's b7 to b20 curve:** from b20's x- edge (x 732.7, z -1090.3) with a
+  landing move of at least 0.332 toward b22 (0.342 at x 732.8) the chain lands it in 9 ticks, passing beside b21, but
+  it cannot build that speed on b20 under the b15, b16 and b17 ceilings, nor on routes that revisit b19.
 
 **Against the oracle on P2 maps** ([results/chain-validation-p2.md](results/chain-validation-p2.md)):
 `guide_points ... --rank B1,B2,...` prints one JSON line with that route's rank among the enumerated routes, its chain
-and landings; `--start-at X,Z --start-velocity VX,VZ` starts every chain there.
+and landings (step, x, z, tick, run ticks before, the landing tick's move); `--start-at X,Z --start-velocity VX,VZ` starts every chain there.
 `python research/learned-search/chain_eval.py [--forced] GUIDE_POINTS OUT.json ROOT...` runs it on every span between
 automatic anchors of each solved map, starting each span at the solver's own landing state with `--forced` (needs
 the solver's Python environment to read the report); `chain_eval.py --summarize OUT.json` prints the rates. Forced,
@@ -224,7 +225,7 @@ files field for field (provenance excluded). `ip_generator_test` checks hop plac
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
 airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
-distractor. `guide_points_test` checks the bend at a pillar corner, route enumeration, and the natural-jump chain against three spans of the oracle's own solves (a run-up, a hop under a ceiling, and a hop back from rest).
+distractor. `guide_points_test` checks the bend at a pillar corner, route enumeration, and the natural-jump chain against four spans of the oracle's own solves (a run-up, a hop under a ceiling, a jump 0.5 up, and a hop back from rest).
 
 ## Calibration cases
 

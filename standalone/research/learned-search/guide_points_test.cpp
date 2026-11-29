@@ -39,7 +39,7 @@ int main() {
         for (const auto& step : steps_of(plan, r)) through_b7 = through_b7 || step == std::vector<std::string>{"b7"};
     passed &= expect(!routes.empty() && through_b7, "routes from b5 to b11 include the one over b7");
 
-    // Spans of Launchpad seeds 1 and 3 (runs/learned-search/p2-batch1), each started where the oracle's best route
+    // Spans of Launchpad seeds 1, 3 and 27 (runs/learned-search/p2-batch1), each started where the oracle's best route
     // lands on its first block, with that landing tick's move; the oracle's ticks are the reference.
     auto chain = [](const char* blocks, const std::vector<std::vector<std::string>>& steps, Point at, Point move) {
         const pkc::Value request = pkc::loads(std::string(R"({"blocks": )") + blocks + "}");
@@ -57,6 +57,12 @@ int main() {
         {{"b8"}, {"b10"}}, {1.2998999294074918, 27.336904952821655},
         {1.299806517085065 - 1.2998999294074918, 27.65208432452773 - 27.336904952821655});
     passed &= expect(cut.reached && cut.ticks == 18 && cut.hops == 1, "seed 1 b8 to b10: a ceiling hop, 18 ticks");
+    // Seed 27, b1 to b2, 0.5 up: the oracle jumps the tick after landing at b1's edge and lands on b2 on that jump's
+    // 10th move.
+    ChainEstimate up = chain(R"([{"id": "b1", "boxes": [[0, 0, 0, 1, 1, 3]]},
+        {"id": "b2", "boxes": [[0, 1, 6.9375, 1, 1.5, 7.9375]]}])", {{"b1"}, {"b2"}}, {0.07291755955650436, 3.2893871142531323},
+        {0.07146760964102351 - 0.07291755955650436, 3.5677498680547965 - 3.2893871142531323});
+    passed &= expect(up.reached && up.ticks == 10, "seed 27 b1 to b2: a jump 0.5 up, 10 ticks");
     // Seed 3, b1 to b2 from rest: the oracle hops back first (to z 0.05) for room and lands moving forward, hops to b1's
     // edge, then jumps (36 ticks; the chain counts its first jump a tick late from rest).
     const pkc::Value seed3 = pkc::loads(R"({"blocks": [{"id": "b1", "boxes": [[0, 0, 0, 1, 1, 3]]},

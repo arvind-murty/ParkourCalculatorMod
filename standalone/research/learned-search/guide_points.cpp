@@ -270,7 +270,7 @@ bool offer(std::vector<ChainState>& set, const ChainState& s) {
 
 ChainEstimate natural_chain(const GuidePath& path, double speed, const std::optional<Point>& at,
                             const std::optional<Point>& heading) {
-    constexpr double kHalf = .3, kGrid = .125, kStepHeight = .6, kBoundaryShift = .01;
+    constexpr double kHalf = .3, kGrid = .125, kStepHeight = .6;
     constexpr double kSprintAccel = .13;  // a sprint 45 ground tick (0.1274 is sprint without strafe)
     constexpr double kAirLimit = .02 * 1.3 / .09;  // the air speed sprint 45 converges to
     constexpr int kMaxStepTicks = 48, kMaxRunUp = 8;
@@ -352,7 +352,7 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
     std::vector<Trail> trails;
     auto record = [&](ChainState& s, int parent, std::size_t step, const Point& q) {
         const int before = parent >= 0 ? trails[parent].total_runs : 0;
-        trails.push_back({parent, {static_cast<int>(step), q.x, q.z, s.ticks, s.runs - before}, s.runs});
+        trails.push_back({parent, {static_cast<int>(step), q.x, q.z, s.ticks, s.runs - before, s.speed * s.dx, s.speed * s.dz}, s.runs});
         s.trail = static_cast<int>(trails.size()) - 1;
     };
     // The launch speeds (at most s.speed, along the state's heading) that land q: shedding speed lands nearer.
@@ -437,7 +437,7 @@ ChainEstimate natural_chain(const GuidePath& path, double speed, const std::opti
         std::vector<Cut> cuts;
     };
     auto flight_of = [&](std::size_t k, double dy) {
-        Flight out{dy - kBoundaryShift, airtime(dy - kBoundaryShift), {}};
+        Flight out{dy, airtime(dy), {}};
         if (out.full <= 0) return out;
         for (const auto& c : path.ceilings[k]) {
             const Area w = widen(c.area);

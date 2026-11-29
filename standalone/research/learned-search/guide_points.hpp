@@ -63,6 +63,7 @@ struct ChainLanding {
     double x, z;
     int tick;  // since the chain's start
     int runs;  // run ticks before the jump or hop that landed here
+    double vx, vz;  // the landing tick's move
 };
 struct ChainEstimate {
     bool reached = false;
