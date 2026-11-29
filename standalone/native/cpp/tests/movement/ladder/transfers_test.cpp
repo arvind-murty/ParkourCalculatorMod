@@ -222,13 +222,18 @@ TEST(MovementCompositionTests, ActualExtraWallContactCannotRestartClimbing) {
 }
 
 // iter_chain_programs' result as chain_programs returns it: the report with the programs sorted by duration (stable).
-Value chain_programs(const Value& first, const Value& target, const ChainOptions& options, const ContactStops& stops) {
-    const Value result = iter_chain_programs(first, {}, {}, target, options, stops);
+Value chain_programs(const Value& first, const Array& regions, const Value& target, const ChainOptions& options,
+                     const ContactStops& stops) {
+    const Value result = iter_chain_programs(first, regions, {}, target, options, stops);
     Array programs = items(key(result, "programs"));
     std::stable_sort(programs.begin(), programs.end(), [](const Value& a, const Value& b) {
         return as_int(key(key(a, "profile"), "duration")) < as_int(key(key(b, "profile"), "duration"));
     });
     return object(with(fields(key(result, "report")), "programs", array(programs)));
+}
+
+Value chain_programs(const Value& first, const Value& target, const ChainOptions& options, const ContactStops& stops) {
+    return chain_programs(first, {}, target, options, stops);
 }
 
 // The Python test runs the Python chain (PKC_NATIVE_CORE='') and patches its internals for its prefix-cap half; by the
@@ -250,6 +255,46 @@ TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
     ChainOptions no_pending;
     no_pending.max_pending = 0;
     EXPECT_THROW(chain_programs(first, target, no_pending, {}), std::invalid_argument);
+}
+
+// The Python test runs the Python chain (PKC_NATIVE_CORE='') with append_ladder_programs replaced by `extend`, which is
+// ChainOptions::append_programs here. It also replaces scene.ladders.movement_contexts with [episodes[0]['wall']]; the
+// fake ignores the wall, so what that patch fixes is one wall per region, which the real movement_contexts gives these
+// columns without solids (checked first).
+TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
+    const Value evidence = read_json(recorded("experiments/contact-combinations/five-airborne-ladders.json"));
+    const Value episodes = key(evidence, "episodes");
+    ASSERT_EQ(5u, items(episodes).size());
+    std::vector<Value> prefixes;
+    EpisodeOptions compose;
+    compose.max_inputs = 100;
+    for (std::size_t n = 1; n <= 5; ++n) {
+        prefixes.push_back(compose_ladder_episodes(integer_value(20), kNull, head(episodes, n), compose));
+        ASSERT_FALSE(is_null(prefixes.back())) << n;
+    }
+    Array columns;
+    for (const Value& e : items(episodes)) columns.push_back(key(e, "column"));
+    for (const Value& column : columns)
+        ASSERT_EQ(1u, items(movement_contexts(column, json("[]"), true)).size()) << canonical_json(key(column, "id"));
+    const Value first = items(key(prefixes[0], "ladderEvents")).at(0);
+    ChainOptions options;
+    options.max_inputs = 100;
+    options.max_interactions = 5;
+    options.append_programs = [&](const Value& prefix, const Value& column, const Value&, const AppendOptions&,
+                                  const ContactStops&) {
+        const std::size_t n = items(key(prefix, "episodes")).size();
+        const bool next = py_equal(key(column, "id"), key(columns.at(n), "id"));
+        return object({{"programs", next ? array({prefixes.at(n)}) : json("[]")}, {"generated", integer_value(1)}});
+    };
+    const Value r = chain_programs(first, columns, json(R"({"top": 8, "bounds": [-1, 1, 9, 15]})"), options, {});
+    const auto five = [](const Value& p) { return items(key(p, "episodes")).size() == 5; };
+    const Array& programs = items(key(r, "programs"));
+    ASSERT_TRUE(std::any_of(programs.begin(), programs.end(), five));
+    const Value final_program = first_where(key(r, "programs"), five);
+    EXPECT_TRUE(py_eq(integer_value(58), key(key(final_program, "profile"), "duration")));
+    EXPECT_EQ(1, count_true(key(key(final_program, "profile"), "jump")));
+    EXPECT_FALSE(any_between(key(key(final_program, "profile"), "grounded"), 1, 1));
+    EXPECT_TRUE(py_eq(integer_value(5), key(r, "expandedPrefixes")));
 }
 
 TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequiringAFloor) {
