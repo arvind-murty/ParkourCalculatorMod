@@ -2,6 +2,7 @@
 // continuation round trip.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -18,6 +19,9 @@ namespace pkc::test {
 Value route(int jumps = 2);  // tests/support/ordered_route.route
 Object flat_request();       // tests/support/checkpoint_guidance.flat_scene(), unprepared
 Value flat_scene();          // tests/support/checkpoint_guidance.flat_scene()
+// tests/support/minimum_runs.flight(scene, runs): `runs` run choices that stay on start, then a jump onto the goal block,
+// from movement/normal's choices (interactionGate=None).
+Value flight(const Value& base, std::int64_t runs);
 // json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
 
