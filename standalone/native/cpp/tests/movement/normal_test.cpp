@@ -446,7 +446,7 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 }
 
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
-// checks. motion_bound is read only by the wall-hit options, which max_wall_hits=0 turns off (search/repair.py:116).
+// checks.
 Value numerical_solve(const Value& scene, const Program& program) {
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");
@@ -575,9 +575,9 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     EXPECT_TRUE(py_eq(json("[0, 8]"), array(jumps)));
 }
 
-// Not ported: test_two_airborne_ladders_continue_into_blip_without_a_support_reset and
-// test_five_airborne_ladders_share_the_same_generic_route_compilation compile ladder programs, which native
-// compile_program rejects (src/gate.cpp:20, "native gate preparation does not support ladder events").
+// test_two_airborne_ladders_continue_into_blip_without_a_support_reset and
+// test_five_airborne_ladders_share_the_same_generic_route_compilation were deleted with the deprecated ladder-event
+// route evaluation (docs/design/ROUTE_EVENT_EVALUATION.md).
 
 }  // namespace
 }  // namespace pkc

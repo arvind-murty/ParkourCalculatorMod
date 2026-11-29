@@ -17,7 +17,9 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
     if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
                              *program.terminal_support.value != goal))
         fail("An open prefix is not a completed goal route");
-    if (!program.ladder_events.empty()) fail("native gate preparation does not support ladder events");
+    if (!program.ladder_events.empty())
+        throw Unsupported("a ladder program is not supported (deprecated; see "
+                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     // movement/program.compile_program's one-leg route from the start support to the goal support
     const std::string& start_id = as_text(at(scene, "startBlock"));
     Array blocks;
