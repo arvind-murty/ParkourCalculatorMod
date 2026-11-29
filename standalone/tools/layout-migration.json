@@ -6539,7 +6539,8 @@
       "old": "autonomy/tests/test_anchor_search.py",
       "new": "tests/unit/search/test_anchor_search.py",
       "originalSha256": "af0f29a9634a218201d625543f5de07e2d8d39a20c16178d1e29450f44c6e642",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_anchor_time_bound.py",

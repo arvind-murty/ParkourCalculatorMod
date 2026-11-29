@@ -100,7 +100,7 @@ TEST(AnchorNativeTests, ColdFiniteLandingWithObservableInternalQueries) {
 
 // RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
 // seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
-Value search(const Object& extra_settings = {}, const Value& resume_state = kNull) {
+Value search_fixture(const Object& extra_settings = {}) {
     Object request = fields(flat_scene());
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
@@ -108,9 +108,12 @@ Value search(const Object& extra_settings = {}, const Value& resume_state = kNul
     put(request, "movementSearch", object(movement));
     Object settings{{"seconds", integer_value(12)}, {"max_solver_calls", integer_value(40)}};
     for (const auto& [k, v] : extra_settings) put(settings, k, v);
-    const Value fixture = object({{"request", object(request)}, {"anchorSearch", json("{}")},
-                                  {"initialJumpInputs", json("[0]")}, {"settings", object(settings)}});
-    return key(run_case(fixture, resume_state), "result");
+    return object({{"request", object(request)}, {"anchorSearch", json("{}")},
+                   {"initialJumpInputs", json("[0]")}, {"settings", object(settings)}});
+}
+
+Value search(const Object& extra_settings = {}, const Value& resume_state = kNull) {
+    return key(run_case(search_fixture(extra_settings), resume_state), "result");
 }
 
 TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRouteIsPhysical) {
@@ -164,6 +167,74 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     const Value scene = prepare_scene(key(result, "effectiveRequest"));
     WorkOnly mode;
     EXPECT_TRUE(py_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
+}
+
+// The Python forces Python mode to record engine.solve_contact_branches and patches disk.ALARM_FRACTION to 1.0;
+// natively SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the fraction.
+TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndAnswers) {
+    REQUIRE_WORKER();
+    struct Repair {
+        Value route;
+        bool variants;
+        Value policy, best;
+    };
+    std::vector<Repair> repairs;
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.observe_repair = [&repairs](const Value& route, bool variants, const Value& policy, const Value& best) {
+        repairs.push_back({route, variants, policy, best});
+    };
+    // Without the alarm every witness stays relaxed until its frame-end re-solve.
+    options.alarm_fraction = 1.0;
+    const Value result = key(solve_case(search_fixture(), options), "result");
+    std::vector<const Repair*> frame_ends;
+    std::vector<Value> finishes;
+    for (const Repair& r : repairs) {
+        const bool full_strength = py_equal(key(r.policy, "numerical"), text("full_strength"));
+        if (full_strength)
+            frame_ends.push_back(&r);
+        else if (py_equal(key(r.policy, "purpose"), text("terminal")) && !is_null(r.best))
+            finishes.push_back(r.best);
+    }
+    const Value work = key(result, "work");
+    // A frame-end re-solve repairs its relaxed witness's own branch route.
+    EXPECT_TRUE(py_eq(key(work, "frameEnds"), integer_value(static_cast<std::int64_t>(frame_ends.size()))));
+    ASSERT_FALSE(frame_ends.empty());
+    std::size_t terminal = 0;
+    for (const Repair* f : frame_ends) {
+        EXPECT_FALSE(f->variants);
+        EXPECT_FALSE(py_truthy(key(f->policy, "rankEqualCost")));
+        if (!py_equal(key(f->policy, "purpose"), text("terminal"))) continue;
+        ++terminal;
+        EXPECT_TRUE(std::any_of(finishes.begin(), finishes.end(),
+                                [f](const Value& best) { return py_equal(f->route, key(best, "route")); }));
+    }
+    EXPECT_GT(terminal, 0u);
+    ASSERT_FALSE(finishes.empty());
+    const Value relaxed = finishes[0];
+    EXPECT_TRUE(py_eq(text("relaxed_disk"), key(key(relaxed, "candidate"), "model")));
+    const Value best = key(result, "best");
+    ASSERT_FALSE(is_null(best));
+    EXPECT_EQ(nullptr, get(fields(key(best, "candidate")), "model"));
+    EXPECT_TRUE(py_eq(key(best, "candidate"), key(key(key(key(result, "searchState"), "dfs"), "best"), "candidate")));
+    EXPECT_TRUE(py_eq(integer_value(0), key(work, "workerLaunches")));
+    EXPECT_GT(number(key(work, "conicCandidates")), 0);
+    EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
+    const Value scene = prepare_scene(key(result, "effectiveRequest"));
+    const Value physical = replay_witness(scene, best);
+    EXPECT_TRUE(py_truthy(key(physical, "passed")));
+    EXPECT_TRUE(is_null(key(physical, "model")));
+    const Value checked = replay_witness(scene, relaxed);
+    EXPECT_TRUE(py_truthy(key(checked, "passed")));
+    EXPECT_TRUE(py_eq(text("relaxed_disk"), key(checked, "model")));
+    const Value candidate = key(relaxed, "candidate");
+    Array controls = items(key(candidate, "controls"));
+    Array row = items(controls.at(3));
+    row.at(0) = real(number(row.at(0)) * .9);
+    controls.at(3) = array(std::move(row));
+    const Value perturbed = object(with(fields(relaxed), "candidate", object(with(fields(candidate), "controls",
+                                                                                   array(std::move(controls))))));
+    EXPECT_FALSE(py_truthy(key(replay_witness(scene, perturbed), "passed")));
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
