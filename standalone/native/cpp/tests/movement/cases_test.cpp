@@ -820,6 +820,33 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
 }
 
 
+// grind_options is inlined in the native ceiling generator, so the grind rows are read from its choices on the ground
+// at feet 1. (interactionGate=None).
+TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
+    // Two ceiling boxes make one underside; their Z sides share planes, so each is one entry, not one per box.
+    const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 2]]");
+    const std::vector<std::string> names{"floor", "c1", "c2"};
+    Array blocks;
+    for (std::size_t i = 0; i < names.size(); ++i)
+        blocks.push_back(object({{"id", text(names[i])}, {"sourceBlock", text(names[i])},
+                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+                                 {"top", items(items(solids)[i]).at(4)}}));
+    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    std::vector<Row> rows;
+    for (const MovementChoice& choice : generate_choices("ceiling", c)) {
+        const Value profile = to_value(choice.profile);
+        for (const Value& r : items(key(profile, "positionConstraints")))
+            if (as_text(key(r, "name")) == "grind:outside")
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+    }
+    std::sort(rows.begin(), rows.end());
+    EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
+}
+
 // SideVariantTests.choices: the stepping choices of a side-variants fixture (interactionGate=None).
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");
