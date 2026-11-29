@@ -19,12 +19,14 @@
 #include <gtest/gtest.h>
 
 #include "gate_internal.hpp"
+#include "movement/ladder/choices_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/ladder/choices.hpp"
 #include "pkc/movement/settings.hpp"
+#include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
@@ -268,6 +270,46 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
             EXPECT_FALSE(choice->profile.grounded.back());
         }
     }
+}
+
+// movement_choice(kind, initial, trace, units=, ladder_events=) is the native movement_choice_value; replay(state, 1,
+// ladder=[True, False]) is trace_ladder_schedule with replay's arguments.
+TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAndRefinesOwnership) {
+    const Program empty = empty_program(scalar_value(initial()));
+    ChoiceParts parts;
+    parts.finite = contact_events_from_value(json(R"([{"leg": 0, "offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
+                                                       "box": [1, 0, 0, 2, 3, 1], "role": "contact"}])"));
+    const auto choice = event_choice(GenerationContext{}, "normal", initial(), 1, true, parts);
+    ASSERT_TRUE(choice.has_value());
+    const std::optional<Program> program = append_choice(empty, *choice);
+    ASSERT_TRUE(program.has_value());
+    const Value original = to_value(*program);
+    const Value state = scalar_value(boundary_state(*program, true));
+    EXPECT_TRUE(py_eq(real(kClimbCarry), key(state, "velocity")));
+    const Value trace = trace_ladder_schedule(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
+                                              kNull, integer_value(0), json("[]"), kNull, false, real(.005));
+    Object event = fields(json(R"({"column": {"id": "ladder", "x": 0, "z": 0, "minY": 1, "maxY": 2},
+        "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},
+        "entryFace": {"family": "side", "channel": "side:Z:-1", "axis": "Z", "direction": -1, "plane": 0},
+        "exitFace": {"axis": "Z", "direction": 1, "plane": 1}})"));
+    Object schedule = fields(json(R"({"ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
+                                      "sneak": [false], "ladderTicks": [true, false]})"));
+    put(schedule, "trace", trace);
+    put(event, "schedule", object(schedule));
+    const Array units = items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])"));
+    const Value child = movement_choice_value("ladder_fall", state, fields(trace), {}, units, {object(event)});
+    ASSERT_FALSE(is_null(child));
+    const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
+    ASSERT_TRUE(combined.has_value());
+    EXPECT_TRUE(py_eq(json("[false, true, false]"), profile_field(*combined, "ladderTicks")));
+    EXPECT_TRUE(py_eq(real(kClimbCarry), items(profile_field(*combined, "velocity")).at(1)));
+    EXPECT_TRUE(py_eq(real(1 + f32(.42)), items(profile_field(*combined, "position")).at(1)));
+    const Value combined_value = to_value(*combined);
+    const Value unit = items(key(combined_value, "movementUnits")).at(0);
+    EXPECT_TRUE(py_eq(json(R"("ladder_climb")"), key(unit, "type")));
+    EXPECT_TRUE(py_eq(json("[0]"), key(unit, "hitInputs")));
+    // append_choice takes the program by const reference, so this mutation check passes by construction.
+    EXPECT_TRUE(py_eq(original, to_value(*program)));
 }
 
 TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
