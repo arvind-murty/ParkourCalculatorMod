@@ -13,6 +13,7 @@
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -25,56 +26,14 @@ using test::py_eq;
 const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
 const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
 
-// tests/support/cell_geometry.scene_for.
-Value scene_for(const Array& solids, const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
-    Array blocks;
-    for (std::size_t i = 0; i < solids.size(); ++i)
-        blocks.push_back(object({{"id", text(std::to_string(i))}, {"sourceBlock", text(std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
-    return object({{"collisionScene", object({{"bounds", bounds}, {"solids", array(solids)}})}, {"blocks", array(blocks)}});
-}
-
-Value decomposed(const Value& scene) { return decompose(scene, 20000, std::nullopt, true); }
-
-NumBox box_of(const Value& row) {
-    NumBox out;
-    for (std::size_t a = 0; a < 6; ++a) out[a] = num(items(row).at(a));
-    return out;
-}
-
-Value value_of(const NumBox& box) {
-    Array out;
-    for (const Num& v : box) out.push_back(value(v));
-    return array(out);
-}
-
-// spatial/cells.contains(box, point).
-bool contains_point(const NumBox& box, const std::array<double, 3>& point) {
-    for (int a = 0; a < 3; ++a)
-        if (!(box[a].value <= point[a] && point[a] <= box[a + 3].value)) return false;
-    return true;
-}
-
-struct Cell {
-    NumBox bounds;
-    int dimension;
-};
-
-std::vector<Cell> cells(const Value& d) {
-    std::vector<Cell> out;
-    for (const Value& row : items(key(d, "cells")))
-        out.push_back({box_of(items(row).at(0)), static_cast<int>(std::get<std::int64_t>(items(row).at(1).data))});
-    return out;
-}
-
-// tests/support/cell_geometry.locate: the ids of the cells containing the point.
-std::vector<std::size_t> locate(const Value& d, const std::array<double, 3>& point) {
-    std::vector<std::size_t> out;
-    const std::vector<Cell> all = cells(d);
-    for (std::size_t i = 0; i < all.size(); ++i)
-        if (contains_point(all[i].bounds, point)) out.push_back(i);
-    return out;
-}
+using test::scene_for;
+using test::decomposed;
+using test::box_of;
+using test::value_of;
+using test::contains_point;
+using test::Cell;
+using test::cells;
+using test::locate;
 
 // tests/support/cell_geometry.neighbors: cell id -> adjacent cell ids, from the portals.
 std::map<std::int64_t, std::vector<std::int64_t>> neighbors(const Value& d) {

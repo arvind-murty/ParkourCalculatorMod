@@ -13,6 +13,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -25,11 +26,7 @@ const Value& b5() { static const Value v = json("[730, 0, -1096, 731, 6, -1095]"
 const Value& b6() { static const Value v = json("[730, 0, -1095, 731, 20, -1094]"); return v; }
 const Value& b7() { static const Value v = json("[729, 0, -1095, 730, 7, -1093]"); return v; }
 
-NumBox box_of(const Value& row) {
-    NumBox out;
-    for (std::size_t a = 0; a < 6; ++a) out[a] = num(items(row).at(a));
-    return out;
-}
+using test::box_of;
 
 Value expanded(const Value& solid) {
     Array out;

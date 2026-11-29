@@ -17,6 +17,7 @@
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -28,14 +29,7 @@ using test::py_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
 
-// tests/support/cell_geometry.scene_for.
-Value scene_for(const Array& solids, const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
-    Array blocks;
-    for (std::size_t i = 0; i < solids.size(); ++i)
-        blocks.push_back(object({{"id", text(std::to_string(i))}, {"sourceBlock", text(std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
-    return object({{"collisionScene", object({{"bounds", bounds}, {"solids", array(solids)}})}, {"blocks", array(blocks)}});
-}
+using test::scene_for;
 
 // tests/support/route_regions.task_scene.
 Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
@@ -62,7 +56,7 @@ Value domain_of(const Value& scene, const Value& task) {
     return build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes);
 }
 
-Value decomposed(const Value& scene) { return decompose(scene, 20000, std::nullopt, true); }
+using test::decomposed;
 
 // spatial/cells.contains(box, point).
 bool contains_point(const Value& box, const std::array<double, 3>& point) {
