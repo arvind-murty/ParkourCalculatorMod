@@ -1,7 +1,6 @@
-// Port of numerics/disk.py's spec, _solve/_cost, deficits, ipopt_seed,
-// alarm_ticks and RelaxedDispatch. The constraint matrix is built in scipy's coo -> csc layout
-// (column-major, rows ascending, explicit zeros kept) so Clarabel factors the
-// same pattern.
+// The acceleration-disk relaxation: its spec, Clarabel solve and cost, deficits, the IPOPT seed, alarm ticks and the
+// relaxed dispatch. The constraint matrix is built in CSC layout (column-major, rows ascending, explicit zeros kept),
+// so its sparsity pattern, and with it Clarabel's factorization, does not depend on the values.
 #include "pkc/numerics/disk.hpp"
 
 #include <algorithm>
@@ -20,12 +19,13 @@ extern "C" {
 #include "clarabel.h"
 }
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/post_alarm.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "pkc/work.hpp"
 
 namespace pkc {
 namespace {
@@ -41,29 +41,29 @@ bool is_one(const Value& value, std::string_view expected) {
     return held && *held == expected;
 }
 
-// str() of a row tuple, the Python's sort key for the deduplicated rows.
-std::string py_repr(const Value& value) {
+// The text of a row, the sort key of the deduplicated rows.
+std::string row_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
     if (is_null(value)) return "None";
     if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
-    return float_repr(std::get<double>(value.data));
+    return float_text(std::get<double>(value.data));
 }
 
 std::string row_key(const Array& row) {
     std::string out = "(";
-    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + py_repr(row[i]);
+    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + row_text(row[i]);
     return out + ")";
 }
 
-// -x with Python's kinds: -0 of an int is 0, of a float -0.0.
+// -x keeping its kind: -0 of an integer is 0, of a real -0.0.
 double negated(const Num& x) { return x.integral ? static_cast<double>(-static_cast<std::int64_t>(x.value)) : -x.value; }
 
 struct Block {  // rows, columns, values, rhs
     std::vector<std::size_t> rows, columns;
     std::vector<double> values, rhs;
 
-    // `entries` in the Python dict's insertion order; the csc build sorts them anyway.
+    // `entries` in insertion order; the csc build sorts them anyway.
     void row(const std::vector<std::pair<std::size_t, double>>& entries, double value) {
         const std::size_t index = rhs.size();
         for (const auto& [column, coefficient] : entries) {
@@ -277,7 +277,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
     settings.verbose = false;
     settings.max_threads = 1;
     settings.direct_solve_method = QDLDL;
-    settings.time_limit = time_limit;
+    settings.time_limit = work_only() ? INFINITY : time_limit;  // a work-only run stops on max_iter only
     settings.max_iter = max_iter;
     settings.tol_feas = settings.tol_gap_abs = settings.tol_gap_rel = kTol;
     settings.tol_infeas_abs = settings.tol_infeas_rel = kInfeasibilityTol;
@@ -313,6 +313,12 @@ std::optional<Controls> DiskProblem::solve_controls() {
     return controls;
 }
 
+std::string disk_outcome(const std::string& status, bool finite) {
+    if ((status == "Solved" || status == "AlmostSolved") && finite) return "feasible";
+    // Every status but a limit is a verdict: no undecided result reaches IPOPT.
+    return status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
+}
+
 Value DiskProblem::run() {
     const double started = seconds_now();
     clarabel_DefaultSolver_f64_solve(solver_->solver);
@@ -321,9 +327,8 @@ Value DiskProblem::run() {
     const std::string status = status_name(solution.status);
     const bool finite = std::all_of(solution.x, solution.x + solution.x_length, [](double v) { return std::isfinite(v); });
     Value controls{nullptr}, score{nullptr};
-    std::string outcome;
-    if ((status == "Solved" || status == "AlmostSolved") && finite) {
-        outcome = "feasible";
+    const std::string outcome = disk_outcome(status, finite);
+    if (outcome == "feasible") {
         Array rows;
         for (const auto& tick : columns_) rows.push_back(array({real(solution.x[tick[0]]), real(solution.x[tick[1]])}));
         controls = array(std::move(rows));
@@ -332,9 +337,6 @@ Value DiskProblem::run() {
             for (std::size_t i = 0; i < cost_.size(); ++i) dot += cost_[i] * solution.x[i];
             score = real(offset_ + sense_ * dot);
         }
-    } else {
-        // Every status but a limit is a verdict: no undecided result reaches IPOPT.
-        outcome = status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
     }
     return object({{"status", text(status)},
                    {"outcome", text(outcome)},
@@ -347,20 +349,20 @@ Value DiskProblem::run() {
 Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value* objective_value, bool strict) {
     const Object& problem = fields(problem_value);
     const Value* threshold = get(problem, "threshold");
-    if (threshold && !py_equal(*threshold, integer_value(0))) return {nullptr};
+    if (threshold && !json_equal(*threshold, integer_value(0))) return {nullptr};
     if (const Value* ladder = get(problem, "ladderTicks"))
         for (const auto& flag : items(*ladder))
-            if (py_truthy(flag)) return {nullptr};
+            if (is_truthy(flag)) return {nullptr};
     if (get(problem, "inertiaPattern")) return {nullptr};
     const std::int64_t n = as_int(at(problem, "ticks"));
     auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
-    std::vector<std::pair<std::string, Array>> rows;  // (str(row), row)
-    std::set<std::string> seen;  // value identities: set(rows) drops a row equal to an earlier one (1 == 1.0)
+    std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
+    std::set<std::string> seen;  // drops a row equal to an earlier one (1 == 1.0)
     auto identity = [](const Array& row) {
         std::string out;
         for (const auto& v : row) {
             double number;
-            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_repr(number + 0.0) : py_repr(v);
+            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_text(number + 0.0) : row_text(v);
             out += '\x1f';
         }
         return out;
@@ -426,7 +428,7 @@ Value disk_deficits(const Value& problem, const Value& controls) {
         const Array& c = items(rows[t]);
         double value = 0.;
         if (m > 0) {
-            const double gap = m - python_hypot(num(c[0]).value, num(c[1]).value);
+            const double gap = m - std::hypot(num(c[0]).value, num(c[1]).value);
             value = (gap > 0. ? gap : 0.) / m;  // max(0., gap) keeps 0. unless gap is larger
         }
         shortfall.push_back(value);
@@ -451,8 +453,8 @@ Value ipopt_seed(const Value& yaw) {
 Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction) {
     const Object& p = fields(problem);
     const Value* vertical = get(p, "vertical");
-    const Value* jumps = vertical && py_truthy(*vertical) ? get(fields(*vertical), "jumpVelocity") : nullptr;
-    const bool known = jumps && py_truthy(*jumps);
+    const Value* jumps = vertical && is_truthy(*vertical) ? get(fields(*vertical), "jumpVelocity") : nullptr;
+    const bool known = jumps && is_truthy(*jumps);
     Array out;
     const Array& values = items(shortfall);
     for (std::size_t t = 0; t < values.size(); ++t)
@@ -496,7 +498,7 @@ std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const Value& content, dou
     } catch (const std::exception& error) {
         return {object({{"status", text("exception")}, {"outcome", text("infeasible")}, {"controls", Value{nullptr}},
                         {"objective", Value{nullptr}}, {"iterations", integer_value(0)},
-                        {"message", text(std::string("ValueError('") + error.what() + "')")}}),
+                        {"message", text(error.what())}}),
                 nullptr};
     }
 }
@@ -537,6 +539,12 @@ Value disk_cached_solve(const Value& content, double seconds, const std::string&
     return object(with(fields(result), "cached", boolean(false)));
 }
 
+void disk_clear_decided() {
+    DecidedCache& cache = decided();
+    cache.order.clear();
+    cache.index.clear();
+}
+
 Value disk_stats() {
     Object out;
     for (const auto& [kind, counter] : decided().stats) out.emplace_back(kind, object(counter));
@@ -546,7 +554,7 @@ Value disk_stats() {
 Value disk_screen(const Value& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits) {
     const Value content = disk_spec(model, extra_rows, objective, false);
     if (is_null(content) ||
-        (items(at(fields(content), "rows")).empty() && !py_truthy(get_or_null(fields(content), "contacts"))))
+        (items(at(fields(content), "rows")).empty() && !is_truthy(get_or_null(fields(content), "contacts"))))
         return Value{nullptr};
     const Value result = disk_cached_solve(content, limits.retry_cap, "screen", limits);
     const Object& r = fields(result);
@@ -651,7 +659,7 @@ Value full_strength(const Value& problem, const Value& relaxed_candidate, const 
     std::string termination = "disk_finished";
     if (num(items(disk_deficits(problem, at(relaxed_point, "controls")))[0]).value < kPostAlarmFull) {
         Value checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
-        if (py_truthy(at(fields(checked), "feasible"))) answer = checked;
+        if (is_truthy(at(fields(checked), "feasible"))) answer = checked;
     }
     if (is_null(answer)) {
         const Value pushed = post_alarm_run(problem, relaxed_candidate, object(relaxed),
@@ -729,7 +737,8 @@ Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasib
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, "cancelled", kNull, "cancelled", kNull, kNull);
-    const Value solved_value = disk_cached_solve(content, seconds, "candidate", services.limits);
+    const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
+                                                        : disk_cached_solve(content, seconds, "candidate", services.limits);
     const Object& solved = fields(solved_value);
     Object relaxed;
     for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));
@@ -739,7 +748,7 @@ Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasib
                               object(std::move(relaxed)));
     Object candidate = fields(validate_controls(problem, at(solved, "controls")));
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
-    if (!py_truthy(at(candidate, "feasible")))
+    if (!is_truthy(at(candidate, "feasible")))
         return decided_result(problem, started, "unknown", kNull, "disk_rejected", at(solved, "status"),
                               object(std::move(relaxed)));
     const Value deficit_value = disk_deficits(problem, at(solved, "controls"));

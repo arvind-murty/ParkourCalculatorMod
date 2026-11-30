@@ -1,4 +1,4 @@
-// Port of scene/objectives.py.
+// Declared scene objective.
 #include "pkc/scene/objectives.hpp"
 
 #include "../value_ops.hpp"

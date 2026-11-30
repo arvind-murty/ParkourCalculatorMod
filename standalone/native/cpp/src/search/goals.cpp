@@ -1,4 +1,4 @@
-// Port of search/goals.goal_spec, landing_satisfied and _landing_prefixes.
+// Goal specs and keys, landing checks and landing prefixes.
 #include "pkc/search/goals.hpp"
 
 #include <cmath>
@@ -10,7 +10,7 @@
 namespace pkc {
 namespace {
 
-bool holds(const std::vector<Box>& boxes, const Array& box) {  // box in e['boxes']
+bool holds(const std::vector<Box>& boxes, const Array& box) {  // `box` is one of `boxes`
     for (const auto& b : boxes) {
         bool equal = true;
         for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k].value == num(box[k]).value;
@@ -22,12 +22,12 @@ bool holds(const std::vector<Box>& boxes, const Array& box) {  // box in e['boxe
 }  // namespace
 
 Value goal_spec(const Value& scene, const Value& spec_value) {
-    const Value spec = py_truthy(spec_value)
+    const Value spec = is_truthy(spec_value)
                            ? spec_value
                            : object({{"kind", text("landing")}, {"block", at(fields(scene), "goalBlock")}});
     const Object& s = fields(spec);
     const Value* kind = get(s, "kind");
-    if (!kind || !py_equal(*kind, text("landing"))) fail("A task goal is a landing on a scene block");
+    if (!kind || !json_equal(*kind, text("landing"))) fail("A task goal is a landing on a scene block");
     Array ids;
     for (const auto& b : items(at(fields(scene), "blocks"))) ids.push_back(at(fields(b), "id"));
     for (const auto& [k, v] : s)
@@ -54,9 +54,9 @@ bool landing_satisfied(const Value& scene, const std::string& block_id, const Va
             block = &fields(b);
             break;
         }
-    if (!block) fail("StopIteration");
+    if (!block) fail("No block " + block_id);
     const Object& vertical = fields(vertical_value);
-    return py_truthy(items(at(vertical, "onGround")).back()) &&
+    return is_truthy(items(at(vertical, "onGround")).back()) &&
            std::fabs(num(items(at(vertical, "y")).back()).value - num(at(*block, "top")).value) <= 1e-7;
 }
 
@@ -69,7 +69,7 @@ std::vector<LandingPrefix> landing_prefixes(const Value& scene_value, const Prog
             block = &fields(b);
             break;
         }
-    if (!block) fail("StopIteration: no block " + block_id);
+    if (!block) fail("No block " + block_id);
     const Array& box = items(items(at(fields(at(scene, "collisionScene")), "solids")).at(as_int(at(*block, "solidIndex"))));
     const double top = num(at(*block, "top")).value;
     const Profile& p = program.profile;

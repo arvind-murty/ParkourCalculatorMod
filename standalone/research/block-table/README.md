@@ -51,7 +51,7 @@ from timings.
 
 ## Soundness checks
 
-`tests/unit/constraints/test_encounters.py` `BlockTableEncounterTests` prepares every
+`native/cpp/tests/constraints/encounters_test.cpp` `BlockTableEncounterTests` prepares every
 cluster item the table drops under the route's unconditioned envelopes and requires no
 possible or uncertain phase: 40 dropped items on Real11 nodes and 921 over 20 random box
 scenes. The drop itself rests on the table's flight bound; this check confirms it against

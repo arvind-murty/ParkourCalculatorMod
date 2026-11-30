@@ -1,5 +1,5 @@
-// Byte-for-byte equivalent of parkour_solver.canonical: json.dumps(value,
-// sort_keys=True, allow_nan=False) and its SHA-256 hex digest.
+// Canonical JSON (sorted keys, ASCII-escaped strings, ", " and ": " separators, no NaN or infinity) and its SHA-256
+// hex digest: the identity of scenes, programs, requests and proofs.
 #pragma once
 
 #include <array>
@@ -12,11 +12,13 @@
 namespace pkc {
 
 std::string canonical_json(const Value& value);  // throws std::invalid_argument on NaN/infinity
-// json.dumps(value, sort_keys=sort_keys, allow_nan=False), with separators=(',', ':') when compact.
+// JSON text, keys sorted by code point when sort_keys, "," and ":" separators when compact.
 std::string dumps(const Value& value, bool sort_keys, bool compact);
-// json.loads(text); malformed text throws std::invalid_argument.
+// JSON text indented by `indent` spaces per level.
+std::string dumps_indented(const Value& value, int indent);
+// Parses JSON text; malformed text throws std::invalid_argument.
 Value loads(std::string_view text);
-std::string float_repr(double value);            // Python repr(float) for finite values
+std::string float_text(double value);            // shortest round-trip text of a finite double
 std::array<std::uint8_t, 32> sha256(std::string_view data);
 std::string sha256_hex(std::string_view data);  // lowercase hex
 std::string digest(const Value& value);          // lowercase hex of sha256(canonical_json(value))

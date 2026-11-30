@@ -1,4 +1,5 @@
 #include "pkc/search/ordered_route.hpp"
+#include "ordered_route_internal.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -7,7 +8,7 @@
 #include <string>
 #include <utility>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/model.hpp"
@@ -59,7 +60,8 @@ std::int64_t step_kinds(const Object& route) {
     return count;
 }
 
-// ranking.objective_seed(problem).
+}  // namespace
+
 Value objective_seed(const Object& problem) {
     const Object& objective = fields(at(problem, "objective"));
     const Value& custom = get_or_null(objective, "customYaw");
@@ -71,14 +73,16 @@ Value objective_seed(const Object& problem) {
         const Num yaw = any_num(yaws[t]);
         const double difference = target - d(bases[t]) - radians(yaw.value);
         const double turn = degrees(std::atan2(std::sin(difference), std::cos(difference)));
-        // max(-10, min(10, turn)) keeps the int bound on ties, as Python's do.
-        const Num offset = py_max(whole(-10), py_min(whole(10), flt(turn)));
+        // max(-10, min(10, turn)) keeps the integer bound on ties.
+        const Num offset = num_max(whole(-10), num_min(whole(10), flt(turn)));
         seed.push_back(value(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5))));
     }
     return array(std::move(seed));
 }
 
-// scene/route.derive_footprints(route, compiler, seconds).
+namespace {
+
+// Derives the route's footprints through the compiler.
 void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
     const Value footprints = hooks.derive_footprints(object(route), seconds);
     Array blocks = items(at(route, "blocks"));
@@ -103,6 +107,8 @@ void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
 struct Evaluation {
     Value result;
 };
+
+}  // namespace
 
 // search_allocations(route, evaluate, ...).
 Value search_allocations(const Value& route_value, const std::function<Value(const std::vector<std::int64_t>&, const std::string&,
@@ -139,7 +145,7 @@ Value search_allocations(const Value& route_value, const std::function<Value(con
         const Value& status = get_or_null(fields(result), "status");
         static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
         bool known = false;
-        for (const char* s : kStatuses) known = known || py_equal(status, text(s));
+        for (const char* s : kStatuses) known = known || json_equal(status, text(s));
         if (!known) fail("Invalid candidate evaluator result");
         Object record;
         for (const auto& field : fields(result))
@@ -246,8 +252,6 @@ Value search_allocations(const Value& route_value, const std::function<Value(con
                    {"gameReplay", text("not_run")}});
 }
 
-}  // namespace
-
 Value candidate_rank(const Value& best_value, const Value& objective) {
     const Object& best = fields(best_value);
     const std::int64_t ticks = integer(at(fields(at(best, "plan")), "ticks"), "total ticks", 1, 100000);
@@ -271,8 +275,6 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     if (search.seconds <= 0) fail("Search seconds must be positive");
     if (search.candidate_seconds <= 0) fail("Candidate seconds must be positive");
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");
-    if (!listed(route, "passages").empty() || !listed(route, "hitEvents").empty() || !listed(route, "ladderEvents").empty())
-        throw Unsupported("routes with passages, wall hits or ladder events solve in Python");
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
     const Value route_value = object(route);
@@ -283,20 +285,17 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                         double available) -> Value {
         const double start = monotonic();
         Object plan = fields(schedule(route_value, allocation, stage));
-        if (py_truthy(get_or_null(plan, "passageFailures")))
-            return object({{"status", text("blocked")}, {"plan", object(plan)},
-                           {"certificate", object({{"reason", text("passage_timing")}})}});
-        if (!py_truthy(at(plan, "ticks"))) {
+        if (!is_truthy(at(plan, "ticks"))) {
             const Array& position = items(at(fields(at(route, "initial")), "position"));
             return object({{"status", text("feasible")},
                            {"candidate", object({{"yaw", array({})}, {"positions", array({array({position[0], position[2]})})}})},
                            {"plan", object(plan)}});
         }
         try {
-            if (py_truthy(get_or_null(route, "verticalProfiles"))) {
+            if (is_truthy(get_or_null(route, "verticalProfiles"))) {
                 const Value vertical = validate_vertical_schedule(route_value, at(route, "verticalProfiles"), object(plan));
                 const Object& v = fields(vertical);
-                if (!py_truthy(at(v, "feasible")))
+                if (!is_truthy(at(v, "feasible")))
                     return object({{"status", text("blocked")}, {"plan", object(plan)},
                                    {"certificate", object({{"reason", text("vertical_schedule")}})}});
                 Object reference = fields(at(v, "vertical"));
@@ -314,7 +313,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const Value fallback = polish ? objective_seed(problem) : initial_guess(route_value, plan_value, nullptr);
-            if (!py_equal(fallback, at(problem, "yaw"))) put(problem, "fallbackYaw", fallback);
+            if (!json_equal(fallback, at(problem, "yaw"))) put(problem, "fallbackYaw", fallback);
 
             const Array& blocks = items(at(route, "blocks"));
             auto checked_candidate = [&](const Object& problem_now, const Value& returned_value,
@@ -341,7 +340,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                                                  {"kind", text("run_off_still_supported")}}));
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
-                if (!py_truthy(at(candidate, "feasible")) || !failed.empty()) return std::nullopt;
+                if (!is_truthy(at(candidate, "feasible")) || !failed.empty()) return std::nullopt;
                 Array raw;
                 if (relaxed) {
                     put(candidate, "model", at(returned, "model"));
@@ -402,7 +401,9 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                                   {"error", get_or_null(result, "error")},
                                   {"problemHash", text(fingerprint(object(problem)))},
                                   {"request", object(problem)},
-                                  {"callOptions", object({{"seconds", real(budget)}, {"stopOnFeasible", boolean(early_stop)}})},
+                                  // A work-only run's unlimited budget is null, as on the wire.
+                                  {"callOptions", object({{"seconds", std::isfinite(budget) ? real(budget) : Value{nullptr}},
+                                                          {"stopOnFeasible", boolean(early_stop)}})},
                                   {"objectiveMode", text("configured")},
                                   {"workerLaunched", get_or_null(result, "workerLaunched")},
                                   {"workerStatus", get_or_null(result, "workerStatus")}};
@@ -411,7 +412,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 diagnostics.push_back(object(std::move(diagnostic)));
                 if (as_text(at(result, "status")) == "cancelled")
                     return object({{"status", text("cancelled")}, {"diagnostics", array(diagnostics)}});
-                if (py_truthy(at(result, "feasible"))) {
+                if (is_truthy(at(result, "feasible"))) {
                     Array failed;
                     auto candidate = checked_candidate(problem, at(result, "candidate"), &failed);
                     diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
@@ -441,7 +442,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     put(result, "elapsedSeconds", real(monotonic() - started));
     const std::int64_t mandatory = step_kinds(route);
     put(result, "mandatoryGroundTicks", integer_value(mandatory));
-    if (py_truthy(at(result, "best"))) {
+    if (is_truthy(at(result, "best"))) {
         Object best = fields(at(result, "best"));
         put(best, "groundRunTicks", integer_value(as_int(at(best, "cost")) + mandatory));
         put(best, "route", route_value);

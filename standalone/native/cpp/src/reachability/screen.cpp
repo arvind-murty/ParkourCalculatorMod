@@ -62,7 +62,7 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
             Value lo = range[0], hi = range[1];
             const std::string& cmp = as_text(at(row, "cmp"));
             const double rhs = bound(at(row, "rhs"));
-            // max/min keep the first argument on ties, as Python's do.
+            // max/min keep the first argument on ties.
             if (cmp == "GE" || cmp == "EQ")
                 if (rhs - 1e-7 > bound(lo)) lo = real(rhs - 1e-7);
             if (cmp == "LE" || cmp == "EQ")
@@ -73,7 +73,7 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
         put(copy, "states", array(std::move(states)));
         tightened = object(std::move(copy));
     }
-    const Value checked = py_truthy(at(fields(proof), "ruledOut"))
+    const Value checked = is_truthy(at(fields(proof), "ruledOut"))
                               ? proof
                               : interaction_reachability(tightened, object({}), refine, objective);
     return object({{"envelopes", tightened}, {"proof", checked}});

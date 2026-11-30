@@ -1,4 +1,4 @@
-// Normal landings and the traces every open generator builds on: movement/normal.py.
+// Normal landings and the traces every open generator builds on.
 #pragma once
 
 #include <cstdint>
@@ -18,6 +18,7 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top);
 
 double jump_rise();                  // JUMP_RISE
 std::int64_t flat_jump_ticks();      // FLAT_JUMP_TICKS
+std::int64_t max_advantageous_run_ticks();  // MAX_ADVANTAGEOUS_RUN_TICKS
 
 struct Approach {
     bool jumping;

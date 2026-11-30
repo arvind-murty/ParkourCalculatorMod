@@ -1,4 +1,4 @@
-// Port of spatial/cells.subtract_open.
+// The cell decomposition and its box helpers.
 #include "pkc/spatial/cells.hpp"
 
 namespace pkc {
@@ -38,9 +38,10 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 
 }  // namespace pkc
 
-// ---- decompose and the cell helpers it uses (spatial/cells.py)
+// ---- decompose and the cell helpers it uses
 
 #include <chrono>
+#include <cmath>
 #include <map>
 
 #include "../value_ops.hpp"
@@ -48,12 +49,12 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
-#include "py_order.hpp"
+#include "sorted_set.hpp"
 
 namespace pkc {
 namespace {
 
-const double kMinFreeWidth = .012;  // scene/geometry.MIN_FREE_WIDTH
+const double kMinFreeWidth = .012;  // the narrowest free gap kept
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
 Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
@@ -67,7 +68,8 @@ Num number_of(const Value& v) {
 class Deadline {
 public:
     explicit Deadline(std::optional<double> seconds) {
-        if (seconds) end_ = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        // An infinite budget (a work-only run) has no end; converting it to a clock duration would overflow.
+        if (seconds && std::isfinite(*seconds)) end_ = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                                 std::chrono::duration<double>(*seconds));
     }
     void check(const char* message) const {
@@ -163,7 +165,7 @@ std::vector<Patch> contact_patches(const std::vector<NumBox>& cells, const std::
                         if (a != axis && thin((*overlap)[a + 3].value - (*overlap)[a].value)) slim = true;
                     if (slim) continue;
                     auto owner = owners.find(static_cast<std::int64_t>(i));
-                    if (owner == owners.end()) fail("KeyError: " + std::to_string(i));
+                    if (owner == owners.end()) fail("Solid " + std::to_string(i) + " has no owner block");
                     const std::string kind = axis == 1 && side == 1 ? "support" : axis == 1 ? "ceiling" : "wall";
                     contacts.push_back({static_cast<std::int64_t>(c), static_cast<std::int64_t>(i), owner->second, axis,
                                         side, kind, *overlap});

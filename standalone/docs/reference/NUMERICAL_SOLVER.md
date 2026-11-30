@@ -1,26 +1,26 @@
 # Standalone continuous IPOPT solver
 
-This package, anchor orchestration and local replay share one implementation; see [architecture](../ARCHITECTURE.md).
+The numerical solver, anchor orchestration and local replay share one implementation; see [architecture](../ARCHITECTURE.md).
 
-The installed `parkour_solver.numerics` package provides a Python API and command-line solver for fixed-input horizontal trajectories. It runs independently of Minecraft. An optional headless Java exporter reads ordinary captured TAS files using the repository's existing physics compiler. The mod's engine, UI and save format are unchanged.
+`numerics/` provides a C++ API (`solve_numerical` in `numerics/solver.hpp`) and the `pkc_ipopt` command for fixed-input horizontal trajectories. It runs independently of Minecraft. An optional headless Java exporter reads ordinary captured TAS files using the repository's existing physics compiler. The mod's engine, UI and save format are unchanged.
 
 Implementation findings, validation results and archived research provenance are summarized in [MOVEMENT_PORT.md](MOVEMENT_PORT.md).
 
 ## Setup and first solve
 
-The worker dependencies are pinned and tested with Python 3.12:
+Build as in the [runbook](../RUNBOOK.md#build), then:
 
 ```sh
-python3.12 -m venv ../.venv-guidance
-../.venv-guidance/bin/python -m pip install --editable '.[numerics]'
-../.venv-guidance/bin/python -m parkour_solver.cli.numerical \
+build/native/cpp/pkc_ipopt \
   --input tests/fixtures/numerics/real11-400.json.gz \
   --seconds 10 --output /tmp/real11-result.json
 ```
 
 The copied real11 fixtures contain 200 and 400 ticks, every facing row in their selected spans, prescribed wall contacts, and per-axis inertia. Their acceleration coefficients use the captured Force 45 / Derive policies. The fixture source and SHA-256 are recorded inside each request.
 
-The parent process uses only the Python standard library. To run it from a different interpreter, supply `--python /absolute/path/to/the/worker/python` or set `PKC_IPOPT_PYTHON`. The worker needs CasADi and NumPy. Nothing installs or downloads automatically. Under `PKC_NATIVE_CORE` the parent launches the native worker `pkc_numerics_worker` from that build instead; it speaks the same protocol, links the CasADi and IPOPT libraries of the Python environment it was built with, and needs no worker interpreter. The disk relaxation below then builds and solves natively too, through Clarabel.cpp at the Python package's Clarabel version.
+`pkc_ipopt` runs the IPOPT worker `pkc_numerics_worker` from its own directory; the worker links casadi's C++
+library with its IPOPT plugin (pinned 3.8.1). Nothing installs or downloads at run time. The disk relaxation below
+solves through Clarabel.cpp (0.11.1).
 
 ## Export a new captured TAS
 
@@ -31,7 +31,7 @@ From the repository root, with the usual JDK 21 Gradle configuration:
   -PipoptCapture=/absolute/path/to/captured-tas.json \
   -PipoptTicks=200 -PipoptOutput=/tmp/problem.json
 
-../.venv-guidance/bin/python -m parkour_solver.cli.numerical \
+build/native/cpp/pkc_ipopt \
   --input /tmp/problem.json --seconds 5 --output /tmp/result.json
 ```
 
@@ -52,7 +52,7 @@ The parent validates the initial facings before launching the worker and retains
 `--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision, then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start` overrides the zero-based capture start; otherwise `source.startTick` is used. Initial horizontal position and velocity must match the capture. Jump inputs are treated as taps; held-jump cooldown is outside this interface.
 
 ```sh
-../.venv-guidance/bin/python -m parkour_solver.cli.numerical \
+build/native/cpp/pkc_ipopt \
   --input tests/fixtures/numerics/real11-400.json.gz \
   --ladder-capture /path/to/real/11.json \
   --seconds 10 --output /tmp/real11-ladders-result.json
@@ -60,7 +60,7 @@ The parent validates the initial facings before launching the worker and retains
 
 The copied `real11-200-ladders.json.gz` and `real11-400-ladders.json.gz` fixtures already contain this schedule and can be passed directly to `--input`. The original fixtures retain their original physics.
 
-The result file is written atomically. Standard output contains one short JSON status. Exit codes are:
+The result file is written atomically. Standard output contains one short JSON status, and the exit code is:
 
 | Code | Status | Meaning |
 | --- | --- | --- |
@@ -73,28 +73,18 @@ The file includes `candidate.yaw`, world-coordinate `candidate.positions`, store
 
 With ladder/vertical fields, the candidate also includes inferred `ladderPattern`, `horizontalCollision`, `y`, `vy`, `onGround`, `verticalFailures` and the final vertical `resume` state. Phases record `capAttempt` and `ladderSaturated`. Initial vertical velocity is already stored carry. A completed horizontal collision, together with ladder occupancy at the next state, establishes that next state's climb velocity; the upward movement happens on the following tick. Preserve the stored velocities and previous collision flag when splicing.
 
-## Python API
+## C++ API
 
-After installing `parkour_solver`, imports work from any cwd. This example uses a fixture path relative to the repository root:
+`solve_numerical(request, seconds, stop_on_feasible, worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs
+one solve in a worker process at path `worker`. `cancelled` is polled for cancellation (empty never cancels) and
+`on_incumbent(candidate)` receives each valid objective improvement, so a caller can save incumbents while a solve
+continues; keep it short. The result is the same JSON the CLI writes. `prepare_problem` (`numerics/model.hpp`)
+checks a request and fills its defaults; `validate(problem, yaw)` (`validation/numerical.hpp`) replays facings
+independently. A malformed request throws `std::invalid_argument` before any process starts. Caller orchestration
+chooses input patterns, stores multiple candidates and splices selected spans.
 
-```python
-import gzip
-import json
-from parkour_solver.numerics import prepare, solve, validate
-
-with gzip.open("tests/fixtures/numerics/real11-200.json.gz", "rt") as stream:
-    problem = json.load(stream)
-
-result = solve(problem, seconds=5, python_executable="/absolute/path/to/python")
-if result["feasible"]:
-    candidate = result["candidate"]
-    checked = validate(prepare(problem), candidate["yaw"])
-    exit_state = candidate["positions"][-1], candidate["velocity"][-1]
-```
-
-`solve` also accepts `stop_on_feasible`, a `threading.Event` as `cancel_event`, and an `on_incumbent(candidate)` callback. The callback receives a copy; keep it short. It is called for valid objective improvements, allowing a caller to save incumbents while a solve continues. Invalid API requests raise `ValueError` before starting a process. Caller orchestration chooses input patterns, stores multiple candidates and splices selected spans.
-
-`from parkour_solver.io.capture import attach_capture` (also `parkour_solver.api.attach_capture`) provides the same capture attachment through `attach_capture(request, capture, start=None)`. It returns a prepared copy without changing either input.
+`attach_capture(request, capture, start)` (`io/capture.hpp`) attaches a ladder capture as `--ladder-capture` does and
+returns a prepared copy without changing either input.
 
 ## Problem format, version 1
 
@@ -119,15 +109,20 @@ Ticks are zero-based. Positions and stored velocities have `n+1` states, and yaw
 }
 ```
 
+`seconds` is the request's wall limit (default 10). `null` is none: a
+[work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) sends it, since JSON has no
+infinity. IPOPT then gets no `max_wall_time` and stops on `maxIterations`, and every continuation phase runs with
+an unlimited budget. The worker diagnostics' `callOptions.seconds` is null for such a request too.
+
 For each axis, the model zeroes an incoming component only if its absolute value is below `threshold`. It adds the fixed-magnitude control vector `magnitude[t] * (cos(base[t] + radians(yaw[t])), sin(base[t] + radians(yaw[t])))`, applies an optional ladder component cap, clips prescribed wall contacts and advances position. Normal collision velocity is reset; surviving components are multiplied by `friction[t]` to store the next velocity. IPOPT optimizes X/Z states and facings. Optional scalar Y replay validates the prescribed vertical schedule.
 
 The historical `walls` field contains all scalar constraints. Modes `X`, `Z` and `F` evaluate a single state/input or combine `t1` and optional `t2` with `op: PLUS` or `MINUS`. Comparisons are `GE`, `LE` or `EQ`. Facing residuals wrap to (-180,180]. `DXZ` evaluates `abs(dx) - abs(dz)` and `DZX` reverses the axes, using the two referenced position states. Bounds/equality corridors from a TAS are compiled before export; a direct `EQ` row is checked as an equality at the solver tolerance.
 
 The objective selects X or Z with `MAX`/`MIN`. Optional `customYaw` projects onto `(-sin(yaw), cos(yaw))`. `type: MOTION` requires a custom yaw and a positive tick; it projects that tick's displacement instead of position. `smoothLambda` must be zero. Optional `maxIterations` defaults to 10000. Optional `fallbackYaw` contains `n` facings for an alternative automatic-inertia initialization. Like `yaw`, it is excluded from the physical problem hash. Explicit inertia patterns and threshold-zero requests retain their single-phase solve.
 
-A contact is `{"state": 356, "axis": 0, "plane": 700.4250000119209, "direction": -1}`. Axes 0/1 mean X/Z; direction +1 approaches an upper plane, -1 a lower plane. The proposed move must reach the plane from the allowed side, after which normal position is anchored and stored normal velocity is zero. Tangential motion continues. The NLP requires the move to cross the plane by `SOLVER_MARGIN` (1e-4, `schema.py`), so rounding never leaves a planned contact short. Independent replay refuses to reset a component for any missed plane, including a shortfall below the positional tolerance. The optional exporter infers this schedule from recorded collisions and zero normal velocities, including history before the selected start. An unresolvable direction causes an export error.
+A contact is `{"state": 356, "axis": 0, "plane": 700.4250000119209, "direction": -1}`. Axes 0/1 mean X/Z; direction +1 approaches an upper plane, -1 a lower plane. The proposed move must reach the plane from the allowed side, after which normal position is anchored and stored normal velocity is zero. Tangential motion continues. The NLP requires the move to cross the plane by `SOLVER_MARGIN` (1e-4, `schema`), so rounding never leaves a planned contact short. Independent replay refuses to reset a component for any missed plane, including a shortfall below the positional tolerance. The optional exporter infers this schedule from recorded collisions and zero normal velocities, including history before the selected start. An unresolvable direction causes an export error.
 
-Optional `inertiaPattern` has two entries per input tick: `0` requires zeroing, `1` positive survival, `-1` negative survival, and `2` leaves the branch unrestricted. It requires a positive threshold. With no explicit pattern, the worker solves unrestricted carry, then inferred zero events, then complete fixed patterns, with bounded refresh attempts. Independent replay always applies the automatic threshold and checks any explicitly requested branches. Positional feasibility tolerance is `REPLAY_TOLERANCE` (1e-4, `schema.py`); branch mismatches and missed wall hits are rejected separately.
+Optional `inertiaPattern` has two entries per input tick: `0` requires zeroing, `1` positive survival, `-1` negative survival, and `2` leaves the branch unrestricted. It requires a positive threshold. With no explicit pattern, the worker solves unrestricted carry, then inferred zero events, then complete fixed patterns, with bounded refresh attempts. Independent replay always applies the automatic threshold and checks any explicitly requested branches. Positional feasibility tolerance is `REPLAY_TOLERANCE` (1e-4, `schema`); branch mismatches and missed wall hits are rejected separately.
 
 ## Prescribed ladders and vertical replay
 
@@ -159,7 +154,7 @@ Ladder ticks stay fixed when the path changes. Climb-proven cells infer a schedu
 
 ## Validation and limits
 
-Optional local Java replay supports exact movement arithmetic with declared contacts or discovery against a supplied static collision scene, neighboring-angle repair and `SaveIO` TAS export. It requires no running Minecraft client. See [REPLAY.md](REPLAY.md) for scene format, commands, regression evidence and supported mechanics. Continuous Python acceptance and local replay acceptance remain separate results.
+Optional local Java replay supports exact movement arithmetic with declared contacts or discovery against a supplied static collision scene, neighboring-angle repair and `SaveIO` TAS export. It requires no running Minecraft client. See [REPLAY.md](REPLAY.md) for scene format, commands, regression evidence and supported mechanics. Continuous acceptance and local replay acceptance remain separate results.
 
 See [MOVEMENT_PORT.md](MOVEMENT_PORT.md) for the current limitations and coefficient compilation workflow. The supplied legacy numerical fixtures retain their original sprint assumptions for benchmark reproduction; recompile them with the mod input state before using them for Minecraft replay. Local collision discovery covers the supported 1.8.9 static-block/ladder profile, not every Minecraft mechanic or a complete real11 world snapshot.
 
@@ -179,7 +174,8 @@ Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9`
 feasibility/gap tolerances (`1e-8` infeasibility) and iterative refinement off
 (same verdicts, faster solves: [evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations`
 or `MaxTime` is solved once more with 500 iterations and a 0.5 s cap
-(`retried: true`). Requests with an inertia
+(`retried: true`). A [work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) lifts both
+time caps and keeps both iteration limits. Requests with an inertia
 threshold, ladder ticks, an inertia pattern or non-X/Z rows have no spec.
 
 `Solved`/`AlmostSolved` with a finite point give a relaxed point;
@@ -187,8 +183,8 @@ threshold, ladder ticks, an inertia pattern or non-X/Z rows have no spec.
 contains the circle). Every other status (a non-finite point, `NumericalError`,
 `InsufficientProgress`, an exception, a limit hit on the retry too) is also
 infeasible, so Clarabel never leaves a request undecided (user, 2026-11-22).
-Results are cached process-wide by the canonical spec (1024 entries); under `PKC_NATIVE_CORE` the cache and its
-counters are native, shared with the native gate's program screens. `validation.numerical.validate_controls`
+Results are cached process-wide by the canonical spec (1024 entries), shared with the interaction gate's program
+screens. `validate_controls` (`validation/numerical.hpp`)
 replays the returned acceleration vectors through the same scalar checks as
 `validate` (which converts facings to full-strength vectors first) and also
 rejects a vector outside its disk by more than `REPLAY_TOLERANCE`. `deficits` reports each
@@ -225,13 +221,10 @@ feasible requests. The result carries `confirmation`: the shortfall peak and
 tick, both objectives, `gap = sense*(disk - ipopt)` and `material` (`gap > 1e-4`).
 A gap describes only its own request. Decided
 confirmations are cached per run in the interaction gate's cache by problem
-fingerprint. Under `PKC_NATIVE_CORE`, a gate with a native core dispatches every
-entry point natively (`numerics/disk.hpp`, the pipeline in `numerics/post_alarm.hpp`)
-for Python and native callers alike, keeping its confirmations and frame-end answers
-in the core's cache, and its IPOPT solves run through the native driver
-(`numerics/solver.hpp`: the same worker protocol, deadline, cancellation and
-validation as `solve`). The profiler records a native leg solve's requests through
-the module's request observer (`tools/profiling/bookkeeping.py`). Search's use of it is in the
+fingerprint. The dispatch lives in `numerics/disk.hpp` and the pipeline in `numerics/post_alarm.hpp`; its IPOPT
+solves run through `solve_numerical` (`numerics/solver.hpp`: the worker protocol, deadline, cancellation and
+validation). A leg solve reports each request, before and after it is answered, to a request observer, through which
+the resume tests record them. Search's use of it is in the
 [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves).
 `RelaxedDispatch(gate=...)` answers the alarm with the post-alarm pipeline below;
 `post_alarm='ipopt'` makes that IPOPT call instead.
@@ -315,18 +308,8 @@ problem fingerprint; a cache hit reports 0 calls and 0 solves.
 
 ## Tests
 
-Standard-library tests need no CasADi installation:
-
-```sh
-python3 -m unittest discover -s standalone/tests/unit/numerics -t standalone -v
-```
-
-Enable the actual worker tests explicitly:
-
-```sh
-PKC_IPOPT_PYTHON="$PWD/../.venv-guidance/bin/python" \
-  python3 -m unittest discover -s standalone/tests/unit/numerics -t standalone -v
-```
+The numerical tests are in `native/cpp/tests/numerics/` and `native/cpp/tests/tools/ipopt_test.cpp`; the real-worker
+tests need `pkc_numerics_worker` ([testing](../TESTING.md)).
 
 The integration tests cover a known optimum, contradictory constraints reported as unknown, both real11 spans with all facing rows and contacts, warm-start objective recovery, a cap-regime optimization with an analytic optimum, and ladder/Y capture attachment through the CLI. Ladder fixtures must match every recorded Y position and stored vertical velocity. The reduced `real11-ladder-evidence.json.gz` reproduces the inferred first-400-tick schedule without depending on an external capture file.
 

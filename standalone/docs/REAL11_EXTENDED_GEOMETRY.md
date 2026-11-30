@@ -65,20 +65,20 @@ has been expanded. Touching boundaries do not mean overlapping solid interiors.
 Positions here mean **horizontal player center and feet Y**. Current standalone
 geometry uses `HALF_WIDTH = f32(0.6)/2 = 0.30000001192092896` and
 `BODY_HEIGHT = f32(1.8) = 1.7999999523162842`. Rounded prose uses0.3 and1.8.
-These are the existing Python spatial constants, not a new body model.
+These are the solver's spatial constants, not a new body model.
 
 For physical box [xmin,ymin,zmin,xmax,ymax,zmax], the existing
-[expanded_box](../src/parkour_solver/scene/geometry.py) returns the forbidden
+[expanded_box](../native/cpp/include/pkc/scene/geometry.hpp) returns the forbidden
 **open interior** for the player’s feet/center:
 
 `[xmin−halfWidth, ymin−bodyHeight, zmin−halfWidth, xmax+halfWidth, ymax, zmax+halfWidth]`.
 
 At a top surface Y=ymax, support initially permits body overlap within the
 expanded horizontal footprint. Subtract every neighboring forbidden interior
-at that height. The existing [decompose](../src/parkour_solver/spatial/cells.py)
-and [support_components](../src/parkour_solver/spatial/regions.py) retain the
+at that height. The existing [decompose](../native/cpp/include/pkc/spatial/cells.hpp)
+and [support_components](../native/cpp/include/pkc/spatial/regions.hpp) retain the
 result as a union rather than selecting one arbitrary rectangle. The report
-uses the existing [supports](../src/parkour_solver/scene/route.py) predicate to
+uses the existing [supports](../native/cpp/include/pkc/scene/route.hpp) predicate to
 omit regions where the body merely touches its own support edge with zero area
 of overlap. The routing geometry itself keeps no free line, point or sliver
 narrower than the 0.012 minimum free width (see [decisions](DECISIONS_AND_PLANS.md));
@@ -177,10 +177,10 @@ Existing production geometry helpers are sufficient; there was no maintained
 single-command neighbor-aware bounds report. The small
 [geometry_bounds tool](../tools/geometry_bounds.py) now wraps them without Java,
 IPOPT, routing or new collision formulas. It accepts a geometry scene or a task
-fixture with a `request` object. From `standalone/`, with the package installed:
+fixture with a `request` object. It runs only at revision `cc346ce2` or earlier until its C++ port (deferred item T1):
 
 ```sh
-../.venv-guidance/bin/python -B -m tools.geometry_bounds \
+python -B -m tools.geometry_bounds \
   --input cases/real11/extended-geometry.json \
   --output runs/real11-bounds-new/player-bounds.json \
   --markdown runs/real11-bounds-new/player-bounds.md

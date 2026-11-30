@@ -1,4 +1,4 @@
-// Port of search/dfs.evaluate_node, commit_arrival and candidate_key, with spatial/checkpoints.retain_prefix.
+// The decision check, arrival commits, candidate keys and prefix retention.
 #include "pkc/search/dfs.hpp"
 
 #include <algorithm>
@@ -29,7 +29,7 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 
 Array zeros(std::size_t n) { return Array(n, integer_value(0)); }
 
-// The (mode, t1, t2, op, cmp, rhs) tuple commit_arrival compares rows by.
+// The (mode, t1, t2, op, cmp, rhs) list commit_arrival compares rows by.
 Array row_key(const Object& row) {
     Array key;
     for (const char* k : {"mode", "t1", "t2", "op", "cmp", "rhs"}) key.push_back(get_or_null(row, k));
@@ -37,11 +37,11 @@ Array row_key(const Object& row) {
 }
 
 bool holds(const std::vector<Array>& keys, const Array& key) {
-    return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return py_equal(k, key); });
+    return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return json_equal(k, key); });
 }
 
-// spatial/checkpoints.retain_prefix(program, best). Rows are identified as repr(sorted(row.items())) is: their
-// canonical JSON keeps the same distinctions (int and float, -0.0).
+// The program's prefix retained up to the best candidate. Rows are identified by their canonical JSON, which tells
+// integers from reals and keeps -0.0.
 Object retain_prefix(const Value& program, const Value& best_value) {
     Object result = fields(program);
     erase(result, "repairState");
@@ -53,7 +53,7 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     const Object& best = fields(best_value);
     for (const auto& row_value : items(at(fields(at(best, "plan")), "walls"))) {
         const Object& row = fields(row_value);
-        if (py_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
+        if (json_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
         const Value& name = get_or(row, "name", text(""));
         if (as_text(name).rfind("checkpoint_probe:", 0) == 0) continue;
         Object chosen;
@@ -73,9 +73,9 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     return result;
 }
 
-// scene/route.row_tick(event, row).
+// The tick a row of `event` applies at.
 Num row_tick(const Object& event, const Object& row) {
-    const bool run = py_equal(get_or(row, "phase", text("departure")), text("run"));
+    const bool run = json_equal(get_or(row, "phase", text("departure")), text("run"));
     return add(num(at(event, run ? "landed" : "jump")), num(at(row, "offset")));
 }
 
@@ -136,14 +136,14 @@ Value commit_arrival(const Value& program_value, const Value& best_value, const 
     return object(std::move(result));
 }
 
-std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& program_in, const NodeHooks& hooks,
-                                            const NodeOptions& options) {
+NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const NodeHooks& hooks,
+                             const NodeOptions& options) {
     Object program = fields(program_in);
     const std::string identity = as_text(at(program, "decisionNode"));
     const Value depth = at(program, "decisionDepth");
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
     const Value side_variant = get_or_null(program, "sideVariant");  // a copy: `program` is edited below
-    const bool forward = py_truthy(side_variant) && py_truthy(get_or_null(fields(side_variant), "forward"));
+    const bool forward = is_truthy(side_variant) && is_truthy(get_or_null(fields(side_variant), "forward"));
     auto unchanged = [&](const char* status) {
         return NodeEvaluation{object({{"status", text(status)}, {"program", object(program)}}), true};
     };
@@ -152,11 +152,11 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
         if (forward) untested.result = object(with(fields(untested.result), "sideOutcome", text("tight")));
         return untested;
     }
-    if (py_truthy(options.saved)) {
+    if (is_truthy(options.saved)) {
         const Object& saved = fields(options.saved);
         const Value& status = get_or_null(saved, "status");
-        if (py_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
-        if (py_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
+        if (json_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
+        if (json_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
             Object out{{"status", text("feasible")}, {"program", at(saved, "program")},
                        {"alternatives", get_or(saved, "alternatives", array({}))}};
             if (forward) out.emplace_back("sideOutcome", at(saved, "sideOutcome"));
@@ -176,13 +176,6 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     const double t = monotonic();
     const Value prepared = hooks.prepare(object(program));
     const double prepared_at = monotonic();
-    bool uncovered = false;
-    if (!is_null(prepared)) {
-        const Object& route = fields(at(fields(prepared), "route"));
-        for (const char* key : {"passages", "hitEvents", "ladderEvents"})
-            uncovered = uncovered || py_truthy(get_or_null(route, key));
-    }
-    if (uncovered && !hooks.solve_route) return std::nullopt;
     hooks.begin();
     std::function<void(const Value&)> on_progress;
     if (hooks.progress)
@@ -191,8 +184,8 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
             hooks.progress(repair);
         };
     Value result_value;
-    if (uncovered) {
-        result_value = hooks.solve_route(object(program), on_progress);
+    if (hooks.solve_override && !is_null(prepared)) {
+        result_value = hooks.solve_override(object(program));
     } else if (NodeSolve solve = hooks.begin_solve(); is_null(prepared)) {
         result_value = object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                                {"attempts", array({})}, {"contactAttempts", array({})},
@@ -226,15 +219,15 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     }
     const Value& best = get_or_null(result, "best");
     Object query = fields(get_or(result, "nodeFeasibility",
-                                 object({{"status", text(py_truthy(best) ? "feasible" : "suspended")},
+                                 object({{"status", text(is_truthy(best) ? "feasible" : "suspended")},
                                          {"model", text(identity)}})));
-    const Value repair_value = py_truthy(result_repair) ? result_repair : object({});
+    const Value repair_value = is_truthy(result_repair) ? result_repair : object({});
     const Object& repair = fields(repair_value);
     const Value& generation = get_or_null(repair, "constraintGeneration");
-    const Value* exhausted = py_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
-    if (py_equal(at(query, "status"), text("feasible")) &&
-        (py_truthy(get_or_null(repair, "pending")) || py_truthy(get_or_null(repair, "inFlight")) ||
-         py_truthy(get_or_null(repair, "repairSources")) ||
+    const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
+    if (json_equal(at(query, "status"), text("feasible")) &&
+        (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight")) ||
+         is_truthy(get_or_null(repair, "repairSources")) ||
          (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         put(query, "status", text("suspended"));
@@ -244,7 +237,7 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     bool input_program = true;
     Value record_repair, side_outcome;
     if (status == "feasible") {
-        if (forward) {  // dfs.side_outcome: within SIDE_SLACK of binding is tight
+        if (forward) {  // the side outcome: within kSideSlack of binding is tight
             const Object& row = fields(at(fields(side_variant), "row"));
             const Array& positions = items(at(fields(at(fields(at(result, "best")), "candidate")), "positions"));
             const double value = num(items(positions.at(as_int(at(row, "t1"))))
@@ -266,7 +259,8 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
             Object plan = fields(at(witness, "plan"));
             const Array& events = items(at(plan, "events"));
             std::vector<Array> unsettled;
-            for (const auto& r : items(get_or(witness, "alternativeRows", array({})))) {
+            const Value alternative_rows = get_or(witness, "alternativeRows", array({}));  // held: a missing key's
+            for (const auto& r : items(alternative_rows)) {                                 // fallback is a temporary
                 const Object& row = fields(r);
                 const std::int64_t leg = as_int(at(row, "leg"));
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
@@ -333,7 +327,7 @@ std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& pro
     }
     Value recovery{nullptr};
     const Value& restored = get_or_null(program, "restoredRun");
-    if (py_truthy(restored) && py_equal(get_or_null(fields(restored), "frame"), options.frame) &&
+    if (is_truthy(restored) && json_equal(get_or_null(fields(restored), "frame"), options.frame) &&
         (status == "oracle_rejected" || status == "exhausted"))
         recovery = object({{"reason", text("restored_internal_preparation_failed")}, {"candidate", text(identity)},
                            {"model", get_or_null(query, "model")}});

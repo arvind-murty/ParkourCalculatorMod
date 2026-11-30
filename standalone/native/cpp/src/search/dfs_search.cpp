@@ -1,16 +1,17 @@
 #include "pkc/search/dfs_search.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/bounds/remaining.hpp"
+#include "pkc/work.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs.hpp"
 #include "pkc/search/engine.hpp"
@@ -22,8 +23,15 @@
 namespace pkc {
 namespace {
 
-// FRAME_END_SECONDS: frame-end re-solves have no deadline (user, 2026-11-23); this only bounds a hung solve.
+// FRAME_END_SECONDS: frame-end re-solves have no deadline (user, 2026-11-23); this only bounds a hung solve, and a
+// work-only run lifts it.
 const double kFrameEndSeconds = 600.;
+
+// num(value) for a budget in the evaluate args, which is infinite in a work-only run (num rejects infinity).
+double budget(const Value& value) {
+    if (const auto* seconds = std::get_if<double>(&value.data); seconds && *seconds == INFINITY) return INFINITY;
+    return num(value).value;
+}
 
 Value set_key(const Value& base, std::string_view key, Value value) {
     Object out = fields(base);
@@ -45,7 +53,7 @@ void annotate(const SharedValue& program, std::string_view key, Value value) {
 const Object& profile_of(const Value& program) { return fields(at(fields(program), "profile")); }
 std::int64_t duration_of(const Value& program) { return as_int(at(profile_of(program), "duration")); }
 
-// f['goal'].get('blocks', [f['goal']['block']])
+// The goal's blocks, else its one block.
 std::vector<std::string> goal_blocks(const Value& goal) {
     std::vector<std::string> out;
     const Object& g = fields(goal);
@@ -63,13 +71,6 @@ bool lands_in(const Value& program, const std::vector<std::string>& blocks) {
     return std::find(blocks.begin(), blocks.end(), as_text(support)) != blocks.end();
 }
 
-// tuple(a)[:n] < tuple(b)[:n] in Python's order.
-int compare_prefix(const Value& a, const Value& b, std::size_t n) {
-    const Array &l = items(a), &r = items(b);
-    return py_compare(array(Array(l.begin(), l.begin() + std::min(n, l.size()))),
-                      array(Array(r.begin(), r.begin() + std::min(n, r.size()))));
-}
-
 Value frame_parent(const Nullable<FrameParent>& parent) {
     if (!parent.value) return Value{nullptr};
     return object({{"frame", integer_value(parent.value->frame)}, {"candidate", text(parent.value->candidate)}});
@@ -77,7 +78,7 @@ Value frame_parent(const Nullable<FrameParent>& parent) {
 
 Value witness_positions(const Value& best) { return at(fields(at(fields(best), "candidate")), "positions"); }
 
-// sum(timings.values()) from the int 0, keeping Python's int/float kinds.
+// The sum of the timings, an integer while every term is one.
 Num sum_values(const Value& timings) {
     std::vector<double> reals;
     std::int64_t whole_sum = 0;
@@ -93,7 +94,7 @@ Num sum_values(const Value& timings) {
         reals.push_back(n.value);
     }
     if (integral) return whole(whole_sum);
-    return flt(python_sum(reals));
+    return flt(std::accumulate(reals.begin(), reals.end(), 0.));
 }
 
 }  // namespace
@@ -130,7 +131,7 @@ Snapshot DfsSearch::snapshot(RepairTargets repair) const {
     return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state_), std::move(repair)});
 }
 
-// Every path at which a frame sits: Python's state holds one frame dict in several lists.
+// Every path at which a frame sits: the state holds one frame in several lists.
 std::vector<Array> DfsSearch::frame_paths(const Frame& f) const {
     std::vector<Array> out;
     const std::pair<const char*, const std::vector<FramePtr>*> groups[] = {
@@ -193,7 +194,12 @@ RepairTargets DfsSearch::active_targets() {
 
 void DfsSearch::publish() {
     state_.cumulative_calls = options_.prior_calls + hooks_.solver_calls();
-    if (hooks_.progress) hooks_.publish(snapshot(active_targets()));
+    if (!hooks_.progress) return;
+    const Snapshot state = snapshot(active_targets());
+    if (hooks_.saver)
+        hooks_.saver->save(state->state, state->repair);
+    else
+        hooks_.publish(state);
 }
 
 // `program` is the anchor-leg program the targets follow, or null for a decision check's node program.
@@ -204,7 +210,18 @@ void DfsSearch::begin_repair(RepairTargets targets, const SharedValue& program) 
     repair_ = targets;
     repair_program_ = program;
     repair_node_ = !program;
-    hooks_.begin_repair(snapshot(std::move(targets)));
+    const Snapshot state = snapshot(std::move(targets));
+    if (hooks_.saver)
+        hooks_.saver->save(state->state, state->repair);
+    else
+        hooks_.begin_repair(state);
+}
+
+void DfsSearch::report_repair(const Snapshot& state) {
+    if (hooks_.saver)
+        hooks_.saver->progress(state->state, state->repair);
+    else
+        hooks_.repair_progress(state);
 }
 
 void DfsSearch::repair_progress() {
@@ -219,9 +236,9 @@ void DfsSearch::repair_progress() {
     if (following && !(active && (repair_node_ || active->program != repair_program_))) {
         RepairTargets targets = repair_;
         targets.patch = true;
-        hooks_.repair_progress(snapshot(std::move(targets)));
+        report_repair(snapshot(std::move(targets)));
     } else {
-        hooks_.repair_progress(snapshot(active_targets()));
+        report_repair(snapshot(active_targets()));
     }
 }
 
@@ -292,10 +309,10 @@ void DfsSearch::expand_discovery(Discovery& discovery) {
     used.expansions += as_int(at(report, "expansions"));
     used.materializations += as_int(at(report, "materializations"));
     discovery.continuation = at(r, "continuation");
-    discovery.exhausted = py_truthy(at(fields(discovery.continuation), "exhausted"));
+    discovery.exhausted = is_truthy(at(fields(discovery.continuation), "exhausted"));
     for (const Value& request_value : items(at(r, "requests"))) {
         const Object& request = fields(request_value);
-        if (const Value* alias = get(request, "localSetupAlias"); alias && py_truthy(*alias)) {
+        if (const Value* alias = get(request, "localSetupAlias"); alias && is_truthy(*alias)) {
             // Current-support hops/runs remain in the movement source for every next goal. They do not need an
             // extra comparison frame.
             if (!state_.local_setup_aliases) state_.local_setup_aliases.emplace();
@@ -325,10 +342,10 @@ const DfsSearch::Stage& DfsSearch::stage(Frame& f) {
     return found->second;
 }
 
-bool DfsSearch::final_frame(const Frame& f) const { return py_truthy(at(fields(f.goal_request), "terminal")); }
+bool DfsSearch::final_frame(const Frame& f) const { return is_truthy(at(fields(f.goal_request), "terminal")); }
 
 Value DfsSearch::guide_objective(Frame& f) {
-    // The stage's progress objective; a final frame keeps the scene objective (None).
+    // The stage's progress objective; a final frame keeps the scene objective (null).
     if (final_frame(f)) return Value{nullptr};
     return stage(f).objective;
 }
@@ -348,7 +365,7 @@ std::tuple<std::int64_t, std::int64_t, std::int64_t> DfsSearch::group_span(Frame
 Value DfsSearch::priority(const Value& program, Frame& f, const std::string& identity) {
     const Value& turnaround = get_or_null(fields(program), "priorityTurnaround");
     return priority_key(comparison_label(program_from_value(program), span_info(f).second, std::nullopt, identity,
-                                         py_truthy(turnaround) ? "turnaround" : "ordinary", {}, {}));
+                                         is_truthy(turnaround) ? "turnaround" : "ordinary", {}, {}));
 }
 
 Value DfsSearch::record_priority(const Record& r, Frame& f) {
@@ -421,6 +438,9 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.transfers = state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({});
     n.latch_revision = state_.latch_revision;
     n.minimum_run_pruning = options_.minimum_run_pruning;
+    n.frame_best = best_arrival(f);
+    if (const Continuation* continuation = f.generation.continuation(); continuation && continuation->expansion.value)
+        n.expanding_node = get_or_null(fields(continuation->expansion.value->program), "decisionNode");
     n.guide_plan = options_.guide_plan;
     n.motion = options_.motion;
     n.turnaround_margin = at(fields(at(fields(options_.anchor_policy), "turnaround")), "spatialMargin");
@@ -498,7 +518,7 @@ Value DfsSearch::tick_label(const Value& program, Frame& f, const std::string& i
     const Value& turnaround = get_or_null(fields(program), "priorityTurnaround");
     return comparison_label(
         typed, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
-        py_truthy(turnaround) ? "turnaround" : "ordinary",
+        is_truthy(turnaround) ? "turnaround" : "ordinary",
         {{"comparisonContext", text(*f.comparison_context_id)},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", get_or_null(fields(program), "solveScope")},
@@ -519,6 +539,29 @@ Value DfsSearch::run_bound(const SharedValue& program, Frame& f) {
     return proof;
 }
 
+// best_arrival: the final frame's earliest arrival among its scored finishes not excluded and not failed at their
+// frame-end re-solve; anchor frames have none.
+std::optional<std::int64_t> DfsSearch::best_arrival(const Frame& f) const {
+    std::optional<std::int64_t> best;
+    if (!final_frame(f)) return best;
+    for (const auto& r : f.records) {
+        if (!r->witness || !r->arrival.value || r->preparation_deferral || r->time_bound_exclusion) continue;
+        if (r->frame_end && json_equal(get_or_null(fields(*r->frame_end), "status"), text("failed"))) continue;
+        best = best ? std::min(*best, *r->arrival.value) : *r->arrival.value;
+    }
+    return best;
+}
+
+Value DfsSearch::reserve_slower(const SharedValue& program, Frame& f) {
+    Value context_id;
+    NodeSearch search = node_search(f, &context_id);
+    Program typed = program_from_value(*program);
+    NodeEffects effects;
+    const Value proof = search.reserve_slower(typed, effects);
+    apply(effects, f, context_id);
+    return proof;
+}
+
 Value DfsSearch::reject_time(const Value& program, Frame& f) {
     const Value proof = time_bound(program, f);
     if (!is_null(proof)) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), proof});
@@ -527,7 +570,8 @@ Value DfsSearch::reject_time(const Value& program, Frame& f) {
 
 bool DfsSearch::eligible(const SharedValue& program, Frame& f) {
     if (!is_null(reject_time(*program, f))) return false;
-    if (py_truthy(hard_bound(*program, f)) || !is_null(run_bound(program, f))) return false;
+    if (is_truthy(hard_bound(*program, f)) || !is_null(reserve_slower(program, f)) || !is_null(run_bound(program, f)))
+        return false;
     return node_search(f, nullptr).admitted(program_from_value(*program));
 }
 
@@ -535,9 +579,9 @@ bool DfsSearch::numerical_pending(const Record& r) const {
     const Value& repair_value = get_or_null(fields(*r.program), "repairState");
     if (!is_object(repair_value)) return false;
     const Object& repair = fields(repair_value);
-    if (py_truthy(get_or_null(repair, "pending")) || py_truthy(get_or_null(repair, "inFlight"))) return true;
+    if (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight"))) return true;
     const Value& generation = get_or_null(repair, "constraintGeneration");
-    return py_truthy(generation) && !py_truthy(get_or_null(fields(generation), "exhausted"));
+    return is_truthy(generation) && !is_truthy(get_or_null(fields(generation), "exhausted"));
 }
 
 // ---- generation
@@ -566,11 +610,11 @@ void DfsSearch::generate(Frame& f) {
         Object r = fields(root);
         const Value* saved = get(r, "decisionPoint");
         const Value point = saved ? *saved : every_other(at(initial, "position"));
-        setdefault(r, "decisionPoint", point);
-        setdefault(r, "decisionVelocity", every_other(at(initial, "velocity")));
+        get_or_insert(r, "decisionPoint", point);
+        get_or_insert(r, "decisionVelocity", every_other(at(initial, "velocity")));
         const std::int64_t n = as_int(at(fields(at(r, "profile")), "duration"));
-        setdefault(r, "decisionPointTick", integer_value(n));
-        setdefault(r, "decisionPointSource", text(n ? "validated_anchor" : "original_initial"));
+        get_or_insert(r, "decisionPointTick", integer_value(n));
+        get_or_insert(r, "decisionPointSource", text(n ? "validated_anchor" : "original_initial"));
         put(r, "decisionTurnaround", at(fields(classify(options_.guide_plan, span, point)), "isTurnaround"));
         root = object(std::move(r));
     }
@@ -609,16 +653,26 @@ void DfsSearch::generate(Frame& f) {
     h.apply = [this, &f](const NodeEffects& effects, const Value& context_id) { apply(effects, f, context_id); };
     h.ordinary = [](const Value& p) {
         return boundary_state(program_from_value(p)).on_ground &&
-               !py_truthy(get_or_null(fields(p), "decisionTurnaround"));
+               !is_truthy(get_or_null(fields(p), "decisionTurnaround"));
     };
     h.termination = [this] { return hooks_.termination(); };
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
     for (const SharedValue& p : f.ready) seen.insert(candidate_key(*p));
-    Frontier source(f.generation, std::move(frontier_options), std::move(h));
+    std::optional<Frontier> frontier;
+    DfsHooks::ProgramSource next;
+    if (hooks_.frame_source) {
+        next = hooks_.frame_source(target_scene, f.parents, f.generation, h.evaluate_node);
+    } else {
+        frontier.emplace(f.generation, std::move(frontier_options), std::move(h));
+        next = [&frontier] { return frontier->next(); };
+    }
+    const auto close = [&frontier] {
+        if (frontier) frontier->close();
+    };
     try {
         while (static_cast<std::int64_t>(f.ready.size()) < options_.batch_size) {
-            const std::optional<Value> p = source.next();
+            const std::optional<Value> p = next();
             if (!p) {
                 const Continuation* continuation = f.generation.continuation();
                 f.source_exhausted = continuation && continuation->exhausted;
@@ -634,16 +688,16 @@ void DfsSearch::generate(Frame& f) {
             }
         }
     } catch (...) {
-        source.close();
+        close();
         state_.expanded += expanded_of() - before;
         throw;
     }
-    source.close();
+    close();
     state_.expanded += expanded_of() - before;
     std::vector<std::pair<Value, SharedValue>> keyed;
     for (const SharedValue& p : f.ready) keyed.emplace_back(priority(*p, f), p);
     std::stable_sort(keyed.begin(), keyed.end(),
-                     [](const auto& a, const auto& b) { return py_compare(a.first, b.first) < 0; });
+                     [](const auto& a, const auto& b) { return json_compare(a.first, b.first) < 0; });
     for (std::size_t i = 0; i < keyed.size(); ++i) f.ready[i] = keyed[i].second;
     ++f.batches;
     if (f.ready.empty() && !f.source_exhausted) {
@@ -674,7 +728,7 @@ Object DfsSearch::evaluation_args(Frame& f, const Value& program) {
 
 Object DfsSearch::node_service(const Value& program, std::int64_t span, Frame& f) {
     const bool latched = group_latched(f);
-    const bool turnaround = py_truthy(get_or_null(fields(program), "priorityTurnaround"));
+    const bool turnaround = is_truthy(get_or_null(fields(program), "priorityTurnaround"));
     return {{"latchRevision", integer_value(state_.latch_revision)},
             {"hardLatched", boolean(state_.hard_latches.contains(pair_key(span)))},
             {"runDeferralEnabled", boolean(options_.minimum_run_pruning && !turnaround && latched)},
@@ -696,7 +750,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     const Object& a = fields(args);
     const Value& landing = at(a, "landing");
     const double started = hooks_.monotonic();
-    const Value policy = policy_spec(at(a, "policy"), py_truthy(at(a, "firstWitness")));
+    const Value policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
     const Value prepared = hooks_.prepare_leg(program, landing);
     if (is_null(prepared))
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
@@ -704,12 +758,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
                        {"work", object({{"solverCalls", integer_value(0)}})}, {"fullSceneValidated", boolean(false)}});
     Object route = fields(at(fields(prepared), "route"));
     const Value& final_route = get_or_null(a, "finalRoute");
-    bool uncovered = false;
-    for (const Value* r : {&at(fields(prepared), "route"), &final_route})
-        if (!is_null(*r))
-            for (const char* key : {"passages", "hitEvents", "ladderEvents"})
-                uncovered = uncovered || py_truthy(get_or_null(fields(*r), key));
-    if (uncovered) return hooks_.evaluate(f.id, f.goal_request, f.semantic_cursor, program, args);
+    if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
     if (!get(route, "constraints")) put(route, "constraints", array({}));
     const double prepared_at = hooks_.monotonic();
     const Value& guide = get_or_null(a, "guideObjective");
@@ -717,17 +766,17 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
         put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
         put(route, "guideObjective", guide);
     }
-    const double seconds = num(at(a, "seconds")).value;
-    const bool own_work = py_truthy(get_or_null(a, "ownWork"));
+    const double seconds = budget(at(a, "seconds"));
+    const bool own_work = is_truthy(get_or_null(a, "ownWork"));
     NodeSolve solve = hooks_.begin_leg(program, as_text(at(fields(policy), "numerical")), seconds, own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
-    if (py_truthy(at(a, "progress"))) evaluate.on_progress = [this](const Value& repair) { score_progress(repair); };
+    if (is_truthy(at(a, "progress"))) evaluate.on_progress = [this](const Value& repair) { score_progress(repair); };
     EvaluateOptions eo;
     eo.seconds = seconds;
     const Value* candidate_seconds = get(a, "candidateSeconds");
-    eo.candidate_seconds = candidate_seconds ? num(*candidate_seconds).value : options_.candidate_seconds;
+    eo.candidate_seconds = candidate_seconds ? budget(*candidate_seconds) : options_.candidate_seconds;
     eo.required_landing = landing;
     eo.final_route = final_route;
     eo.policy = policy;
@@ -784,7 +833,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     if (!is_null(best)) replay_ancestors(*program, witness_positions(best), model);
     const Object& program_fields = fields(*program);
     const Value& decision_node = get_or_null(program_fields, "decisionNode");
-    const std::string node_id = py_truthy(decision_node) ? as_text(decision_node) : identity;
+    const std::string node_id = is_truthy(decision_node) ? as_text(decision_node) : identity;
     {
         NodeResult node;
         for (const auto& [k, v] : feasibility)
@@ -811,7 +860,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     if (!is_null(best)) record->value.value = num(at(fields(at(fields(best), "candidate")), "objective"));
     record->work = at(result, "work");
     record->goal = f.goal;
-    record->goal_key = py_truthy(f.goal) ? text(goal_key(options_.scene, f.goal, active.corridor)) : Value{nullptr};
+    record->goal_key = is_truthy(f.goal) ? text(goal_key(options_.scene, f.goal, active.corridor)) : Value{nullptr};
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, at(result, "work")});
     record->tried = old ? old->tried : false;
@@ -819,7 +868,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     record->solve_identity = get_or_null(result, "solveIdentity");
     {
         const Value* repair = get(result, "repairState");
-        if (repair && is_null(*repair)) throw std::runtime_error("AttributeError: 'NoneType' object has no attribute 'get'");
+        if (repair && is_null(*repair)) throw std::runtime_error("A node solve returned a null repairState");
         const Object repair_fields = repair ? fields(*repair) : Object{};
         const Value* attempts = get(repair_fields, "attemptLog");
         const Value* fallback_attempts = get(result, "attempts");
@@ -830,9 +879,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     }
     record->candidate_key = candidate_key(*program);
     if (const Value* restored = get(program_fields, "restoredRun");
-        restored && is_object(*restored) && py_equal(get_or_null(fields(*restored), "frame"), integer_value(f.id)) &&
+        restored && is_object(*restored) && json_equal(get_or_null(fields(*restored), "frame"), integer_value(f.id)) &&
         is_object(record->node_feasibility) &&
-        py_equal(get_or_null(fields(record->node_feasibility), "status"), text("oracle_rejected")))
+        json_equal(get_or_null(fields(record->node_feasibility), "status"), text("oracle_rejected")))
         f.recovery_failure = object({{"reason", text("restored_preparation_oracle_rejected")}, {"candidate", text(identity)}});
     record->score_context_key = active.score_context;
     record->guide_id = at(fields(active.guide), "id");
@@ -872,7 +921,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     }
     // Anchor legs keep only their optimized best; close losers wait in repairState as fallbacks.
     const Value* validated = get(result, "fullSceneValidated");
-    const bool final_validated = validated ? py_truthy(*validated) : true;
+    const bool final_validated = validated ? is_truthy(*validated) : true;
     if (final_frame(f) && !final_validated && record->witness) {
         record->guidance_witness = record->witness;
         record->witness.reset();
@@ -893,7 +942,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
             record->earlier_transfers = object(std::move(earlier));
         }
         for (const auto& [key, transfer] : transfers.items) {
-            if (py_truthy(at(fields(transfer), "valid")) && !state_.hard_latches.contains(key)) {
+            if (is_truthy(at(fields(transfer), "valid")) && !state_.hard_latches.contains(key)) {
                 ++state_.latch_revision;
                 state_.hard_latches[key] =
                     HardLatch{as_int(at(fields(transfer), "version")), state_.latch_revision, identity, f.id,
@@ -903,9 +952,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
         }
     }
     if (options_.minimum_run_pruning && record->witness && final_validated) {
-        bool valid = record->transfer_structure && py_truthy(at(fields(*record->transfer_structure), "valid"));
+        bool valid = record->transfer_structure && is_truthy(at(fields(*record->transfer_structure), "valid"));
         if (record->earlier_transfers)
-            for (const auto& [_, t] : fields(*record->earlier_transfers)) valid = valid && py_truthy(at(fields(t), "valid"));
+            for (const auto& [_, t] : fields(*record->earlier_transfers)) valid = valid && is_truthy(at(fields(t), "valid"));
         if (valid) {
             if (!f.tick_peers) f.tick_peers = object({});
             if (remember_peer(*f.tick_peers, tick_label(**record->child, f, identity, true)))
@@ -962,7 +1011,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     const Value child = object(std::move(c));
     const std::string key = candidate_key(child);
     for (const RecordPtr& r : f.records)
-        if (r->child && py_truthy(**r->child) && candidate_key(**r->child) == key) return nullptr;
+        if (r->child && is_truthy(**r->child) && candidate_key(**r->child) == key) return nullptr;
     auto alternate = std::make_shared<Record>(record);
     alternate->id = digest(array({text(record.id), text(key)}));
     alternate->program = std::make_shared<Value>(child);
@@ -977,21 +1026,115 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     return alternate;
 }
 
-bool DfsSearch::restore_fallback(Frame& f, const Value& recovery) {
-    if (!f.failed_candidates) return false;
-    const std::vector<std::string> failed = *f.failed_candidates;
+// restore_first: restore the first of the reserves in priority order that the incumbent and hard bounds still allow,
+// retiring the ones they exclude, and point the frame at the work it restored; false when none came back.
+bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Value>& recovery) {
+    // `recovery` is the failure that released the reserves, none when the frame's own options ran out.
+    std::vector<std::pair<Value, std::size_t>> ordered;
+    for (std::size_t i : reserves) {
+        const MinimumRunExclusion& r = state_.minimum_run_exclusions[i];
+        ordered.emplace_back(priority(r.program, f, r.candidate), i);
+    }
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const auto& a, const auto& b) { return json_compare(a.first, b.first) < 0; });
+    bool cached = false;
+    for (const auto& [_, i] : ordered) {
+        MinimumRunExclusion& saved = state_.minimum_run_exclusions[i];
+        const Value restored_run = object({{"frame", integer_value(f.id)}, {"candidate", text(saved.candidate)}});
+        const Value p = set_key(saved.program, "restoredRun", restored_run);
+        Value excluded = time_bound(p, f);
+        if (!is_truthy(excluded)) excluded = hard_bound(p, f);
+        if (is_truthy(excluded)) {
+            saved.retired = true;
+            saved.restoration_exclusion = excluded;
+            continue;
+        }
+        const Value released =
+            recovery ? *recovery
+            : json_equal(get_or_null(fields(saved.proof), "reason"), text("frame_best_reached"))
+                ? object({{"reason", text("frame_best_failed")},
+                          {"frameBestTick", best_arrival(f) ? integer_value(*best_arrival(f)) : Value{nullptr}}})
+                : object({{"reason", text("frame_options_failed")}});
+        saved.restored = true;
+        saved.recovery = released;
+        RecordPtr prior;
+        for (const RecordPtr& r : f.records)
+            if (r->witness && candidate_key(r->child ? **r->child : *r->program) == saved.candidate) {
+                prior = r;
+                break;
+            }
+        if (prior) {
+            annotate(prior->program, "restoredRun", restored_run);
+            annotate(*prior->child, "restoredRun", restored_run);
+            prior->preparation_deferral.reset();
+            prior->tried = false;
+            cached = true;
+        } else if (lands_in(p, goal_blocks(f.goal))) {
+            f.ready.push_back(std::make_shared<Value>(p));
+        } else {
+            if (Continuation* continuation = f.generation.continuation()) {
+                Value linked = p;
+                if (!get(fields(p), "decisionNode")) {
+                    // Screened before it was linked: its subtree keeps the node that reserved it from being exhausted.
+                    const std::string node =
+                        digest(array({text("restoredRun"), integer_value(f.id), text(saved.candidate)}));
+                    linked = set_key(set_key(p, "decisionNode", text(node)), "decisionParent", saved.decision);
+                    (*continuation->decision_parents)[node] = Nullable<std::string>{
+                        is_null(saved.decision) ? std::nullopt : std::optional<std::string>(as_text(saved.decision))};
+                }
+                continuation->pending.push_back(linked);
+                continuation->exhausted = false;
+                f.source_exhausted = false;
+            }
+        }
+        transition("restore_run", f, {{"candidate", text(saved.candidate)}, {"recovery", released},
+                                      {"cachedWitness", boolean(cached)}});
+        break;
+    }
+    if (cached || !f.ready.empty() || !f.source_exhausted) {
+        f.phase = cached ? "select" : !f.ready.empty() ? "score" : "generate";
+        return true;
+    }
+    return false;
+}
+
+namespace {
+
+Array fallbacks_of(const Record& record) {
+    if (const Value* repair = get(fields(*record.program), "repairState"))
+        if (const Value* held = get(fields(*repair), "fallbackVariants")) return items(*held);
+    return {};
+}
+
+}  // namespace
+
+std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
+    // The original record of each failed candidate (in failure order) with fallback variants not yet restored.
+    std::vector<RecordPtr> out;
+    if (!f.failed_candidates) return out;
     const auto by_id = [&](const std::string& id) -> RecordPtr {
         for (const RecordPtr& r : f.records)
             if (r->id == id) return r;
         return nullptr;
     };
-    for (const std::string& candidate : failed) {
+    for (const std::string& candidate : *f.failed_candidates) {
         RecordPtr original = by_id(candidate);
         while (original && original->variant_of && !original->variant_of->empty()) original = by_id(*original->variant_of);
-        if (!original) continue;
-        Array fallbacks;
-        if (const Value* repair = get(fields(*original->program), "repairState"))
-            if (const Value* held = get(fields(*repair), "fallbackVariants")) fallbacks = items(*held);
+        if (original && original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()))
+            out.push_back(original);
+    }
+    return out;
+}
+
+void DfsSearch::mark_failed(Frame& f, const std::string& candidate) {
+    if (!f.failed_candidates) f.failed_candidates.emplace();
+    auto& failed = *f.failed_candidates;
+    if (std::find(failed.begin(), failed.end(), candidate) == failed.end()) failed.push_back(candidate);
+}
+
+bool DfsSearch::restore_fallback(Frame& f, const Value& recovery) {
+    for (const RecordPtr& original : fallback_sources(f)) {
+        const Array fallbacks = fallbacks_of(*original);
         while (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks.size())) {
             const Value variant = fallbacks.at(original->restored_fallbacks.value_or(0));
             original->restored_fallbacks = original->restored_fallbacks.value_or(0) + 1;
@@ -1013,26 +1156,17 @@ void DfsSearch::close_frame(const FramePtr& f) {
     if (old != state_.frames.end()) state_.frames.erase(old);
     state_.frames.push_back(f);
     if (!f->validated_finish.value_or(false)) {
-        bool rejected = false;
-        for (const RecordPtr& r : f->records)
-            rejected = rejected || (is_object(r->node_feasibility) &&
-                                    py_equal(get_or_null(fields(r->node_feasibility), "status"), text("oracle_rejected")));
-        if (rejected || (f->recovery_failure && py_truthy(*f->recovery_failure))) {
-            FramePtr parent;
-            if (f->parent.value)
-                for (const FramePtr& v : state_.stack)
-                    if (v->id == f->parent.value->frame) {
-                        parent = v;
-                        break;
-                    }
-            if (parent) {
-                parent->recovery_failure =
-                    object({{"reason", text("required_descendant_oracle_rejected")}, {"frame", integer_value(f->id)}});
-                if (!parent->failed_candidates) parent->failed_candidates.emplace();
-                auto& failed = *parent->failed_candidates;
-                if (std::find(failed.begin(), failed.end(), f->parent.value->candidate) == failed.end())
-                    failed.push_back(f->parent.value->candidate);
-            }
+        // A frame that closes without a validated finish failed, whatever the reason (user, 2026-11-24).
+        FramePtr parent;
+        if (f->parent.value)
+            for (const FramePtr& v : state_.stack)
+                if (v->id == f->parent.value->frame) {
+                    parent = v;
+                    break;
+                }
+        if (parent) {
+            parent->recovery_failure = object({{"reason", text("descendant_failed")}, {"frame", integer_value(f->id)}});
+            mark_failed(*parent, f->parent.value->candidate);
         }
     }
     if (std::any_of(f->records.begin(), f->records.end(), [&](const RecordPtr& r) { return numerical_pending(*r); }))
@@ -1041,12 +1175,18 @@ void DfsSearch::close_frame(const FramePtr& f) {
 }
 
 std::vector<Value> DfsSearch::live_programs(Frame& f) {
-    // Frame programs outside the frontier that can still produce a group-end arrival.
+    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves and fallbacks
+    // not yet released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
     std::vector<Value> out;
     for (const SharedValue& p : f.ready) out.push_back(*p);
     if (f.in_flight.value) out.push_back(*f.in_flight.value->program);
     for (const RecordPtr& r : f.records)
         if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
+    for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
+        if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
+            out.push_back(object({{"decisionNode", r.decision}}));
+    for (const RecordPtr& r : fallback_sources(f))
+        out.push_back(object({{"decisionNode", get_or_null(fields(r->child ? **r->child : *r->program), "decisionNode")}}));
     return out;
 }
 
@@ -1058,18 +1198,21 @@ void DfsSearch::succeed(Frame& f, const Value& program) {
     std::set<std::string> done(nodes.begin(), nodes.end());
     const Value& first = get_or_null(fields(program), "decisionNode");
     std::optional<std::string> node;
-    if (py_truthy(first)) node = as_text(first);
+    if (is_truthy(first)) node = as_text(first);
     while (node && !node->empty() && !done.count(*node)) {
         nodes.push_back(*node);
         done.insert(*node);
         const Nullable<std::string>* parent = continuation->decision_parents->find(*node);
         node = parent ? parent->value : std::nullopt;
     }
+    if (!done.count(kFrameStart)) nodes.push_back(kFrameStart);
 }
 
 bool DfsSearch::restore_alternatives(Frame& f) {
     Continuation* continuation = f.generation.continuation();
-    if (!continuation || !continuation->alternatives || !pkc::restore_alternatives(*continuation, live_programs(f)))
+    const auto by_priority = [this, &f](const Value& p, const std::string& identity) { return priority(p, f, identity); };
+    if (!continuation || !continuation->alternatives ||
+        !pkc::restore_alternatives(*continuation, live_programs(f), by_priority))
         return false;
     continuation->exhausted = false;
     f.source_exhausted = false;
@@ -1079,7 +1222,7 @@ bool DfsSearch::restore_alternatives(Frame& f) {
 // ---- decision checks
 
 Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& f) {
-    // evaluate_node natively (search/dfs.hpp), recording into the frame's continuation and this search's state.
+    // The decision check (search/dfs.hpp), recording into the frame's continuation and this search's state.
     stage(f);  // the check's adapter
     const std::int64_t span = pair_of(program_from_value(program), f), start = span_info(f).second;
     const std::string identity = as_text(at(fields(program), "decisionNode"));
@@ -1150,9 +1293,8 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
         state_.node_results[key] = std::move(node);
         publish();
     };
-    h.solve_route = [&](const Value& p, const std::function<void(const Value&)>& progress) {
-        return hooks_.solve_route(f.id, f.goal_request, f.semantic_cursor, p, progress);
-    };
+    if (hooks_.solve_override)
+        h.solve_override = [&](const Value& p) { return hooks_.solve_override(f.id, p, kNull, true); };
     NodeOptions o;
     const Value* saved = nodes.find(identity);
     o.saved = saved ? *saved : Value{nullptr};
@@ -1162,14 +1304,13 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
     o.numerical = options_.numerical_backend;
     o.frame = integer_value(f.id);
     o.candidate_seconds = options_.candidate_seconds;
-    // solve_route covers the routes the native node solve leaves to Python.
-    const NodeEvaluation evaluated = *pkc::evaluate_node(options_.scene, program, h, o);
+    const NodeEvaluation evaluated = pkc::evaluate_node(options_.scene, program, h, o);
     return evaluated.input_program ? set_key(evaluated.result, "program", program) : evaluated.result;
 }
 
 void DfsSearch::replay_ancestors(const Value& program, const Value& positions, const Value& model) {
     Value ancestor = get_or_null(fields(program), "decisionParent");
-    while (py_truthy(ancestor)) {
+    while (is_truthy(ancestor)) {
         const ObservationDecision* event = state_.observations.decisions.find(as_text(ancestor));
         if (!event) break;
         const std::int64_t span = event->span;
@@ -1190,8 +1331,9 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     Object args = evaluation_args(f, program);
     put(args, "policy", object(with(with(fields(at(args, "policy")), "rankEqualCost", boolean(false)), "numerical",
                                     text("full_strength"))));
-    put(args, "seconds", real(kFrameEndSeconds));
-    put(args, "candidateSeconds", real(kFrameEndSeconds));
+    const double seconds = work_only() ? INFINITY : kFrameEndSeconds;
+    put(args, "seconds", real(seconds));
+    put(args, "candidateSeconds", real(seconds));
     put(args, "progress", boolean(false));
     put(args, "ownWork", boolean(true));
     put(args, "finalRoute", at(fields(*chosen.witness), "route"));
@@ -1215,7 +1357,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     Object record{{"termination", at(result, "termination")}, {"attempts", array(std::move(attempts))},
                   {"ipoptCalls", integer_value(ipopt_calls)}, {"seconds", real(hooks_.monotonic() - began)}};
     const Value& best = at(result, "best");
-    if (is_null(best) || (final_frame(f) && !py_truthy(get_or_null(result, "fullSceneValidated")))) {
+    if (is_null(best) || (final_frame(f) && !is_truthy(get_or_null(result, "fullSceneValidated")))) {
         chosen.frame_end = object(with(record, "status", text("failed")));
         hooks_.count("frameEndRejections", 1);
         transition("frame_end_rejected", f, {{"candidate", text(chosen.id)}, {"termination", at(result, "termination")}});
@@ -1250,7 +1392,7 @@ Value DfsSearch::witness_rank(const Record& record) const {
 bool DfsSearch::improves(const Record& record) const {
     // A finish ranked no better than the incumbent cannot become it: its relaxed value bounds its answer.
     const Value objective = at(fields(options_.scene), "objective");
-    return !state_.best.value || py_compare(candidate_rank(*record.witness, objective),
+    return !state_.best.value || json_compare(candidate_rank(*record.witness, objective),
                                             candidate_rank(to_value(*state_.best.value), objective)) < 0;
 }
 
@@ -1270,7 +1412,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     candidate.block_ids = array({at(scene, "startBlock"), at(scene, "goalBlock")});
     const Value objective = at(scene, "objective");
     const Value candidate_value = to_value(candidate);
-    if (!state_.best.value || py_compare(candidate_rank(candidate_value, objective),
+    if (!state_.best.value || json_compare(candidate_rank(candidate_value, objective),
                                          candidate_rank(to_value(*state_.best.value), objective)) < 0) {
         state_.best.value = candidate;
         if (!state_.first_full_solution_seconds)
@@ -1289,13 +1431,13 @@ void DfsSearch::confirm_at_budget_end() {
     if (!final_frame(*f)) return;
     std::vector<std::pair<Value, RecordPtr>> options;
     for (const RecordPtr& r : f->records)
-        if (r->witness && !r->tried && !(r->preparation_deferral && py_truthy(*r->preparation_deferral)) && improves(*r))
+        if (r->witness && !r->tried && !(r->preparation_deferral && is_truthy(*r->preparation_deferral)) && improves(*r))
             options.emplace_back(array({witness_rank(*r), record_priority(*r, *f)}), r);
     std::stable_sort(options.begin(), options.end(),
-                     [](const auto& a, const auto& b) { return py_compare(a.first, b.first) < 0; });
+                     [](const auto& a, const auto& b) { return json_compare(a.first, b.first) < 0; });
     for (const auto& [_, chosen] : options) {
         chosen->tried = true;
-        const bool confirmed = chosen->frame_end && py_equal(get_or_null(fields(*chosen->frame_end), "status"),
+        const bool confirmed = chosen->frame_end && json_equal(get_or_null(fields(*chosen->frame_end), "status"),
                                                               text("confirmed"));
         if (confirmed || frame_end(*f, *chosen)) {
             commit_finish(*f, *chosen);
@@ -1411,8 +1553,8 @@ std::string DfsSearch::run() {
                 continue;
             }
             if (RecordPtr pending = first_record(*f, [&](const Record& r) {
-                    return !(r.refinement_time_exclusion && py_truthy(*r.refinement_time_exclusion)) &&
-                           !(r.preparation_deferral && py_truthy(*r.preparation_deferral)) && numerical_pending(r) &&
+                    return !(r.refinement_time_exclusion && is_truthy(*r.refinement_time_exclusion)) &&
+                           !(r.preparation_deferral && is_truthy(*r.preparation_deferral)) && numerical_pending(r) &&
                            refinement_session_differs(r);
                 })) {
                 refine(*f, pending);
@@ -1424,7 +1566,7 @@ std::string DfsSearch::run() {
             }
             std::vector<RecordPtr> options;
             for (const RecordPtr& r : f->records)
-                if (r->witness && !r->tried && !(r->preparation_deferral && py_truthy(*r->preparation_deferral)))
+                if (r->witness && !r->tried && !(r->preparation_deferral && is_truthy(*r->preparation_deferral)))
                     options.push_back(r);
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).
@@ -1432,7 +1574,7 @@ std::string DfsSearch::run() {
                 Value chosen_key = array({witness_rank(*chosen), record_priority(*chosen, *f)});
                 for (std::size_t i = 1; i < options.size(); ++i) {
                     Value key = array({witness_rank(*options[i]), record_priority(*options[i], *f)});
-                    if (py_compare(key, chosen_key) < 0) {
+                    if (json_compare(key, chosen_key) < 0) {
                         chosen = options[i];
                         chosen_key = std::move(key);
                     }
@@ -1440,8 +1582,8 @@ std::string DfsSearch::run() {
                 chosen->tried = true;
                 const Value preparation = run_bound(*chosen->child, *f);
                 const Value structural = hard_bound(**chosen->child, *f);
-                if (py_truthy(preparation) || py_truthy(structural)) {
-                    const Value proof = py_truthy(preparation) ? preparation : structural;
+                if (is_truthy(preparation) || is_truthy(structural)) {
+                    const Value proof = is_truthy(preparation) ? preparation : structural;
                     chosen->preparation_deferral = proof;
                     transition("candidate_exclusion", *f, {{"candidate", text(chosen->id)}, {"proof", proof}});
                     continue;
@@ -1455,9 +1597,11 @@ std::string DfsSearch::run() {
                 // A finish that cannot beat the incumbent needs no answer.
                 if (options_.numerical_backend != "ipopt" && (!final_frame(*f) || improves(*chosen)) &&
                     !(chosen->frame_end &&
-                      py_equal(get_or_null(fields(*chosen->frame_end), "status"), text("confirmed"))) &&
-                    !frame_end(*f, *chosen))
+                      json_equal(get_or_null(fields(*chosen->frame_end), "status"), text("confirmed"))) &&
+                    !frame_end(*f, *chosen)) {
+                    mark_failed(*f, chosen->id);
                     continue;
+                }
                 if (final_frame(*f)) {
                     // The frame stays open: its next finish may still beat this one's answer.
                     commit_finish(*f, *chosen);
@@ -1498,69 +1642,33 @@ std::string DfsSearch::run() {
                 f->phase = "generate";
                 continue;
             }
-            if (f->recovery_failure && py_truthy(*f->recovery_failure) && !f->validated_finish.value_or(false)) {
-                const Value recovery = *f->recovery_failure;
+            if (!f->validated_finish.value_or(false)) {
+                // Everything the frame chose failed, at its frame-end re-solve or below (user, 2026-11-24): fallbacks
+                // of the failed candidates first, then the reserves; final-frame reserves once they can beat the
+                // frame's best live finish.
+                std::optional<Value> recovery;
+                if (f->recovery_failure && is_truthy(*f->recovery_failure)) recovery = *f->recovery_failure;
                 f->recovery_failure.reset();
-                if (restore_fallback(*f, recovery)) {
+                if (restore_fallback(*f, recovery ? *recovery : object({{"reason", text("frame_options_failed")}}))) {
                     f->phase = "select";
                     continue;
                 }
-                std::vector<std::pair<Value, std::size_t>> deferred;
+                const std::optional<std::int64_t> tick = best_arrival(*f);
+                std::vector<std::size_t> deferred;
                 for (std::size_t i = 0; i < state_.minimum_run_exclusions.size(); ++i) {
                     const MinimumRunExclusion& r = state_.minimum_run_exclusions[i];
-                    if (r.frame == f->id && !r.restored.value_or(false) && !r.retired.value_or(false))
-                        deferred.emplace_back(priority(r.program, *f, r.candidate), i);
+                    if (r.frame != f->id || r.restored.value_or(false) || r.retired.value_or(false)) continue;
+                    const bool frame_best = json_equal(get_or_null(fields(r.proof), "reason"), text("frame_best_reached"));
+                    if (!frame_best || !tick || duration_of(r.program) < *tick) deferred.push_back(i);
                 }
-                std::stable_sort(deferred.begin(), deferred.end(),
-                                 [](const auto& a, const auto& b) { return py_compare(a.first, b.first) < 0; });
-                bool cached = false;
-                for (const auto& [_, i] : deferred) {
-                    MinimumRunExclusion& saved = state_.minimum_run_exclusions[i];
-                    const Value restored_run =
-                        object({{"frame", integer_value(f->id)}, {"candidate", text(saved.candidate)}});
-                    const Value p = set_key(saved.program, "restoredRun", restored_run);
-                    Value excluded = time_bound(p, *f);
-                    if (!py_truthy(excluded)) excluded = hard_bound(p, *f);
-                    if (py_truthy(excluded)) {
-                        saved.retired = true;
-                        saved.restoration_exclusion = excluded;
-                        continue;
-                    }
-                    saved.restored = true;
-                    saved.recovery = recovery;
-                    const RecordPtr prior = first_record(*f, [&](const Record& r) {
-                        return r.witness && candidate_key(r.child ? **r.child : *r.program) == saved.candidate;
-                    });
-                    if (prior) {
-                        annotate(prior->program, "restoredRun", restored_run);
-                        annotate(*prior->child, "restoredRun", restored_run);
-                        prior->preparation_deferral.reset();
-                        prior->tried = false;
-                        cached = true;
-                    } else if (lands_in(p, goal_blocks(f->goal))) {
-                        f->ready.push_back(std::make_shared<Value>(p));
-                    } else {
-                        if (Continuation* continuation = f->generation.continuation()) {
-                            continuation->pending.push_back(p);
-                            continuation->exhausted = false;
-                            f->source_exhausted = false;
-                        }
-                    }
-                    transition("restore_run", *f, {{"candidate", text(saved.candidate)}, {"recovery", recovery},
-                                                   {"cachedWitness", boolean(cached)}});
-                    break;
-                }
-                if (cached || !f->ready.empty() || !f->source_exhausted) {
-                    f->phase = cached ? "select" : !f->ready.empty() ? "score" : "generate";
-                    continue;
-                }
+                if (!deferred.empty() && restore_first(*f, deferred, recovery)) continue;
             }
             close_frame(f);
         }
         if (state_.stack.empty() && !state_.suspended.empty()) termination = "numerical_unknown";
     } catch (const Timeout& error) {
         const Value work_termination = hooks_.termination();
-        termination = py_truthy(work_termination) ? as_text(work_termination) : error.what();
+        termination = is_truthy(work_termination) ? as_text(work_termination) : error.what();
         if (termination != "cancelled" && termination != "error") {
             try {
                 confirm_at_budget_end();

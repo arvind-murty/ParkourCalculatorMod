@@ -1,7 +1,5 @@
-// Port of InteractionGate.analyze_model's build and InteractionGate.required
-// with query_interaction/block_interaction/interaction_reachability for the
-// single-region alternatives it asks. Proofs must equal the Python's,
-// including their digests and int/float kinds.
+// The gate's model analysis and required-contact proof, with the interaction queries for the single-region
+// alternatives it asks. Proofs keep integer and real kinds (canonical digests tell 1 from 1.0), which reach their digests.
 #include "pkc/screen.hpp"
 
 
@@ -11,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "py_math.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/geometry.hpp"
@@ -19,9 +16,6 @@
 
 namespace pkc {
 namespace {
-
-const double kHalfWidth = static_cast<double>(static_cast<float>(0.6)) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = static_cast<double>(static_cast<float>(1.8));    // scene/geometry.BODY_HEIGHT
 
 Value box_value(const Box& box) {
     Array out;
@@ -59,7 +53,7 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
             entry = {{"tick", integer_value(tick)}, {"phase", text(phases[k])}, {"ruledOut", boolean(false)},
                      {"reason", text("window_outside_context")}};
         } else {
-            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // dict(checked, **window)
+            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // the check extended by the window
             put(entry, "tick", integer_value(tick));
             put(entry, "phase", text(phases[k]));
         }
@@ -80,7 +74,7 @@ Value coefficient_request(const Value& prepared) {
     const Object& route = fields(at(fields(prepared), "route"));
     const Object& plan = fields(at(fields(prepared), "plan"));
     Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-    if (py_truthy(get_or_null(route, "sharedMovement"))) {
+    if (is_truthy(get_or_null(route, "sharedMovement"))) {
         message.emplace_back("sharedMovement", boolean(true));
         const Value* contacts = get(plan, "sceneContacts");
         message.emplace_back("contacts", contacts ? *contacts : array({}));
@@ -114,7 +108,7 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
         Array flags(ticks + 1, boolean(false));
         ladder = array(std::move(flags));
     }
-    Object model = fields(coefficient);  // dict(coefficient, ticks=..., ...)
+    Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
     put(model, "ticks", integer_value(ticks));
     put(model, "walls", array(std::move(rows)));
     put(model, "contacts", at(plan, "contacts"));
@@ -140,7 +134,7 @@ GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, b
 Value required_proof(const GateAnalysis& analysis, const Program& program) {
     const Object& envelopes = fields(analysis.envelopes);
     const Value& contradiction = get_or_null(envelopes, "contradiction");
-    if (py_truthy(contradiction)) {
+    if (is_truthy(contradiction)) {
         Object proof = {{"ruledOut", boolean(true)}};
         for (const auto& field : fields(contradiction)) proof.push_back(field);
         return object({{"reason", text("required_interaction_unreachable")},

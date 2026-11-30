@@ -6,10 +6,10 @@ Read [AGENTS](../AGENTS.md), [current state](CURRENT_STATE.md), [architecture](A
 
 ## Where new behavior belongs
 
-- Shared movement/contact/constraint rules: extend existing `src/parkour_solver` builders. Movement coefficients come from the Java input model through generated tables; a change there belongs in the shared Java code, followed by table regeneration. The finite-scene and footprint checks are maintained in Python against the Java bridge as differential oracle; change both together. Avoid a second derivation of stepping, signed blockage faces or player footprint geometry.
-- Generic reachability: `reachability.intervals.py` and callers, using actual model/scope context. Eligibility must occur before generation/derived rows/checks across all families. `numerics.disk.screen` is a numerical relaxation screen, not a change to IPOPT physics.
-- Discrete branch traversal, comparison, persistence: `search.dfs`, `search.frontier`, `search.comparison`, `search.deferrals`, `search.engine`, `search.goals` and existing repair/schema helpers. Do not embed fixture IDs in these modules.
-- Fixed continuous equations, scalar replay, native process lifecycle: `src/parkour_solver/numerics`. Do not place new discrete decision ownership inside the worker.
+- Shared movement/contact/constraint rules: extend the existing builders under `native/cpp`. Movement coefficients come from the Java input model through generated tables; a change there belongs in the shared Java code, followed by table regeneration. The finite-scene and footprint checks are held to the Java compiler's replies (the movement-compiler fixture); a change to either side updates the fixture. Avoid a second derivation of stepping, signed blockage faces or player footprint geometry.
+- Generic reachability: `envelopes.hpp` and callers, using actual model/scope context. Eligibility must occur before generation/derived rows/checks across all families. the disk relaxation's screen (`numerics/disk.hpp`) is a numerical relaxation screen, not a change to IPOPT physics.
+- Discrete branch traversal, comparison, persistence: `search/dfs_search`, `search/frontier`, `search/comparison`, `search/engine`, `search/goals` and the existing repair and state helpers. Do not embed fixture IDs in these modules.
+- Fixed continuous equations, scalar replay, worker process lifecycle: `numerics/`. Do not place new discrete decision ownership inside the worker.
 - One-off reproduction/measurement: a clearly named script in an experiment directory, with settings, source/provenance and a result note. Extract shared logic into production modules when genuinely reused.
 - Mod physics inspiration and lifting: [mod references](MOD_REFERENCES.md); compile/reuse current checked-in classes rather than materializing historical copies or importing MC loader classes into core.
 
@@ -51,7 +51,7 @@ the implementation, with the tests and documentation for that feature.
    and one-off instrumentation. Keep useful diagnostics in the existing
    observability/tooling paths. Retain compatibility only for a named supported
    contract, with a reason and relevant coverage. Avoid leaving old/new solver
-   paths or feature flags merely because migration was unfinished. Preserve
+   paths or feature flags behind. Preserve
    unrelated edits and frozen historical evidence.
 6. **Review the final diff as a maintainer.** Check for duplicated rules, hidden
    fixture dependencies, new coupling, unnecessary abstraction and behavior
@@ -60,12 +60,10 @@ the implementation, with the tests and documentation for that feature.
    it. Run the checks below, update the current contract/docs, and commit at a
    coherent working boundary. For a longer feature, use tested recovery commits.
 
-Before completing a feature, run from `standalone/` using the installed development
-interpreter:
+Before completing a feature, run the suite in the three build trees and, from `standalone/`:
 
 ```sh
 python -m tools.validate_layout
-python -m unittest tests.integration.test_package_layout
 ```
 
 The layout validator checks production imports, relocation targets and protected
@@ -100,9 +98,9 @@ this workflow.
 
 ## Style and formatting
 
-Packaging and pinned optional dependency groups live in `pyproject.toml`; there is no standalone Black/Ruff configuration. Follow the surrounding Python style, four-space indentation and existing imports/data records; avoid broad cosmetic rewrites. Keep dependency versions pinned in the package extras; research requirements remain separate and optional at the established API boundaries. Use the standard `unittest` runner and current environment flags.
+There is no formatter configuration. Follow the surrounding C++ style (four-space indentation, the existing headers and helpers); avoid broad cosmetic rewrites. Dependencies are pinned where CMake fetches them (Clarabel.cpp and its `Cargo.lock`, GoogleTest, casadi). Tests use GoogleTest through `ctest`.
 
-Prefer pure serializable search state, stable keys and deterministic ordering. Canonicalization must include physics, contact ownership, scope and remaining resource/cap capabilities when relevant. Equal trajectories or equal jump/run counts alone do not establish equivalence. Do not use floating-point string rounding to merge distinct physical models. When saving evidence use `json.dumps(..., allow_nan=False)` and deterministic gzip `mtime=0`, preserve exact doubles, atomic progress/output writes and stable source hashes.
+Prefer pure serializable search state, stable keys and deterministic ordering. Canonicalization must include physics, contact ownership, scope and remaining resource/cap capabilities when relevant. Equal trajectories or equal jump/run counts alone do not establish equivalence. Do not use floating-point string rounding to merge distinct physical models. When saving evidence write canonical JSON without non-finite numbers and deterministic gzip, preserve exact doubles, atomic progress/output writes and stable source hashes.
 
 Markdown uses descriptive relative links and small comparable tables. Put blank lines before lists. Long inventories and source-era narrative stay in supporting docs, not AGENTS. New public files need a purpose in the code/file map, new modules/functions need navigable pointers, and commands must be verified against actual argparse/API signatures. Generated indexes are snapshots; refresh them when files/functions move.
 

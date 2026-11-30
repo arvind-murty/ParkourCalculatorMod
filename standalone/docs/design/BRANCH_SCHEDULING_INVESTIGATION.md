@@ -149,11 +149,11 @@ Current implementation facts to fix deliberately:
   treating those as normal infeasibility; the fake-success regression already
   demonstrates why a worker success flag alone cannot be trusted.
 - `search/feasibility.outcome` combines completed/pending/in-flight/unresolved and
-  generator state; `search/dfs.py` uses the resulting node status for backtracking,
+  generator state; `search/dfs` uses the resulting node status for backtracking,
   recovery and suspended work. Classify the actual completion/interruption/error
   before making that decision. Do not test only `best is None`.
 
-Implement a shared search-facing outcome adapter, owned by `search/feasibility.py`
+Implement a shared search-facing outcome adapter, owned by `search/feasibility`
 with explicit worker/repair evidence supplied by callers. It must be used by
 meaningful-node, anchor and terminal paths; do not scatter new string checks
 through the scheduler. Preserve the public numerical API/compatibility paths
@@ -175,13 +175,13 @@ oracle interpretation must participate in exact continuation identity.
 
 Bookkeeping optimization remains independently owned. This session's outcome
 mapping may need a narrow edit near the result-classification portion of
-`search/repair.py`, while that agent works on snapshot construction in the same
+`search/repair`, while that agent works on snapshot construction in the same
 file. Keep those edits isolated; review/cherry-pick conflicts rather than copying
 an entire file across branches.
 
 ## Current behavior and observed crossover
 
-`search/dfs.py` picks the smallest validated local arrival priority and immediately
+`search/dfs` picks the smallest validated local arrival priority and immediately
 pushes a child frame. The stack top keeps service until it finishes, exhausts or
 suspends. Other protected incoming histories remain saved at ancestors. There are
 service slices, pending/refinement queues and exact resumes, but a slice does not

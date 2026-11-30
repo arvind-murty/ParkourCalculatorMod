@@ -1,4 +1,4 @@
-// Finite-scene collision replay: scene/static_collision.py.
+// Finite-scene collision replay.
 #pragma once
 
 #include <optional>
@@ -8,14 +8,13 @@
 
 namespace pkc {
 
-// Thrown when a replay runs past its budget (Python's TimeoutError).
+// Thrown when a replay runs past its budget.
 struct Timeout : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// check_scene(request, deadline) for one `sceneCheck` message; `seconds` is the
-// budget left when the call starts. Invalid requests throw std::invalid_argument
-// with the Python's message.
+// The answer to one `sceneCheck` message; `seconds` is the budget left when the
+// call starts. Invalid requests throw std::invalid_argument.
 Value check_scene(const Value& request, std::optional<double> seconds);
 
 }  // namespace pkc

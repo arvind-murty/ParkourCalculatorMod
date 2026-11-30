@@ -1,4 +1,4 @@
-// Port of movement/cases.py and contact_combinations' generator helpers.
+// Stepping and ceiling case geometry and the contact generators' helpers.
 #include "pkc/movement/cases.hpp"
 
 #include <algorithm>
@@ -16,10 +16,10 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 const Array& solid_of(const GenerationContext& context, const Object& block) {
-    return items(items(at(fields(at(fields(context.gate->scene()), "collisionScene")), "solids"))
+    return items(items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
                      .at(as_int(at(block, "solidIndex"))));
 }
 
@@ -30,7 +30,7 @@ std::array<Num, 6> expanded(const Array& raw) {
 }
 
 Value faces(const GenerationContext& context, const Object& block, const std::string& axis, std::int64_t sign) {  // _faces
-    return context.gate->geometry().contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
+    return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
                                                     {as_int(at(block, "solidIndex"))});
 }
 
@@ -157,12 +157,12 @@ std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& contex
 }
 
 std::vector<Array> ceiling_clearances(const GenerationContext& context, double feet, double top, bool jumping) {
-    const Value& scene = context.gate->scene();
+    const Value& scene = context_scene(context);
     std::map<std::int64_t, const Object*> blocks;  // {solidIndex: block}: the last block of a solid
     for (const auto& b : items(at(fields(scene), "blocks"))) blocks[as_int(at(fields(b), "solidIndex"))] = &fields(b);
     const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
     std::vector<Array> choices;
-    for (const auto& option : scene_contact_options(scene, context.gate->geometry(), 1, -1)) {
+    for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
         if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
             continue;
         std::vector<std::string> ids;
@@ -171,7 +171,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
         std::string owner;
         for (const auto& id : ids) owner += (owner.empty() ? "" : "+") + id;
         const Object label{{"owner", text(owner)}, {"role", text("take-off ceiling")}};
-        bool reachable = false;  // any(): the first reachable region stops the queries
+        bool reachable = false;  // the first reachable region stops the queries
         for (const auto& rv : option.regions) {
             const Array& r = items(rv);
             if (bounds_allowed_many(context, {Array{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]}}, 0,
@@ -192,7 +192,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
                     }
         choices.push_back(std::move(rows));
     }
-    // itertools.product(*choices): one row from each ceiling's set, the last ceiling varying fastest.
+    // The cartesian product of the choices: one row from each ceiling's set, the last ceiling varying fastest.
     std::vector<Array> product{Array{}};
     for (const Array& rows : choices) {
         std::vector<Array> next;
@@ -221,7 +221,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Array&
         if (mode == "Z" && !z) z = rhs;
     }
     std::set<double> planes;
-    for (const auto& option : context.gate->top_faces())
+    for (const auto& option : context_top_faces(context))
         if (n(option.plane) <= feet)
             for (const auto& rv : option.regions) {
                 const Array& r = items(rv);
@@ -245,7 +245,7 @@ Array region_choices(const GenerationContext& context, const Value& event_value,
     if (regions.size() == 1 || !context.region_items) return {};
     const std::string& axis = as_text(at(event, "axis"));
     const std::int64_t offset = as_int(at(event, "offset")) +
-                                (axis == "Z" || (axis == "Y" && py_equal(get_or_null(event, "role"), text("step"))));
+                                (axis == "Z" || (axis == "Y" && json_equal(get_or_null(event, "role"), text("step"))));
     Array options;
     for (const auto& r : regions)
         options.push_back(array(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, items(r),
@@ -258,7 +258,7 @@ std::optional<FaceOption> reachable_option(const GenerationContext& context, con
                                            std::int64_t tick, bool jumping, const Object& label) {
     FaceOption kept = option;
     kept.regions.clear();
-    for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check, as the Python
+    for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check
         const Array& r = items(rv);
         const Array bounds{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]};
         if (bounds_allowed_many(context, {bounds}, tick, label, jumping, {"Y"})[0] &&

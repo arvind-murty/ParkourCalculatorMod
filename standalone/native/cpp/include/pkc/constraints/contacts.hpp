@@ -1,4 +1,4 @@
-// Floor requirements of a run-off: constraints/contacts.py.
+// Floor requirements of a run-off.
 #pragma once
 
 #include <cstdint>
@@ -15,16 +15,16 @@ namespace pkc {
 // exposed_tops(scene, block) for a scene with a collisionScene: [[x0, z0, x1, z1], ...].
 Array exposed_tops(const SceneGeometry& geometry, const Object& block);
 
-// floor_checks(scene, block_ids, profiles, envelopes=envelopes); a null `envelopes` is None.
+// The floor checks of `block_ids` for `profiles`; `envelopes` may be null.
 Array floor_checks(const Value& scene, const std::vector<std::string>& block_ids, const Array& profiles,
                    const Value* envelopes);
 
-// avoid_contact_rows(conflict) for a conflict's leg, offset, reason, block id, region and position.
+// The rows that avoid a contact conflict, given its leg, offset, reason, block id, region and position.
 Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
                          const Array& region, double x, double z);
 
-// walk_off_faces(scene, program, cut, envelopes, landing_boxes): nullopt is None, else
-// {solids, region, diagonal, options}. A null `landing_boxes` is None.
+// The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.
+// `landing_boxes` may be null.
 std::optional<Value> walk_off_faces(const Value& scene, const SceneGeometry& geometry, const Program& program,
                                     std::int64_t cut, const Value& envelopes, const Value& landing_boxes);
 

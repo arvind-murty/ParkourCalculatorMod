@@ -1,5 +1,4 @@
-// ConstraintVariants' saved frontier, typed: the dict constraints/variants.py
-// keeps in self.state, shared with the encounter covers that extend it.
+// ConstraintVariants' saved frontier, typed: the state shared with the encounter covers that extend it.
 #pragma once
 
 #include <cstdint>
@@ -52,13 +51,13 @@ struct ConstraintVariants::State {
     double preparation_seconds = 0., generation_seconds = 0., analysis_seconds = 0.;
 };
 
-// encounters.prepare_encounter(owner, item, envelopes) on an item copy: the prepared item, or the item itself when
+// The prepared encounter item (prepared on a copy), or the item itself when
 // it already has phases.
 Value prepare_encounter(ConstraintVariants& owner, const Value& item, const Value& envelopes);
-// encounters.encounter_option(owner, item, cursor, envelopes) for a prepared item.
+// The next encounter option of a prepared item at `cursor`.
 std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& item, VariantCursor& cursor,
                                       const Value& envelopes);
-// encounters.canonical_rows and rows_entailed.
+// Rows in canonical form, and whether one row set entails another.
 Array canonical_rows(const Array& rows);
 bool rows_entailed(const Value& envelopes, const Array& selected, const Array& required);
 

@@ -1,4 +1,4 @@
-// Port of numerics/post_alarm.py. Every constant is the module's (measured in research/post-alarm/README.md).
+// The post-alarm pipeline. Its constants were measured in research/post-alarm/README.md.
 #include "pkc/numerics/post_alarm.hpp"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <string>
 #include <tuple>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/validation/numerical.hpp"
 
@@ -72,7 +72,7 @@ struct PushState {  // (y, w, last_full, best, history)
     std::vector<std::optional<double>> history;
 };
 
-struct Pushed {  // (best accepted or None, last iterate, steps, state)
+struct Pushed {  // (best accepted or null, last iterate, steps, state)
     Value best{nullptr};
     std::optional<Controls> last;
     int steps = 0;
@@ -106,9 +106,16 @@ public:
     std::optional<std::string> quadrant_verdict;
 
 private:
+    bool step_deadline() const { return services_.deadline_at && services_.deadline_at(step_); }
+
     void check() const {
         if (services_.cancelled && services_.cancelled()) throw Stop{"cancelled"};
-        if (seconds_now() >= deadline_) throw Stop{"time_limit"};
+        if (seconds_now() >= deadline_ || step_deadline()) throw Stop{"time_limit"};
+    }
+
+    void enter(const char* step) {
+        step_ = step;
+        if (step_deadline()) throw Stop{"time_limit"};
     }
 
     std::pair<Value, std::shared_ptr<DiskProblem>> decide(const Value& content, const std::vector<DiskCut>& cuts = {},
@@ -116,7 +123,7 @@ private:
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
         const Object& r = fields(result.first);
-        clarabel += 1 + static_cast<int>(py_truthy(get_or_null(r, "retried")));
+        clarabel += 1 + static_cast<int>(is_truthy(get_or_null(r, "retried")));
         const std::string& status = as_text(at(r, "status"));
         if (status == "MaxIterations" || status == "MaxTime") check();  // a limit the deadline cut short is no verdict
         return result;
@@ -170,11 +177,11 @@ private:
         return num(items(disk_deficits(problem_, controls_value(controls)))[0]).value;
     }
 
-    // The validated candidate of a full-strength point, else None.
+    // The validated candidate of a full-strength point, else null.
     Value accept(const Controls& controls) const {
         if (peak(controls) >= kPostAlarmFull) return kNull;
         Value candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
-        return py_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
+        return is_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
     }
 
     // The penalty push from `start`, or continuing an earlier push's `state`, stopped within G of the node's bound,
@@ -228,6 +235,7 @@ private:
     // 'infeasible' when every full-strength completion is excluded, else 'open': branch on the worst tick's direction
     // (4 quadrants, then halves), each sector relaxed to its chord, diving on the parent's peak shortfall.
     std::string quadrant() {
+        enter("quadrant");
         const Value free = without_objective(content_);
         const Value& magnitude = at(fields(problem_), "magnitude");
         using Entry = std::tuple<double, std::int64_t, Sectors>;
@@ -260,6 +268,7 @@ private:
     // Objective-cut probes: push inside objective >= best+LEVEL_STEP (MAX) while best is more than G below the bound.
     // The level row holds the objective, so the probe push decays.
     Value probes(const Node& plain, Value found_best) {
+        enter("probes");
         while (probes_made < LEVEL_PROBES && sense * (plain.bound - objective_of(found_best)) > G) {
             ++probes_made;
             const DiskLevel level{at(fields(content_), "objective"), objective_of(found_best) + sense * LEVEL_STEP};
@@ -278,11 +287,12 @@ private:
     // node's bound until no remaining bound can beat the answer; only when no screen answers does the best-bound
     // candidate's push go on, to RACE_FINISH_CAP steps.
     Value race(const Node& plain) {
+        enter("race");
         const Object& p = fields(problem_);
         const std::int64_t ticks = as_int(at(p, "ticks"));
         const Value& vertical = get_or_null(p, "vertical");
-        const Value& jump_value = py_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
-        auto is_jump = [&](std::int64_t t) { return py_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
+        const Value& jump_value = is_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
+        auto is_jump = [&](std::int64_t t) { return is_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
         std::set<std::int64_t> candidates;
         for (const auto& alarm : items(at(fields(relaxed_), "alarmTicks"))) {
             const std::int64_t a = as_int(alarm);
@@ -339,9 +349,10 @@ private:
     const RelaxedServices& services_;
     double deadline_;
     Value content_, exact_;
+    std::string step_;  // the step deadline_at is asked about
 };
 
-// The best accepted candidate or None, and the termination.
+// The best accepted candidate or null, and the termination.
 std::pair<Value, std::string> Pipeline::answer() {
     const std::pair<double, Controls> alarmed_point{num(at(fields(relaxed_), "objective")).value,
                                                     controls_of(at(fields(relaxed_candidate_), "controls"))};
@@ -350,7 +361,7 @@ std::pair<Value, std::string> Pipeline::answer() {
     Controls start = plain.central;
     const Object& p = fields(problem_);
     const Value& warm = get_or_null(p, "warmYaw");
-    if (py_truthy(warm)) {
+    if (is_truthy(warm)) {
         // A child starts its shared prefix from the parent's answer at full strength.
         const Array& magnitude = items(at(p, "magnitude"));
         const Array& base = items(at(p, "base"));
@@ -363,6 +374,7 @@ std::pair<Value, std::string> Pipeline::answer() {
         for (std::size_t t = yaw.size(); t < start.size(); ++t) warmed.push_back(start[t]);
         start = std::move(warmed);
     }
+    enter("push");
     Pushed pushed = push(plain, &start, PUSH_CAP);
     push_steps = pushed.steps;
     Value found = pushed.best;
@@ -384,6 +396,7 @@ std::pair<Value, std::string> Pipeline::answer() {
         return {found, termination_for(method)};
     }
     // A restart, not the first push's state: continuing a stalled push answers fewer requests.
+    enter("decay");
     pushed = push(plain, &plain.central, DECAY_CAP, true);
     if (!is_null(pushed.best)) {
         best = pushed.best;
@@ -412,7 +425,7 @@ Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const
     const char* status = cancelled ? "cancelled" : !is_null(found) ? "feasible" : "unknown";
     const Object& r = fields(relaxed);
     Object result = fields(decided_result(problem, pipeline.started, status, found, termination, at(r, "status"), relaxed));
-    // search.engine.numerical_counts counts a confirmation without ipoptCalls as one IPOPT call.
+    // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
     const Value& disk_objective = at(fields(relaxed_candidate), "objective");
     Object confirmation{{"peak", at(r, "peakRelativeDeficit")},
                         {"tick", at(r, "peakTick")},

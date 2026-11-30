@@ -1,5 +1,4 @@
-// Port of scene/geometry.py. normalize_geometry rebuilds the dicts the Python
-// mutates in place, keeping their key order.
+// Scene geometry. normalize_geometry rebuilds the scene's objects, keeping their key order.
 #include "pkc/scene/geometry.hpp"
 
 #include <algorithm>
@@ -18,9 +17,9 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
-double finite_number(const Value& value, const std::string& name) {  // schema.number
+double finite_number(const Value& value, const std::string& name) {  // a finite number, checked
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return static_cast<double>(*i);
     if (auto* d = std::get_if<double>(&value.data))
         if (std::isfinite(*d)) return *d;
@@ -43,7 +42,7 @@ std::int64_t int_of(const Value& value) {  // type(value) is int
     return *i;
 }
 
-// scene/ladders.ladder_columns, for its checks: normalize_geometry ignores the columns.
+// The ladder columns' cells, for their checks: normalize_geometry ignores the columns.
 std::set<std::array<std::int64_t, 3>> ladder_cells(const Value& cells) {
     if (!is_list(cells)) fail("Climbable cells require a list of integer X/Y/Z cells");
     std::set<std::array<std::int64_t, 3>> found;
@@ -82,7 +81,7 @@ std::optional<double> first(const std::function<bool(double)>& predicate, double
     std::int64_t lo = ordered(-DBL_MAX), hi = ordered(DBL_MAX);
     if (!predicate(unordered(hi))) return std::nullopt;
     while (lo < hi) {
-        __int128 sum = static_cast<__int128>(lo) + hi;  // Python's (lo + hi) // 2: floored, no overflow
+        __int128 sum = static_cast<__int128>(lo) + hi;  // (lo + hi) / 2 floored, without overflow
         auto middle = static_cast<std::int64_t>(sum >= 0 ? sum / 2 : -((-sum + 1) / 2));
         if (predicate(unordered(middle))) {
             hi = middle;
@@ -93,9 +92,9 @@ std::optional<double> first(const std::function<bool(double)>& predicate, double
     return unordered(lo);
 }
 
-double as_float(const Value& value) {  // float(value)
+double as_float(const Value& value) {
     double out;
-    if (!numeric(value, out)) fail("could not convert to float");
+    if (!numeric(value, out)) fail("not a number");
     return out;
 }
 
@@ -113,7 +112,7 @@ Value normalize_geometry(const Value& scene_value) {
         geometry = fields(*collision);
         const Value& version = get_or_null(geometry, "version");
         if (!std::holds_alternative<std::int64_t>(version.data) || std::get<std::int64_t>(version.data) != 1 ||
-            !py_equal(get_or_null(geometry, "profile"), text("minecraft-1.8.9")))
+            !json_equal(get_or_null(geometry, "profile"), text("minecraft-1.8.9")))
             fail("Expected a minecraft-1.8.9 collision scene");
         const Value& solids_value = get_or_null(geometry, "solids");
         bounds = get_or_null(geometry, "bounds");
@@ -127,14 +126,14 @@ Value normalize_geometry(const Value& scene_value) {
                 fail("Invalid derived collision support");
             Object block = fields(block_value);
             const Value index = get_or_null(block, "solidIndex");
-            setdefault(block, "sourceBlock", get_or_null(block, "id"));
+            get_or_insert(block, "sourceBlock", get_or_null(block, "id"));
             const Value& source = at(block, "sourceBlock");
             if (!std::holds_alternative<std::string>(source.data) || std::get<std::string>(source.data).empty())
                 fail("Collision supports require physical block provenance");
             auto* i = std::get_if<std::int64_t>(&index.data);
             if (!i || *i < 0 || *i >= static_cast<std::int64_t>(solids.size())) fail("Invalid support solid index");
             const Array& b = box_bounds(&solids[*i], "collision solid");
-            if (!py_equal(get_or_null(block, "bounds"), support_bounds(b)) || !py_equal(get_or_null(block, "top"), b[4]))
+            if (!json_equal(get_or_null(block, "bounds"), support_bounds(b)) || !json_equal(get_or_null(block, "top"), b[4]))
                 fail("Support must match its actual collision box");
             indices.push_back(*i);
             blocks.push_back(object(std::move(block)));
@@ -173,13 +172,13 @@ Value normalize_geometry(const Value& scene_value) {
         geometry = {{"version", integer_value(1)}, {"profile", text("minecraft-1.8.9")}, {"bounds", bounds},
                     {"solids", array(solids)}, {"stepHeight", real(.6)}};
     }
-    put(scene, "collisionScene", object(geometry));  // where the Python's dict sits; ladders update it below
+    put(scene, "collisionScene", object(geometry));  // at its key position; ladders update it below
     const Array& box = box_bounds(&bounds, "geometryBounds");
     double limits[6];
     for (int i = 0; i < 6; ++i) limits[i] = finite_number(box[i], "geometryBounds");
     const Value* step = get(geometry, "stepHeight");
-    if (step && !py_equal(*step, real(.6))) fail("This route family uses normal step height .6");
-    if (const Value* declared = get(scene, "geometryBounds"); declared && !py_equal(*declared, bounds))
+    if (step && !json_equal(*step, real(.6))) fail("This route family uses normal step height .6");
+    if (const Value* declared = get(scene, "geometryBounds"); declared && !json_equal(*declared, bounds))
         fail("Inconsistent geometry coverage bounds");
     for (const auto& solid : solids) {
         const Array& b = box_bounds(&solid, "collision solid");
@@ -195,7 +194,7 @@ Value normalize_geometry(const Value& scene_value) {
     if (climbable && !is_null(*climbable) && ladders && !is_null(*ladders) &&
         ladder_cells(*climbable) != ladder_cells(*ladders))
         fail("Conflicting climbable cells and scene ladder declarations");
-    if (py_truthy(cells)) {
+    if (is_truthy(cells)) {
         put(geometry, "ladders", cells);
         put(scene, "collisionScene", object(std::move(geometry)));
         put(scene, "climbableCells", cells);
@@ -228,7 +227,7 @@ Value route_footprints(const Value& blocks_value, bool standing) {
             }
         }
         const Array& b = items(bounds ? *bounds : at(block, "bounds"));
-        if (b.size() != 4) fail("ValueError: wrong number of support bounds");
+        if (b.size() != 4) fail("Wrong number of support bounds");
         auto x = support_center_interval(as_float(b[0]), as_float(b[1]));
         auto z = support_center_interval(as_float(b[2]), as_float(b[3]));
         footprints.push_back(array({real(x.first), real(x.second), real(z.first), real(z.second)}));

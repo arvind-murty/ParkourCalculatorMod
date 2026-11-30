@@ -1,14 +1,14 @@
-// Port of validation/numerical.py. Positions, velocities and residuals are Num
-// so the returned int/float kinds match the Python's (a request's integer start
-// or contact plane stays an int).
+// Scalar replay of a fixed continuous request. Positions, velocities and residuals are Num, so a request's integer
+// start or contact plane stays an integer.
 #include "pkc/validation/numerical.hpp"
+#include "numerical_internal.hpp"
 
 #include <array>
 #include <map>
 #include <string>
 #include <vector>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/vertical.hpp"
 
@@ -18,20 +18,24 @@ namespace {
 using Pair = std::array<Num, 2>;
 
 Num neg(const Num& a) { return {-a.value, a.integral}; }
-Num py_abs(const Num& a) { return {std::fabs(a.value), a.integral}; }
+Num num_abs(const Num& a) { return {std::fabs(a.value), a.integral}; }
 
 void finite(const Num& value, const std::string& name) {
     if (!std::isfinite(value.value)) fail(name + " must be a finite number");
 }
 
-double wrap(double value) {  // physics/angles.wrap
+}  // namespace
+
+double wrap(double value) {  // into (-180, 180]
     value = std::fmod(value, 360);
     if (value > 180) value -= 360;
     if (value <= -180) value += 360;
     return value;
 }
 
-std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // physics/vertical.branch
+namespace {
+
+std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
 std::vector<Num> nums(const Value& values) {
     std::vector<Num> out;
@@ -124,7 +128,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
                     cap_mismatches.push_back(object({{"tick", integer_value(t)}, {"axis", integer_value(axis)},
                                                      {"raw", value(displacement)}, {"branch", integer_value(b)}}));
             }
-            if (ladder[t]) displacement = py_max(flt(-kCap), py_min(flt(kCap), displacement));  // clamp
+            if (ladder[t]) displacement = num_max(flt(-kCap), num_min(flt(kCap), displacement));  // clamp
             Num proposed = add(positions[t][axis], displacement);
             Num carry = mul(friction[t], displacement);
             if (auto found = contacts.find({t + 1, axis}); found != contacts.end()) {
@@ -174,7 +178,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             const Value* expected = get(*vertical, key);
             if (!expected) continue;
             for (std::size_t state = 0; state < items(*expected).size(); ++state) {
-                Num violation = py_abs(sub((*values)[state], num(items(*expected)[state])));
+                Num violation = num_abs(sub((*values)[state], num(items(*expected)[state])));
                 if (violation.value > worst.value) {
                     worst = violation;
                     worst_name = text(std::string(label) + "@" + std::to_string(state));
@@ -198,14 +202,14 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             if (!is_null(t2)) lhs = add(lhs, mul(sign(), yaw[as_int(t2)]));
         } else {
             const Pair &a = positions[t1], &b = positions[as_int(t2)];
-            const Num dx = py_abs(sub(a[0], b[0])), dz = py_abs(sub(a[1], b[1]));
+            const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
             lhs = mode == "DXZ" ? sub(dx, dz) : sub(dz, dx);
         }
         Num residual = sub(lhs, num(at(wall, "rhs")));
         if (mode == "F") residual = flt(wrap(residual.value));
         finite(residual, "constraint residual");
         const std::string& cmp = as_text(at(wall, "cmp"));
-        const Num violation = cmp == "EQ" ? py_abs(residual) : py_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
+        const Num violation = cmp == "EQ" ? num_abs(residual) : num_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
             const Value* name = get(wall, "name");
@@ -305,7 +309,7 @@ Value validate_controls(const Value& problem_value, const Value& controls_value)
     std::size_t worst = 0;
     std::vector<double> excess;
     for (std::size_t t = 0; t < ticks; ++t) {
-        excess.push_back(python_hypot(controls[t][0].value, controls[t][1].value) - magnitude[t].value);
+        excess.push_back(std::hypot(controls[t][0].value, controls[t][1].value) - magnitude[t].value);
         if (excess[t] > excess[worst]) worst = t;
     }
     if (excess[worst] > kReplayTolerance) {

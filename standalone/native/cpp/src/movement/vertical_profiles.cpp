@@ -1,5 +1,4 @@
-// Port of movement/vertical_profiles.trace_ladder_schedule, returning the Python's
-// dict in its key order with itemized failures.
+// The vertical trace of a ladder schedule, in its key order with itemized failures.
 #include "pkc/movement/vertical_profiles.hpp"
 
 #include <vector>
@@ -76,7 +75,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
         if (lower.value >= upper.value) fail("Occupied Y bounds must be nonempty");
         occupied = {lower, upper};
     }
-    const Value selected_value = py_truthy(contacts) ? contacts : array({});  // copy.deepcopy(contacts or [])
+    const Value selected_value = is_truthy(contacts) ? contacts : array({});  // a copy, empty without contacts
     if (!is_list(selected_value)) fail("Vertical contacts must be a list");
     Array tagged;
     for (const auto& contact_value : items(selected_value)) {
@@ -149,7 +148,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
         if (ground && std::any_of(config_contacts.begin(), config_contacts.end(), [&](const Value& c_value) {
                 const Object& c = fields(c_value);
                 const Value* kind = get(c, "case");
-                return as_int(at(c, "state")) == t + 1 && as_int(at(c, "direction")) < 0 && !(kind && py_truthy(*kind));
+                return as_int(at(c, "state")) == t + 1 && as_int(at(c, "direction")) < 0 && !(kind && is_truthy(*kind));
             })) {
             landed = true;
             if (stop_on_landing) break;

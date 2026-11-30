@@ -1,5 +1,6 @@
-// Port of search/engine.evaluate_program after the gate's preparation, segment_solids and numerical_counts.
+// One node solve after the gate's preparation, segment solids and numerical counts.
 #include "pkc/search/engine.hpp"
+#include "engine_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +33,8 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
     return found ? *found : fallback;
 }
 
+}  // namespace
+
 // segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     const Value& scene, const Value& program, const Object& profile, std::int64_t through,
@@ -54,8 +57,6 @@ std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     return result;
 }
 
-}  // namespace
-
 Value numerical_counts(const Array& diagnostics) {
     Object counts;  // a Counter: a key exists once incremented, even by zero
     auto bump = [&](const std::string& key, std::int64_t by) {
@@ -64,12 +65,12 @@ Value numerical_counts(const Array& diagnostics) {
     };
     for (const auto& d_value : diagnostics) {
         const Object& d = fields(d_value);
-        const bool ipopt = py_equal(get_or(d, "backend", text("ipopt")), text("ipopt"));
+        const bool ipopt = json_equal(get_or(d, "backend", text("ipopt")), text("ipopt"));
         const Value& launched = get_or_null(d, "workerLaunched");
         const auto* launched_flag = std::get_if<bool>(&launched.data);
         bump("workerLaunches", launched_flag && *launched_flag);
         const Value& confirmation = get_or_null(d, "confirmation");
-        const bool feasible = py_equal(get_or_null(d, "status"), text("feasible"));
+        const bool feasible = json_equal(get_or_null(d, "status"), text("feasible"));
         bump("feasibleSeedReturns", ipopt && is_null(confirmation) && launched_flag && !*launched_flag && feasible);
         bump("conicCandidates", !ipopt && feasible);
         if (!is_null(confirmation)) {
@@ -77,7 +78,7 @@ Value numerical_counts(const Array& diagnostics) {
             bump("confirmations", 1);
             // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
             const Value* calls = get(c, "ipoptCalls");
-            bump("confirmationIpoptCalls", calls ? as_int(*calls) : !py_truthy(at(c, "cached")));
+            bump("confirmationIpoptCalls", calls ? as_int(*calls) : !is_truthy(at(c, "cached")));
             const Value* solves = get(c, "clarabelSolves");
             bump("confirmationClarabelSolves", solves ? as_int(*solves) : 0);
             double material = 0;
@@ -85,7 +86,7 @@ Value numerical_counts(const Array& diagnostics) {
             bump("materialGaps", static_cast<std::int64_t>(material));
         }
         const Value& fallback = get_or_null(d, "fallback");
-        if (py_truthy(fallback)) {
+        if (is_truthy(fallback)) {
             bump("relaxedFallbacks", 1);
             bump("relaxedFallback:" + as_text(fallback), 1);
         }
@@ -115,7 +116,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "sourceBlock"));
 
     Object plan = fields(schedule(route_value, {0}));
-    if (!py_truthy(at(vertical, "feasible")))
+    if (!is_truthy(at(vertical, "feasible")))
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                        {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
                        {"solveScope", scope_value}, {"fullSceneValidated", boolean(false)}});
@@ -155,7 +156,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         const Value& solid = at(fields(at(c, "block")), "solidIndex");
         if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
         const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const Value& w) {
-            return py_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
+            return json_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
         });
         if (!replaced) checks.push_back(c_value);
     }
@@ -166,8 +167,8 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const Value saved_repair = get_or(program, "repairState", object({}));
     const Value saved_context = get_or(fields(saved_repair), "context", object({}));
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
-    const Value saved_inner = py_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
-    const bool same_policy = py_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
+    const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
+    const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
     const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
 
     VariantInputs inputs;
@@ -188,6 +189,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // Conflict-driven: obstacles join the generator only once a solve hits them.
     ConstraintVariants variants(std::move(inputs), Obstacles{},
                                 same_policy ? get_or_null(fields(saved_repair), "constraintGeneration") : kNull);
+    if (hooks.observe_variants) hooks.observe_variants(variants);
     mark("eligibilityAndVariantConstruction");
 
     RepairOptions repair;
@@ -195,10 +197,10 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     repair.candidate_seconds = options.candidate_seconds;
     repair.retries = 0;
     repair.improve = true;
-    repair.rank_equal_cost = py_truthy(at(fields(policy), "rankEqualCost"));
+    repair.rank_equal_cost = is_truthy(at(fields(policy), "rankEqualCost"));
     repair.optimize_goal = true;
-    repair.stop_on_feasible = py_truthy(at(fields(policy), "stopOnFeasible"));
-    repair.oracle_rejection = py_truthy(at(fields(policy), "oracleRejection"));
+    repair.stop_on_feasible = is_truthy(at(fields(policy), "stopOnFeasible"));
+    repair.oracle_rejection = is_truthy(at(fields(policy), "oracleRejection"));
     repair.climb_families = options.climb_families;
     repair.geometry = at(scene, "collisionScene");
     repair.solid_blocks = array(owners);
@@ -213,15 +215,18 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         const auto [p, c, v] = validation_prefix(plan_in, candidate, full_vertical, through);
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         const Value verdict = hooks.candidate(p, c, v, scope_value);
-        if (py_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
+        if (is_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
             !landing_satisfied(scene_value, as_text(options.required_landing), full_vertical))
             return object(with(with(fields(verdict), "accepted", boolean(false)), "reason",
                                text("spatial_goal_not_satisfied")));
         return verdict;
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
-    Object result = fields(solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair,
-                                                  is_null(options.final_route) ? &variants : nullptr));
+    ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
+    Object result = fields(
+        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants));
+    if (hooks.observe_repair)
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, at(result, "best"));
     mark("physicalSearchAndValidation");
     const Value generation_value = variants.state();
     const Object& generation = fields(generation_value);

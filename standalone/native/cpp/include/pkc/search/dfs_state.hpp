@@ -1,8 +1,8 @@
-// The anchor DFS's search state: search/dfs.py search_goals' `state`, typed where the loop or its frontier owns it.
-// Subtrees other units own (programs, solver results and witnesses, adapter goals and cursors) stay Values.
-// Python aliases some objects across the state (a closed frame sits in `frames` and `suspended`, a final record in a
-// frame's records and `finalAttempts`, a record's child in the incumbent), and mutates them through either path;
-// shared_ptr members keep that aliasing within a session. Decoding, like a JSON round trip, aliases nothing.
+// The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (programs,
+// solver results and witnesses, adapter goals and cursors) stay Values. Some objects sit in two places (a closed frame
+// in `frames` and `suspended`, a final record in a frame's records and `finalAttempts`, a record's child in the
+// incumbent) and are mutated through either path; shared_ptr members keep that sharing within a session. Decoding,
+// like a JSON round trip, shares nothing.
 #pragma once
 
 #include <cstdint>
@@ -18,19 +18,19 @@
 
 namespace pkc {
 
-using SharedValue = std::shared_ptr<Value>;  // a program dict more than one place holds
+using SharedValue = std::shared_ptr<Value>;  // a program more than one place holds
 
-struct FrameParent {  // frame['parent'], discovery['parent']
+struct FrameParent {  // a frame's or discovery's parent
     std::int64_t frame = 0;
     std::string candidate;
 };
 
-struct InFlight {  // frame['inFlight']
+struct InFlight {  // a frame's in-flight program
     std::string id;
     SharedValue program;
 };
 
-struct Evaluation {  // record['evaluations'] rows
+struct Evaluation {  // a record's evaluation row
     std::int64_t session = 0;
     Value work;
 };
@@ -78,7 +78,7 @@ struct Frame {  // make_frame
     std::string owner;
     std::optional<Value> guide, score_context_key;
     std::optional<std::string> comparison_context_id;
-    std::optional<Value> tick_peers;  // the peer index deferrals.assess reads
+    std::optional<Value> tick_peers;  // the peer index assess reads
     std::optional<std::int64_t> tick_peer_revision;
     std::optional<Value> recovery_failure;
     std::optional<bool> validated_finish;
@@ -111,7 +111,7 @@ struct Window {  // a frame's saved siblings when it opens a child
     Retention retention;
 };
 
-struct HardLatch {  // state['hardLatches'][pair]
+struct HardLatch {  // the state's hard latch of one pair
     std::int64_t version = 0, revision = 0;
     std::string candidate;
     std::int64_t frame = 0;
@@ -120,14 +120,14 @@ struct HardLatch {  // state['hardLatches'][pair]
     Value transfer_structure;
 };
 
-struct NodeResult {  // dict(query, parent=..., depth=..., kind=...); the query's keys are the node solve's
+struct NodeResult {  // the node solve's query keys with parent, depth and kind
     Nullable<std::string> parent;
     std::int64_t depth = 0;
     std::optional<std::string> kind;
     Object annotations;
 };
 
-struct QueryService {  // observability/turns.record's service
+struct QueryService {  // an observation's service (observability/turns.hpp)
     std::int64_t latch_revision = 0;
     bool hard_latched = false, run_deferral_enabled = false, tick_deferral_enabled = false;
     std::int64_t comparison_policy = 0;
@@ -146,7 +146,7 @@ struct ObservationReplay {
     bool would_flip = false;
 };
 
-struct ObservationDecision {  // turns.record's event
+struct ObservationDecision {  // an observation's event
     std::string id;
     Nullable<std::string> parent;
     std::int64_t depth = 0, last_solved_depth = 0, point_tick = 0;
@@ -190,7 +190,7 @@ struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
     std::optional<Value> restoration_exclusion;
 };
 
-struct Discovery {  // state['discovery'][owner]
+struct Discovery {  // the state's discovery of one owner
     std::string owner;
     std::int64_t index = 0;
     std::vector<Value> parents;

@@ -1,10 +1,9 @@
-// The anchor DFS's decision check: search/dfs.py's evaluate_node, with commit_arrival and candidate_key. The search
-// state it records into (the node table, checkpoint progress, observations) stays in Python as hooks.
+// The anchor DFS's decision check, with arrival commits and candidate keys. The search state it records into (the node
+// table, checkpoint progress, observations) is reached through NodeHooks.
 #pragma once
 
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,51 +12,48 @@
 
 namespace pkc {
 
-// dfs.candidate_key(program).
 std::string candidate_key(const Value& program);
 
-// dfs.commit_arrival(program, best, source_program=..., keep_region_choices=...); a null `source_program` is None.
+// The program with `best` committed as its arrival; `source_program` may be null.
 Value commit_arrival(const Value& program, const Value& best, const Value& source_program, bool keep_region_choices);
 
-// The node solve's Python services, started once the check has begun.
+// The node solve's services, started once the check has begun.
 struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
-    Value objective;         // the node view's objective (None reads as null)
-    Value adapter_identity;  // the node view's corridor.to_dict(), or null
+    Value objective;         // the node view's objective, or null
+    Value adapter_identity;  // the node view's corridor JSON, or null
 };
 
 struct NodeHooks {
-    // The gate's preparation of the program for this scene (require_complete=False), or null.
+    // The gate's preparation of the program (open prefixes allowed) for this scene, or null.
     std::function<Value(const Value& program)> prepare;
-    std::function<void()> begin;  // nodes[identity] = entry; begin_repair(program, (entry,))
+    std::function<void()> begin;  // records the node entry and starts the repair's progress
     std::function<NodeSolve()> begin_solve;
-    std::function<void(const Value& repair)> assign;    // program['repairState'] = repair
+    std::function<void(const Value& repair)> assign;    // sets the program's repairState
     std::function<void(const Value& repair)> progress;  // the check's progress callback; empty without on_progress
-    std::function<void(const Value& repair)> settle;    // program['repairState'] = entry['repairState'] = repair
-    // observe(observations, guide_plan, program, span=..., model=..., status=..., elapsed=..., metrics=...)
+    std::function<void(const Value& repair)> settle;    // sets the program's and the node entry's repairState
+    // records the check's observation (observability/turns.hpp)
     std::function<void(const Value& model, const std::string& status, double elapsed, const Value& metrics)> observe;
     // replay the validated positions into the program's ancestors' observations
     std::function<void(const Value& positions, const Value& model)> replay;
-    // f['recoveryFailure'] = recovery (when not null); nodes[identity] = record; nodeResults[identity] = node_result;
-    // publish()
+    // stores the frame's recovery failure (when not null), the node record and its node result, then publishes
     std::function<void(const std::string& identity, const Value& record, const Value& node_result, const Value& recovery)>
         store;
-    // The node solve in Python (evaluate_program with the node view) for a route the native one leaves there, with the
-    // check's progress callback (empty without one); unset, evaluate_node returns nullopt for such a route.
-    std::function<Value(const Value& program, const std::function<void(const Value& repair)>& progress)> solve_route;
+    // Tests only, unset in production: a prepared program's result in place of the node solve.
+    std::function<Value(const Value& program)> solve_override;
 };
 
 struct NodeOptions {
-    Value saved;       // nodes.get(identity), or null
-    Value guide_plan;  // adapter.guide_plan
+    Value saved;       // the node table's entry for this identity, or null
+    Value guide_plan;  // the adapter's guide plan
     std::int64_t span = 0, solve_interval = 1;
     std::string numerical = "ipopt";
-    Value frame;  // f['id']
+    Value frame;  // the frame's id
     double candidate_seconds = 1;
 };
 
-// dfs.SIDE_SLACK: a forward side's keep-outside row within this of binding is tight.
+// A forward side's keep-outside row within this of binding is tight.
 inline constexpr double kSideSlack = 1e-3;
 
 struct NodeEvaluation {
@@ -65,10 +61,9 @@ struct NodeEvaluation {
     bool input_program;  // `program` is the caller's program, with every assign applied
 };
 
-// evaluate_node(program, nodes, unused, f). A prepared route with passages, wall hits or ladder events is solved by
-// `hooks.solve_route`, or without it gives nullopt before the check begins (only a saved repair state may have been
-// assigned).
-std::optional<NodeEvaluation> evaluate_node(const Value& scene, const Value& program, const NodeHooks& hooks,
-                                            const NodeOptions& options);
+// The decision check of `program`. A prepared route with wall hits or ladder events throws Unsupported before
+// the check begins (only a saved repair state may have been assigned).
+NodeEvaluation evaluate_node(const Value& scene, const Value& program, const NodeHooks& hooks,
+                             const NodeOptions& options);
 
 }  // namespace pkc

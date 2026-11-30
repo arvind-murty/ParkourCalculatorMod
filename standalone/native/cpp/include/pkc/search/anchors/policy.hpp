@@ -1,5 +1,5 @@
-// The anchor policy's program readers: search/anchors/policy.py. An
-// AnchorScene holds what face_namer and owner derive from one scene.
+// The anchor policy's program readers. An AnchorScene holds the face names and
+// owners derived from one scene.
 #pragma once
 
 #include <array>
@@ -19,8 +19,8 @@
 
 namespace pkc {
 
-inline constexpr std::int64_t kHardJumpPolicyVersion = 5;  // policy.HARD_JUMP_POLICY_VERSION
-inline constexpr std::int64_t kSearchPolicyVersion = 22;   // semantic_settings' searchPolicyVersion
+inline constexpr std::int64_t kHardJumpPolicyVersion = 5;  // the hard jump policy version
+inline constexpr std::int64_t kSearchPolicyVersion = 23;   // semantic_settings' searchPolicyVersion
 
 using Visit = std::pair<std::int64_t, std::string>;  // (tick, face name)
 
@@ -54,7 +54,7 @@ public:
                 std::optional<std::int64_t> reached = std::nullopt) const;
     std::string next_anchor(const Program& program, const std::vector<std::string>& anchors,
                             const std::string& task) const;
-    // transfer_structure(scene, program, start, source, target, complete=..., until_arrival=...)'s dict.
+    // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     Value transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                              const std::string& target, bool complete, bool until_arrival) const;
     // within_caps(request, program): the request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
@@ -78,18 +78,17 @@ private:
     std::map<std::int64_t, std::vector<std::pair<std::set<std::int64_t>, std::string>>> faces_;
 };
 
-// spatial/anchor_guides.py: classify(guides, span, point), decision_objective(guides, reached, point, fallback) and
-// onward_objective(guides, span, fallback).
-// `point` keeps its numbers' kinds in the label, as list(point) does.
+// The anchor guides' point classification and decision and onward objectives.
+// `point` keeps its numbers' kinds in the label.
 Value classify(const Value& guides, std::int64_t span, const Value& point);
 Value classify(const Value& guides, std::int64_t span, double x, double z);
 Value decision_objective(const Value& guides, std::int64_t reached, const Value& point, const Value& fallback);
 Value onward_objective(const Value& guides, std::int64_t span, const Value& fallback);
 
-// spatial/anchor_guides.leg_class(direction): a unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
+// A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
 // its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its
 // quadrant's diagonal and its two forward axes.
-inline constexpr double kAxisLegDegrees = 22.5;  // anchor_guides.AXIS_LEG_DEGREES
+inline constexpr double kAxisLegDegrees = 22.5;
 using Move = std::pair<std::string, std::int64_t>;
 struct LegClass {
     std::array<double, 2> heading;
@@ -97,14 +96,14 @@ struct LegClass {
 };
 LegClass leg_class(double dx, double dz);
 
-// spatial/anchor_guides.build_guides(data, policy): the guide plan over the start, the anchors and the task.
+// The guide plan over the start, the anchors and the task.
 Value build_guides(const Value& data, const Value& policy);
 
-// policy.settings(value, scene): the anchor policy, or std::invalid_argument with the Python's message.
+// The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
 Value anchor_settings(const Value& value, const Value& scene);
-// policy.semantic_settings(policy).
+// The anchor policy's settings that affect search semantics.
 Value semantic_settings(const Value& policy);
-// policy.encounter_groups(scene, names), its face tables read from `gate` (a gate of the same scene).
+// The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
 Value encounter_groups(const Value& scene, const std::vector<std::string>& names, InteractionGate& gate,
                        const AnchorScene& anchors);
 

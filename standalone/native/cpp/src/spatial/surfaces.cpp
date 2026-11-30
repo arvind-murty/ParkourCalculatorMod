@@ -1,6 +1,5 @@
-// Port of spatial/surfaces.py's free_rectangles and SceneGeometry computations.
-// Coordinates keep Python's int/float kinds (a solid's top passes through
-// expanded_box unchanged), since contact options are named by a key over them.
+// Free rectangles and the scene geometry's contact faces and clusters. Coordinates keep their
+// integer and real kinds (canonical digests tell 1 from 1.0), since contact options are named by a key over them.
 #include "pkc/spatial/surfaces.hpp"
 
 #include <algorithm>
@@ -14,12 +13,12 @@
 #include "../value_ops.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
-#include "py_order.hpp"
+#include "sorted_set.hpp"
 
 namespace pkc {
 namespace {
 
-const double kMinFreeWidth = .012;  // scene/geometry.MIN_FREE_WIDTH
+const double kMinFreeWidth = .012;  // the narrowest free gap kept
 const double kHalfWidth = f32(0.6) / 2;
 const double kBodyHeight = f32(1.8);
 const int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};
@@ -31,8 +30,8 @@ Num number_of(const Value& v) {
     return flt(std::get<double>(v.data));
 }
 
-Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }  // Python max(a, b)
-Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  // Python min(a, b)
+Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }  // `a` on ties
+Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  // `a` on ties
 
 NumBox embed(const Rect& r) { return {r[0], flt(0.0), r[1], r[2], flt(0.0), r[3]}; }
 Rect project(const NumBox& b) { return {b[0], b[2], b[3], b[5]}; }
@@ -55,9 +54,10 @@ std::optional<Rect> overlap(const Rect& a, const Rect& b, bool positive_area = t
     return std::nullopt;
 }
 
-bool adjacent(const Rect& a, const Rect& b) {
-    auto o = overlap(a, b, false);
-    return o && ((*o)[0].value < (*o)[2].value || (*o)[1].value < (*o)[3].value);
+bool adjacent(const Rect& a, const Rect& b) {  // _adjacent
+    double gap_u = std::max(a[0].value, b[0].value) - std::min(a[2].value, b[2].value);
+    double gap_v = std::max(a[1].value, b[1].value) - std::min(a[3].value, b[3].value);
+    return gap_u < kMinFreeWidth && gap_v < kMinFreeWidth && (gap_u < 0 || gap_v < 0);
 }
 
 using Fragment = std::pair<std::int64_t, Rect>;  // (owner solid, rect)
@@ -224,7 +224,7 @@ SceneGeometry::SceneGeometry(const Value& solids) {
 }
 
 std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std::vector<std::int64_t>& indices) const {
-    // near(): every box overlapping the reach rectangle; the Python grid only narrows the search.
+    // near(): every box overlapping the reach rectangle.
     const NumBox& box = boxes_[index];
     const double reach = kMinFreeWidth / 2;
     const double x0 = box[0].value - reach, z0 = box[2].value - reach, x1 = box[3].value + reach,
@@ -243,7 +243,7 @@ std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std:
 }
 
 std::vector<std::vector<std::int64_t>> SceneGeometry::cluster_groups(std::vector<std::int64_t> indices) const {
-    std::sort(indices.begin(), indices.end());  // tuple(sorted(indices)); repeats stay, as in the Python
+    std::sort(indices.begin(), indices.end());  // repeats stay
     std::map<std::int64_t, std::int64_t> parent;
     for (auto i : indices) parent[i] = i;
     auto root = [&](std::int64_t i) {
@@ -310,7 +310,7 @@ Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::
         sides.push_back({bounds, region});
     }
     std::stable_sort(sides.begin(), sides.end(), [](const SideRow& a, const SideRow& b) {
-        // sorted(sides, key=lambda s: s.bounds): tuples of (axis, direction, plane) compared in order
+        // sides sorted by bounds: (axis, direction, plane) tuples compared in order
         for (std::size_t i = 0; i < std::min(a.bounds.size(), b.bounds.size()); ++i) {
             const Bound &x = a.bounds[i], &y = b.bounds[i];
             if (x.axis != y.axis) return x.axis < y.axis;
@@ -400,7 +400,7 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
 }
 
 std::vector<std::int64_t> SceneGeometry::near(double x0, double z0, double x1, double z1) const {
-    std::vector<std::int64_t> found;  // the Python's grid only narrows this scan
+    std::vector<std::int64_t> found;
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const NumBox& b = boxes_[i];
         if (b[0].value <= x1 && x0 <= b[3].value && b[2].value <= z1 && z0 <= b[5].value)

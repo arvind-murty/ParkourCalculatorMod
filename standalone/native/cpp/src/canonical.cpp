@@ -12,7 +12,7 @@ namespace pkc {
 namespace {
 
 void append_string(std::string& out, std::string_view text) {
-    // json.dumps ensure_ascii: escape quote, backslash and every character
+    // ASCII-only output: escape quote, backslash and every character
     // outside ' '..'~'; code points above U+FFFF become surrogate pairs.
     static const char* hex = "0123456789abcdef";
     auto escape = [&](unsigned unit) {
@@ -64,7 +64,7 @@ void append(std::string& out, const Value& value, bool sort_keys, bool compact) 
         } else if constexpr (std::is_same_v<T, std::int64_t>) {
             out += std::to_string(v);
         } else if constexpr (std::is_same_v<T, double>) {
-            out += float_repr(v);
+            out += float_text(v);
         } else if constexpr (std::is_same_v<T, std::string>) {
             append_string(out, v);
         } else if constexpr (std::is_same_v<T, std::shared_ptr<const Array>>) {
@@ -94,8 +94,8 @@ void append(std::string& out, const Value& value, bool sort_keys, bool compact) 
 }
 
 
-// json.loads for the JSON json.dumps writes: insertion-ordered objects (a repeated
-// key keeps its first position and last value, like a dict), int literals as int.
+// A JSON parser: insertion-ordered objects (a repeated key keeps its first position
+// and last value), integer literals as integers.
 class Parser {
 public:
     explicit Parser(std::string_view text) : text_(text) {}
@@ -280,11 +280,11 @@ private:
 
 }  // namespace
 
-std::string float_repr(double value) {
+std::string float_text(double value) {
     if (!std::isfinite(value))
-        throw std::invalid_argument(std::string("Out of range float values are not JSON compliant: ") +
+        throw std::invalid_argument(std::string("JSON has no NaN or infinity: ") +
                                     (std::isnan(value) ? "nan" : value > 0 ? "inf" : "-inf"));
-    // Shortest round-trip digits, then CPython's repr layout: scientific when
+    // Shortest round-trip digits, laid out scientific when
     // the decimal point position is <= -4 or > 16, otherwise fixed with ".0".
     char buffer[32];
     auto result = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::scientific);
@@ -325,6 +325,38 @@ std::string dumps(const Value& value, bool sort_keys, bool compact) {
 }
 
 std::string canonical_json(const Value& value) { return dumps(value, true, false); }
+
+namespace {
+
+void append_indented(std::string& out, const Value& value, int indent, int level) {
+    const auto* list = std::get_if<std::shared_ptr<const Array>>(&value.data);
+    const auto* obj = std::get_if<std::shared_ptr<const Object>>(&value.data);
+    const std::size_t size = list ? (*list)->size() : obj ? (*obj)->size() : 0;
+    if (!size) return append(out, value, false, false);
+    const std::string inner = "\n" + std::string(static_cast<std::size_t>(indent * (level + 1)), ' ');
+    out += list ? '[' : '{';
+    for (std::size_t i = 0; i < size; ++i) {
+        if (i) out += ',';
+        out += inner;
+        if (list) {
+            append_indented(out, (**list)[i], indent, level + 1);
+        } else {
+            append_string(out, (**obj)[i].first);
+            out += ": ";
+            append_indented(out, (**obj)[i].second, indent, level + 1);
+        }
+    }
+    out += "\n" + std::string(static_cast<std::size_t>(indent * level), ' ');
+    out += list ? ']' : '}';
+}
+
+}  // namespace
+
+std::string dumps_indented(const Value& value, int indent) {
+    std::string out;
+    append_indented(out, value, indent, 0);
+    return out;
+}
 
 std::string digest(const Value& value) { return sha256_hex(canonical_json(value)); }
 

@@ -411,13 +411,15 @@
       "old": "autonomy/block_contacts.py",
       "new": "src/parkour_solver/search/repair.py",
       "originalSha256": "028979008f8dcd3fc57053635d0f6e1f6890d9282f4e22198d0ccf5c484d5424",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/block_profiles.py",
       "new": "src/parkour_solver/movement/profiles.py",
       "originalSha256": "f4294a144d1dcd9f99e28bb71234c9ecb054531da617434e2ac743d84ae49d06",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/block_search.py",
@@ -430,19 +432,22 @@
       "old": "autonomy/blockages.py",
       "new": "src/parkour_solver/constraints/avoidance.py",
       "originalSha256": "19b40ff11f0a7555543e09fba2f13161b7924ef2e898bd497636d3a6cc386c04",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/candidate_comparison.py",
       "new": "src/parkour_solver/search/comparison.py",
       "originalSha256": "7e6799481533b2e2e489fdd77ff099f04d8317194a7556bf43577203aece1cee",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/case_profiles.py",
       "new": "src/parkour_solver/movement/cases.py",
       "originalSha256": "d024822d2f6aef2439acb9bccfa540d82c979773209d5b51c8f0d808c267c0ac",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ceiling_contacts.py",
@@ -455,13 +460,15 @@
       "old": "autonomy/ceiling_generation.py",
       "new": "src/parkour_solver/movement/ceiling_generation.py",
       "originalSha256": "7004d648f412c4b643165568738094c9db3e97e082ce10c1b398ab759f8d568b",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ceiling_primitives.py",
       "new": "src/parkour_solver/movement/ceiling_profiles.py",
       "originalSha256": "15d43e1f0e6564880c8d73e1b16c0013fbb75b0068d99d1beb3c579a3b3a0f6c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/ORCHESTRATOR_CONTRACT.md",
@@ -473,31 +480,36 @@
       "old": "autonomy/cell_routes/anchor_adapter.py",
       "new": "src/parkour_solver/search/anchors/adapter.py",
       "originalSha256": "4380a36f5e7a49a18da14d4d285a82bcfb0ba6fc2249f3fd1192097204080218",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/anchor_guides.py",
       "new": "src/parkour_solver/spatial/anchor_guides.py",
       "originalSha256": "e9c2b4e0959c528e874b0958b3209710fdf606b4013e0e9f80d2890380e6b618",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/anchor_policy.py",
       "new": "src/parkour_solver/search/anchors/policy.py",
       "originalSha256": "ae1be78df7cc410dba94824a744055f0b26b798776efa430b4bc4f129a5b63de",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/anchor_time_bound.py",
       "new": "src/parkour_solver/search/bounds/remaining.py",
       "originalSha256": "590923e530a2f3a39e3f5b15615dfc4ed28143c1700063f2bacc5dbce26d9741",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/automatic_experiment.py",
       "new": "src/parkour_solver/cli/solve.py",
       "originalSha256": "75204fd217a1e9c41c5a3f37ec55138395a9c9028ac6f34e40f689737ebb3152",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/checkpoint_experiment.py",
@@ -510,19 +522,22 @@
       "old": "autonomy/cell_routes/checkpoint_persistence.py",
       "new": "src/parkour_solver/io/search_checkpoint.py",
       "originalSha256": "f4d809f616b11c6d53a3ae83d994dfbbabab83857e9e6e9064eb41147eaabff1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/checkpoint_search.py",
       "new": "src/parkour_solver/search/engine.py",
       "originalSha256": "9a3a7f87d9a80197751138ff7f1b209102ffbc1707d0bdfa16f7947735760781",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/checkpoints.py",
       "new": "src/parkour_solver/spatial/checkpoints.py",
       "originalSha256": "09dbb20802f35a70fda012bfcc600dbb643db7ed6c77d544f40fe982f5603179",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/comparison_audit.py",
@@ -535,7 +550,8 @@
       "old": "autonomy/cell_routes/comparison_goals.py",
       "new": "src/parkour_solver/search/goals.py",
       "originalSha256": "e1e30781b0dd9ed53d4047059089f8d928e97e5eba546942fa605701a94e2563",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/corridor_guards.py",
@@ -562,13 +578,15 @@
       "old": "autonomy/cell_routes/depth_first.py",
       "new": "src/parkour_solver/search/dfs.py",
       "originalSha256": "b00362f529be428c867e6ad225a492f5de36ceeec36a2aace2cf7a03bdb4d546",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/event_adapter.py",
       "new": "src/parkour_solver/search/events/adapter.py",
       "originalSha256": "ff16bdea84e696cf97e9b43312818a336b6541fe4fd36b3afb6a1e0b6982a0a6",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/event_coverage_audit.py",
@@ -581,13 +599,15 @@
       "old": "autonomy/cell_routes/event_routes.py",
       "new": "src/parkour_solver/spatial/event_routes.py",
       "originalSha256": "d950981606fe78b41649607912b6c7cbc5a334cf4ca6d41d5ccb77b2bf54009a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/event_search.py",
       "new": "src/parkour_solver/search/events/engine.py",
       "originalSha256": "2df04f37913704fc4d4d0cb159d6a9f522934c1f8fe70104f55a9f5699409b7c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/experiment.py",
@@ -628,13 +648,15 @@
       "old": "autonomy/cell_routes/geometry.py",
       "new": "src/parkour_solver/spatial/cells.py",
       "originalSha256": "b9a9f9f6e16c426f8bb1d6f0140a25192d4d5cd880e01c4746fa8b3eb3a3ff4d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/guides.py",
       "new": "src/parkour_solver/spatial/guides.py",
       "originalSha256": "4fdc899cbeb163f1f85e9780c5c5eb53b6bfa64508d28a550b907692f7bebb8d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/local.py",
@@ -654,19 +676,22 @@
       "old": "autonomy/cell_routes/node_feasibility.py",
       "new": "src/parkour_solver/search/feasibility.py",
       "originalSha256": "75f584ac3c2622951cf91423fe6ca1c58feb95372560afa20e3daff28cb9f6d1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/preparation_deferrals.py",
       "new": "src/parkour_solver/search/deferrals.py",
       "originalSha256": "adcfeb7f822eadbcc93eb999fc16816ad792699ba5000c8d703aecad3a569d4f",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/regions.py",
       "new": "src/parkour_solver/spatial/regions.py",
       "originalSha256": "5d5f564ffd9180be67c7e58c6b669239dbbb091e5c8a0ab5064505a7c0c57069",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/repair_diagnostic.py",
@@ -728,7 +753,8 @@
       "old": "autonomy/cell_routes/support_order.py",
       "new": "src/parkour_solver/search/domain.py",
       "originalSha256": "a675caf679dc3f7578f18abe6cd80d15935a6f8c1bba342f8884a3281de57dad",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/time_progress.py",
@@ -741,13 +767,15 @@
       "old": "autonomy/cell_routes/transfer_time_bounds.py",
       "new": "src/parkour_solver/search/bounds/flight.py",
       "originalSha256": "b97782981126807576e7cdeae531cf20367ba0bb28ab9e28859edab50bfc3faa",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/turn_observability.py",
       "new": "src/parkour_solver/observability/turns.py",
       "originalSha256": "2cdc446eec683a340455c00e59e89ab1fe57f5a428bd9f5aac6c1a9f81b9b078",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/cell_routes/two_goal_experiment.py",
@@ -774,7 +802,8 @@
       "old": "autonomy/checkpoint_store.py",
       "new": "src/parkour_solver/io/checkpoint_store.py",
       "originalSha256": "82bb51c2e8e0096525e2635fcad5b0c3203e0c12f6e414d84714eae9c264ab1c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/climbable_search.py",
@@ -793,25 +822,29 @@
       "old": "autonomy/compiler.py",
       "new": "src/parkour_solver/bridge/compiler.py",
       "originalSha256": "d591cf42360aad740687c14eb194b122fc62e62a41d7f66587e697f48dd3a190",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/constraint_variants.py",
       "new": "src/parkour_solver/constraints/variants.py",
       "originalSha256": "8ad23fe78e5ea5ef314d3f9ed25022e94f601d7c7fe22b699f58e4ed0a2525ce",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/contact_combinations.py",
       "new": "src/parkour_solver/movement/contact_combinations.py",
       "originalSha256": "7e000c25f11559357dee586bc210400b3acd3bc48e9a3f4cd452c34b56ce3e8c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/contact_profiles.py",
       "new": "src/parkour_solver/movement/contact_profiles.py",
       "originalSha256": "32f3de58736d02770ef34374d8eb9c8a577dc1c3cf0384bd77072cb574b9717b",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/experiments/anchor-candidate-audit/.gitignore",
@@ -6196,13 +6229,15 @@
       "old": "autonomy/hit_events.py",
       "new": "src/parkour_solver/constraints/hit_events.py",
       "originalSha256": "24caae4625b7a023ad9cd3b147081eba6111a1a3cc90f6826c4c53f61ba7c6f9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/interactions.py",
       "new": "src/parkour_solver/reachability/service.py",
       "originalSha256": "d2651e5fc4fcecd2779535b98ab4e7103d9f5726b3ab1f3eff9fd2509b313f31",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/java/CompileRunTicksPhysics.java",
@@ -6214,25 +6249,29 @@
       "old": "autonomy/ladder_ceiling.py",
       "new": "src/parkour_solver/movement/ladder/ceiling.py",
       "originalSha256": "e80ec9eb9f9f72006c4b490a62a2c15ddd79a58ec839f44490c6315360090cbd",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ladder_episodes.py",
       "new": "src/parkour_solver/movement/ladder/episodes.py",
       "originalSha256": "3c462d4c4e3eb1f856fffa0a95bb9d88917a593a76e8187692851baf26c75fec",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ladder_events.py",
       "new": "src/parkour_solver/movement/ladder/events.py",
       "originalSha256": "4fd5c476aa623e9debdcdd485a39f0c2df7e79ca1efc27c89dd2bed7e9f17d5a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ladder_geometry.py",
       "new": "src/parkour_solver/scene/ladders.py",
       "originalSha256": "5295e1823b39d6f6db5fc4511ca7c69fcda5931ed6a01ddec89ea14578c936e0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ladder_ranking.py",
@@ -6245,13 +6284,15 @@
       "old": "autonomy/ladder_schedules.py",
       "new": "src/parkour_solver/movement/ladder/schedules.py",
       "originalSha256": "7a7c16c05784e8e39415088581612cab04f259b692c6ff3b7aa451a647f51232",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ladder_transfers.py",
       "new": "src/parkour_solver/movement/ladder/transfers.py",
       "originalSha256": "c68285f9c3b4605af44112bb6cae41e382ca53f1a7e7d97cc737f909f20a7cf4",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/linear_reachability.py",
@@ -6271,19 +6312,22 @@
       "old": "autonomy/mixed_ladder.py",
       "new": "src/parkour_solver/movement/ladder/contacts.py",
       "originalSha256": "aac1b04e7793689b3a89e1ccd74ebcb4d3125c415f64a241b30d7bf048d82efa",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_composition.py",
       "new": "src/parkour_solver/movement/program.py",
       "originalSha256": "e655a5521abd16294e4a6dec9f13e83699a610a23bd3cdb40ee5367435478493",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_contacts.py",
       "new": "src/parkour_solver/movement/contacts.py",
       "originalSha256": "603921982b55b14de23404dc405fe8cf0b94b7bc33a1cc8eb33834246ef4ef5a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_entry.py",
@@ -6296,91 +6340,106 @@
       "old": "autonomy/movement_frontier.py",
       "new": "src/parkour_solver/search/frontier.py",
       "originalSha256": "f08621372170c86065172431a9657b28b222c9be4f941dc25ab06c73d388a527",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_generation.py",
       "new": "src/parkour_solver/movement/generation.py",
       "originalSha256": "a4bcd29ec7cf76c0b0e13bb890d7fa4e18cd164c5e8b86590f78df3454fc7941",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_problem.py",
       "new": "src/parkour_solver/numerics/builders.py",
       "originalSha256": "907e615dc719a00463c9e586561f83fb59542f41dde7191a60b4ba6923aec40d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_search.py",
       "new": "src/parkour_solver/search/movement.py",
       "originalSha256": "ea94e20067ef7cbe101d75e630213c84d6c45cf1ace23023638a3216314e9321",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/movement_units.py",
       "new": "src/parkour_solver/movement/units.py",
       "originalSha256": "1d84e257b7ed2f9e6fc5f5201754376757c9b0770bd19764a348611717303a90",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/obstacle_geometry.py",
       "new": "src/parkour_solver/scene/geometry.py",
       "originalSha256": "9c665a862063693a00155f0a0754c2c57b10a344e144e7b55ed5297e16b69581",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/open_ladder.py",
       "new": "src/parkour_solver/movement/ladder/generation.py",
       "originalSha256": "f8fa3a482baea420dafac9a9f8ae1ad59ac70dff19df0c6335e4cb1a3a0e7210",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/open_movement.py",
       "new": "src/parkour_solver/movement/normal.py",
       "originalSha256": "99d81802c21d1e12f7d6b6cbfa16508475c7092379992c01930f2f6d973cc31b",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/prefix_viability.py",
       "new": "src/parkour_solver/reachability/viability.py",
       "originalSha256": "11b3db80154bdbdb0332a288fef7bf91fa217cf4b146e87481b628a783f7843c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/provenance.py",
       "new": "src/parkour_solver/io/provenance.py",
       "originalSha256": "4cc66777346d75c46ff1d0a18f6619efbfab0a457059c5296ce7362b949657ab",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/ranking.py",
       "new": "src/parkour_solver/search/ranking.py",
       "originalSha256": "116cb2c23a61fdc2d52b551555f931bd9e369425a302127f50f379965b359ab9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/reachability.py",
       "new": "src/parkour_solver/reachability/intervals.py",
       "originalSha256": "f5597b2406664fd3ee6ee5850f1a9cd3c47f50ec7fd6e9e0a9b09a3036d08259",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/repair_state.py",
       "new": "src/parkour_solver/search/repair_state.py",
       "originalSha256": "30fcd4bc32753219b4f9b8b6737f3ce058332993e1e32c52a9b21487f7302165",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/reports.py",
       "new": "src/parkour_solver/io/reports.py",
       "originalSha256": "99aff3f63f858306821638274292d74a49f5be823128d9aa749a867893080aaa",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/route.py",
       "new": "src/parkour_solver/scene/route.py",
       "originalSha256": "a6cd41c11a3daa2cc5c0112e06f243d708e0d19993e05676d0cec77608318ef0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/route_guidance/README.md",
@@ -6474,13 +6533,15 @@
       "old": "autonomy/screen.py",
       "new": "src/parkour_solver/reachability/screen.py",
       "originalSha256": "bd4edc177e8ed590a61d1757fe5066eb590fd7e55ca5268de400c93892897f6a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/search.py",
       "new": "src/parkour_solver/search/ordered_route.py",
       "originalSha256": "6925897b6db3d5c229295d27fe75e8a166b972f216ff615b91a5f56023e22aee",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/solve.py",
@@ -6500,13 +6561,15 @@
       "old": "autonomy/solve_spec.py",
       "new": "src/parkour_solver/search/identity.py",
       "originalSha256": "326be359f54e973c4247b3b310a2cb9838ac4d5f0a2206ceefa664dc5337e776",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/stepping_generation.py",
       "new": "src/parkour_solver/movement/stepping.py",
       "originalSha256": "fe04b92d6e5503258895c5c50c0763de8b3d608de02c7e90fd8c1a42be1fc429",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/terminal_goals.py",
@@ -6519,37 +6582,43 @@
       "old": "autonomy/tests/test_acceptance.py",
       "new": "tests/integration/test_acceptance.py",
       "originalSha256": "cb736a26700e03b7f18b7e05e62e475d98b3034e91786e511bc94942a9130c29",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_anchor_dfs.py",
       "new": "tests/unit/search/test_anchor_dfs.py",
       "originalSha256": "c327f1a2eebb10df1d3d16d9839f4d3e8f0e767e0015c8ca3b9c1fa789997a6c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_anchor_policy.py",
       "new": "tests/unit/search/test_anchor_policy.py",
       "originalSha256": "9d361a25280169c9dba7de28ce1d4b59b8b952509ab58e2276ca2eb43b245815",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_anchor_search.py",
       "new": "tests/unit/search/test_anchor_search.py",
       "originalSha256": "af0f29a9634a218201d625543f5de07e2d8d39a20c16178d1e29450f44c6e642",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_anchor_time_bound.py",
       "new": "tests/unit/search/test_anchor_time_bound.py",
       "originalSha256": "a1e2a6dcdfc2de3ce9ea3d72089c7fa7d2b7af48803f9b88631c8802e62748ef",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_block_contacts.py",
       "new": "tests/unit/movement/test_block_contacts.py",
       "originalSha256": "ba3f238f8977e00aa03c3ae4c06778c931dd4d3334b3c69777fa6da7eb9899d5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_block_profiles.py",
@@ -6562,7 +6631,8 @@
       "old": "autonomy/tests/test_block_route_witnesses.py",
       "new": "tests/integration/test_block_route_witnesses.py",
       "originalSha256": "0c0ddb721e111eb6dc88bdc59b169aa832f04138a0be54534faab6f95eeee5b8",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_block_search.py",
@@ -6582,13 +6652,15 @@
       "old": "autonomy/tests/test_candidate_comparison.py",
       "new": "tests/unit/search/test_candidate_comparison.py",
       "originalSha256": "a058aff432a02a16d1c83a89e50a0537d74f5c835195a0008bc10520622a4208",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_ceiling_contacts.py",
       "new": "tests/unit/movement/test_ceiling_contacts.py",
       "originalSha256": "97f0cd2c6e78930ed9183fc3979af5d18469db3d451f8d0fe60c43c1a237a772",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_cell_experiment.py",
@@ -6601,7 +6673,8 @@
       "old": "autonomy/tests/test_cell_geometry.py",
       "new": "tests/unit/spatial/test_cell_geometry.py",
       "originalSha256": "b04384647f8e0e8e53bf5ccb86c9a73a623fbd43ad403f2f53a4bb2e04135730",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_cell_local.py",
@@ -6628,7 +6701,8 @@
       "old": "autonomy/tests/test_checkpoint_store.py",
       "new": "tests/unit/io/test_checkpoint_store.py",
       "originalSha256": "f4e4edde93e57bb467e0af8e0de43b695a428e8492cc0207459f735e39a86376",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_climbable_search.py",
@@ -6648,13 +6722,15 @@
       "old": "autonomy/tests/test_contact_combinations.py",
       "new": "tests/unit/movement/test_contact_combinations.py",
       "originalSha256": "20fa1e6419a7739c8bb081ea8b9247a17a37612abb20037c356f55638ff57b3e",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_contacts.py",
       "new": "tests/unit/movement/test_contacts.py",
       "originalSha256": "e8570317d3f711c646df4cb73c0c4d60a2a01c44f6faee7e3d3ae7473ddc872c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_corridor_guards.py",
@@ -6681,19 +6757,22 @@
       "old": "autonomy/tests/test_event_domain.py",
       "new": "tests/unit/spatial/test_event_domain.py",
       "originalSha256": "21b0dcd45f6332534c3d331ee8852c04a06f1df49f3b95029aa96436c9704227",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_event_routes.py",
       "new": "tests/unit/spatial/test_event_routes.py",
       "originalSha256": "18ed2ae6039b2c6567f2cac7b76b36fb46c00eec9f1e55a562389b10a5574065",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_event_search.py",
       "new": "tests/unit/search/test_event_search.py",
       "originalSha256": "97655175406d7836ee004c3f5ad4ec90a26191cd90f577182c6949358a957a5d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_failure_diagnostic.py",
@@ -6720,19 +6799,22 @@
       "old": "autonomy/tests/test_full_route_witness.py",
       "new": "tests/integration/test_full_route_witness.py",
       "originalSha256": "e2bc121b2f70ad39ac67546bbf5b733a338e302a7a92dfefd49015025d9e5fec",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_generic_composition.py",
       "new": "tests/integration/test_generic_composition.py",
       "originalSha256": "ca3bfcaec11762b4e2f587f82ed1510b2285831c20dd6109d1e1e27d980e150a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_guide_progress.py",
       "new": "tests/unit/spatial/test_guide_progress.py",
       "originalSha256": "42fb0e071993cd5727893aad29b6fe52e75006873b47c42a7e71d1f294e2c630",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_hanging_vines.py",
@@ -6745,19 +6827,22 @@
       "old": "autonomy/tests/test_hit_events.py",
       "new": "tests/unit/movement/test_hit_events.py",
       "originalSha256": "c8d471b7040eb3bd4b2dbac3124f3d9ad9cfa0c13bb51e3da069632ddf3407fc",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_integration.py",
       "new": "tests/integration/test_integration.py",
       "originalSha256": "358ec56fef6f36dbac4b42bee2e81a4174d62ec488147a38b4058c3910ba0942",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_interaction_normalization.py",
       "new": "tests/unit/reachability/test_interaction_normalization.py",
       "originalSha256": "05d8e6b2d52c4ab8458daff815c0e80db319c156fff17d94d4d911718fb8cfdd",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_ladder_bridge.py",
@@ -6770,25 +6855,29 @@
       "old": "autonomy/tests/test_ladder_ceiling.py",
       "new": "tests/unit/movement/test_ladder_ceiling.py",
       "originalSha256": "aa0635f1757bd53201e78479b92f1ea80ce11f31c948428f0233cde3df7bfa1d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_ladder_composition.py",
       "new": "tests/unit/movement/test_ladder_composition.py",
       "originalSha256": "c2713a11a51ef54dd6846f771eb3784392358851bf5233591577813b64dda0f5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_ladder_generation_speed.py",
       "new": "tests/unit/movement/test_ladder_generation_speed.py",
       "originalSha256": "1b026d0e8701071ba1d3ce8a66524d20f6f7d569adb98f94cc11ea5806c58836",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_ladder_schedules.py",
       "new": "tests/unit/movement/test_ladder_schedules.py",
       "originalSha256": "b44cd9c14dfed79d76499c2557e80850edecd10b213c925f02fcfd09c37592c2",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_linkcraft.py",
@@ -6802,7 +6891,7 @@
       "new": "tests/unit/movement/test_long_ladder_chains.py",
       "originalSha256": "382961f1599638d7289a0b14dfa5ec12077196b5347b403d9bb00f18f28c1dab",
       "immutable": false,
-      "retired": "2026-11-21"
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_minimum_runs.py",
@@ -6815,13 +6904,15 @@
       "old": "autonomy/tests/test_movement_composition.py",
       "new": "tests/unit/movement/test_movement_composition.py",
       "originalSha256": "b7933c184779f1e56b122ae9745ec4eb0eb05f8f10cba2b18b80db06f7d07812",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_contacts.py",
       "new": "tests/integration/test_movement_contacts.py",
       "originalSha256": "550486268fb92ba9fbc740e39c6ea48565bc9743f8ded4717733c9ff03a5fb01",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_entry.py",
@@ -6834,37 +6925,43 @@
       "old": "autonomy/tests/test_movement_generation.py",
       "new": "tests/unit/movement/test_movement_generation.py",
       "originalSha256": "97ca9fe7a14440f439b22cdad59057c5c3a82940ee3cef6476acbbe818849709",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_movement_units.py",
       "new": "tests/unit/movement/test_movement_units.py",
       "originalSha256": "56b6013648e8dae2d7fec00b13376d5d45efb167ae37dc2b0835f453bd0da9e0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_obstacles.py",
       "new": "tests/unit/movement/test_obstacles.py",
       "originalSha256": "b1f26ad0d290f2e55bf74c583690d8f3f61ce7adf96676e6fee1a17b090a7d74",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_orchestrator_continuation.py",
       "new": "tests/integration/test_orchestrator_continuation.py",
       "originalSha256": "b1015889407afeb0dfe4e3832997a806d1740db14b377d898c73431cdf4fc49d",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_proposal_analysis.py",
       "new": "tests/unit/reachability/test_proposal_analysis.py",
       "originalSha256": "1e75c58f88dbfb2abcd242f216d52fef55efe186aa4a2c49ff04f3c5ce045c97",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_repair_resume.py",
       "new": "tests/integration/test_repair_resume.py",
       "originalSha256": "67b0b1cc80b8aabc10bcc9ac6a549625d71cf5f195531549fc1610bb1b55599e",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_route_guards.py",
@@ -6891,31 +6988,36 @@
       "old": "autonomy/tests/test_route_regions.py",
       "new": "tests/unit/spatial/test_route_regions.py",
       "originalSha256": "b0a83cc2b7772c26739985ac690e5e2cf9187f61036f6470b918eb04bbc7ef10",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_runoff.py",
       "new": "tests/unit/movement/test_runoff.py",
       "originalSha256": "619a755a98e3b8e5e393d0cf75ecc1d6ea6804e536f787a1ad57342380bb7b73",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "autonomy/tests/test_screen.py",
       "new": "tests/unit/reachability/test_screen.py",
       "originalSha256": "117a20f310fccf4f9ff98ec13640838b7b130a75fd69d618b0848cdecf7e10d0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_search.py",
       "new": "tests/unit/search/test_search.py",
       "originalSha256": "e85b2ba199177fb6111905dc58ac9876489c4d4877a0925d1504e1f09ee27eeb",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_search_fixes.py",
       "new": "tests/unit/search/test_search_fixes.py",
       "originalSha256": "051310cc871b96b132da2994bd603c9addc9992cbeed2e9acfc8235bb8078792",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "autonomy/tests/test_semantic_routes.py",
@@ -6935,13 +7037,15 @@
       "old": "autonomy/tests/test_shared_contacts.py",
       "new": "tests/integration/test_shared_contacts.py",
       "originalSha256": "357ccbdef1dd5bbf8efb704453d4c29542c49cd9aabf4dc205ef750a04163cd5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/tests/test_stepping_cases.py",
       "new": "tests/unit/movement/test_stepping_cases.py",
       "originalSha256": "454e870d776921bf1da66ff81389af02e55985ea615f34c9051a9424a7a06273",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/tests/test_terminal_goals.py",
@@ -6961,25 +7065,29 @@
       "old": "autonomy/tests/test_transfer_time_bounds.py",
       "new": "tests/unit/search/test_transfer_time_bounds.py",
       "originalSha256": "f4b20cfb8d09e8bc9fbeb66f98c2688f77a035c26468591bb0769d97f33f1ef9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "autonomy/vertical_profiles.py",
       "new": "src/parkour_solver/movement/vertical_profiles.py",
       "originalSha256": "de20bf3a0314ea39e8dd38d649ac84b05e23a6857c0a7267eb745f3bb12cc167",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/witness.py",
       "new": "src/parkour_solver/validation/witness.py",
       "originalSha256": "9c8dd03ec0f7e1ded2e6e5888e60e56fdd42482adb39d4f3856fa045c7924d84",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "autonomy/work.py",
       "new": "src/parkour_solver/work.py",
       "originalSha256": "62f45230d351f043054e2b0bfdfe2832493b7d65b62141aa95b4ad55d5cec9ec",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/AUTONOMOUS_AGENT_HANDOFF.md",
@@ -7038,19 +7146,22 @@
       "old": "ipopt/capture.py",
       "new": "src/parkour_solver/io/capture.py",
       "originalSha256": "b3af9eae22e282cef8a9c1a045ca88c5a5c392b6eabc2e50919a0133514e75e6",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/constraints.py",
       "new": "src/parkour_solver/numerics/constraints.py",
       "originalSha256": "0f445f37945a794f131fc2ff9149d6b5ae4589cc1af2a4d968dd8d87ffcc06b5",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/continuation.py",
       "new": "src/parkour_solver/numerics/continuation.py",
       "originalSha256": "a740bb6fd9cbf1ef3de8bedd7208a709dca931d050010c512a1fc2002b4f548a",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/export.gradle",
@@ -7116,13 +7227,15 @@
       "old": "ipopt/ladder.py",
       "new": "src/parkour_solver/physics/vertical.py",
       "originalSha256": "72f46adf6a4f81a2cc123362daf9f4a847c2326fbd6a14b101124a695a80b3b8",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/model.py",
       "new": "src/parkour_solver/numerics/model.py",
       "originalSha256": "1f1c37ce080a82f1412d78e42c8977737324c7b98adc21dadfe70a4b78fd8e22",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/requirements.txt",
@@ -7134,73 +7247,85 @@
       "old": "ipopt/solve.py",
       "new": "src/parkour_solver/cli/numerical.py",
       "originalSha256": "2c7ff0c666c91d73dcf1b96e1db9566ac492d9d44a6caac101d49c37636e4528",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/solver.py",
       "new": "src/parkour_solver/numerics/solver.py",
       "originalSha256": "2eac6c93850cea9fe0730ab425773429222bd218cd4ba25d22013f8bb7fe3f00",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     },
     {
       "old": "ipopt/tests/test_capture.py",
       "new": "tests/unit/numerics/test_capture.py",
       "originalSha256": "cbfd12a2fe653351e55504051fda3b6b2788d384cea4db7c27e43827d5abf9e4",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_constraints.py",
       "new": "tests/unit/numerics/test_constraints.py",
       "originalSha256": "8d36cda8df5e2eb1633dace577bf0dcda4ce050454376096831003536244da1c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_continuation.py",
       "new": "tests/unit/numerics/test_continuation.py",
       "originalSha256": "65e870ee166df0a3c3ca8e2428ada58fead7ec425c21e628aeba55461cb420c9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/tests/test_integration.py",
       "new": "tests/unit/numerics/test_integration.py",
       "originalSha256": "4f1f4ebcae7d19d3a3d53914887cee317322120230293be091be320ce111b0f7",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_ladder_model.py",
       "new": "tests/unit/numerics/test_ladder_model.py",
       "originalSha256": "f34c4e61c07831ff1046582affdb975a12e531fa080758fe0d23ba946691fee1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_model.py",
       "new": "tests/unit/numerics/test_model.py",
       "originalSha256": "dc706850b1c5586007693a18e4da39536a7baf4cc579c317917ca455314b5dd0",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/tests/test_movement.py",
       "new": "tests/unit/numerics/test_movement.py",
       "originalSha256": "73f7446d37bfdc52149bfa5504c0571b531fd71477e4123434bfc0e20edb60a1",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-24"
     },
     {
       "old": "ipopt/tests/test_solver.py",
       "new": "tests/unit/numerics/test_solver.py",
       "originalSha256": "e1899f736fa398d7434c3d798abbb9b94f4181f9df6007959bcb94cf2dc63f5f",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-28"
     },
     {
       "old": "ipopt/tests/test_worker_bounds.py",
       "new": "tests/unit/numerics/test_worker_bounds.py",
       "originalSha256": "51124e31357e7703099bfedc079dd6bd6591fe99ab89a14e9ce28ed4054b6aa9",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-25"
     },
     {
       "old": "ipopt/worker.py",
       "new": "src/parkour_solver/numerics/worker.py",
       "originalSha256": "8dc77742f0b6dc535a4af2fefc26003a8c6e6da88a3e723d097a51cb5c3506eb",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-11-29"
     }
   ],
   "moduleAliases": {

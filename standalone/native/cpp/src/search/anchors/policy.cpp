@@ -1,11 +1,12 @@
-// Port of search/anchors/policy.py's program readers.
+// The anchor policy's program readers.
 #include "pkc/search/anchors/policy.hpp"
+#include "policy_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <tuple>
 
-#include "../../py_math.hpp"
+#include "../../angles.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/comparison.hpp"
@@ -111,10 +112,10 @@ std::string AnchorScene::support_face(const std::string& support) const {
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
     std::vector<std::tuple<std::int64_t, int, std::string, const std::vector<Box>*>> events;
-    static const std::vector<Box> kNone;
+    static const std::vector<Box> kEmpty;
     for (const auto& e : profile.contact_events)
         if (e.axis == "Y" && e.direction == -1)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kNone);
+            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kEmpty);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
         if (e.lower_boxes)
@@ -363,10 +364,10 @@ Value classify(const Value& guides_value, std::int64_t span, const Value& point_
         bool listed = false;
         for (const auto& s : items(at(turn, "spans"))) listed = listed || as_int(s) == span;
         if (!listed) continue;
-        // sum(a*b for a,b in zip(normal, point)) - offset, keeping Python's int/float kinds.
+        // normal . point - offset, keeping integer and real kinds.
         const Array& normal = items(at(turn, "normal"));
         const Num a = mul(num(normal[0]), num(point.at(0))), b = mul(num(normal[1]), num(point.at(1)));
-        const Num total = a.integral && b.integral ? add(a, b) : flt(python_sum({a.value, b.value}));
+        const Num total = a.integral && b.integral ? add(a, b) : flt(a.value + b.value);
         const Num raw = sub(total, num(at(turn, "offset"))), shifted = add(raw, num(at(turn, "margin")));
         turnaround = turnaround || shifted.value >= 0;
         distances.push_back(object({{"boundary", at(turn, "id")}, {"rawDistance", value(raw)},
@@ -390,15 +391,18 @@ LegClass leg_class(double dx, double dz) {
     return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
 }
 
+Value direction_objective(double x, double z) {
+    return object({{"axis", text("X")}, {"sense", text("MAX")}, {"customYaw", real(degrees(std::atan2(-x, z)))}});
+}
+
 namespace {
 
 // direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
 // maximization; `fallback` when the direction has no length.
 Value toward(double dx, double dz, const Value& fallback) {
-    const double length = python_hypot(dx, dz);
+    const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
-    return object({{"axis", text("X")}, {"sense", text("MAX")},
-                   {"customYaw", real(degrees(std::atan2(-(dx / length), dz / length)))}});
+    return direction_objective(dx / length, dz / length);
 }
 
 }  // namespace
@@ -417,7 +421,7 @@ Value decision_objective(const Value& guides_value, std::int64_t reached, const 
     if (turn) {
         const Value inside = classify(guides_value, reached, px, pz);
         for (const auto& d : items(at(fields(inside), "distances")))
-            if (py_equal(at(fields(d), "boundary"), at(fields(*turn), "id")) && py_truthy(at(fields(d), "inside"))) {
+            if (json_equal(at(fields(d), "boundary"), at(fields(*turn), "id")) && is_truthy(at(fields(d), "inside"))) {
                 ++i;
                 break;
             }
@@ -442,11 +446,13 @@ Value onward_objective(const Value& guides, std::int64_t span, const Value& fall
 namespace pkc {
 namespace {
 
-double dist(const Array& p, const Array& point) {  // math.dist(p, point)
+double dist(const Array& p, const Array& point) {  // Euclidean distance
     const double d[3] = {num(p[0]).value - num(point[0]).value, num(p[1]).value - num(point[1]).value,
                          num(p[2]).value - num(point[2]).value};
-    return python_norm(d, 3);
+    return std::hypot(d[0], d[1], d[2]);
 }
+
+}  // namespace
 
 Value nearest(const Array& cover, const Value& point_value) {
     if (cover.empty()) fail("Anchor has no exposed landing region");
@@ -458,13 +464,13 @@ Value nearest(const Array& cover, const Value& point_value) {
         const Array& b = items(b_value);
         Array p;
         for (std::size_t a = 0; a < 3; ++a) {
-            const Num clamped = py_min(py_max(num(point[a]), num(b[a])), num(b[a + 3]));
+            const Num clamped = num_min(num_max(num(point[a]), num(b[a])), num(b[a + 3]));
             p.push_back(value(clamped));
         }
         const double distance = dist(p, point);
         // min by (distance, p): a tie keeps the smaller point, then the first.
         bool better = !found || distance < best_distance;
-        if (!better && distance == best_distance) better = py_compare(array(p), best) < 0;
+        if (!better && distance == best_distance) better = json_compare(array(p), best) < 0;
         if (better) {
             best = array(std::move(p));
             best_distance = distance;
@@ -474,10 +480,12 @@ Value nearest(const Array& cover, const Value& point_value) {
     return best;
 }
 
+namespace {
+
 const Object& block_named(const Object& scene, const Value& id) {
     for (const auto& b : items(at(scene, "blocks")))
-        if (py_equal(at(fields(b), "id"), id)) return fields(b);
-    throw std::runtime_error("StopIteration");
+        if (json_equal(at(fields(b), "id"), id)) return fields(b);
+    throw std::runtime_error("No block " + dumps(id, false, true));
 }
 
 Value landing_cover(const Object& data, const Value& block) {
@@ -485,7 +493,7 @@ Value landing_cover(const Object& data, const Value& block) {
     Array out;
     for (const auto& s : items(at(fields(at(data, "geometry")), "supports")))
         if (contains(items(at(fields(s), "solids")), at(b, "solidIndex")) &&
-            py_equal(at(fields(s), "height"), at(b, "top")))
+            json_equal(at(fields(s), "height"), at(b, "top")))
             for (const auto& box : items(at(fields(s), "cover"))) out.push_back(box);
     return array(std::move(out));
 }
@@ -506,9 +514,9 @@ Value terminal_point(const Object& data) {
     return array(std::move(point));
 }
 
-// anchor_guides.unit(x, z), or nullopt for no length.
+// The unit vector along (x, z), or nullopt for no length.
 std::optional<std::array<double, 2>> unit(double x, double z) {
-    const double length = python_hypot(x, z);
+    const double length = std::hypot(x, z);
     if (length <= 1e-12) return std::nullopt;
     return std::array<double, 2>{x / length, z / length};
 }
@@ -534,7 +542,7 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
     for (const auto& name : names) {
         Array boxes;
         for (const auto& b : items(at(scene, "blocks")))
-            if (py_equal(at(fields(b), "id"), name)) boxes.push_back(solids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))));
+            if (json_equal(at(fields(b), "id"), name)) boxes.push_back(solids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))));
         put(footprints, as_text(name), array(std::move(boxes)));
     }
     const Object& turnaround = fields(at(policy, "turnaround"));
@@ -544,7 +552,7 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
         const auto incoming = unit(num(e[0]).value - num(s[0]).value, num(e[2]).value - num(s[2]).value);
         const auto away = unit(num(e[0]).value - num(nx[0]).value, num(e[2]).value - num(nx[2]).value);
         if (!incoming || !away) continue;
-        const double dot = python_sum({(*incoming)[0] * (*away)[0], (*incoming)[1] * (*away)[1]});
+        const double dot = (*incoming)[0] * (*away)[0] + (*incoming)[1] * (*away)[1];
         const double angle = degrees(std::acos(std::max(-1., std::min(1., -dot))));
         if (angle <= num(at(turnaround, "degrees")).value) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
@@ -645,8 +653,8 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
             fail(a + " shares its top face with " + listed + "; declare them as one block");
         }
     }
-    if (!py_equal(at(result, "version"), integer_value(1)) ||
-        !py_equal(at(result, "feasibilityPolicy"), text("numerical_oracle")))
+    if (!json_equal(at(result, "version"), integer_value(1)) ||
+        !json_equal(at(result, "feasibilityPolicy"), text("numerical_oracle")))
         fail("Unsupported anchor policy: version must be 1 and feasibilityPolicy 'numerical_oracle'");
     const Value& levels = at(result, "solveEveryDecisionLevels");
     if (!std::holds_alternative<std::int64_t>(levels.data) || std::get<std::int64_t>(levels.data) < 1)
@@ -738,7 +746,7 @@ Value encounter_groups(const Value& scene_value, const std::vector<std::string>&
         std::optional<std::size_t> reached;
         for (std::size_t m = first + 1; m < names.size(); ++m)
             if (owners.count(anchors.owner(names[m]))) reached = m;
-        if (!reached) fail("max() arg is an empty sequence");
+        if (!reached) fail("No later guide point belongs to a landing's owner");
         const std::size_t last = *reached - 1;
         Array group_anchors, member_list, landing_list;
         for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group_anchors.push_back(text(names[k]));

@@ -28,7 +28,7 @@ The registered generators accept `mode=open`:
 | ladder_climb | A generated region interaction containing climbing and its allowed local phases |
 | ladder_fall | A generated falling-only region interaction |
 
-Normal air leading to an event can be included in a choice. The same existing Y simulator computes its duration. Ladder generators reuse the current schedule generator and mixed-contact helpers. `ladder_ceiling` is an effect within `ladder_climb`, including its optional endpoint stops, rather than a separate route type. Its next input must remain within `ladder_climb`. Shared finite `role=ceiling` contacts still enforce the actual clip; the effect label never causes a climbing refresh or velocity reset. `ladder_ceiling.py` owns prediction/ownership and the generic composer normalizes entry-producing contacts and retimes the effects. See [MOVEMENT_UNITS.md](MOVEMENT_UNITS.md) and the [saved examples](../../research/ladder-climbing-ceiling/README.md).
+Normal air leading to an event can be included in a choice. The same existing Y simulator computes its duration. Ladder generators reuse the current schedule generator and mixed-contact helpers. `ladder_ceiling` is an effect within `ladder_climb`, including its optional endpoint stops, rather than a separate route type. Its next input must remain within `ladder_climb`. Shared finite `role=ceiling` contacts still enforce the actual clip; the effect label never causes a climbing refresh or velocity reset. `movement/ladder/ceiling` owns prediction/ownership and the generic composer normalizes entry-producing contacts and retimes the effects. See [MOVEMENT_UNITS.md](MOVEMENT_UNITS.md) and the [saved examples](../../research/ladder-climbing-ceiling/README.md).
 
 `search.frontier.persistent_programs` extends open prefixes using the enabled registry entries. New registered types participate without adding type-pair dispatch. The queue orders elapsed inputs first. Completed numerical solutions are compared by ticks and then objective. Candidate evaluation uses the existing shared movement compiler, IPOPT, scalar validation and shared finite-scene checker.
 
@@ -36,7 +36,7 @@ Normal air leading to an event can be included in a choice. The same existing Y 
 
 ## Entry point
 
-The anchor search drives composition through `search/frontier.py` `persistent_programs`; the blocks CLI that once selected it was removed (2026-11-21).
+The anchor search drives composition through `search/frontier` `persistent_programs`; the blocks CLI that once selected it was removed (2026-11-21).
 
 `movementSearch` accepts `maxInputs` (default 200), `maxPrefixes` (256), `maxQueuedPrefixes` (512), `maxChoicesPerType` (64), `maxInteractions` (200), `maxEntryInputs` (14) and `types` (all registered types by default). These are reported work bounds. They impose no one-event or fixed type-order restriction. Incomplete numerical attempts, queue drops and generation caps do not establish global time or objective optimality.
 

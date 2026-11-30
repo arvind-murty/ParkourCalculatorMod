@@ -1,4 +1,4 @@
-// Port of search/identity.solve_scope, solve_identity and validation_prefix.
+// Solve scope, solve identity and validation prefixes.
 #include "pkc/search/identity.hpp"
 
 #include <algorithm>
@@ -15,8 +15,8 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
+const double kBodyHeight = f32(1.8);     // the player's height
 
 Array listed(const Object& object, const char* key) {
     const Value* value = get(object, key);
@@ -35,7 +35,7 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
         if (key != "purpose" && key != "modeledBlocks" && key != "through") fail("Unknown solve scope field");
     const Value* purpose_value = get(value, "purpose");
     const Value purpose = purpose_value ? *purpose_value : text("complete");
-    if (!py_equal(purpose, text("preliminary")) && !py_equal(purpose, text("complete")))
+    if (!json_equal(purpose, text("preliminary")) && !json_equal(purpose, text("complete")))
         fail("Solve purpose must be preliminary or complete");
     const Object& profile = fields(at(program, "profile"));
     const Value& n = at(profile, "duration");

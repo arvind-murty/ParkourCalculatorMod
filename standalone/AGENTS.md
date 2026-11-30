@@ -4,7 +4,7 @@ This file is the entry point for work in `standalone/`. Start with the user's ta
 
 ## Scope and checkout
 
-Standalone work uses this file's guidance. Read the repository-root `AGENTS.md` and the affected module's guidance only when the task actually touches the mod: inspecting or changing its source, reusing its physics or constraint APIs, or integrating with its UI, simulation or loaders. Ordinary standalone Python, documentation and experiment work does not require the root instructions or mod-wide build/test gates.
+Standalone work uses this file's guidance. Read the repository-root `AGENTS.md` and the affected module's guidance only when the task actually touches the mod: inspecting or changing its source, reusing its physics or constraint APIs, or integrating with its UI, simulation or loaders. Ordinary standalone solver, documentation and experiment work does not require the root instructions or mod-wide build/test gates.
 
 Work in the checkout where the session started. If the path is symlinked or a command needs the repository root, use `pwd -P` and `git rev-parse --show-toplevel` to identify the physical worktree. Resolve parent-repository references there; do not switch to another checkout based on an old path in a document. Preserve unrelated edits.
 
@@ -19,7 +19,7 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 | Where solver time goes and what speedups must preserve | [Performance](docs/PERFORMANCE.md) |
 | Deferred work and resumption pointers | [Deferred-work register](docs/DEFERRED_WORK.md) |
 | Immediate Real11 questions | [Real11 guide](docs/REAL11_GUIDE.md), then linked candidate/question/call ledgers |
-| Code structure and function flow | [Architecture](docs/ARCHITECTURE.md), [code map](docs/CODE_MAP.md), [function index](docs/FUNCTION_INDEX.md) |
+| Code structure and function flow | [Architecture](docs/ARCHITECTURE.md), [code map](docs/CODE_MAP.md) |
 | Run, resume, build helpers, replay/export | [Runbook](docs/RUNBOOK.md) |
 | Tests and fixtures beyond Real11 | [Testing](docs/TESTING.md) |
 | Interpret output or debug failure | [Results and debugging](docs/RESULTS_AND_DEBUGGING.md) |
@@ -52,21 +52,21 @@ Each fact has one owner; other docs link to it instead of restating it:
 | Current status, branches, focus areas | [current state](docs/CURRENT_STATE.md) |
 | Standing user decisions | [decisions](docs/DECISIONS_AND_PLANS.md) |
 | Deferred and unapproved work | [deferred-work register](docs/DEFERRED_WORK.md) |
-| Native gate result and test selection | [testing](docs/TESTING.md) |
+| Test suite and fixtures | [testing](docs/TESTING.md) |
 | Timings, hotspots, speedup invariants | [performance](docs/PERFORMANCE.md) |
 | Commands and environment | [runbook](docs/RUNBOOK.md) |
 
-| Code | Owning doc |
+| Code (under `native/cpp/src` and `native/cpp/include/pkc`) | Owning doc |
 | --- | --- |
 | `constraints/` (encounters, variants, avoidance) | [avoidance passages](docs/design/AVOIDANCE_PASSAGES.md) |
 | `reachability/` | [obstacle relevance](docs/design/OBSTACLE_RELEVANCE.md) |
-| `search/dfs.py`, `search/repair.py`, dispatch and pruning boundaries | [execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
-| `search/comparison.py`, `search/anchors/`, `search/bounds/` | [anchor policy](docs/design/ANCHOR_POLICY_DECISIONS.md) |
+| `search/dfs`, `search/repair`, dispatch and pruning boundaries | [execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
+| `search/comparison`, `search/anchors/`, `search/bounds/` | [anchor policy](docs/design/ANCHOR_POLICY_DECISIONS.md) |
 | `movement/` stepping and ceiling cases | [stepping cases](docs/design/STEPPING_CASES.md) |
 | `movement/ladder/`, movement units | [movement units](docs/design/MOVEMENT_UNITS.md) |
 | `numerics/` | [numerical solver](docs/reference/NUMERICAL_SOLVER.md) |
 | `io/` checkpoints | [checkpoint storage](docs/CHECKPOINT_STORAGE.md) |
-| `scene/`, `spatial/surfaces.py`, package layout | [layout](docs/LAYOUT.md), [architecture](docs/ARCHITECTURE.md) |
+| `scene/`, `spatial/surfaces`, source layout | [layout](docs/LAYOUT.md), [architecture](docs/ARCHITECTURE.md) |
 | `cases/real11/` | [Real11 guide](docs/REAL11_GUIDE.md) |
 
 Write docs as current statements, not dated status paragraphs; dated results belong

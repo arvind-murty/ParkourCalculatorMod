@@ -1,5 +1,4 @@
-// Port of physics/vertical.py and movement/vertical_profiles.py. Arithmetic
-// that reaches a trace uses Num so int/float kinds match Python's.
+// Vertical physics and vertical profiles. Arithmetic that reaches a trace uses Num, keeping integer and real kinds (canonical digests tell 1 from 1.0).
 #include "pkc/vertical.hpp"
 
 #include <cmath>
@@ -15,7 +14,7 @@ bool same(const std::optional<Num>& a, const std::optional<Num>& b) {
     return a.has_value() == b.has_value() && (!a || a->value == b->value);
 }
 
-// contact_combinations.merge_contacts([dict(c, axis=1) for c in contacts]): one
+// The contacts merged on axis 1: one
 // contact per state, sorted by state; the first of equal contacts is kept.
 std::vector<VerticalContact> merge_vertical(const std::vector<VerticalContact>& contacts) {
     std::map<std::int64_t, const VerticalContact*> merged;
@@ -42,8 +41,8 @@ Value vertical_move(const Object& config, std::int64_t tick, const Value& veloci
     const Value& jump = items(at(config, "jumpVelocity")).at(tick);
     if (!is_null(jump)) movement = num(jump);
     if (on_ladder) {
-        movement = py_max(movement, flt(-0.15));
-        if (py_truthy(items(at(config, "sneak")).at(tick)) && movement.value < 0) movement = flt(0.);
+        movement = num_max(movement, flt(-0.15));
+        if (is_truthy(items(at(config, "sneak")).at(tick)) && movement.value < 0) movement = flt(0.);
     }
     return value(movement);
 }
@@ -126,7 +125,7 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
             Num reach = mul(direction, sub(proposed, plane));
             if (approach.value > tolerance || reach.value < 0) {
                 failed = true;
-                Num short_by = py_max(py_max(approach, {-reach.value, reach.integral}), flt(0.0));
+                Num short_by = num_max(num_max(approach, {-reach.value, reach.integral}), flt(0.0));
                 failure(tick + 1, "missed_vertical_contact", {{"shortBy", value(short_by)}});
             } else {
                 proposed = plane;
@@ -217,13 +216,13 @@ std::vector<VerticalContactRow> vertical_rows(const Array& contacts) {
         const Object& c = fields(contact_value);
         VerticalContactRow row{as_int(at(c, "state")), as_int(at(c, "direction")), num(at(c, "plane")),
                                false, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-        if (const Value* kind = get(c, "case"); kind && py_truthy(*kind)) {
+        if (const Value* kind = get(c, "case"); kind && is_truthy(*kind)) {
             row.movement_case = as_text(*kind);
             if (const Value* v = get(c, "lowerHeight")) row.lower_height = num(*v);
             if (const Value* v = get(c, "higherHeight")) row.higher_height = num(*v);
             if (const Value* v = get(c, "clearance")) row.clearance = num(*v);
         } else if (const Value* step = get(c, "step")) {
-            row.step = py_truthy(*step);  // contact.get('step', False)
+            row.step = is_truthy(*step);
         }
         rows.push_back(std::move(row));
     }

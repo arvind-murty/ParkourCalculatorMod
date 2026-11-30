@@ -1,17 +1,18 @@
-// Port of search/frontier.py's per-proposal loop (one movement type of an expansion that is not an ordinary
-// decision's) with search/dfs.py's screen, eligible, time_bound, hard_bound, run_bound and configure.
+// One movement type of an expansion that is not an ordinary decision's: the per-proposal loop with the DFS's screen,
+// eligibility, time, hard and run bounds and configuration.
 #include "pkc/search/node.hpp"
+#include "node_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/search/bounds/remaining.hpp"
+#include "pkc/search/frontier.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/goals.hpp"
@@ -50,7 +51,6 @@ Value incumbent_proof(const Value& decision, std::int64_t T, const Value* proof 
     return proof ? with_fields(*proof, extra) : object(std::move(extra));
 }
 
-// cases.entry_possible(profile, bounds)
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
     auto apply = [&](const std::string& mode, const std::string& cmp, double rhs) {
@@ -92,7 +92,7 @@ Value NodeSearch::time_bound(const Program& program) const {
     if (is_null(f.incumbent)) return Value{nullptr};
     const std::int64_t T = program.profile.duration;
     Value decision = compare_candidates(object({{"T", integer_value(T)}}), Value{nullptr}, Object{}, f.incumbent);
-    if (py_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
+    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
     const Value proof = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
     const Value* ids = get(fields(proof), "proofIds");
@@ -100,7 +100,7 @@ Value NodeSearch::time_bound(const Program& program) const {
                                 {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},
                                                                  {"proofIds", ids ? *ids : array({})}})}});
     decision = compare_candidates(label, Value{nullptr}, Object{}, f.incumbent);
-    if (py_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
+    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
     return Value{nullptr};
 }
 
@@ -118,7 +118,7 @@ Value NodeSearch::hard_bound(const Program& program) const {
         const std::int64_t start = k == first ? f.span_start : arrivals.ticks.at(k - 1);
         const Value transfer = anchors->transfer_structure(program, start, as_text(names[k]), as_text(names[k + 1]),
                                                            k == last ? completed : k < arrivals.reached, k < last);
-        if (!py_truthy(at(fields(transfer), "valid")))
+        if (!is_truthy(at(fields(transfer), "valid")))
             return object({{"reason", text("global_single_jump_latch")}, {"span", text(pair_key(f, k))},
                            {"revision", integer_value(f.latch_revision)}, {"transfer", transfer}});
     }
@@ -129,7 +129,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     if (!f.minimum_run_pruning) return Value{nullptr};
     if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              py_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
+                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
         return Value{nullptr};
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
@@ -137,7 +137,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Object context{{"purpose", text("hard_anchor")}, {"backend", text("automatic_anchor")},
                          {"localDeferralEnabled", boolean(true)}, {"hardLatched", boolean(true)},
                          {"comparisonContextId", f.comparison_context_set ? f.comparison_context_id : Value{nullptr}}};
-    // tick_label, which sets f['comparisonContextId'] on first use
+    // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
     const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
@@ -146,7 +146,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Value* noted = note(program, "priorityTurnaround");
     const Value turnaround = noted ? *noted : boolean(false);
     const Value label = comparison_label(
-        program, f.span_start, std::nullopt, identity, py_truthy(turnaround) ? "turnaround" : "ordinary",
+        program, f.span_start, std::nullopt, identity, is_truthy(turnaround) ? "turnaround" : "ordinary",
         {{"comparisonContext", f.comparison_context_id},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", program.solve_scope.value_or(Value{nullptr})},
@@ -157,7 +157,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Value token = array({f.frame_id, integer_value(f.tick_peer_revision), integer_value(f.latch_revision),
                                at(l, "id"), at(l, "mode")});
     Value decision;
-    if (const Value* cached = note(program, "comparisonCacheToken"); cached && py_equal(*cached, token)) {
+    if (const Value* cached = note(program, "comparisonCacheToken"); cached && json_equal(*cached, token)) {
         decision = note_or_null(program, "comparisonDecision");
         ++effects.cache_hits;
     } else {
@@ -169,17 +169,40 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     annotate(program, "comparisonDecision", decision);
     std::string frame_text = is_null(f.frame_id) ? "None" : dumps(f.frame_id, false, false);
     effects.comparison_decisions.push_back(array({text(frame_text + ":" + as_text(at(l, "id"))), decision}));
-    if (!py_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
+    if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
     const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")}, {"heuristic", boolean(true)},
                                 {"comparison", decision}});
-    if (!frame.excluded_runs.count(identity)) {
-        frame.excluded_runs.insert(identity);
-        const Value* node = note(program, "decisionNode");
-        effects.minimum_run_exclusions.push_back(object(
-            {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
-             {"span", integer_value(f.anchor_index)}, {"decision", node ? *node : Value{nullptr}},
-             {"isTurnaround", turnaround}, {"latchRevision", integer_value(f.latch_revision)}}));
-    }
+    reserve(program, proof, effects);
+    return proof;
+}
+
+void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects& effects) const {
+    const NodeFrame& f = frame;
+    const std::string identity = candidate_key(program);
+    if (frame.excluded_runs.count(identity)) return;
+    frame.excluded_runs.insert(identity);
+    // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
+    // linked) the node being expanded, else the frame start.
+    const Value* node = note(program, "decisionNode");
+    const Value decision = node ? *node : f.expanding_node;
+    const Value* turnaround = note(program, "priorityTurnaround");
+    effects.minimum_run_exclusions.push_back(object(
+        {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
+         {"span", integer_value(f.anchor_index)}, {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
+         {"isTurnaround", turnaround ? *turnaround : boolean(false)}, {"latchRevision", integer_value(f.latch_revision)}}));
+}
+
+Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
+    // In the final frame a node already as slow as the best finish cannot beat it: it is a reserve until that finish
+    // fails its frame-end re-solve (user, 2026-11-24).
+    const NodeFrame& f = frame;
+    if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
+                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
+        return Value{nullptr};
+    if (!f.frame_best || program.profile.duration < *f.frame_best) return Value{nullptr};
+    const Value proof = object({{"reason", text("frame_best_reached")}, {"elapsedInputs", integer_value(program.profile.duration)},
+                                {"frameBestTick", integer_value(*f.frame_best)}});
+    reserve(program, proof, effects);
     return proof;
 }
 
@@ -189,8 +212,49 @@ bool NodeSearch::eligible(Program& program, NodeEffects& effects) const {
         effects.time_bound_exclusions.push_back(object({{"id", text(candidate_key(program))}, {"proof", proof}}));
         return false;
     }
-    if (py_truthy(hard_bound(program)) || !is_null(run_bound(program, effects))) return false;
+    if (is_truthy(hard_bound(program)) || !is_null(reserve_slower(program, effects)) || !is_null(run_bound(program, effects)))
+        return false;
     return admitted(program);
+}
+
+bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
+                     std::int64_t anchor_index, const std::string& task_block, const Program& program) {
+    const std::string target = group_end < static_cast<std::int64_t>(anchors.size())
+                                   ? anchors[group_end]
+                                   : task_block;
+    const bool landed = program.terminal_support.value && scene.owner(*program.terminal_support.value) == scene.owner(target);
+    const std::int64_t reached = landed ? std::min<std::int64_t>(group_end + 1, anchors.size()) : anchor_index;
+    return !scene.audit(program, anchors, reached).reason;
+}
+
+std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene, const std::vector<std::string>& anchors,
+                                                        std::int64_t group_end, const std::string& task_block,
+                                                        const Program& program) {
+    std::set<std::string> excluded;
+    for (const auto& d : scene.visit_state(program).departed) excluded.insert(d);
+    for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(scene.owner(anchors[a]));
+    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(scene.owner(task_block));
+    return [excluded](const std::string& name) { return !excluded.count(name); };
+}
+
+Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
+                    const Array& magnitudes, const Array& frictions) {
+    const auto [dx, dz] = leg;
+    const std::array<double, 2> u = leg_class(dx, dz).heading;
+    const double px = num(point[0]).value, pz = num(point[1]).value;
+    double room = -INFINITY;
+    for (const auto& rv : regions) {
+        const Array& r = items(rv);
+        for (double x : {num(r[0]).value, num(r[2]).value})
+            for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
+    }
+    double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
+    for (std::size_t t = 0; t < magnitudes.size(); ++t) {
+        const double move = speed + num(magnitudes[t]).value + 0.;  // travel_radii
+        radius += move;
+        speed = num(frictions[t]).value * move;
+    }
+    return object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)}});
 }
 
 bool NodeSearch::admitted(const Program& program) const {
@@ -208,20 +272,15 @@ bool NodeSearch::admitted(const Program& program) const {
         }
         if (!(first ? ok : p.duration <= latest)) return false;
     }
-    // AnchorAdapter.program_allowed
-    const std::string target = frame.group_end < static_cast<std::int64_t>(frame.anchors.size())
-                                   ? frame.anchors[frame.group_end]
-                                   : frame.task_block;
-    const bool landed = program.terminal_support.value && anchors->owner(*program.terminal_support.value) == anchors->owner(target);
-    const std::int64_t reached = landed ? std::min<std::int64_t>(frame.group_end + 1, frame.anchors.size()) : frame.anchor_index;
-    return !anchors->audit(program, frame.anchors, reached).reason;
+    return program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program);
 }
 
 Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
+    if (screen_fn) return screen_fn(program, effects);
     const NodeFrame& f = frame;
     std::optional<Program> projected;
     const Value* owned = note(program, "ownedEndpoint");
-    if (!(owned && py_equal(*owned, integer_value(program.profile.duration)))) {
+    if (!(owned && json_equal(*owned, integer_value(program.profile.duration)))) {
         for (const auto& block : f.goal_blocks)
             for (auto& prefix : landing_prefixes(f.scene, program, block, false))
                 if (!projected || prefix.program.profile.duration < projected->profile.duration)
@@ -229,14 +288,15 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     }
     Program& bounded = projected ? *projected : program;
     Value bound = time_bound(bounded);
-    if (!py_truthy(bound)) bound = hard_bound(bounded);
-    if (!py_truthy(bound)) bound = run_bound(bounded, effects);
+    if (!is_truthy(bound)) bound = hard_bound(bounded);
+    if (!is_truthy(bound)) bound = reserve_slower(bounded, effects);
+    if (!is_truthy(bound)) bound = run_bound(bounded, effects);
     if (!is_null(bound)) return bound;
     std::vector<std::string> required;
     if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
     const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
-    if (py_truthy(at(fields(viability), "dead"))) {
+    if (is_truthy(at(fields(viability), "dead"))) {
         ++effects.viability_excluded;
         return viability;
     }
@@ -262,7 +322,11 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
 
 namespace {
 
-// dfs.configure and AnchorAdapter.context: `program` is the context's program, `decision` the decision expanding.
+std::vector<MovementChoice> choices_of(const NodeSearch& search, const std::string& kind, const GenerationContext& context) {
+    return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
+}
+
+// The generator context of an expansion: `program` is the context's program, `decision` the decision expanding.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
                                     const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
                                     const std::function<void()>& budget) {
@@ -279,19 +343,15 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.decision_point = get_or_null(decision.annotations, "decisionPoint");
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
-    std::set<std::string> excluded;
-    for (const auto& d : search.anchors->visit_state(*program).departed) excluded.insert(d);
-    for (std::size_t a = f.group_end + 1; a < f.anchors.size(); ++a) excluded.insert(search.anchors->owner(f.anchors[a]));
-    if (f.group_end < static_cast<std::int64_t>(f.anchors.size())) excluded.insert(search.anchors->owner(f.task_block));
-    context.feet_allowed_fn = [excluded](const std::string& name) { return !excluded.count(name); };
+    context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
     const Value* turnaround = get(decision.annotations, "decisionTurnaround");
-    if (!(turnaround && py_truthy(*turnaround))) {
+    if (!(turnaround && is_truthy(*turnaround))) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
         const Array& points = items(at(fields(f.guide_plan), "points"));
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
             const Array &a = items(points[k]), &b = items(points[k + 1]);
             const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
-            const double length = python_hypot(dx, dz);
+            const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
                 const Array& point = items(at(decision.annotations, "decisionPoint"));
                 context.forward = Forward{{num(point[0]).value, num(point[1]).value},
@@ -322,7 +382,7 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
         if (const Value* v = get(parent.annotations, field)) annotate(*out.full, field, *v);
     const Value* turnaround = get(parent.annotations, "decisionTurnaround");
     annotate(*out.full, "priorityTurnaround", turnaround ? *turnaround : boolean(false));
-    std::optional<LandingPrefix> best;  // project_owned: min(arrivals, key=(duration, terminalSupport))
+    std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
     for (const auto& block : supports)
         for (auto& prefix : landing_prefixes(search.frame.scene, *out.full, block, true))
             if (!best || std::make_pair(prefix.program.profile.duration, *prefix.program.terminal_support.value) <
@@ -352,7 +412,7 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     Checked out;
     if (proposal.owned) {  // assess_proposal
         const Value proof = search.screen(*proposal.owned, effects);
-        if (is_null(proof) && proposal.projected) {
+        if (is_null(proof) && proposal.projected && !search.screen_fn) {
             const Value full_proof = search.gate->check_program(std::make_shared<const Program>(*proposal.full), Value{nullptr}).first;
             if (!is_null(full_proof)) out.exclusions.push_back(exclusion(*proposal.full, full_proof, "unused_extension"));
         }
@@ -383,7 +443,7 @@ std::optional<std::string> terminal_face(const NodeSearch& search, const Program
     return search.anchors->support_face(*p.terminal_support.value);
 }
 
-// dfs.program_faces: the merged top faces a grounded program stands on at its feet.
+// The merged top faces a grounded program stands on at its feet.
 std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& program) {
     std::vector<FaceOption> out;
     const auto found = search.anchors->launch(program);
@@ -403,7 +463,7 @@ std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& d
         double key = INFINITY;
         for (const auto& rv : o.regions) {
             const Array& r = items(rv);
-            key = std::min(key, python_hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
+            key = std::min(key, std::hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
                                              std::max({num(r[1]).value - z, 0., z - num(r[3]).value})));
         }
         if (!best || key < best_key) {
@@ -429,7 +489,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     const GenerationContext inner = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
     std::vector<Composed> proposed;
     for (const auto& type : search.frame.types)
-        for (const auto& choice : generate_choices(type, inner)) {
+        for (const auto& choice : choices_of(search, type, inner)) {
             Composed c = compose(search, child, choice, supports, settings_max_inputs);
             if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
         }
@@ -449,7 +509,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     return landings;
 }
 
-// frontier.link: the child's decision fields (set only when absent).
+// Links the child to its decision: its decision fields (set only when absent).
 void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
     auto inherited = [&](const char* key) {
         const Value* v = get(parent.annotations, key);
@@ -476,7 +536,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
     const NodeFrame& f = search.frame;
     auto parent = std::make_shared<const Program>(parent_program);
     const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
-    const std::vector<MovementChoice> choices = generate_choices(kind, context);
+    const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports =
         stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
     auto complete = [&](const Program& p) {
@@ -535,40 +595,29 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     for (std::size_t i = 1; i < landings.size(); ++i)
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
-                    // dfs.same_face_fit: None without a guide leg or a physics model.
+                    // the same-face fit: null without a guide leg or a physics model.
                     const std::int64_t k = std::min(search.anchors->audit(*parent, f.anchors).reached, f.group_end);
                     const Array& points = items(at(fields(f.guide_plan), "points"));
                     std::optional<std::array<double, 2>> leg;
                     if (k + 1 < static_cast<std::int64_t>(points.size())) {
                         const Array &a = items(points[k]), &b = items(points[k + 1]);
                         const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
-                        const double length = python_hypot(dx, dz);
+                        const double length = std::hypot(dx, dz);
                         if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
-                        const auto [dx, dz] = *leg;
-                        const std::array<double, 2> u = leg_class(dx, dz).heading;
-                        const Array& point = items(at(parent->annotations, "decisionPoint"));
-                        const Array& velocity = items(at(parent->annotations, "decisionVelocity"));
-                        const double px = num(point[0]).value, pz = num(point[1]).value;
-                        double room = -INFINITY;
-                        for (const auto& rv : launch->regions) {
-                            const Array& r = items(rv);
-                            for (double x : {num(r[0]).value, num(r[2]).value})
-                                for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-                        }
                         const Object& model = fields(analysis->model);
                         const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
-                        double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
-                        for (std::int64_t t = start; t < landing.profile.duration && t < static_cast<std::int64_t>(magnitude.size()); ++t) {
-                            const double move = speed + num(magnitude[t]).value + 0.;  // travel_radii
-                            radius += move;
-                            speed = num(friction[t]).value * move;
-                        }
-                        fit = object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)},
-                                      {"face", text(face_name(*launch, search.gate->owners()))},
-                                      {"total", integer_value(landings[first].second.profile.duration - start)}});
+                        const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
+                        const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
+                        Object fitted = fields(same_face_fit(items(at(parent->annotations, "decisionPoint")),
+                                                             items(at(parent->annotations, "decisionVelocity")), *leg,
+                                                             launch->regions, Array(magnitude.begin() + begin, magnitude.begin() + end),
+                                                             Array(friction.begin() + begin, friction.begin() + end)));
+                        fitted.emplace_back("face", text(face_name(*launch, search.gate->owners())));
+                        fitted.emplace_back("total", integer_value(landings[first].second.profile.duration - start));
+                        fit = object(std::move(fitted));
                     }
                 }
             }
@@ -576,11 +625,11 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
             record.side_variant = choices[ordinal].side_variant;
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
-            const bool held = !is_null(fit) && !py_truthy(at(fields(fit), "fits"));
+            const bool held = !is_null(fit) && !is_truthy(at(fields(fit), "fits"));
             record.outcome = held ? "held" : "queued";
             if (!held) ready = ready || complete(child);
             if (ordinary) {
-                Array landings_extend;  // e['landings'] entries: landings on other faces than the decision's
+                Array landings_extend;  // the expansion's landings on other faces than the decision's
                 if (lands)
                     for (const auto& l : landed) {
                         const Value& owner = items(l)[0];
@@ -617,7 +666,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         by_box[key] = anchors.owner(as_text(at(fields(b), "id")));
     }
     const Value* hits = get(scene, "ceilingHits");
-    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !py_truthy(*hits))
+    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
     auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
@@ -638,7 +687,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     auto add_jump = [&](std::string kind, Value name, std::optional<std::int64_t> airtime) {
         if (!airtime) return;
         for (auto& [key, a] : found)
-            if (key.first == kind && py_equal(key.second, name)) {
+            if (key.first == kind && json_equal(key.second, name)) {
                 if (*airtime < a) a = *airtime;
                 return;
             }
@@ -690,7 +739,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                     array(Array(201, boolean(false))), array(Array(200, boolean(false))), array(Array(200, boolean(false))),
                     array(std::move(jump)), value(u), integer_value(2), array({contact}), Value{nullptr}, true, value(threshold));
                 const Object& tr = fields(t);
-                if (as_text(at(tr, "status")) == "invalid" || !py_truthy(items(at(tr, "onGround")).back()) ||
+                if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
                     std::fabs(num(items(at(tr, "position")).back()).value - u.value) > 1e-8)
                     continue;
                 const std::int64_t duration = as_int(at(tr, "ticks"));
@@ -730,7 +779,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                             array(Array(200, boolean(false))), array(std::move(jump)), real(u), integer_value(2),
                             array({contact}), Value{nullptr}, true, value(threshold));
                         const Object& tr = fields(t);
-                        if (as_text(at(tr, "status")) == "invalid" || !py_truthy(items(at(tr, "onGround")).back()) ||
+                        if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
                             std::fabs(num(items(at(tr, "position")).back()).value - u) > 1e-8)
                             continue;
                         const std::int64_t duration = as_int(at(tr, "ticks"));
@@ -746,7 +795,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                 add_jump("slab_boost", text(anchors.support_face(b)), 2);
                 add_jump("corner_jump_cancel", text(anchors.support_face(b)), corner_airtime(b));
             }
-    std::map<std::string, Object> entries;  // sorted by key, as the Python returns them
+    std::map<std::string, Object> entries;  // sorted by key
     auto add = [&](const Value& key_list, std::int64_t airtime, Value via, Object bound) {
         const std::string key = dumps(key_list, false, false);
         auto it = entries.find(key);
@@ -782,7 +831,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                          const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
                          const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
-    const std::int64_t max_runs = flat_jump_ticks() - 1;  // MAX_ADVANTAGEOUS_RUN_TICKS
+    const std::int64_t max_runs = max_advantageous_run_ticks();
     const std::vector<std::string> supports =
         stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
     auto complete = [&](const Program& p) {
@@ -813,7 +862,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         MovementChoice choice;
         Composed proposal;
         bool checked = false, has_child = false;
-        std::string reason;  // "" is None
+        std::string reason;  // "": no reason
         std::optional<std::set<std::string>> keys;
     };
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
@@ -854,7 +903,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
             for (const auto& base : bases[levels.size()]) {
                 const GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
                 for (const auto& type : f.types)
-                    for (auto& choice : generate_choices(type, context)) {
+                    for (auto& choice : choices_of(search, type, context)) {
                         Composed c = compose(search, *base, choice, supports, settings_max_inputs);
                         if (!c.owned) continue;
                         Item item;
@@ -1026,7 +1075,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                 } else {
                     std::int64_t limit = as_int(at(e, "limit"));
                     for (const auto& l : landings)
-                        if (py_equal(at(fields(l), "owner"), at(e, "via"))) limit = std::min(limit, as_int(at(fields(l), "ticks")));
+                        if (json_equal(at(fields(l), "owner"), at(e, "via"))) limit = std::min(limit, as_int(at(fields(l), "ticks")));
                     entry = object(with(e, "limit", integer_value(limit)));
                     if (!reachable) reachable = jumped();
                     if (reachable->count(std::optional<std::string>(as_text(at(e, "via")))))

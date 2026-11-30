@@ -1,8 +1,6 @@
-// Typed search programs: the native form of movement/program.py's program and
-// movement-choice dicts. Conversion is strict: an unknown key or a wrong type
-// in a typed record throws, so schema drift fails loudly instead of being
-// dropped. Python's aliasing (profile.position is trace.position) is not kept;
-// each struct owns its data, so copying a program is a value copy.
+// Typed search programs and movement choices, converted from and to their JSON form. Conversion is strict: an
+// unknown key or a wrong type in a typed record throws, so schema drift fails loudly instead of being dropped. Each
+// struct owns its data, so copying a program is a value copy.
 #pragma once
 
 #include <array>
@@ -17,7 +15,7 @@
 
 namespace pkc {
 
-// A JSON number that remembers whether Python held it as int or float, because
+// A JSON number that remembers whether it is an integer or a real, because
 // canonical identity encodes 1 and 1.0 differently. Index fields use int64.
 struct Num {
     double value = 0.;
@@ -184,7 +182,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     std::vector<Value> ladder_events;
     Nullable<std::string> terminal_support;
     bool interaction = false;
-    // stepping.side_variants' tag on a normal step's or slab boost's side; append_choice ignores it.
+    // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<Value> side_variant;
 };
 
@@ -197,39 +195,39 @@ Value to_value(const Profile& profile);
 Value to_value(const ContactEvent& event);
 Value to_value(const CaseEvent& event);
 
-// Typed records from their dict lists (strict, as program_from_value), for builders that assemble them as dicts.
+// Typed records from their JSON lists (strict, as program_from_value), for builders that assemble them as JSON.
 std::vector<PositionConstraint> position_constraints_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
 std::vector<RegionChoice> region_choices_from_value(const Value& value);
 
-// Thrown for inputs a native unit leaves to Python (a refined interaction screen
-// with a model, a ceiling a ladder climb owns outside a ladder append); the
-// caller runs the Python.
+// Thrown for inputs the solver does not support (a refined interaction screen
+// with a model, a ceiling a ladder climb owns outside a ladder append).
 struct Unsupported : std::logic_error {
     using std::logic_error::logic_error;
 };
 
-// movement/program.py append_choice: the child, or nullopt when the choice does
-// not compose. Errors throw std::invalid_argument with the Python's message.
+// The program extended by `choice`, or nullopt when the choice does not compose.
+// Malformed input throws std::invalid_argument.
 std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
                                      std::int64_t max_inputs = 200);
 
-// movement/program.py program_physics_key (hex).
+// The hex key of the program's physics: its profile chain, duration, composition, landing phase, threshold and
+// terminal support.
 std::string program_physics_key(const Program& program);
 
-// movement/program.py program_search_key and truncate_program (the prefix ending at state `ticks`).
+// The program's search identity, and its prefix ending at state `ticks`.
 std::string program_search_key(const Program& program);
 Program truncate_program(const Program& program, std::int64_t ticks);
 
-// movement/program.py boundary_state.
+// The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 
-// movement/units.profile_program on a typed profile.
+// The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
-// movement/program.py movement_choice without given units or ladder events (the open generators'
-// form): nullopt for an invalid trace.
+// A movement choice without given units or ladder events (the open generators' form): nullopt for an invalid
+// trace.
 std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<PositionConstraint> constraints,

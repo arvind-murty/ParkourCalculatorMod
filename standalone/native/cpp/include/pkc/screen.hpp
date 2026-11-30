@@ -1,4 +1,4 @@
-// The interaction gate's screen on a prepared program (reachability/service.py):
+// The interaction gate's screen on a prepared program (reachability/service.hpp):
 // coefficient request, model, envelopes and the required-contact proof, kept
 // native so a screen returns only its proof.
 #pragma once
@@ -12,9 +12,9 @@
 
 namespace pkc {
 
-inline constexpr std::int64_t kProofPolicy = 5;  // service.PROOF_POLICY
+inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate proofs
 
-// bridge/compiler.coefficient_request for a gate_prepare result.
+// The coefficient request of a gate_prepare result.
 Value coefficient_request(const Value& prepared);
 
 // InteractionGate.analyze_model's model for a preparation ({route, plan, vertical}) and its coefficients.
@@ -23,7 +23,7 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
 // analysis key the gate computed from the preparation key.
 struct GateAnalysis {
     std::string key;
-    Value model, envelopes, coefficient, y;  // envelopes carry modelKey; Python adds their model alias
+    Value model, envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
 };
 
 GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,

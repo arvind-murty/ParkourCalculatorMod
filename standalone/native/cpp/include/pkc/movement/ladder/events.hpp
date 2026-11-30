@@ -1,20 +1,11 @@
-// Ladder events on routes: movement/ladder/events.py.
+// Route movement units, refusing route ladder events.
 #pragma once
-
-#include <cstdint>
-#include <vector>
 
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// validate_ladder_events(route): checks the ladder events and sets route['movementUnits'].
+// Refuses route ladder events and sets the route's movementUnits.
 void validate_ladder_events(Object& route);
-
-struct CompiledLadders {  // compile_ladder_events' (rows, contacts, scene_contacts, ladder, sneak)
-    Array rows, contacts, scene_contacts;
-    std::vector<bool> ladder, sneak;
-};
-CompiledLadders compile_ladder_events(const Object& route, const Array& events, std::int64_t ticks);
 
 }  // namespace pkc

@@ -1,4 +1,4 @@
-// Port of spatial/event_routes.py's program readers and cursor.
+// The event route domain's program readers and cursor.
 #include "pkc/spatial/event_routes.hpp"
 
 #include <algorithm>
@@ -24,7 +24,7 @@ std::vector<double> key_of(const Value& box) {
     return out;
 }
 
-bool inside(const Value& box_value, const Array& point) {  // cells.contains(box, point), tolerance 0
+bool inside(const Value& box_value, const Array& point) {  // the box contains the point, tolerance 0
     const Array& box = items(box_value);
     for (std::size_t a = 0; a < 3; ++a) {
         const double p = num(point[a]).value;
@@ -33,15 +33,15 @@ bool inside(const Value& box_value, const Array& point) {  // cells.contains(box
     return true;
 }
 
-// sorted() of distinct values, kept as Python sorts them.
+// The distinct values, sorted.
 Value sorted_unique(std::vector<Value> values) {
-    std::sort(values.begin(), values.end(), [](const Value& a, const Value& b) { return py_compare(a, b) < 0; });
-    values.erase(std::unique(values.begin(), values.end(), [](const Value& a, const Value& b) { return py_equal(a, b); }),
+    std::sort(values.begin(), values.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
+    values.erase(std::unique(values.begin(), values.end(), [](const Value& a, const Value& b) { return json_equal(a, b); }),
                  values.end());
     return array(Array(values.begin(), values.end()));
 }
 
-bool truthy_at(const Array& values, std::int64_t index) { return py_truthy(values[static_cast<std::size_t>(index)]); }
+bool truthy_at(const Array& values, std::int64_t index) { return is_truthy(values[static_cast<std::size_t>(index)]); }
 
 NumBox num_box(const Value& v) {
     NumBox b;
@@ -139,7 +139,7 @@ Value build_route_domain(const Value& scene_value, const Value& task, std::optio
     const Value graph = build_geometry_graph(scene_value, d, supports, task);
     const Object& g = fields(graph);
     // RouteGraph.to_dict(): its regions, transitions and supports as their dataclasses' dicts.
-    Array regions, transitions, support_dicts;
+    Array regions, transitions, support_values;
     for (const auto& row : items(at(g, "regions"))) {
         const Array& r = items(row);
         regions.push_back(object({{"key", r[0]}, {"kind", r[1]}, {"cover", r[2]}, {"cells", r[3]}, {"owners", r[4]},
@@ -153,12 +153,12 @@ Value build_route_domain(const Value& scene_value, const Value& task, std::optio
     }
     for (const auto& row : items(supports)) {
         const Array& r = items(row);
-        support_dicts.push_back(object({{"key", r[0]}, {"owner", r[1]}, {"height", r[2]}, {"cover", r[3]},
+        support_values.push_back(object({{"key", r[0]}, {"owner", r[1]}, {"height", r[2]}, {"cover", r[3]},
                                         {"cells", r[4]}, {"solids", r[5]}, {"patches", r[6]}}));
     }
     const Value geometry = object({{"schema", integer_value(1)}, {"context", at(g, "context")},
                                    {"regions", array(std::move(regions))}, {"transitions", array(std::move(transitions))},
-                                   {"supports", array(std::move(support_dicts))}, {"starts", at(g, "starts")},
+                                   {"supports", array(std::move(support_values))}, {"starts", at(g, "starts")},
                                    {"goals", at(g, "goals")}, {"transfers", object({})},
                                    {"flight_proposals", object({})}});
     // Each solid's six expanded faces, owned by the last block on the solid.
@@ -218,7 +218,7 @@ Value build_event_graph(const Value& data_value) {
     const Object& data = fields(data_value);
     const Object& raw = fields(at(data, "geometry"));
     const Object& scene = fields(at(data, "scene"));
-    const Value task = py_truthy(at(data, "task"))
+    const Value task = is_truthy(at(data, "task"))
                            ? at(data, "task")
                            : object({{"kind", text("landing")}, {"block", at(scene, "goalBlock")}});
     const Object& t = fields(task);
@@ -233,7 +233,7 @@ Value build_event_graph(const Value& data_value) {
             // This exact contact already is the task; do not score it twice under a generic visit and an identical
             // terminal request.
             continue;
-        if (names.empty()) throw std::out_of_range("list index out of range");
+        if (names.empty()) throw std::out_of_range("A target with no blocks");
         Array blocks;
         for (const auto& n : names) blocks.push_back(text(n));
         const std::string id = "visit:" + as_text(at(surface, "id"));
@@ -280,13 +280,13 @@ Value support_episodes(const Value& data_value, const Value& profile_value, cons
                     current.insert(as_text(at(fields(s), "id")));
                     break;
                 }
-    // (tick, named, json.dumps(event, sort_keys=True, separators=(',', ':'))), sorted.
+    // (tick, named, the event's compact sorted-key JSON), sorted.
     std::vector<std::tuple<std::int64_t, int, std::string, const Value*>> events;
     if (const Value* contacts = get(profile, "contactEvents"))
         for (const auto& e : items(*contacts)) {
             const Object& event = fields(e);
             const Value* direction = get(event, "direction");
-            if (as_text(at(event, "axis")) == "Y" && direction && py_equal(*direction, integer_value(-1)))
+            if (as_text(at(event, "axis")) == "Y" && direction && json_equal(*direction, integer_value(-1)))
                 events.emplace_back(as_int(at(event, "offset")), 0, dumps(e, true, true), &e);
         }
     if (const Value* cases = get(profile, "caseEvents"))
@@ -350,12 +350,12 @@ Value initial_cursor(const Value& data_value, const Array& roots) {
     const Object& geometry = fields(at(data, "geometry"));
     Value attachments = at(geometry, "starts");
     if (std::any_of(roots.begin(), roots.end(),
-                    [](const Value& p) { return py_truthy(at(fields(at(fields(p), "profile")), "duration")); })) {
+                    [](const Value& p) { return is_truthy(at(fields(at(fields(p), "profile")), "duration")); })) {
         std::vector<Value> keys;
         for (const auto& p : roots) {
             const Object& program = fields(p);
             const Object& profile = fields(at(program, "profile"));
-            if (!py_truthy(items(at(profile, "grounded")).back())) {
+            if (!is_truthy(items(at(profile, "grounded")).back())) {
                 for (const auto& r : items(at(geometry, "regions")))
                     if (as_text(at(fields(r), "kind")) == "air_volume") keys.push_back(at(fields(r), "key"));
                 continue;
@@ -363,7 +363,7 @@ Value initial_cursor(const Value& data_value, const Array& roots) {
             // terminalSupport is a face name; frame roots end on the start or an anchor, whose face name is its id.
             Value solid{nullptr};
             for (const auto& b : items(at(fields(at(data, "scene")), "blocks")))
-                if (py_equal(at(fields(b), "id"), at(program, "terminalSupport"))) {
+                if (json_equal(at(fields(b), "id"), at(program, "terminalSupport"))) {
                     solid = at(fields(b), "solidIndex");
                     break;
                 }
@@ -383,11 +383,11 @@ Value advance_cursor(const Value& data, const Value& graph, const Value& cursor_
                      const Value& observed) {
     const Value* event = nullptr;
     for (const auto& e : items(at(fields(graph), "events")))
-        if (py_equal(at(fields(e), "id"), at(fields(request), "event"))) {
+        if (json_equal(at(fields(e), "id"), at(fields(request), "event"))) {
             event = &e;
             break;
         }
-    if (!event) throw std::runtime_error("StopIteration");
+    if (!event) throw std::runtime_error("The request's event is not in the domain");
     Object cursor = fields(cursor_value);
     const Array& occurrences = items(at(cursor, "occurrences"));
     Array grown = occurrences;
@@ -428,7 +428,7 @@ Value observed_route(const Value& data_value, const Value& profile, const Value&
             Array features;
             for (const auto& face_value : items(at(passage, "faces"))) {
                 const Value* bounds = get(fields(face_value), "bounds");
-                const Value faces = bounds && py_truthy(*bounds) ? *bounds : array({face_value});
+                const Value faces = bounds && is_truthy(*bounds) ? *bounds : array({face_value});
                 Array matches;
                 for (const auto& bound_value : items(faces)) {
                     const Object& bound = fields(bound_value);
@@ -438,10 +438,10 @@ Value observed_route(const Value& data_value, const Value& profile, const Value&
                     for (const auto& f_value : items(at(data, "features"))) {
                         const Object& f = fields(f_value);
                         if (!pkc::contains(items(members), at(f, "solidIndex"))) continue;
-                        if (!py_equal(at(f, "axis"), integer_value(index))) continue;
-                        if (!py_equal(at(f, "side"), at(bound, "direction"))) continue;
+                        if (!json_equal(at(f, "axis"), integer_value(index))) continue;
+                        if (!json_equal(at(f, "side"), at(bound, "direction"))) continue;
                         const Array& planes = items(at(f, "bounds"));
-                        if (py_equal(planes[static_cast<std::size_t>(as_int(at(f, "axis")))], at(bound, "plane")))
+                        if (json_equal(planes[static_cast<std::size_t>(as_int(at(f, "axis")))], at(bound, "plane")))
                             matches.push_back(at(f, "id"));
                     }
                 }

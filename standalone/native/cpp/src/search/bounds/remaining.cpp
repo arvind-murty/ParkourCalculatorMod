@@ -1,11 +1,12 @@
-// Port of search/bounds/remaining.py with bounds/flight.state_covers.
+// Optimistic remaining time between anchor landing regions, with the flight bound's state covers.
 #include "pkc/search/bounds/remaining.hpp"
+#include "remaining_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <vector>
 
-#include "../../py_math.hpp"
 #include "../../schema.hpp"
 #include "pkc/vertical.hpp"
 
@@ -15,6 +16,8 @@ namespace {
 using Cover = std::vector<double>;
 
 double n(const Value& v) { return num(v).value; }
+
+}  // namespace
 
 std::vector<Cover> state_covers(const Value& guides_value, const std::string& name, const Value& motion) {
     const Object& guides = fields(guides_value);
@@ -35,12 +38,14 @@ std::vector<Cover> state_covers(const Value& guides_value, const std::string& na
     return out;
 }
 
+namespace {
+
 double cover_distance(const std::vector<Cover>& left, const std::vector<Cover>& right) {
     double best = INFINITY;
     for (const auto& b : left)
         for (const auto& c : right) {
             const double dx = std::max({0., b[0] - c[3], c[0] - b[3]}), dz = std::max({0., b[2] - c[5], c[2] - b[5]});
-            best = std::min(best, python_hypot(dx, dz));
+            best = std::min(best, std::hypot(dx, dz));
         }
     return best;
 }
@@ -81,7 +86,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
         distances.push_back(distance);
         segments.push_back(object({{"source", text(a)}, {"target", text(b)}, {"distance", real(distance)}}));
     }
-    const Num gap = distances.empty() ? whole(0) : flt(python_sum(distances));  // sum(...), an int 0 when empty
+    const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // an integer 0 when empty
     const Value* speed_value = get(fields(motion), "movementAfterSupportCheck");
     const Value speed = speed_value ? *speed_value : real(0.);
     const double s = n(speed);
@@ -97,7 +102,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     for (std::int64_t i = span + (vertical_reached ? 1 : 0); i < count - 1; ++i) {
         const std::string key = as_text(names[i]) + "→" + as_text(names[i + 1]);
         const Value* record = get(transfers, key);
-        if (!get(latches, key) || !record || !py_truthy(get_or_null(fields(*record), "ticks"))) continue;
+        if (!get(latches, key) || !record || !is_truthy(get_or_null(fields(*record), "ticks"))) continue;
         const Object& r = fields(*record);
         std::int64_t ticks = as_int(at(r, "ticks"));
         std::string reason = "future_transfer";
@@ -142,14 +147,14 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     }
     Array proofs;
     for (const auto& t : terms)
-        if (py_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
+        if (is_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
     std::vector<double> legs;
     const Array& points = items(at(guides, "points"));
     for (std::int64_t i = first; i < count - 1; ++i) {
         const Array &a = items(points.at(i)), &b = items(points.at(i + 1));
-        legs.push_back(python_hypot(n(b[0]) - n(a[0]), n(b[2]) - n(a[2])));
+        legs.push_back(std::hypot(n(b[0]) - n(a[0]), n(b[2]) - n(a[2])));
     }
-    const Num estimate = legs.empty() ? whole(0) : flt(python_sum(legs));
+    const Num estimate = legs.empty() ? whole(0) : flt(std::accumulate(legs.begin(), legs.end(), 0.));
     return object({{"remainingTicks", integer_value(std::max(horizontal, vertical))},
                    {"horizontalTicks", integer_value(horizontal)},
                    {"verticalTicks", integer_value(vertical)},

@@ -1,142 +1,86 @@
 # Tests and fixtures
 
-## Current gate
-
-`tools/native_gate.py` (commands in the [runbook](RUNBOOK.md)) on main's PR #12 and its native port (post-alarm
-pipeline, frame-end re-solves, full-queue frames): **621 tests, no failures, errors or skips** in Python mode, and the
-same with `PKC_NATIVE_CORE` set, source unchanged during both runs
-([Python mode](../research/native-core/2026-11-23-pr12/gate-python-mode-report.json),
-[native mode](../research/native-core/2026-11-23-pr12/gate-native-mode-report.json)).
-Wall-time-bound tests can still fail under heavier load ([deferred P17](DEFERRED_WORK.md)).
-The gate fails on any skip, so it needs `PKC_IPOPT_PYTHON` for the IPOPT tests,
-`PKC_RUN_TICKS_COMPILER` for the Java differential tests and the `numerics` and `reachability` extras
-(CasADi, SciPy, Clarabel) for the numerical and disk-relaxation tests.
-Earlier gates saw single load-sensitive failures that passed on rerun; treat a repeat as real. The gate keeps its declared module scope:
-dedicated ladder, climbable, vine and movement-entry modules are excluded, generic
-mixed-ladder controls and all numerical modules are included.
-
-Avoidance controls (`tests/unit/constraints/test_encounters.py` and the updated
-variant, option-key and movement tests) cover finite entry geometry, conditional
-clear-side bridges, joint propagation, exact timing siblings and cursor and source
-persistence without the removed 32/128 limits.
-
-## Gate history
-
-| Source | Tests | Evidence |
-| --- | ---: | --- |
-| Native port of PR #12 on the native branch, both modes | 621 | [Python mode](../research/native-core/2026-11-23-pr12/gate-python-mode-report.json), [native mode](../research/native-core/2026-11-23-pr12/gate-native-mode-report.json) |
-| `b502cf66` native anchor adapter, setup builders and report encoding, both modes | 610 | [Python mode](../research/native-core/2026-11-23-gate/python-mode-report.json), [native mode](../research/native-core/2026-11-23-gate/native-mode-report.json) |
-| `c8a9f22c` + frames finish their queue before choosing, unknown outcomes infeasible | 618 | [report](../research/post-alarm/native-gate-c8a9f22c/report.json) |
-| `d56467cd` + refinement off, `disk_rejected`, Clarabel-only post-alarm pipeline (default) with full-strength acceptance, frame-end re-solves in place of the finalization | 616 | [report](../research/post-alarm/native-gate/report.json) |
-| `89e8dba0` + settled-stretch repair, solver margin and replay tolerance 1e-4, Clarabel verdicts, no pre-solve screen | 593 | [report](../research/encounter-groups/native-gate-settled-repair/report.json) |
-| `513f249f` + no backward moves at ordinary decisions (O10 for every generated move) | 594 | [report](../research/encounter-groups/native-gate-no-backward-moves/report.json) |
-| `73d4489a` + merged faces in visits, launch tables and generation | 590 | [report](../research/stale-code-removal/native-gate-merged-faces/report.json) |
-| `3e4f71d6` stale-code removal: legacy searches, face catalog, ported tests | 580 | [report](../research/stale-code-removal/native-gate/report.json) |
-| `23db5983` + blip departed-owner fix, run-off-side fixture removed | 581 | [report](../research/stale-code-removal/native-gate-blip-fix/report.json) |
-| `b58e2132` follow-ups rebased onto `1013e7ea`, launch face from the visited owner | 842 | [report](../research/encounter-groups/native-gate-rebased-on-pr7/report.json) |
-| `4c9c6ba4` + O11 on merged launch faces | 839 | [report](../research/encounter-groups/native-gate-same-face-fit/report.json) |
-| `c4e2f70a` + same-block jumps must fit their block (O11) | 838 | [report](../research/encounter-groups/native-gate-same-block-fit/report.json) |
-| `c4e2f70a` backward ceiling hits and grinds filtered (O10), B13a/B13b | 836 | [report](../research/encounter-groups/native-gate-backward-filter/report.json) |
-| `002b2a4e` + search tree in the solve report | 835 | [report](../research/encounter-groups/native-gate-node-report/report.json) |
-| `9ab3ec9c` + profile `airtime` renamed `duration` | 833 | [report](../research/encounter-groups/native-gate-profile-duration/report.json) |
-| `ea972fb8` + two-tick jumps count toward N | 833 | [report](../research/encounter-groups/native-gate-p16-two-tick-jumps/report.json) |
-| `f7c41c13` + bonk landings in minimum-run timing | 832 | [report](../research/encounter-groups/native-gate-p16-bonk-landings/report.json) |
-| `d9e1ec9c` + walk-off follow-ups | 829 | [report](../research/encounter-groups/native-gate-walkoff-followups/report.json) |
-| `6b11a815` + the repair loop publishes progress only to a saver | 830 | [report](../research/checkpoint-cost/native-gate-repair-snapshots/report.json) |
-| `75a0f4c6` + program identity as a per-state chain, equal-priority programs in list order | 830 | [report](../research/parent-linked-programs/native-gate-phaseB/report.json) |
-| `996c1a44` + children trace only their new ticks and share the parent's content | 830 | [report](../research/parent-linked-programs/native-gate/report.json) |
-| `05a1f9e9` + solve CLI saves in-run progress only with `--save-progress` | 829 | [report](../research/checkpoint-cost/native-gate-save-flag/report.json) |
-| `fb055163` + full saves collect alias paths in their encoding walk | 829 | [report](../research/checkpoint-cost/native-gate/report.json) |
-| `d9e1ec9c` + analyses keyed by their preparation, travel check of new states against new and the last 10 parent states | 828 | [report](../research/prefix-reuse-keys/native-gate-window/report.json) |
-| `d9e1ec9c` + norm-check reuse across children, analyses keyed by their preparation | 828 | [report](../research/prefix-reuse-keys/native-gate-main/report.json) |
-| `fb50d8f8` + run-tick rework, walk-off faces (1 load-sensitive failure, P17) | 827 | [report](../research/encounter-groups/native-gate-runticks/report.json) |
-| `fb50d8f8` + norm-check reuse across children, analyses keyed by their preparation | 817 | [report](../research/prefix-reuse-keys/native-gate/report.json) |
-| `c2b2a3d2` phase 4: confirmation walk, decision objectives, shared creation request, conflict-driven avoidance | 816 | [report](../research/encounter-groups/native-gate-phase4/report.json) |
-| `55bc1b10` + obstacle test on per-phase sides: settled rows, climbed node families, group growth, reachable members | 750 | [report](../research/encounter-groups/native-gate-phase2/report.json) |
-| `76dc45dc` + resume order: encounter groups, block-table kinds, side families | 742 | [report](../research/encounter-groups/native-gate/report.json) |
-| `ea33c191` + no lineage promotion (its test removed) | 778 | [report](../research/disk-relaxation/2026-11-19/native-report-ea33c191.json) |
-| `9ca57442` + relaxed scenario and cancel/resume tests, cancellation fix, import cleanup | 783 | [report](../research/disk-relaxation/2026-11-19/native-report-9ca57442.json) |
-| `61e59e29` + feasibility policy renamed to `numerical_oracle` | 783 | [report](../research/disk-relaxation/2026-11-19/native-report-61e59e29.json) |
-| `944bfe54` + alarm only on jump ticks more than 10% short | 782 | [report](../research/disk-relaxation/2026-11-19/native-report-944bfe54.json) |
-| `2f9eef00` + jump/thin-ledge alarm ticks, symmetry-broken confirmation seed | 779 | [report](../research/disk-relaxation/2026-11-19/native-report-2f9eef00.json) |
-| `5edfc66a` + zero-cost retry of undecided disk specs | 776 | not archived |
-| `a5f42e35` disk relaxation, alarm confirmation, one IPOPT finalization | 775 | [report](../research/disk-relaxation/2026-11-19/native-report.json) |
-| `88c462e3` + JVM-free bridge, archived fixed-clock settings, corridor queue policy | 744 | [summary](../research/jvm-free-bridge/README.md#test-gates) |
-| `861390e1` + JVM-free bridge | 742 | [summary](../research/jvm-free-bridge/README.md#test-gates) |
-| `0ee47d9d` + corridor queue uses the shared constraint policy | 728 | not archived |
-| `3f869392` + shared approach cache, travel pairs to the last constrained state | 728 | not archived |
-| `db7f8f61` + block table for avoidance | 727 | not archived |
-| `1df37d63` + block table prefilter | 724 | not archived |
-| `cfc2a3ec` + unused `fair_parents` option removed | 719 | not archived |
-| `7bf91bbb` + unused fair-parent generator removed | 719 | not archived |
-| `4b16b0e6` + a missing generator gate is an error | 720 | not archived |
-| `78ac35df` + one reachability approach per prefix and start | 719 | not archived |
-| `d945ec52` + LP retry, native-status proofs, objective and counts | 718 | not archived |
-| `44e24348` + one travel recurrence and motion bound | 713 | not archived |
-| `c6d69997` + spatial goal probe removed | 712 | not archived |
-| `e7756dce` + no feet interaction with a departed block | 714 | not archived |
-| `7fa7adce` + generator reachability rejections in the solve report | 711 | not archived |
-| `1ea2bb1f` + pre-solve proofs complete alternatives | 710 | not archived |
-| `ff4bc6b3` + per-rectangle reachability of tops and undersides | 708 | not archived |
-| `8505b18c` + exposed step, corner and grind geometry | 707 | not archived |
-| `d44bab94` + exposed landing regions and floor checks | 705 | not archived |
-| `20e58192` + contact regions on merged faces | 702 | not archived |
-| `a14f271a` + shared scene geometry | 692 | not archived |
-| `2ef4d01e` + face and footprint modules | 686 | not archived |
-| `6b964cb0` + switch climb | 659 | [report](../research/switch-climb/2026-11-17/native-report.json) |
-| `b2977e0f` + obstacle clusters | 646 | [report](../research/obstacle-clusters/2026-11-17/native-report.json) |
-| `7e4d85d4` merge of `main` into the PR | 641 | not archived |
-| `e266785c` geometry passages | 640 | [report](../research/geometry-passages/2026-11-16/native-report.json) |
-| `4ace2b8a` longer Real11 correction | 611 | [summary](../research/real11-long-solve/native-gate-summary.json) |
-| `9c79e741` layout refactor | 610 | [report](validation/layout-final/report.json) |
-| `dd738c98` hard-jump comparisons | 600 | [report](../research/hard-jump-comparisons/2026-11-11/native-gate/report.json) |
-| 2026-11-10 solver integration | 571 | [report](../research/anchor-runtime-profile/integrated-2026-11-10/native-final/report.json) |
-
-Each count is for its own source and module scope; counts are not comparable across
-scope changes.
-
-## Anchor DFS and finite terminal task
-
-Hard-transfer policy2 adds source-hop chains after learning/backtracking/resume, noninitial source boundaries, owner aliases, same-input source/target contact, explicit caps and the actual Real11 initial0 prefix. [Corrected-source evidence](../research/anchor-transfer-preparation/README.md) records535 native passes and source-stable cold controls. Setup impulses remain in J, while only the transfer is restricted to one jump. The normal0/8 cold run's remaining branch-service limit is recorded separately from eligibility.
-
-`test_anchor_policy`, `test_anchor_search` and `test_anchor_dfs` cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, run restoration, logging parity and native cold physical landing. Updated event/semantic integration assertions use physical-task schema8. The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
-
-Run the [new native driver and matched finite-task measurement](../research/anchor-feasibility/README.md) to a fresh directory. Their source-specific manifests and replay scope supersede older virtual-task timing as evidence for this feature.
-
-[Runbook](RUNBOOK.md) supplies commands/environment. [File index](FILE_INDEX.md) lists every tracked test and fixture; [function index](FUNCTION_INDEX.md) indexes production definitions. Tests use `unittest`; many require explicit compiler/worker environment variables. Always report skips. No new test runner or formatting tool is required.
+The solver's tests are C++ (`native/cpp/tests/`, GoogleTest fetched at configure time, one `pkc_tests` binary).
+Every build tree builds them (`-DPKC_BUILD_TESTS=OFF` skips them); run `ctest` in the release, sanitize (UBSan) and
+address (ASan) trees ([runbook](RUNBOOK.md#build)). The IPOPT tests need `pkc_numerics_worker`, which the build makes
+whenever it has casadi; without it they fail rather than skip.
 
 ## When to run what
 
-Every standalone workstream verifies in two tiers:
-
-- **Each change:** only what the change can affect: the focused modules for the touched
-  area (table below) and the test modules that import the touched files. Native core
-  changes add the release build, that unit's corpus replay, `test_native_core` and the
-  unit's live `tools.native_cpp verify-*` check on the release build; C++ changes add
-  the UBSan build.
-- **Milestones:** the full gate (rerun with `PKC_NATIVE_CORE` when native units are
-  involved), live checks on both builds and any equal-work timing, once when a feature
-  or migration step is complete (before its commit) and before every push.
+- **Each change:** the focused tests for the touched area (table below, `ctest -R <pattern>` or
+  `pkc_tests --gtest_filter=<pattern>`) in the release tree; C++ changes add the sanitize tree.
+- **Milestones:** the whole suite in all three trees, once when a feature is complete (before its commit) and before
+  every push.
 
 ## Choose tests by contract
 
-| Area changed | Focused modules under `tests/` |
+| Area changed | Focused tests under `native/cpp/tests/` |
 | --- | --- |
-| Avoidance passages and encounters | `test_encounters`, `test_option_keys`, `test_obstacles`, `test_movement_composition` |
-| Cells and route regions | `test_cell_geometry`, `test_route_regions` |
-| Schedule composition/full original state | `test_movement_composition`, `test_movement_units`, `test_movement_generation`, `test_generic_composition`, `test_shared_contacts` |
-| Reachability/scope/retention/persistent generation | `test_orchestrator_continuation`, `test_search_fixes`, `test_screen` |
-| Inner/terminal repair continuation | `test_repair_resume`, `test_search_fixes` |
-| Landings/run-off/normal obstacles | `test_block_contacts`, `test_runoff`, `test_obstacles`, `test_block_route_witnesses` |
-| Stepping, ceilings, combinations | `test_stepping_cases`, `test_ceiling_contacts`, `test_hit_events`, `test_contact_combinations`, `test_contacts` |
-| Full acceptance | `test_acceptance`, `test_full_route_witness`, `test_integration` |
-| Movement bridge: coefficients, scene checks, footprints, selection, cross-bridge resume | `test_python_compiler` (Java differential tests need `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
-| Existing ladders (movement level; the search-level tests wait for M6) | `test_ladder_*`, `test_climbable_search`, `test_hanging_vines`, `test_long_ladder_chains` |
-| C++ migration: native core, parity harness, pruning pilot | `test_native_core` (skips until `tools.native_cpp build`; outside the gate), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests` |
+| Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` |
+| Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` |
+| Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
+| Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
+| Inner/terminal repair continuation | `search/repair_test.cpp` |
+| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp`, `validation/numerical_test.cpp` |
+| Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
+| Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` |
+| Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
+| Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
+| Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` |
 
-`tests/unit/numerics/` separates `test_model` (scalar equations/constraints), `test_solver` (worker lifecycle, independent validation and failure handling), `test_continuation` (incumbents/inertia phases), `test_capture`, `test_ladder_model`, `test_movement` and real-worker `test_integration`. Reuse these instead of creating a second acceptance oracle.
+The numerics tests (`numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling. Reuse these instead of creating a second acceptance oracle.
 
-Useful existing contracts in `test_orchestrator_continuation`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
+Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
+
+## Writing tests
+
+- One test file per source unit, at the unit's path: `src/search/comparison.cpp` is tested by
+  `tests/search/comparison_test.cpp`.
+- `test::json_eq` compares JSON values (1 equals 1.0, object keys unordered) and names the first differing path;
+  `test::identical` also keeps int and float apart and compares floats bit for bit. `test::json` writes a literal as
+  JSON, keeping ints and floats apart; `test::fixture` reads `tests/fixtures/`, `test::expected` an expected-output
+  fixture.
+- A builder starts as a helper in its test file and moves to `native/cpp/tests/support/` once two files share it.
+- Random property checks draw from `test::Random`, a seeded Mersenne Twister with its own `random`, `uniform`,
+  `randint`, `randrange`, `choice`, `shuffle` and `sample`; call it in a fixed order, never inside one function
+  call's arguments (their order is unspecified). The standard library's distributions differ between libc++ and
+  libstdc++: do not use them.
+- An executable runs through `test::run(program, arguments, timeout)`.
+- A DFS test that stubs a leg, frame-end or decision-check solve sets `DfsHooks::solve_override` (`NodeHooks::solve_override`
+  when it calls `evaluate_node` directly), which runs after the real gate preparation; only faked programs (a faked
+  generator's, `DfsHooks::frame_source`, or a direct check's) get a faked preparation (`search/dfs_test.cpp`).
+- Where a test needs a partial program that the strict converters (`program_from_value`) reject, build the typed
+  value with only the fields the contract reads (`search/bounds/remaining_test.cpp`).
+- A failing test means the code is wrong until shown otherwise: fix the code, not the expectation.
+
+## Expected-output fixtures
+
+`tests/fixtures/expected/<name>.json.gz` hold the expected outputs of whole units: `canonical`, `coefficients`,
+`envelopes`, `gate`, `ipopt`, `programs`, `solve`, `transfers`, and `movement-compiler`. A test reads one with
+`test::expected(name)` and compares with `test::identical` (int and float distinct, floats bit for bit, the first
+differing path named). A change that alters an expected output updates the fixture in the same commit.
+
+- Format: gzipped canonical JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve
+  report field over 64 KB of JSON (the search state, the attempts) is stored as `{"$digest": ...}`, its SHA-256 over
+  canonical JSON, so a mismatch still names the field.
+- Fuzz inputs come from `test::SplitMix`, so only outputs are stored.
+- `movement-compiler` holds every message the solver sends the Java movement compiler, with Java's reply, once per
+  canonical request; Java is the reference for movement coefficients. An error matches on its text after Java's
+  `java.lang.IllegalArgumentException: ` prefix. Rows where the native compiler refuses differently carry its refusal
+  as `nativeError`: legacy probes whose forward lies outside the accepted domain (Java answers; marked
+  `outOfDomainForward`, counted in `outOfDomainForwards`) and two invalid requests Java rejects at a later check.
+  `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
+  `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
+  `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
+  with that text.
+
+Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
+`EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the
+preprocessor splits it into extra arguments, and Apple clang 15's error recovery then grows without bound (47 GB seen,
+which froze the machine).
+
+Hold a `Value` in a local before taking `items()` or `fields()` of it: a reference into a temporary dangles (ASan
+reports it as a heap use after free).
 
 ## Non-Real11 regression families
 
@@ -151,7 +95,6 @@ Use fixture paths under [tests/fixtures/movement](../tests/fixtures/movement). E
 - Existing ladder families remain compatibility coverage, not the target for new movement expansion. Fixes must not remove their current behavior incidentally.
 
 The [experiments](../research) directories contain fixture-specific runbooks/results, rendered trajectories, archived reports and diagnostic scripts. These are evidence, not all unit-test inputs. In particular the old 200/400-input IPOPT Real11 captures are different from the seven-box/state64 autonomous opening.
-
 ## DFS/interaction acceptance coverage
 
 Follow the detailed acceptance section in the current plan. At minimum:
@@ -163,22 +106,26 @@ Follow the detailed acceptance section in the current plan. At minimum:
 5. Full-proposal screening before truncation, owned approach prerequisites and no orphan rows. Normal, stepping and ceiling coverage, translated/reflected cases.
 6. Equivalent face/gate descriptions dedup before expensive refinement, while distinct physics/future capabilities remain distinct. No speedup claim without fixed work/counters.
 7. Cold Real11 `[0,8]` order/coverage, no P04/P05 orphan aliases, reduced irrelevant P06/P07 descriptions, and complete independent validation. Fixed reference remains separately labelled.
+## Reporting results
 
-## Recorded baseline and honest reporting
+Known disabled test: `LadderRegionTests.DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule`
+(`movement/ladder/episodes_test.cpp`); the repeated ladder-ceiling regeneration it checks does not work, and ladders
+are outside the search (deferred M6). Report it explicitly if encountered; do not casually fix an unrelated ladder
+mechanism during non-ladder work.
 
-[Orchestrator results](../research/orchestrator-fixes/README.md) records: final focused numerical gate 94 passes; wider numerical src/parkour_solver discovery 450 tests, 449 passes and one baseline failure (~742s); fast discovery 451 tests with 89 skips and the same failure; IPOPT 54 tests with nine skips and executed tests passing. The broad numerical process preceded the final queue-copy regression; the focused gate covered that addition. These numbers describe the pre-DFS source; current validation is recorded in the DFS experiment results.
+For new runs record source revision plus dirty diff, compiler and build tree, command, wall time,
+counts/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute
+for explaining an exclusion or generation defect. Unknown outcomes remain in the audit. Documentation changes need
+local navigation/inventory validation, not solver reruns.
 
-Known baseline: `test_ladder_composition.LadderRegionTests.test_repeated_ladder_ceiling_events_regenerate_the_complete_schedule`, reproduced unchanged on clean `3082f8fc`. Report it explicitly if encountered. Do not suppress it or casually fix an unrelated ladder mechanism during the non-ladder work.
+## Anchor DFS and finite terminal task
 
-For new runs record source revision plus dirty diff, Python/runtime/compiler context, command, wall time, counts/skips/failures, full acceptance tier and limits. Increasing budgets is useful for accuracy, but is not a substitute for explaining an exclusion or generation defect. Unknown outcomes remain in the audit. Documentation changes need local navigation/inventory validation, not solver reruns.
+Hard-transfer policy2 adds source-hop chains after learning/backtracking/resume, noninitial source boundaries, owner aliases, same-input source/target contact, explicit caps and the actual Real11 initial0 prefix. [Corrected-source evidence](../research/anchor-transfer-preparation/README.md) records535 native passes and source-stable cold controls. Setup impulses remain in J, while only the transfer is restricted to one jump. The normal0/8 cold run's remaining branch-service limit is recorded separately from eligibility.
 
+`search/anchors/policy_test.cpp`, `search/frontier_test.cpp`, `search/node_test.cpp`, `search/repair_test.cpp`, `search/application_test.cpp`, `search/dfs_test.cpp` and `search/feasibility_test.cpp` (C++) cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, run restoration, logging parity and native cold physical landing. Updated event/semantic integration assertions use physical-task schema8. The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
 
-DFS acceptance at `498c054c`: [results and logs](../research/dfs-interactions/README.md) record368/368 selected non-ladder numerical autonomy tests,54/54 IPOPT tests and25/25 post-logging repair/terminal tests passing. The previous broader466-test process exposed two grind/blip regressions, corrected by retaining named-probe uncertainty; both pass in the final non-ladder gate. The pre-existing ladder baseline remains. Current cold/resume reports reconcile14 worker calls, zero repeated completed requests and all independent witness replays. The final affected-scope pass intentionally excludes dedicated ladder/climbable/vine tests and is not an all-suite green claim.
+Run the [new native driver and matched finite-task measurement](../research/anchor-feasibility/README.md) to a fresh directory. Their source-specific manifests and replay scope supersede older virtual-task timing as evidence for this feature.
 
 ## Generic event discovery
 
-The new focused suites are `test_event_domain`, `test_event_routes`, `test_interaction_normalization`, `test_guide_progress`, and `test_event_search`. They cover raw incidence/contact provenance, immutable content-checked snapshots, airborne attachment, conservative role/window proofs, interrupted preparation/closure/witness work, cyclic revisits and latent branches, finite local anchors and checked shortcuts, dynamic next goals, atomic pending-child ownership, explicit schema/settings rejection, and absence of inherited raw-cell filters. Pair them with `test_depth_first`, `test_orchestrator_continuation`, `test_repair_resume` and `test_semantic_search`; supplied schema1/2 and archived cell-walk controls remain regression evidence.
-
-[Event implementation evidence](../research/event-route-discovery/README.md) records the source-specific new native gate. `native_gate.py` uses the exact earlier47-module scope plus the five new suites, recording test/source hashes and exclusions. Run it only to a new report location when preserving an earlier result. Coverage has three fields: raw geometry admits the realized trace, semantic projection is represented, and useful compatible guides were materialized unseeded. None substitutes for cold discovery or native replay.
-
-Final event-discovery source `08b00185`: [447 selected native tests](../research/event-route-discovery/native-forward-service-2026-11-03.json), zero failures/errors/skips,239.7s and sourceUnchanged=true. Final-source generic/control replays7/7; stored-Real11 automatic24/24 and supplied95/95 independent replays pass. [Manifest](../research/event-route-discovery/acceptance-manifest-2026-11-03.json) verifies matching runtime hashes and unchanged historical evidence. This does not include dedicated ladder modules or establish executable-angle/actual-world acceptance.
+The focused suites are `spatial/event_routes_test.cpp` and `constraints/variants_test.cpp`. They cover raw incidence/contact provenance, immutable content-checked snapshots, airborne attachment, conservative role/window proofs, interrupted preparation/closure/witness work, cyclic revisits and latent branches, finite local anchors and checked shortcuts, dynamic next goals, atomic pending-child ownership, explicit schema/settings rejection, and absence of inherited raw-cell filters. Pair them with `search/dfs_test.cpp`, `integration/orchestrator_continuation_test.cpp` and `search/repair_test.cpp`; supplied schema1/2 and archived cell-walk controls remain regression evidence.

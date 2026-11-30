@@ -72,7 +72,7 @@ one single bad side sequence. B7 is the decisive block-level hotspot.
 
 ## Observation method and fixed-work control
 
-[The enumeration observer](../../tools/profiling/enumeration.py) compiles a
+The enumeration observer (`tools/profiling/enumeration.py`, removed after c79eaf17) compiles a
 private AST copy of `ConstraintVariants.option`, adding counters at existing
 branches. Production files/globals remain untouched. It retains the original
 conditions, keys, branch order, cursor operations and returns. It asserts the
@@ -85,7 +85,7 @@ indices. Examples/samples are bounded, as are the context/chain report rows.
 Prepared option captures are capped at four cases and 2 MiB per case. These
 diagnostics never enter a repair snapshot or checkpoint identity.
 
-The [fixed-work option replay](../../tools/profiling/enumeration_calibrate.py)
+The fixed-work option replay (`tools/profiling/enumeration_calibrate.py`, removed after c79eaf17)
 uses four captured prepared items: B6 through 57/58 and B7 through 67/64.
 Each starts from a fresh cursor with the same 20,000 check allowance. Three
 repetitions alternate unwrapped/observed order. **Every exact output/cursor/item/

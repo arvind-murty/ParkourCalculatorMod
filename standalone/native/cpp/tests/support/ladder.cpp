@@ -1,0 +1,64 @@
+#include "support/ladder.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <tuple>
+#include <vector>
+
+#include "pkc/movement/ladder/episodes.hpp"
+#include "pkc/scene/ladders.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/vertical.hpp"
+#include "support/values.hpp"
+
+namespace pkc::test {
+
+Airborne airborne_case() {
+    const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest, read after static initialization
+    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-8, -5, -8, 8, 12, 8],
+        "blocks": [{"id": "start", "boxes": [[-1, 0, -1, 1, 1, 0]]}, {"id": "a", "boxes": [[1, 0, 0, 2, 2, 1]]},
+                   {"id": "b", "boxes": [[1, 0, 2, 2, 3, 3]]}], "startBlock": "start", "goalBlock": "b",
+        "climbableCells": [[0, 0, 0], [0, 1, 0], [0, 0, 2], [0, 1, 2], [0, 2, 2]],
+        "maxJumps": 1, "maxRunTicksPerJump": 0, "maxTotalRunTicks": 0, "maxContactCombinations": 0})"));
+    request.insert(request.begin() + 3,
+                   {"initial", object({{"position", json("[0.6, 1, -0.2]")},
+                                       {"velocity", array({real(.1), real(kRestCarry), real(.3)})}})});
+    const Value request_value = object(request);
+    const Value scene = prepare_scene(request_value);
+    const Value columns = ladder_columns(key(request_value, "climbableCells"));
+    const Value& solids = key(key(scene, "collisionScene"), "solids");
+    Array walls;
+    for (const Value& c : items(columns)) {
+        const Value climb = climb_walls(c, solids);
+        walls.push_back(first_where(climb, [](const Value& w) {
+            return is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1));
+        }));
+    }
+    const std::vector<std::tuple<std::size_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t>> parts{
+        {0, 1, 6, 0, 5}, {1, 11, 25, 10, 24}};
+    Array episodes;
+    for (const auto& [i, entry, leave, from, to] : parts) {
+        const Value& col = items(columns).at(i);
+        const Value& wall = walls.at(i);
+        const Value channels = entry_channels(col, wall);
+        const Value face = first_where(channels, [](const Value& f) {
+            return is(key(f, "family"), "side") && json_equal(key(f, "direction"), integer_value(-1));
+        });
+        const Value exits = exit_faces(col, json("[0.7, 2.5]"));
+        const Value exit_face = first_where(exits, [](const Value& f) {
+            return is(key(f, "axis"), "Z") && json_equal(key(f, "direction"), integer_value(1));
+        });
+        Array hits;
+        for (std::int64_t t = from; t < to; ++t) hits.push_back(integer_value(t));
+        episodes.push_back(object({{"column", col}, {"wall", wall}, {"entryState", integer_value(entry)},
+                                   {"exitState", integer_value(leave)}, {"hitInputs", array(hits)}, {"entryFace", face},
+                                   {"exitFace", exit_face}, {"exitKind", text("top")}}));
+    }
+    EpisodeOptions options;
+    options.max_inputs = 60;
+    options.initial_velocity = real(kRestCarry);
+    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
+    return {scene, array(episodes), program};
+}
+
+}  // namespace pkc::test

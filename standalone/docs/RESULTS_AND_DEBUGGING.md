@@ -15,10 +15,10 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. Evidence and checkpoints written at or before `9ab3ec9c` store the same count as `airtime`. |
 | Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush ledge or more onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
-| Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters.py`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
+| Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
 | Branch | One handled constraint alternative. It may be screened or stopped before worker dispatch. |
-| Solver wrapper / worker launch | The Python solve API may return a validated feasible seed without IPOPT in early-stop mode. A worker launch starts a subprocess numerical solve. One worker can have multiple internal phases/iterations/callbacks. |
+| Solver wrapper / worker launch | The numerical driver may return a validated feasible seed without IPOPT in early-stop mode. A worker launch starts a subprocess numerical solve. One worker can have multiple internal phases/iterations/callbacks. |
 | Relaxed candidate / frame-end re-solve | Automatic discovery answers numerical requests with the Clarabel disk relaxation (no worker); its candidates carry `model: relaxed_disk`. Before the search commits to a chosen relaxed witness, a frame-end re-solve replaces it with a full-strength physical one. |
 | Repair search/state | Inner fixed-program enumeration/refinement and its resumable queues/logs. It is not an IPOPT mixed-integer mechanism. |
 | Spatial probe | Auxiliary arrival solve used to compare alternatives at a common spatial goal; does not by itself establish a complete route. |
@@ -42,11 +42,10 @@ Fixed-clock reports contain `source`, `fixture`, `windows`, progress `searchStat
 Read large files selectively:
 
 ```sh
+build/native/cpp/pkc_report /tmp/real11-cold-new.json.gz --output /tmp/real11-cold-new.json
 python3 - <<'PY'
-from pathlib import Path
-from parkour_solver.io.checkpoint_store import read_report
-p = Path('/tmp/real11-cold-new.json.gz')
-report = read_report(p)  # Shared manifest/SQLite or legacy plain/gzipped JSON.
+import json
+report = json.load(open('/tmp/real11-cold-new.json'))
 r = report.get('result', report)
 print('keys:', sorted(r))
 print('status:', r.get('status'), 'termination:', r.get('termination'))
@@ -180,6 +179,6 @@ Preserve plain/gzip JSON, exact constraints, source hashes, command/settings, wa
 
 Record `arrival` is a validated goal time. `value` is that program's local objective, not an arrival lower bound. `child` is the actual committed discrete program. A parent's current best child can improve during refinement; the descended frame's saved `parents` is the authoritative program used for that descent. `variantOf` records inherit numerical provenance but do not own additional worker calls; don't sum their copied logs again.
 
-Per-worker diagnostics now retain `request`, `problemHash` and `callOptions`, with exact magnitude/friction/base arrays, fixed constraints, contact schedule and initial state. Re-run `prepare`/`fingerprint` offline to verify the hash. Completed inner branches and contact-validation entries carry a shared `branch` key; `validationStatus` distinguishes accepted, rejected, no candidate and not-run validation. A stopped validation is not an IPOPT failure. Older cold evidence predates these additive audit fields and is explicitly labelled; its fixed program/context and hashes remain available for reconstruction with the source/compiler.
+Per-worker diagnostics now retain `request`, `problemHash` and `callOptions` (whose `seconds` is null in a work-only run, which has no wall limit), with exact magnitude/friction/base arrays, fixed constraints, contact schedule and initial state. Re-run `prepare`/`fingerprint` offline to verify the hash. Completed inner branches and contact-validation entries carry a shared `branch` key; `validationStatus` distinguishes accepted, rejected, no candidate and not-run validation. A stopped validation is not an IPOPT failure. Older cold evidence predates these additive audit fields and is explicitly labelled; its fixed program/context and hashes remain available for reconstruction with the source/compiler.
 
 [Current summary](../research/dfs-interactions/evidence/summary.json) and [14-call table](../research/dfs-interactions/CALLS.md) reconcile the measured cold/resume pair. `summarize.py` validates frame ownership, exact model context, request fingerprints, preserved completed history, no redispatch and independent replay results. The new traversal retains all siblings; legacy `comparison_policy`/`fair_parents`/beam settings no longer select the old traversal or permanently evict protected candidates. Read the actual `order`/`comparisonPolicy` fields.

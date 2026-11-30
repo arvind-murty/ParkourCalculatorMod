@@ -66,8 +66,8 @@ counting transitions and identifying options.
 
 - [History B option records](b6-options-evidence/history-B-options.json.gz): B001 and B007.
 - [Captured History B input](b6-options-evidence/history-B-input.json.gz): required X/Z states and prepared faces.
-- [Passage language and interval rules](../../src/parkour_solver/constraints/avoidance.py): `face_chains`, `intervals`, `blockage_counts`.
-- [Option generation and key](../../src/parkour_solver/constraints/variants.py): `option`.
+- Passage language and interval rules (`src/parkour_solver/constraints/avoidance.py`, removed after 575690da): `face_chains`, `intervals`, `blockage_counts`.
+- Option generation and key (`src/parkour_solver/constraints/variants.py`, removed after 575690da): `option`.
 
 SHA256 of either row list, JSON encoded with sorted keys and compact separators:
 `78880f3dd1b529864edc197e7f78e852ab48c3019fa13a2033fc024cb137c3a7`.
@@ -109,7 +109,7 @@ states. The recorded required-state lists and tick0 flags are in the
 **Question:** “lets rethink our obstacle constraints generator. can read the relevant code and explain how it works”
 
 **Answer:** The main generator is `ConstraintVariants` in
-[constraints/variants.py](../../src/parkour_solver/constraints/variants.py).
+constraints/variants.py (`src/parkour_solver/constraints/variants.py`, removed after 575690da).
 It represents obstacle avoidance as a **sequence of outside faces covering
 stretches of ticks**. Physical route classes such as “left around B6” and “right
 around B6” are not its starting representation.
@@ -272,11 +272,11 @@ These facts identify where the representation and search boundaries need
 consideration. This answer changes no generator behavior.
 
 **Additional checked sources:**
-[engine setup](../../src/parkour_solver/search/engine.py),
-[passage helpers](../../src/parkour_solver/constraints/avoidance.py),
-[interaction relevance](../../src/parkour_solver/reachability/service.py),
-[repair and solver handoff](../../src/parkour_solver/search/repair.py),
-[player-space box expansion](../../src/parkour_solver/scene/geometry.py).
+engine setup (`src/parkour_solver/search/engine.py`, removed after 575690da),
+passage helpers (`src/parkour_solver/constraints/avoidance.py`, removed after 575690da),
+interaction relevance (`src/parkour_solver/reachability/service.py`, removed after 575690da),
+repair and solver handoff (`src/parkour_solver/search/repair.py`, removed after 575690da),
+player-space box expansion (`src/parkour_solver/scene/geometry.py`, removed after 575690da).
 
 ## 4. Why include Y patterns when B6 only needs X/Z restrictions?
 
@@ -413,13 +413,13 @@ boxes. The required contact events themselves are not created by that faulty
 whole-horizon face enumeration.
 
 **Checked sources:**
-[ceiling profiles](../../src/parkour_solver/movement/ceiling_profiles.py),
-[vertical contact replay](../../src/parkour_solver/physics/vertical.py),
-[contact-event compilation](../../src/parkour_solver/movement/contact_combinations.py),
-[scheduled support constraints](../../src/parkour_solver/scene/route.py),
-[unwanted floor/step checks](../../src/parkour_solver/constraints/contacts.py),
-[shared generator](../../src/parkour_solver/constraints/variants.py), and
-[interaction role handling](../../src/parkour_solver/reachability/service.py).
+ceiling profiles (`src/parkour_solver/movement/ceiling_profiles.py`, removed after 575690da),
+vertical contact replay (`src/parkour_solver/physics/vertical.py`, removed after 575690da),
+contact-event compilation (`src/parkour_solver/movement/contact_combinations.py`, removed after 575690da),
+scheduled support constraints (`src/parkour_solver/scene/route.py`, removed after 575690da),
+unwanted floor/step checks (`src/parkour_solver/constraints/contacts.py`, removed after 575690da),
+shared generator (`src/parkour_solver/constraints/variants.py`, removed after 575690da), and
+interaction role handling (`src/parkour_solver/reachability/service.py`, removed after 575690da).
 
 ## 8. Where are planned contacts—are they just anchors?
 
@@ -477,11 +477,11 @@ a movement, not the ordered block milestones in `anchorSearch.anchors`.
 
 **Checked sources/evidence:**
 [run input](../../cases/real11/physical-anchors.json),
-[anchor goal selection](../../src/parkour_solver/search/anchors/adapter.py),
-[anchor visit auditing](../../src/parkour_solver/search/anchors/policy.py),
-[normal landing generation](../../src/parkour_solver/movement/normal.py),
-[ceiling movement generation](../../src/parkour_solver/movement/ceiling_generation.py),
-[program contact storage](../../src/parkour_solver/movement/program.py), and
+anchor goal selection (`src/parkour_solver/search/anchors/adapter.py`, removed after 575690da),
+anchor visit auditing (`src/parkour_solver/search/anchors/policy.py`, removed after 575690da),
+normal landing generation (`src/parkour_solver/movement/normal.py`, removed after 575690da),
+ceiling movement generation (`src/parkour_solver/movement/ceiling_generation.py`, removed after 575690da),
+program contact storage (`src/parkour_solver/movement/program.py`, removed after 575690da), and
 [captured History B program](b6-options-evidence/history-B-input.json.gz).
 
 ## 9. How is a landing on a non-anchor block generated?
@@ -544,14 +544,14 @@ My previous response described the declared milestones and the recorded
 History B contacts, but omitted this general non-anchor generation path.
 
 **Checked sources:**
-[ordinary landing generation](../../src/parkour_solver/movement/normal.py),
-[overlap bounds](../../src/parkour_solver/movement/cases.py),
-[program composition](../../src/parkour_solver/movement/program.py),
-[pending-prefix generation and node solves](../../src/parkour_solver/search/frontier.py),
-[meaningful decisions](../../src/parkour_solver/search/feasibility.py),
-[anchor support filter](../../src/parkour_solver/search/anchors/adapter.py),
-[transfer policy](../../src/parkour_solver/search/anchors/policy.py), and
-[controller filtering and latch creation](../../src/parkour_solver/search/dfs.py).
+ordinary landing generation (`src/parkour_solver/movement/normal.py`, removed after 575690da),
+overlap bounds (`src/parkour_solver/movement/cases.py`, removed after 575690da),
+program composition (`src/parkour_solver/movement/program.py`, removed after 575690da),
+pending-prefix generation and node solves (`src/parkour_solver/search/frontier.py`, removed after 575690da),
+meaningful decisions (`src/parkour_solver/search/feasibility.py`, removed after 575690da),
+anchor support filter (`src/parkour_solver/search/anchors/adapter.py`, removed after 575690da),
+transfer policy (`src/parkour_solver/search/anchors/policy.py`, removed after 575690da), and
+controller filtering and latch creation (`src/parkour_solver/search/dfs.py`, removed after 575690da).
 
 ## 10. Enable ceiling hits; are they part of the same generation?
 
@@ -617,13 +617,13 @@ this configuration change.
 
 **Checked sources:**
 [enabled maintained input](../../cases/real11/physical-anchors.json),
-[movement dispatch](../../src/parkour_solver/movement/generation.py),
-[ceiling generator](../../src/parkour_solver/movement/ceiling_generation.py),
-[shared prefix traversal](../../src/parkour_solver/search/frontier.py),
-[finite-contact constraints](../../src/parkour_solver/movement/contact_combinations.py),
+movement dispatch (`src/parkour_solver/movement/generation.py`, removed after 575690da),
+ceiling generator (`src/parkour_solver/movement/ceiling_generation.py`, removed after 575690da),
+shared prefix traversal (`src/parkour_solver/search/frontier.py`, removed after 575690da),
+finite-contact constraints (`src/parkour_solver/movement/contact_combinations.py`, removed after 575690da),
 [ceiling fixture](../../tests/fixtures/movement/ceiling-bonk.json),
-[native ceiling checks](../../tests/unit/movement/test_ceiling_contacts.py), and
-[composition checks](../../tests/integration/test_generic_composition.py).
+[native ceiling checks](../../native/cpp/tests/movement/generation_test.cpp), and
+[composition checks](../../native/cpp/tests/movement/normal_test.cpp).
 
 ## 11. Do landing, ceiling and stepping precede obstacle-avoidance generation?
 
@@ -667,11 +667,11 @@ One-tick grounded continuations may accumulate without a separate meaningful
 decision solve, as described in question9.
 
 **Checked sources:**
-[movement proposal/composition](../../src/parkour_solver/movement/generation.py),
-[selected-prefix traversal](../../src/parkour_solver/search/frontier.py),
-[decision queries](../../src/parkour_solver/search/dfs.py),
-[contact preparation and avoidance assembly](../../src/parkour_solver/search/engine.py), and
-[avoidance alternatives](../../src/parkour_solver/constraints/variants.py).
+movement proposal/composition (`src/parkour_solver/movement/generation.py`, removed after 575690da),
+selected-prefix traversal (`src/parkour_solver/search/frontier.py`, removed after 575690da),
+decision queries (`src/parkour_solver/search/dfs.py`, removed after 575690da),
+contact preparation and avoidance assembly (`src/parkour_solver/search/engine.py`, removed after 575690da), and
+avoidance alternatives (`src/parkour_solver/constraints/variants.py`, removed after 575690da).
 
 ## 12. Recommended redesign of avoidance-passage generation
 
@@ -800,10 +800,10 @@ but discard it only with a valid exclusion/dominance argument, not because it
 looks worse in one witness.
 
 **Checked sources/evidence:**
-[current generator](../../src/parkour_solver/constraints/variants.py),
-[face/timing/contact-order primitives](../../src/parkour_solver/constraints/avoidance.py),
-[interaction queries](../../src/parkour_solver/reachability/service.py),
-[strong pre-check entry point](../../src/parkour_solver/reachability/screen.py), and
+current generator (`src/parkour_solver/constraints/variants.py`, removed after 575690da),
+face/timing/contact-order primitives (`src/parkour_solver/constraints/avoidance.py`, removed after 575690da),
+interaction queries (`src/parkour_solver/reachability/service.py`, removed after 575690da),
+strong pre-check entry point (`src/parkour_solver/reachability/screen.py`, removed after 575690da), and
 [complete History B records](b6-options-evidence/history-B-options.json.gz).
 
 ## 13. Entry/exit geometry and left/right/above/below passage families
@@ -929,12 +929,12 @@ movement prefix. This is a design assessment only, not a production change.
 
 **Checked sources:**
 [domain glossary](../../../CONTEXT.md),
-[player-space box expansion](../../src/parkour_solver/scene/geometry.py),
-[interaction windows](../../src/parkour_solver/reachability/service.py),
-[finite landing-cover guides](../../src/parkour_solver/spatial/anchor_guides.py),
-[face and handoff rules](../../src/parkour_solver/constraints/avoidance.py),
-[current generator](../../src/parkour_solver/constraints/variants.py), and
-[signed/vertical/mixed passage regressions](../../tests/unit/movement/test_obstacles.py).
+player-space box expansion (`src/parkour_solver/scene/geometry.py`, removed after 575690da),
+interaction windows (`src/parkour_solver/reachability/service.py`, removed after 575690da),
+finite landing-cover guides (`src/parkour_solver/spatial/anchor_guides.py`, removed after 575690da),
+face and handoff rules (`src/parkour_solver/constraints/avoidance.py`, removed after 575690da),
+current generator (`src/parkour_solver/constraints/variants.py`, removed after 575690da), and
+[signed/vertical/mixed passage regressions (deleted with the route-passage deprecation)](../../docs/design/ROUTE_EVENT_EVALUATION.md).
 
 ## 14. Known entry faces, overflight, jump boundaries and compound encounters
 
@@ -1073,13 +1073,13 @@ known/ambiguous entry faces, unwanted landings, cross-jump ownership and resume.
 
 **Checked sources/evidence:**
 [B5/B6 geometry](../../cases/real11/physical-anchors.json),
-[landing choice construction](../../src/parkour_solver/movement/normal.py),
-[intended versus unintended floors](../../src/parkour_solver/constraints/contacts.py),
-[movement composition](../../src/parkour_solver/movement/program.py),
-[full-prefix scope](../../src/parkour_solver/search/identity.py),
-[retained earlier rows](../../src/parkour_solver/spatial/checkpoints.py),
-[current avoidance windows](../../src/parkour_solver/constraints/variants.py), and
-[compound/interleaving regression contracts](../../tests/unit/movement/test_obstacles.py).
+landing choice construction (`src/parkour_solver/movement/normal.py`, removed after 575690da),
+intended versus unintended floors (`src/parkour_solver/constraints/contacts.py`, removed after 575690da),
+movement composition (`src/parkour_solver/movement/program.py`, removed after 575690da),
+full-prefix scope (`src/parkour_solver/search/identity.py`, removed after 575690da),
+retained earlier rows (`src/parkour_solver/spatial/checkpoints.py`, removed after 575690da),
+current avoidance windows (`src/parkour_solver/constraints/variants.py`, removed after 575690da), and
+[compound/interleaving regression contracts (deleted with the route-passage deprecation)](../../docs/design/ROUTE_EVENT_EVALUATION.md).
 
 ## 15. One encounter per segment, underpass/contact composition, and current coupling
 
@@ -1250,17 +1250,17 @@ constraint-search frontier, and full trajectory continuity. No new production
 implementation or obstacle-order policy was applied in this investigation.
 
 **Checked sources:**
-[movement continuations](../../src/parkour_solver/movement/normal.py),
-[ceiling contacts](../../src/parkour_solver/movement/ceiling_generation.py),
-[composed state](../../src/parkour_solver/movement/program.py),
-[default full-prefix scope](../../src/parkour_solver/search/identity.py),
-[query assembly](../../src/parkour_solver/search/engine.py),
-[current obstacle order/screens](../../src/parkour_solver/constraints/variants.py),
-[strong-screen return boundary](../../src/parkour_solver/reachability/screen.py),
-[interval/travel propagation](../../src/parkour_solver/reachability/intervals.py),
+movement continuations (`src/parkour_solver/movement/normal.py`, removed after 575690da),
+ceiling contacts (`src/parkour_solver/movement/ceiling_generation.py`, removed after 575690da),
+composed state (`src/parkour_solver/movement/program.py`, removed after 575690da),
+default full-prefix scope (`src/parkour_solver/search/identity.py`, removed after 575690da),
+query assembly (`src/parkour_solver/search/engine.py`, removed after 575690da),
+current obstacle order/screens (`src/parkour_solver/constraints/variants.py`, removed after 575690da),
+strong-screen return boundary (`src/parkour_solver/reachability/screen.py`, removed after 575690da),
+interval/travel propagation (`src/parkour_solver/reachability/intervals.py`, removed after 575690da),
 supplied-window planner (`search/compat/decision_windows.py`, removed 2026-11-19),
-[automatic entry path](../../src/parkour_solver/search/events/engine.py), and
-[rerun composition regression](../../tests/integration/test_generic_composition.py).
+automatic entry path (`src/parkour_solver/search/events/engine.py`, removed after 575690da), and
+[rerun composition regression](../../native/cpp/tests/movement/normal_test.cpp).
 
 ## 16. Plan document, supplied-window provenance and commitment boundaries
 
@@ -1350,9 +1350,9 @@ integrity checks; no runtime change or new numerical benchmark is claimed.
 original clustering rationale,
 [current cadence contract](../../docs/design/ANCHOR_POLICY_DECISIONS.md),
 planner (`search/compat/decision_windows.py`, removed 2026-11-19),
-[dispatch and optional supplied planner](../../src/parkour_solver/search/engine.py),
-[internal/anchor commitment](../../src/parkour_solver/search/dfs.py), and
-[retained inequalities](../../src/parkour_solver/spatial/checkpoints.py).
+dispatch and optional supplied planner (`src/parkour_solver/search/engine.py`, removed after 575690da),
+internal/anchor commitment (`src/parkour_solver/search/dfs.py`, removed after 575690da), and
+retained inequalities (`src/parkour_solver/spatial/checkpoints.py`, removed after 575690da).
 
 ## 17. Deferred consolidation and expanded avoidance plan
 
@@ -1445,10 +1445,10 @@ without stopping the whole search. Old local repair/candidate caps still exist
 in the current code but are explicitly removed from the planned replacement.
 
 **Checked sources:**
-[global budgets](../../src/parkour_solver/work.py),
-[generation budget/cancellation checks](../../src/parkour_solver/search/frontier.py),
-[repair work lifecycle](../../src/parkour_solver/search/repair.py), and
-[current variant deadline](../../src/parkour_solver/constraints/variants.py).
+global budgets (`src/parkour_solver/work.py`, removed after 575690da),
+generation budget/cancellation checks (`src/parkour_solver/search/frontier.py`, removed after 575690da),
+repair work lifecycle (`src/parkour_solver/search/repair.py`, removed after 575690da), and
+current variant deadline (`src/parkour_solver/constraints/variants.py`, removed after 575690da).
 This turn updates the design/docs; it does not implement or benchmark the rewrite.
 
 ## 19. Consolidate the implementation plan

@@ -1,0 +1,51 @@
+airborne-ladder-transfer.json ladder_climb choices 16548 equal 24.7 7.2
+airborne-ladder-transfer.json ladder_fall choices 0 equal 0.06 0.07
+airborne-ladder-transfer.json records equal 20
+appended-air-ceiling.json ladder_climb choices 16548 equal 24.75 7.18
+appended-air-ceiling.json ladder_fall choices 0 equal 0.06 0.07
+appended-air-ceiling.json records equal 20
+appended-ladder-ceiling.json ladder_climb choices 16548 equal 29.0 8.31
+appended-ladder-ceiling.json ladder_fall choices 0 equal 0.06 0.08
+appended-ladder-ceiling.json records equal 24
+final-air-ceiling.json ladder_climb choices 16548 equal 24.71 7.17
+final-air-ceiling.json ladder_fall choices 0 equal 0.06 0.06
+final-air-ceiling.json records equal 20
+five-airborne-ladders.json ladder_climb choices 269116 equal 416.49 110.24
+five-airborne-ladders.json ladder_fall choices 444288 equal 498.75 126.44
+five-airborne-ladders.json records equal 48
+five-climbing-ladders.json ladder_climb choices 93500 equal 499.09 34.85
+five-climbing-ladders.json ladder_fall choices 0 equal 1.1 0.87
+five-climbing-ladders.json records equal 40
+hanging-vines.json ladder_climb choices 156 equal 1.06 0.38
+hanging-vines.json ladder_fall choices 12312 equal 3.29 0.51
+hanging-vines.json records equal 8
+ladder-bottom-exit.json ladder_climb choices 35172 equal 45.89 9.95
+ladder-bottom-exit.json ladder_fall choices 33048 equal 14.0 1.85
+ladder-bottom-exit.json records equal 8
+ladder-ceiling.json ladder_climb choices 22724 equal 101.37 21.5
+ladder-ceiling.json ladder_fall choices 0 equal 0.15 0.18
+ladder-ceiling.json records equal 12
+ladder-climbing-ceiling.json ladder_climb choices 53212 equal 123.97 25.03
+ladder-climbing-ceiling.json ladder_fall choices 139544 equal 58.72 9.41
+ladder-climbing-ceiling.json records equal 20
+ladder-prefix-suffix.json ladder_climb choices 21776 equal 61.68 13.14
+ladder-prefix-suffix.json ladder_fall choices 0 equal 0.11 0.1
+ladder-prefix-suffix.json records equal 8
+ladder-side-entry.json ladder_climb choices 21932 equal 75.29 19.3
+ladder-side-entry.json ladder_fall choices 0 equal 0.1 0.1
+ladder-side-entry.json records equal 12
+ladder-side-landing.json ladder_climb choices 21932 equal 76.31 19.23
+ladder-side-landing.json ladder_fall choices 0 equal 0.1 0.1
+ladder-side-landing.json records equal 12
+ladder-thin-top.json ladder_climb choices 43448 equal 110.94 27.46
+ladder-thin-top.json ladder_fall choices 0 equal 0.2 0.2
+ladder-thin-top.json records equal 16
+ladder-top.json ladder_climb choices 21932 equal 74.14 18.99
+ladder-top.json ladder_fall choices 0 equal 0.1 0.1
+ladder-top.json records equal 12
+three-climbing-ladders.json ladder_climb choices 49012 equal 55.75 13.97
+three-climbing-ladders.json ladder_fall choices 0 equal 0.21 0.22
+three-climbing-ladders.json records equal 24
+two-ladders.json ladder_climb choices 9948 equal 18.43 5.42
+two-ladders.json ladder_fall choices 0 equal 0.04 0.04
+two-ladders.json records equal 16

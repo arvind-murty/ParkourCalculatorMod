@@ -1,4 +1,4 @@
-// Port of search/feasibility.policy_spec, node_identity, meaningful_choice, outcome and solve_due.
+// Solve policies, node identity, meaningful choices, solve outcomes and when a solve is due.
 #include "pkc/search/feasibility.hpp"
 
 #include <algorithm>
@@ -35,14 +35,14 @@ Value policy_spec(const Value& value, bool first_witness) {
         for (const auto& [key, field] : fields(value)) put(defaults, key, field);
     }
     auto one_of = [&](const char* key, std::initializer_list<const char*> names) {
-        return std::any_of(names.begin(), names.end(), [&](const char* n) { return py_equal(at(defaults, key), text(n)); });
+        return std::any_of(names.begin(), names.end(), [&](const char* n) { return json_equal(at(defaults, key), text(n)); });
     };
-    if (!py_equal(at(defaults, "version"), integer_value(1)) || !one_of("purpose", {"node", "anchor", "terminal"}) ||
+    if (!json_equal(at(defaults, "version"), integer_value(1)) || !one_of("purpose", {"node", "anchor", "terminal"}) ||
         !one_of("numerical", {"ipopt", "relaxed", "relaxed_pipeline", "full_strength"}))
         fail("Unsupported solve policy");
     for (const char* key : {"stopOnFeasible", "rankEqualCost", "oracleRejection"})
         if (!std::holds_alternative<bool>(at(defaults, key).data)) fail("Solve policy flags must be boolean");
-    if (py_equal(at(defaults, "purpose"), text("terminal")) && std::get<bool>(at(defaults, "stopOnFeasible").data))
+    if (json_equal(at(defaults, "purpose"), text("terminal")) && std::get<bool>(at(defaults, "stopOnFeasible").data))
         fail("Terminal optimization cannot stop at the first feasible seed");
     return object(std::move(defaults));
 }
@@ -68,24 +68,24 @@ Value outcome(const Value& result_value, const std::string& model, const Value& 
             const Object& branch = fields(b);
             unresolved.insert(branch_key(items(at(branch, "rows")), items(at(branch, "passages")), items(at(branch, "hits"))));
         }
-    const bool settled = !py_truthy(get_or_null(repair, "pending")) && !py_truthy(get_or_null(repair, "repairSources")) &&
-                         !py_truthy(get_or_null(repair, "inFlight"));
-    const bool generated = is_null(generation) || py_truthy(get_or_null(fields(generation), "exhausted"));
+    const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "repairSources")) &&
+                         !is_truthy(get_or_null(repair, "inFlight"));
+    const bool generated = is_null(generation) || is_truthy(get_or_null(fields(generation), "exhausted"));
     auto rejected = [](const Value& c) {
-        return py_truthy(get_or_null(fields(c), "oracleRejected")) || py_truthy(get_or_null(fields(c), "proven"));
+        return is_truthy(get_or_null(fields(c), "oracleRejected")) || is_truthy(get_or_null(fields(c), "proven"));
     };
     std::string status;
     if (!is_null(get_or_null(result, "best"))) {
         status = "feasible";
-    } else if (py_equal(get_or_null(result, "status"), text("error"))) {
+    } else if (json_equal(get_or_null(result, "status"), text("error"))) {
         status = "error";
-    } else if (py_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
+    } else if (is_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
                generated && std::all_of(complete.begin(), complete.end(), [&](const Value& c) {
                    return rejected(c) || unresolved.count(as_text(at(fields(c), "branch")));
                })) {
         status = "oracle_rejected";
     } else if ((!complete.empty() || !unresolved.empty() ||
-                (!is_null(generation) && py_truthy(get_or_null(fields(generation), "exhausted")))) &&
+                (!is_null(generation) && is_truthy(get_or_null(fields(generation), "exhausted")))) &&
                settled && generated) {
         // Exhausting repair/physical alternatives is a backtrack, not a numerical infeasibility label for this node or
         // its ancestors. A fully screened-out generator can exhaust before emitting any solve.

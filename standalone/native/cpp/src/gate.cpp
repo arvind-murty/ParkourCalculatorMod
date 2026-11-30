@@ -1,7 +1,7 @@
-// Port of InteractionGate.prepare's build. Each function names the Python it
-// mirrors; results must equal Python's canonical JSON, including int/float
-// kinds, so arithmetic on values that reach the output uses Num.
+// The interaction gate's preparation build. Values that reach the output keep integer and real kinds (canonical digests tell 1 from 1.0),
+// so arithmetic on them uses Num.
 #include "pkc/gate.hpp"
+#include "gate_internal.hpp"
 
 #include "pkc/scene/route.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -9,24 +9,25 @@
 
 namespace pkc {
 
-std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
+Value compile_program(const Value& scene_value, const Program& program, bool require_complete) {
     const Object& scene = fields(scene_value);
-    // movement/program.compile_program
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
     const std::string& goal = as_text(at(scene, "goalBlock"));
     if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
                              *program.terminal_support.value != goal))
         fail("An open prefix is not a completed goal route");
-    if (!program.ladder_events.empty()) fail("native gate preparation does not support ladder events");
-    // movement/program.compile_program's one-leg route from the start support to the goal support
+    if (!program.ladder_events.empty())
+        throw Unsupported("a ladder program is not supported (deprecated; see "
+                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
+    // the one-leg route from the start support to the goal support
     const std::string& start_id = as_text(at(scene, "startBlock"));
     Array blocks;
     std::size_t index = 0;
     for (const std::string* id : {&start_id, &goal}) {
-        const Object* found = nullptr;  // {b['id']: b} keeps the last block with an id
+        const Object* found = nullptr;  // the last block with the id
         for (const auto& block : items(at(scene, "blocks")))
-            if (py_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
-        if (!found) fail("KeyError: '" + *id + "'");
+            if (json_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
+        if (!found) fail("Unknown block '" + *id + "'");
         blocks.push_back(object({{"id", text(*id + "@" + std::to_string(index++))},
                                  {"bounds", at(*found, "bounds")},
                                  {"top", at(*found, "top")}}));
@@ -69,8 +70,17 @@ std::optional<Value> gate_prepare(const Value& scene_value, const Program& progr
         for (const auto& v : *program.guide_seed_yaw) yaw.push_back(value(v));
         put(route, "warmYaw", array(std::move(yaw)));
     }
+    return object({{"status", text("derived")},
+                   {"route", object(std::move(route))},
+                   {"profiles", array({object(std::move(profile))})}});
+}
+
+std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
+    const Value compiled_value = compile_program(scene_value, program, require_complete);
+    const Object& compiled = fields(compiled_value);
+    Object profile = fields(items(at(compiled, "profiles")).at(0));
     // InteractionGate.prepare's build
-    route = fields(prepare_route(object(std::move(route))));
+    Object route = fields(prepare_route(at(compiled, "route")));
     Object plan = fields(schedule(object(route), {0}));
     Object vertical = fields(validate_vertical_schedule(object(route), array({object(profile)}), object(plan)));
     if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;

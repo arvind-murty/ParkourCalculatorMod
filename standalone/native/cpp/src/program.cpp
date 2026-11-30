@@ -17,6 +17,7 @@
 #include "pkc/scene/ladders.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
+#include "program_internal.hpp"
 #include "schema.hpp"
 #include "value_ops.hpp"
 
@@ -286,7 +287,7 @@ std::vector<RegionChoice> region_choices_from_value(const Value& value) {
     return records<RegionChoice>(value, "regionChoices");
 }
 
-// ---- movement/program.py: append_choice and the physics key ---------------
+// ---- append_choice and the physics key ---------------
 
 namespace {
 
@@ -323,7 +324,7 @@ bool same_numbers(const std::vector<Num>& a, const std::vector<Num>& b) {
     return true;
 }
 
-std::optional<std::string> surface_of(const ContactEvent& event) {  // event.get('surface')
+std::optional<std::string> surface_of(const ContactEvent& event) {  // the event's surface, if any
     return event.surface ? event.surface->value : std::nullopt;
 }
 
@@ -331,7 +332,7 @@ bool same_plane(const std::optional<Num>& a, const std::optional<Num>& b) {
     return a.has_value() == b.has_value() && (!a || a->value == b->value);
 }
 
-// _contacts: merge_contacts([dict(e, state=e['offset'] + 1)]) without the state key.
+// The contact events merged by state (offset + 1) and surface, without a state key.
 std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     std::map<std::pair<std::int64_t, std::string>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
@@ -351,7 +352,6 @@ std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     return result;
 }
 
-// movement/units.py shifted_unit
 MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
     unit.start += offset;
     unit.end += offset;
@@ -367,7 +367,7 @@ MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
     return unit;
 }
 
-// movement/units.py compile_units, for its checks.
+// The movement units' checks over `ticks`.
 void compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units) {
     static const std::map<std::string, bool> kTypes = {{"normal", false},     {"ladder_climb", true},
                                                        {"ladder_fall", true}, {"ceiling", false},
@@ -402,7 +402,7 @@ const MovementUnit* unit_at(const std::vector<MovementUnit>& units, std::int64_t
     return nullptr;
 }
 
-// movement/ladder/ceiling.py own_ceiling_contacts for units without ladder ticks:
+// Ceiling contact ownership for units without ladder ticks:
 // no unit climbs, so it only strips ladder-ceiling effects and checks that no
 // contact claims one. A climbing owner would need the ladder rebuild.
 void own_ceiling_contacts(const std::vector<ContactEvent>& contacts, std::vector<MovementUnit>& units) {
@@ -504,7 +504,7 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         const Value& column_id = at(fields(at(event, "column")), "id");
         std::int64_t next_context = n + 1;
         for (std::size_t other = index + 1; other < result.size(); ++other)
-            if (py_equal(at(fields(at(result[other], "column")), "id"), column_id)) {
+            if (json_equal(at(fields(at(result[other], "column")), "id"), column_id)) {
                 next_context = as_int(at(fields(at(result[other], "schedule")), "constraintStart"));
                 break;
             }
@@ -524,7 +524,7 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         const Value& column = at(event, "column");
         const Object& c = fields(column);
         for (std::size_t t = 0; t < std::min(ladder.size(), positions.size()); ++t)
-            if (py_truthy(ladder[t]) &&
+            if (is_truthy(ladder[t]) &&
                 !region_contains(column, array({at(c, "x"), positions[t], at(c, "z")})))
                 return std::nullopt;
         if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, c)) return std::nullopt;
@@ -580,7 +580,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const Array& old_ladder = items(at(old, "ladderTicks"));
     const Array& tail_ladder = items(at(tail, "ladderTicks"));
     Array ladder(old_ladder.begin(), old_ladder.end() - 1);
-    ladder.push_back(boolean(py_truthy(old_ladder.back()) || py_truthy(tail_ladder.front())));
+    ladder.push_back(boolean(is_truthy(old_ladder.back()) || is_truthy(tail_ladder.front())));
     for (std::size_t t = 1; t < tail_ladder.size(); ++t) ladder.push_back(tail_ladder[t]);
     Array tagged;
     for (const auto& c : items(at(old, "contacts"))) tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
@@ -610,10 +610,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     Array hit;
     for (std::int64_t t = 0; t < cut + size; ++t)
         hit.push_back(boolean(std::any_of(contacts.begin(), contacts.end(), [&](const Value& c) {
-            return !py_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
+            return !json_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
         })));
     Array jumps;
-    for (const auto& j : jump) jumps.push_back(py_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
+    for (const auto& j : jump) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
     const Value threshold = value(program.threshold.value_or(kDefaultThreshold));
     const Value trace_value = trace_ladder_schedule(encode(program.initial), array(ladder), array(sneak), array(hit),
                                                     array(jumps), Value{nullptr}, integer_value(0), array(vertical),
@@ -628,13 +628,13 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const Array& positions = items(at(trace, "position"));
     const Array& grounds = items(at(trace, "onGround"));
     const Array& velocities = items(at(trace, "velocity"));
-    if (!py_equal(slice(positions, 0, cut + 1), at(old, "position")) || !py_equal(slice(grounds, 0, cut + 1), at(old, "grounded")))
+    if (!json_equal(slice(positions, 0, cut + 1), at(old, "position")) || !json_equal(slice(grounds, 0, cut + 1), at(old, "grounded")))
         pkc::fail("Appending a choice rewrote a prior position or ground state");
-    if (!py_equal(slice(velocities, 0, cut), slice(items(at(old, "velocity")), 0, cut)))
+    if (!json_equal(slice(velocities, 0, cut), slice(items(at(old, "velocity")), 0, cut)))
         pkc::fail("Appending a choice rewrote a prior velocity");
-    if (!py_equal(slice(positions, cut, positions.size()), at(tail, "position")) ||
-        !py_equal(slice(velocities, cut, velocities.size()), at(tail, "velocity")) ||
-        !py_equal(slice(grounds, cut, grounds.size()), at(tail, "grounded")))
+    if (!json_equal(slice(positions, cut, positions.size()), at(tail, "position")) ||
+        !json_equal(slice(velocities, cut, velocities.size()), at(tail, "velocity")) ||
+        !json_equal(slice(grounds, cut, grounds.size()), at(tail, "grounded")))
         return std::nullopt;
     Array cases = items(at(old, "caseEvents"));
     for (const auto& e : items(at(tail, "caseEvents"))) {
@@ -696,9 +696,9 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
             }
             Array jumped, grounded, sneaked;
             for (std::int64_t t = start; t < end; ++t) {
-                if (py_truthy(jump.at(t))) jumped.push_back(integer_value(t));
-                if (py_truthy(grounds.at(t))) grounded.push_back(integer_value(t));
-                if (py_truthy(sneak.at(t))) sneaked.push_back(integer_value(t));
+                if (is_truthy(jump.at(t))) jumped.push_back(integer_value(t));
+                if (is_truthy(grounds.at(t))) grounded.push_back(integer_value(t));
+                if (is_truthy(sneak.at(t))) sneaked.push_back(integer_value(t));
             }
             put(unit, "jumpInputs", array(std::move(jumped)));
             put(unit, "groundedInputs", array(std::move(grounded)));
@@ -720,8 +720,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         Array ceilings;
         for (const auto& c : contacts) {
             const Object& contact = fields(c);
-            if (py_equal(get_or_null(contact, "effect"), text("ladder_ceiling")) &&
-                py_equal(get_or_null(contact, "ownerRegion"), column_id) &&
+            if (json_equal(get_or_null(contact, "effect"), text("ladder_ceiling")) &&
+                json_equal(get_or_null(contact, "ownerRegion"), column_id) &&
                 std::max<std::int64_t>(0, entry - 1) <= as_int(at(contact, "offset")) && as_int(at(contact, "offset")) < exit)
                 ceilings.push_back(c);
         }
@@ -747,7 +747,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const UnitMasks masks = compile_units(built.profile.duration, units);
     if (!owned_events.empty()) {
         std::vector<bool> expected;
-        for (const auto& v : ladder) expected.push_back(py_truthy(v));
+        for (const auto& v : ladder) expected.push_back(is_truthy(v));
         if (masks.ladder_ticks != expected) pkc::fail("Movement units disagree with composed ladder membership");
     }
     built.events.assign(owned_events.begin(), owned_events.end());
@@ -810,7 +810,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     }
     std::vector<PositionConstraint> constraints = old.position_constraints;
     for (PositionConstraint row : tail.position_constraints) {
-        row.t1 += cut;  // t2 is not shifted, as in the Python
+        row.t1 += cut;  // only t1 is shifted; t2 keeps the tail's value
         constraints.push_back(std::move(row));
     }
     std::vector<RegionChoice> region_choices = old.region_choices.value_or(std::vector<RegionChoice>{});
@@ -842,13 +842,13 @@ bool skip_repair_state(const Value& state) {  // a repair state scoped to a solv
     const Value* context = get(fields(state), "context");
     if (!context) return false;
     const Value* scope = get(fields(*context), "scope");
-    if (!scope || !py_truthy(*scope)) return false;
+    if (!scope || !is_truthy(*scope)) return false;
     const Object& outer = fields(*scope);
-    if (const Value* identity = get(outer, "solveIdentity"); identity && py_truthy(*identity)) return true;
+    if (const Value* identity = get(outer, "solveIdentity"); identity && is_truthy(*identity)) return true;
     const Value* inner = get(outer, "scope");
-    if (!inner || !py_truthy(*inner)) return false;
+    if (!inner || !is_truthy(*inner)) return false;
     const Value* identity = get(fields(*inner), "solveIdentity");
-    return identity && py_truthy(*identity);
+    return identity && is_truthy(*identity);
 }
 
 std::string hex(const std::array<std::uint8_t, 32>& bytes) {
@@ -954,9 +954,8 @@ Value prefix_chain(const Program& program) {
     return array({integer_value(n - 1), text(hex(bytes))});
 }
 
-}  // namespace
-
-std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
+std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
+                              bool rebuild) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
     if (size < 1 || size > 200) pkc::fail("movement choice duration is out of range");
@@ -969,7 +968,7 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
     };
     std::optional<std::pair<Profile, Trace>> built;
     std::vector<Value> ladder_events;
-    if (!program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
+    if (rebuild || !program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
         any_true(tail.ladder_ticks)) {
         auto rebuilt = ladder_rebuild(program, choice);
         if (!rebuilt) return std::nullopt;
@@ -1005,6 +1004,17 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
     return result;
+}
+
+}  // namespace
+
+std::optional<Program> append_choice(const Program& program, const MovementChoice& choice, std::int64_t max_inputs) {
+    return append(program, choice, max_inputs, false);
+}
+
+std::optional<Program> append_choice_rebuilt(const Program& program, const MovementChoice& choice,
+                                             std::int64_t max_inputs) {
+    return append(program, choice, max_inputs, true);
 }
 
 std::string program_physics_key(const Program& program) {

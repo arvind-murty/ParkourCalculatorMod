@@ -4,13 +4,35 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import subprocess
 
-from parkour_solver.constraints.encounters import PHASES
-from parkour_solver.io.checkpoint_store import read_report
-from parkour_solver.io.reports import save
-from parkour_solver.search.anchors.policy import SAME_FACE_FIT_FACTOR
-from parkour_solver.search.repair import FALLBACK_GAP, FALLBACK_LIMIT
-from parkour_solver.search.repair_state import branch_key
+from tools.paths import STANDALONE_ROOT
+
+# The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
+# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kFallbackLimit and kFallbackGap.
+PHASES = ('Y', 'X', 'Z')
+SAME_FACE_FIT_FACTOR = .7
+FALLBACK_LIMIT = 2
+FALLBACK_GAP = 0.3
+REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
+
+
+def branch_key(rows, passages, hits):
+    """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
+    return json.dumps([sorted({(r['leg'], r['offset'], r['mode'], r['cmp'], r['rhs']) for r in rows}),
+        sorted((p['leg'], p['solidIndex'], tuple((f['axis'], f['direction'], f['plane']) for f in p['faces']),
+                tuple(p['gates'])) for p in passages),
+        sorted((h['leg'], h['offset'], h['axis'], h['direction'], h['solidIndex']) for h in hits)], sort_keys=True)
+
+
+def read_report(path, tool=REPORT_TOOL):
+    """A saved solve report as JSON, read by pkc_report."""
+    return json.loads(subprocess.run([str(tool), str(path)], check=True, capture_output=True, text=True).stdout)
+
+
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, allow_nan=False, indent=2))
 
 
 def frames(state):
@@ -310,9 +332,11 @@ def node_trace(state, scene=None):
                 for i,name in zip(e['members'],e['names']):
                     # Members are in box order, so a block's repeated name is its next box.
                     solids.setdefault(i,name if e['names'].count(name) == 1 else f'{name}#{e["names"][:e["members"].index(i)].count(name)}')
-            def owners(bound):
-                return '+'.join(sorted({solids.get(o,'?').upper() for o in bound['owners']}))
-            sides = [dict(segment=p['segment'],faces=[[(owners(b),side(b)) for b in f.get('bounds') or [f]] for f in p['faces']])
+            def owners(bound, block):
+                # An over or under side (vertical_side) names no solids: it is the passage block's.
+                return '+'.join(sorted({solids.get(o,'?').upper() for o in bound['owners']})) or block.upper()
+            sides = [dict(segment=p['segment'],faces=[[(owners(b,p['blockId']),side(b)) for b in f.get('bounds') or [f]]
+                                                      for f in p['faces']])
                      for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows'],kept['passages'],kept['hits']),[])
                                if kept else [])]
             parent = solved(node['parent'])
@@ -673,7 +697,7 @@ RUN_CANDIDATES = dict(anchor='jump onto anchor', ceiling='ceiling jump under', g
                       slab_boost='slab boost onto', corner_jump_cancel='corner jump cancel past', landing='run-off onto',
                       step='step-up onto', scan='run-tick scan', same_face='jump back onto')
 RUN_OUTCOMES = dict(dominated='beaten by a kept candidate', unreached='no run count below the bound passed the screens',
-                    held='held (does not fit its face)', queued='queued at once (does not fit its face; nothing else to wait for)')
+                    held='held (does not fit its face)')
 
 
 def minimum_run_text(candidates, numbers):
@@ -935,9 +959,10 @@ def main():
     parser = argparse.ArgumentParser(description='Write routes.json, nodes.json and report.md for a finished solve.')
     parser.add_argument('source',type=Path,help='profiled run directory, or a saved solve report')
     parser.add_argument('--output',type=Path,help='directory for routes.json, nodes.json and report.md (default: the run directory)')
+    parser.add_argument('--report-tool',type=Path,default=REPORT_TOOL,help='the pkc_report executable')
     args = parser.parse_args()
     run_dir = args.source if args.source.is_dir() else None
-    report = read_report(run_dir/'report.json.gz' if run_dir else args.source)
+    report = read_report(run_dir/'report.json.gz' if run_dir else args.source, args.report_tool)
     requests_path = run_dir/'requests.json' if run_dir else None
     requests = json.loads(requests_path.read_text()) if requests_path and requests_path.exists() else []
     output = args.output or run_dir or args.source.parent

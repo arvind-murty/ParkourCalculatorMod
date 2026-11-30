@@ -1,4 +1,4 @@
-// Task goals and landing prefixes of a program on a goal block: search/goals.py.
+// Task goals and landing prefixes of a program on a goal block.
 #pragma once
 
 #include <string>
@@ -11,14 +11,13 @@ namespace pkc {
 
 struct LandingPrefix {
     Program program;
-    bool reused = false;  // reuse_full gave the program itself back (the Python yields the same object)
+    bool reused = false;  // the full program itself, not a truncated copy (reuse_full)
 };
 
-// goal_spec(scene, spec): the landing task (null spec: the scene's goal block), or std::invalid_argument with the
-// Python's message.
+// The landing task (null spec: the scene's goal block); an invalid spec throws std::invalid_argument.
 Value goal_spec(const Value& scene, const Value& spec);
 
-// goal_key(scene, spec, corridor): `corridor` is corridor.to_dict(), or null for None.
+// The goal's key; `corridor` is the corridor's JSON, or null without one.
 std::string goal_key(const Value& scene, const Value& spec, const Value& corridor);
 
 // landing_satisfied(scene, block_id, vertical).

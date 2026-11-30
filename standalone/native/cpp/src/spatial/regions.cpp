@@ -1,4 +1,4 @@
-// Port of spatial/regions.geometry_key and canonical_cover.
+// Geometry keys, canonical covers, support components and the geometry graph.
 #include "pkc/spatial/regions.hpp"
 
 #include <stdexcept>
@@ -6,12 +6,12 @@
 
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
-#include "py_order.hpp"
+#include "sorted_set.hpp"
 
 namespace pkc {
 namespace {
 
-const double kMinFreeWidth = .012;  // scene/geometry.MIN_FREE_WIDTH
+const double kMinFreeWidth = .012;  // the narrowest free gap kept
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 
 }  // namespace
@@ -77,7 +77,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
 
 }  // namespace pkc
 
-// ---- support_components and build_geometry_graph (spatial/regions.py)
+// ---- support_components and build_geometry_graph
 
 #include <map>
 #include <set>
@@ -117,7 +117,7 @@ Value ints(const std::vector<std::int64_t>& v) {
     return array(std::move(out));
 }
 
-bool contains(const NumBox& box, const Array& point) {  // cells.contains(box, point), tolerance 0
+bool contains(const NumBox& box, const Array& point) {  // tolerance 0
     for (int a = 0; a < 3; ++a) {
         const double p = num_of(point[a]).value;
         if (!(box[a].value <= p && p <= box[a + 3].value)) return false;
@@ -156,7 +156,7 @@ Value support_components(const Value& decomposition) {
         const PatchRow& p = patches[index];
         if (p.kind != "support") continue;
         auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) {
-            return py_equal(g.owner, p.owner) && g.height.value == p.bounds[1].value;
+            return json_equal(g.owner, p.owner) && g.height.value == p.bounds[1].value;
         });
         if (found == groups.end()) {
             groups.push_back({p.owner, p.bounds[1], {}});
@@ -303,18 +303,18 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
     Value start_owner{nullptr};
     for (const auto& b_value : items(at(scene, "blocks"))) {
         const Object& b = fields(b_value);
-        if (py_equal(at(b, "id"), at(scene, "startBlock"))) {
+        if (json_equal(at(b, "id"), at(scene, "startBlock"))) {
             const Value* source = get(b, "sourceBlock");
             start_owner = source ? *source : at(b, "id");
             break;
         }
     }
     const Value* on_ground = get(initial, "onGround");
-    const bool grounded = !on_ground || py_truthy(*on_ground);
+    const bool grounded = !on_ground || is_truthy(*on_ground);
     Array starts;
     for (const auto& s_value : supports) {
         const Array& s = items(s_value);
-        if (!grounded || !py_equal(s[1], start_owner)) continue;
+        if (!grounded || !json_equal(s[1], start_owner)) continue;
         if (std::any_of(items(s[3]).begin(), items(s[3]).end(), [&](const Value& b) { return contains(box_of(b), start); }))
             starts.push_back(s[0]);
     }
@@ -325,40 +325,40 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
         std::sort(keys.begin(), keys.end());
         for (const auto& k : keys) starts.push_back(text(k));
     }
-    if (!is_null(task_goal) && !py_equal(get_or_null(fields(task_goal), "kind"), text("landing")))
+    if (!is_null(task_goal) && !json_equal(get_or_null(fields(task_goal), "kind"), text("landing")))
         fail("Route graph requires a physical landing task goal");
     const Value goal_id = is_null(task_goal) ? at(scene, "goalBlock")
                                              : (get(fields(task_goal), "block") ? at(fields(task_goal), "block") : at(scene, "goalBlock"));
     const Object* goal_block = nullptr;
     for (const auto& b_value : items(at(scene, "blocks")))
-        if (py_equal(at(fields(b_value), "id"), goal_id)) {
+        if (json_equal(at(fields(b_value), "id"), goal_id)) {
             goal_block = &fields(b_value);
             break;
         }
-    if (!goal_block) fail("StopIteration");
+    if (!goal_block) fail("No goal block");
     const Value* goal_source = get(*goal_block, "sourceBlock");
     const Value goal_owner = goal_source ? *goal_source : goal_id;
     Array goals;
     for (const auto& s_value : supports) {
         const Array& s = items(s_value);
-        if (py_equal(s[1], goal_owner) && py_equal(s[2], at(*goal_block, "top")) && contains(items(s[5]), at(*goal_block, "solidIndex")))
+        if (json_equal(s[1], goal_owner) && json_equal(s[2], at(*goal_block, "top")) && contains(items(s[5]), at(*goal_block, "solidIndex")))
             goals.push_back(s[0]);
     }
-    // geometry_key(dict(schema, bounds, regions=[asdict(r)], transitions=[asdict(t)], starts, goals, taskGoal))
-    Array region_dicts, transition_dicts;
+    // the geometry key over schema, bounds, regions, transitions, starts, goals and taskGoal
+    Array region_values, transition_values;
     for (const auto& r_value : regions) {
         const Array& r = items(r_value);
-        region_dicts.push_back(object({{"key", r[0]}, {"kind", r[1]}, {"cover", r[2]}, {"cells", r[3]}, {"owners", r[4]},
+        region_values.push_back(object({{"key", r[0]}, {"kind", r[1]}, {"cover", r[2]}, {"cells", r[3]}, {"owners", r[4]},
                                        {"solids", r[5]}, {"predicate", Value{nullptr}}, {"transit_key", r[6]}}));
     }
     for (const auto& t_value : transitions) {
         const Array& t = items(t_value);
-        transition_dicts.push_back(object({{"key", t[0]}, {"source", t[1]}, {"target", t[2]}, {"kind", t[3]}, {"cover", t[4]},
+        transition_values.push_back(object({{"key", t[0]}, {"source", t[1]}, {"target", t[2]}, {"kind", t[3]}, {"cover", t[4]},
                                            {"portals", t[5]}, {"patches", t[6]}, {"movement_families", t[7]},
                                            {"capability", text("not_ruled_out")}, {"evidence", text("geometry_only")}}));
     }
     const std::string context = geometry_key(object({{"schema", integer_value(1)}, {"bounds", at(d, "bounds")},
-                                                     {"regions", array(region_dicts)}, {"transitions", array(transition_dicts)},
+                                                     {"regions", array(region_values)}, {"transitions", array(transition_values)},
                                                      {"starts", array(starts)}, {"goals", array(goals)}, {"taskGoal", task_goal}}));
     return object({{"regions", array(std::move(regions))},
                    {"transitions", array(std::move(transitions))},

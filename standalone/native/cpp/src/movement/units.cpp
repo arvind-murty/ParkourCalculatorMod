@@ -1,4 +1,4 @@
-// Port of movement/units.py for units held as JSON values.
+// Movement units held as JSON values.
 #include "pkc/movement/units.hpp"
 
 #include <algorithm>
@@ -25,10 +25,10 @@ Array ints(const Array& values, std::int64_t offset) {
 Array inputs_where(const Object& profile, const char* mask, std::int64_t start, std::int64_t end, bool optional) {
     Array out;
     const Value* flags = get(profile, mask);
-    if (!flags && optional) return out;  // profile.get('sneak', [False]*n)
+    if (!flags && optional) return out;  // no sneak flags: none of the n ticks sneaks
     const Array& values = items(flags ? *flags : at(profile, mask));
     for (std::int64_t t = start; t < end; ++t)
-        if (py_truthy(values.at(t))) out.push_back(integer_value(t));
+        if (is_truthy(values.at(t))) out.push_back(integer_value(t));
     return out;
 }
 
@@ -36,7 +36,7 @@ Array inputs_where(const Object& profile, const char* mask, std::int64_t start, 
 
 bool is_ladder_type(const std::string& type) {
     auto found = types().find(type);
-    if (found == types().end()) fail("KeyError: '" + type + "'");
+    if (found == types().end()) fail("Unknown movement type '" + type + "'");
     return found->second;
 }
 
@@ -63,9 +63,9 @@ Array ladder_units(const Object& schedule, const Value& region_id) {
     const Array& actual = refreshed ? items(*refreshed) : hit;
     std::vector<std::int64_t> hits;
     for (std::int64_t t = start; t < x - 1; ++t)
-        if (py_truthy(actual.at(t))) hits.push_back(t);
+        if (is_truthy(actual.at(t))) hits.push_back(t);
     for (std::int64_t t = 0; t < static_cast<std::int64_t>(hit.size()); ++t)
-        if ((t < start || t >= x - 1) && py_truthy(hit[t])) fail("Climb hits must end inside the ladder");
+        if ((t < start || t >= x - 1) && is_truthy(hit[t])) fail("Climb hits must end inside the ladder");
     auto ints = [](const std::vector<std::int64_t>& v) {
         Array out;
         for (auto i : v) out.push_back(integer_value(i));
@@ -86,7 +86,7 @@ Array ladder_units(const Object& schedule, const Value& region_id) {
         if (!(start <= first && first <= hits.front() && hits.back() < end && end <= x - 1)) fail("Invalid climbing window");
         std::vector<std::int64_t> stops;
         for (std::int64_t t = first; t < end; ++t)
-            if (!py_truthy(actual.at(t))) stops.push_back(t);
+            if (!is_truthy(actual.at(t))) stops.push_back(t);
         if (stops.size() > 2 || std::any_of(stops.begin(), stops.end(), [&](std::int64_t t) { return t != first && t != end - 1; }))
             fail("Climbing only allows one-input endpoint stops");
         const std::int64_t climb_end = end == x - 1 ? x : end;
@@ -107,7 +107,7 @@ Array ladder_units(const Object& schedule, const Value& region_id) {
         put(unit, "occupiedStates", ints({std::max(e, s), std::min(x, u_end)}));
         std::vector<std::int64_t> sneaks;
         for (std::int64_t t = s; t < u_end; ++t)
-            if (sneak ? py_truthy(items(*sneak).at(t)) : (t < x ? false : (fail("IndexError: list index out of range"), false)))
+            if (sneak ? is_truthy(items(*sneak).at(t)) : (t < x ? false : (fail("The profile has no sneak flag for tick " + std::to_string(t)), false)))
                 sneaks.push_back(t);
         put(unit, "sneakInputs", ints(sneaks));
         unit_value = object(std::move(unit));
@@ -159,7 +159,7 @@ Array movement_program(std::int64_t ticks, const Array& events_value) {
                 }
                 return out;
             };
-            if (!py_equal(keyed(segment), keyed(expected))) fail("Generated units disagree with the selected ladder inputs");
+            if (!json_equal(keyed(segment), keyed(expected))) fail("Generated units disagree with the selected ladder inputs");
             for (auto& u : segment) u = object(with(fields(u), "region", region_id));
         } else {
             segment = ladder_units(s, region_id);
@@ -200,7 +200,7 @@ Array movement_program(std::int64_t ticks, const Array& events_value) {
         Object unit = fields(unit_value);
         Array sneaks;
         for (std::int64_t t = as_int(at(unit, "start")); t < as_int(at(unit, "end")); ++t)
-            if (py_truthy(sneak.at(t))) sneaks.push_back(integer_value(t));
+            if (is_truthy(sneak.at(t))) sneaks.push_back(integer_value(t));
         put(unit, "sneakInputs", array(std::move(sneaks)));
         unit_value = object(std::move(unit));
     }
@@ -297,20 +297,20 @@ Array profile_program(const Object& profile) {
     if (const Value* events = get(profile, "contactEvents"))
         for (const auto& e : items(*events)) {
             const Object& event = fields(e);
-            if (py_equal(get_or_null(event, "role"), text("ceiling")) &&
-                !py_equal(get_or_null(event, "effect"), text("ladder_ceiling")))
+            if (json_equal(get_or_null(event, "role"), text("ceiling")) &&
+                !json_equal(get_or_null(event, "effect"), text("ladder_ceiling")))
                 ceiling.push_back(ceiling_case(at(event, "offset")));
         }
-    if (const Value* event = get(profile, "ceilingEvent"); event && py_truthy(*event) && ceiling.empty())
+    if (const Value* event = get(profile, "ceilingEvent"); event && is_truthy(*event) && ceiling.empty())
         ceiling.push_back(ceiling_case(at(fields(*event), "offset")));
     const std::size_t listed = cases.size();
     for (const auto& c : ceiling) {
         bool taken = false;
         for (std::size_t i = 0; i < listed; ++i)
-            taken = taken || py_equal(at(fields(cases[i]), "input"), at(fields(c), "input"));
+            taken = taken || json_equal(at(fields(cases[i]), "input"), at(fields(c), "input"));
         if (!taken) cases.push_back(c);
     }
-    std::map<std::int64_t, const Object*> spans;  // {c['input']: c}: the last case at an input wins
+    std::map<std::int64_t, const Object*> spans;  // by input: the last case at an input wins
     for (const auto& c : cases) spans[as_int(at(fields(c), "input"))] = &fields(c);
     std::vector<Object> units;
     for (std::int64_t t = 0; t < n; ++t) {

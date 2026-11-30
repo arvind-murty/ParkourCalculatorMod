@@ -1,4 +1,4 @@
-// Port of search/anchors/adapter.py's stage services (and the EventGuideAdapter parts they inherit).
+// The anchor adapter's stage services.
 #include "pkc/search/anchors/adapter.hpp"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 namespace pkc {
 namespace {
 
-Value audit_value(const Audit& a) {  // audit's dict
+Value audit_value(const Audit& a) {  // the audit as JSON
     Array departed, ticks;
     for (const auto& d : a.visits.departed) departed.push_back(text(d));
     for (std::int64_t t : a.ticks) ticks.push_back(integer_value(t));
@@ -24,7 +24,7 @@ Value audit_value(const Audit& a) {  // audit's dict
                    {"reached", integer_value(a.reached)}, {"ticks", array(std::move(ticks))}});
 }
 
-Value goal_blocks(const Object& goal) {  // goal.get('blocks', [goal['block']])
+Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one block
     const Value& block = at(goal, "block");
     const Value* blocks = get(goal, "blocks");
     return blocks ? *blocks : array({block});
@@ -48,7 +48,7 @@ std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
         const Object& group = fields(g);
         if (as_int(at(group, "first")) <= index && index <= as_int(at(group, "last"))) return as_int(at(group, "last"));
     }
-    throw std::runtime_error("StopIteration");
+    throw std::runtime_error("No encounter group holds pair " + std::to_string(index));
 }
 
 Value AnchorAdapter::initial_cursor(const Array& roots) const {
@@ -69,7 +69,7 @@ Value AnchorAdapter::initial_cursor(const Array& roots) const {
 
 Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents, const Value& continuation,
                                 const std::function<void()>& check) const {
-    if (!is_null(continuation) && py_truthy(at(fields(continuation), "exhausted")))
+    if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted")))
         return object({{"requests", array({})}, {"continuation", continuation},
                        {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(0)}})}});
     check();
@@ -88,7 +88,7 @@ Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents,
     Array requests;
     for (const auto& event_value : items(at(fields(graph_), "events"))) {
         const Object& event = fields(event_value);
-        if (py_truthy(at(event, "terminal")) != terminal) continue;
+        if (is_truthy(at(event, "terminal")) != terminal) continue;
         const Object& goal = fields(at(event, "goal"));
         if (as_text(at(goal, "kind")) != "landing" || !contains(items(goal_blocks(goal)), text(target))) continue;
         requests.push_back(object(
@@ -114,7 +114,7 @@ Value AnchorAdapter::stage(const Value& request, const Value& cursor_value) cons
     const std::int64_t span = as_int(at(cursor, "anchorIndex")), end = as_int(at(cursor, "groupEnd"));
     const Array& points = items(at(plan, "points"));
     const auto size = static_cast<std::int64_t>(points.size());
-    if (end + 1 >= size) throw std::out_of_range("list index out of range");
+    if (end + 1 >= size) throw std::out_of_range("The cursor's group ends past the guide points");
     const auto first = std::clamp<std::int64_t>(span, 0, size), last = std::clamp<std::int64_t>(end + 2, first, size);
     const std::string id = as_text(at(plan, "id")) + ":" + std::to_string(span);
     const Value guide = object({{"version", integer_value(1)}, {"id", text(id)},
@@ -191,16 +191,16 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
     Value surface{nullptr};
     if (const Value* id = get(goal, "surface"); id && observed) {
         for (const auto& s : items(at(data, "surfaces")))
-            if (py_equal(at(fields(s), "id"), *id)) {
+            if (json_equal(at(fields(s), "id"), *id)) {
                 surface = s;
                 break;
             }
-        if (is_null(surface)) throw std::runtime_error("StopIteration");
+        if (is_null(surface)) throw std::runtime_error("The goal's surface is not in the domain");
     }
     const Value terminal = at(request, "terminal");
     return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,
                                                                  const Value& scope) {
-        if (py_truthy(scope) && py_equal(at(fields(scope), "purpose"), text("preliminary")))
+        if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary")))
             return object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(false)},
                            {"taskSatisfied", boolean(false)}, {"guideClassification", text("unknown")},
                            {"validation", text("preliminary_required_event_omitted")}, {"alternatives", array({})}});

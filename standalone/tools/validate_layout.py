@@ -1,5 +1,4 @@
-"""Verify production boundaries and byte-preserved relocated evidence."""
-import ast
+"""Verify that relocated evidence is present and byte-preserved."""
 import hashlib
 import json
 
@@ -7,18 +6,6 @@ from tools.paths import STANDALONE_ROOT
 
 
 def verify():
-    source=STANDALONE_ROOT/'src/parkour_solver'
-    checked=0
-    for path in source.rglob('*.py'):
-        tree=ast.parse(path.read_text(),filename=str(path))
-        top_layer=path.relative_to(source).parts[0] in ('search','observability','cli','api.py','__main__.py')
-        for node in ast.walk(tree):
-            names=[a.name for a in node.names] if isinstance(node,ast.Import) else [node.module or ''] if isinstance(node,ast.ImportFrom) else []
-            for name in names:
-                assert name.split('.')[0] not in ('standalone','research','tools','tests'),(str(path),node.lineno,name)
-                # Search orchestrates everything below it; C++ units replace modules below this line.
-                assert top_layer or not name.startswith('parkour_solver.search'),(str(path),node.lineno,name)
-        checked+=1
     manifest=json.loads((STANDALONE_ROOT/'tools/layout-migration.json').read_text())
     preserved=0
     for row in manifest['files']:
@@ -30,7 +17,7 @@ def verify():
             p=STANDALONE_ROOT/row['new']
             assert hashlib.sha256(p.read_bytes()).hexdigest()==row['originalSha256'],row
             preserved+=1
-    return dict(relocatedFiles=len(manifest['files']),runtimeModules=checked,forbiddenImports=0,preservedEvidenceAndFixtures=preserved,passed=True)
+    return dict(relocatedFiles=len(manifest['files']),preservedEvidenceAndFixtures=preserved,passed=True)
 
 
 def main():

@@ -1,5 +1,5 @@
-// Port of numerics/solver.py's solve. The worker's stdout and stderr are read on their own threads and the request
-// is written on a third, as the Python does, so a full pipe never stalls the loop; the threads never touch Python.
+// The numerical solve through the IPOPT worker process. The worker's stdout and stderr are read on their own threads and
+// the request is written on a third, so a full pipe never stalls the loop.
 #include "pkc/numerics/solver.hpp"
 
 #include <fcntl.h>
@@ -79,7 +79,7 @@ struct Worker {
     bool reaped = false;
     int returncode = 0;
 
-    bool poll() {  // Popen.poll() is None
+    bool poll() {  // still running
         if (reaped) return false;
         int status = 0;
         const pid_t done = waitpid(pid, &status, WNOHANG);
@@ -98,8 +98,8 @@ struct Worker {
     }
 };
 
-// subprocess.Popen(worker, stdin/stdout/stderr=PIPE) with OPENBLAS_NUM_THREADS and OMP_NUM_THREADS at 1; the child
-// keeps only its three standard streams. Throws the Popen OSError's message.
+// Starts the worker with piped stdin, stdout and stderr and OPENBLAS_NUM_THREADS and OMP_NUM_THREADS at 1; the child
+// keeps only its three standard streams. A failed start throws std::runtime_error.
 Worker spawn(const std::string& path) {
     int in[2], out[2], err[2];
     if (pipe(in) != 0) throw std::runtime_error(os_error(errno));
@@ -124,7 +124,7 @@ Worker spawn(const std::string& path) {
     posix_spawn_file_actions_adddup2(&actions, err[1], 2);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);  // close_fds=True
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);  // no other descriptors reach the child
     std::string program = path;
     char* argv[] = {program.data(), nullptr};
     pid_t pid = -1;
@@ -145,14 +145,15 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                       const std::string& worker_path, const std::function<bool()>& cancelled_hook,
                       const std::function<void(const Value& candidate)>& on_incumbent) {
     Object overrides = fields(request);
-    if (seconds) put(overrides, "seconds", real(*seconds));
+    // An unlimited budget is null on the wire (JSON carries no infinity): the worker has no wall limit.
+    if (seconds) put(overrides, "seconds", std::isfinite(*seconds) ? real(*seconds) : Value{nullptr});
     if (stop_on_feasible) put(overrides, "stopOnFeasible", boolean(*stop_on_feasible));
     const Value problem = prepare_problem(object(std::move(overrides)));
     const Object& p = fields(problem);
-    const bool stop = py_truthy(at(p, "stopOnFeasible"));
+    const bool stop = is_truthy(at(p, "stopOnFeasible"));
     const bool maximize = as_text(at(fields(at(p, "objective")), "sense")) == "MAX";
     const double started = seconds_now();
-    const double deadline = started + num(at(p, "seconds")).value;
+    const double deadline = started + (is_null(at(p, "seconds")) ? INFINITY : num(at(p, "seconds")).value);
     auto is_cancelled = [&] { return cancelled_hook && cancelled_hook(); };
     Messages messages;
     std::mutex stderr_mutex;
@@ -164,7 +165,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     bool cancelled = false, launched = false;
 
     auto accept = [&](const Value& candidate) {
-        if (!py_truthy(at(fields(candidate), "feasible"))) return;
+        if (!is_truthy(at(fields(candidate), "feasible"))) return;
         const double direction = maximize ? 1 : -1;
         if (is_null(best) || direction * num(at(fields(candidate), "objective")).value >
                                  direction * num(at(fields(best), "objective")).value) {
@@ -273,6 +274,16 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
             });
             const std::string payload = dumps(problem, false, true) + "\n";
             writer = std::thread([&, payload] {
+                // A worker killed at the deadline closes the pipe: get EPIPE instead of the process-killing SIGPIPE. macOS raises it on the process, Linux on
+                // the writing thread.
+#ifdef F_SETNOSIGPIPE
+                fcntl(worker.in, F_SETNOSIGPIPE, 1);
+#else
+                sigset_t pipe_signal;
+                sigemptyset(&pipe_signal);
+                sigaddset(&pipe_signal, SIGPIPE);
+                pthread_sigmask(SIG_BLOCK, &pipe_signal, nullptr);
+#endif
                 std::size_t written = 0;
                 while (written < payload.size()) {
                     const ssize_t n = write(worker.in, payload.data() + written, payload.size() - written);
@@ -322,7 +333,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                             last_rejection = text(failure.what());
                             continue;
                         }
-                        if (!py_truthy(at(fields(candidate), "feasible"))) {
+                        if (!is_truthy(at(fields(candidate), "feasible"))) {
                             ++rejected;
                             Object kept;
                             for (const auto& [key, value] : fields(candidate))
@@ -366,14 +377,14 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                     break;
                 }
             }
-            const double until = seconds_now() + 0.1;  // errors.join(timeout=0.1)
+            const double until = seconds_now() + 0.1;  // wait up to 0.1 s for the stderr reader
             while (errors_alive && seconds_now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             if (!worker.poll() && worker.returncode != 0 && termination == "worker_finished") {
                 error = text("Worker exited with code " + std::to_string(worker.returncode));
                 termination = "worker_error";
             }
         }
-    } catch (const std::runtime_error& failure) {  // Popen's OSError
+    } catch (const std::runtime_error& failure) {  // the worker did not start
         error = text(failure.what());
         termination = "runtime_error";
     } catch (...) {

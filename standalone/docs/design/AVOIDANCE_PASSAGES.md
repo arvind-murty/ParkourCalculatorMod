@@ -141,7 +141,7 @@ rebuilds the bounds before downstream batches.
 A run-off's creation screen chooses which face of its launch block it leaves by and
 carries that choice on the program (`walkOffs`, [obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
 The node solve does not treat leaving the launch block as a generic floor check:
-`search/engine.py` drops the floor checks on the selection's solids at its tick, and
+`search/engine` drops the floor checks on the selection's solids at its tick, and
 `ConstraintVariants` adds one `walk_off` item per selection between `settled` and
 `through`, with one option per carried face. One face is a fixed row in effect; a
 diagonal tie's two faces branch. These items never join conflict-driven obstacles or
@@ -149,11 +149,11 @@ the switch climb, and choose their exact rows (`kind='walk_off'`).
 
 ## Conflict-driven obstacles in anchor search
 
-Anchor search (`search/engine.py`) gives `ConstraintVariants` an obstacle set,
+Anchor search (`search/engine`) gives `ConstraintVariants` an obstacle set,
 initially empty, so contact checks, contact regions and walk-off choices are
 enumerated up front but obstacle clusters are not. A decision check or anchor leg
 first solves its program without avoidance rows. When an accepted point's scene
-replay hits a solid, the repair loop (`search/repair.py` `grow`) adds it to the set
+replay hits a solid, the repair loop (`search/repair` `grow`) adds it to the set
 as `[stretch begin, solid]` and restarts the generator over the larger set. The
 stretch is the one whose encounter sweeps the colliding movement (its movements run
 from its begin to one before its end), so a movement into a landing belongs to the
@@ -252,7 +252,7 @@ holds the other choices (user decisions, 2026-11-18 and 2026-11-19).
   a walk-off item (`kind='walk_off'`, `solids`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
-`branchKey`. The decision check (`search/dfs.py` node evaluation) computes the
+`branchKey`. The decision check (`search/dfs` node evaluation) computes the
 program's settled tick (`encounters.settled_through`: `through` when the prefix
 ends grounded, else the start of its last landing segment) and keeps the
 witness's exact rows (avoidance, contact-region, contact-check and contact-repair
@@ -267,7 +267,7 @@ settled choice is never re-decided. Scene validation of every solve still covers
 those stretches: a re-solve can drift into an obstacle no settled row covers, and
 that obstacle then gets an item on its settled stretch like any conflict-driven
 hit (`obstacle_key`, `grow`).
-The other choices are held, not queued (`search/repair.py` `node_alternatives`):
+The other choices are held, not queued (`search/repair` `node_alternatives`):
 accepted variants are grouped by `branchKey` (open stretches are re-decided
 later, so families that differ only there are one choice), and each group keeps
 its best point plus up to `FALLBACK_LIMIT` (2) others with the same ticks and an
@@ -296,8 +296,8 @@ vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases`; rep
 `phaseReferences` for retiming. Integer gates are convenient labels. These new
 phase covers are never fed to the authored full-leg passage compiler: actual rows
 are in the route constraints. `best.passages`, timeline and descriptive counts
-also expose the selected covers. Authored fixed passages retain their existing
-compiler/validation contract.
+also expose the selected covers. Authored route passages are refused
+([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
 
 `ConstraintVariants.state.metrics` records actual phase checks/exclusions,
 meaningful nodes/children/options, duplicates/dominance and analysis cache work.

@@ -23,4 +23,11 @@ gradle.afterProject { core ->
             logger.lifecycle('Run-ticks compiler: ' + config)
         }
     }
+    core.tasks.register('generateCoefficientTables', JavaExec) {
+        dependsOn core.tasks.named('compileRunTicksPhysics'), ':forge-core:classes'
+        classpath = core.files(output) + sharedClasspath
+        mainClass = 'de.legoshi.parkourcalc.autonomy.GenerateCoefficientTables'
+        executable = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+        workingDir = core.rootProject.projectDir
+    }
 }

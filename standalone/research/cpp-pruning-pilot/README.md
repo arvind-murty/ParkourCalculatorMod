@@ -2,7 +2,7 @@
 
 The first experiment measures a C++17 port of the production
 `reachable_envelopes` and `interaction_reachability` functions in
-[`reachability/intervals.py`](../../src/parkour_solver/reachability/intervals.py).
+`reachability/intervals.py` (`src/parkour_solver/reachability/intervals.py`, removed after 575690da).
 They build conservative bounds and reject unreachable movement/contact/avoidance
 choices inside the real candidate-generation and constraint-enumeration paths.
 The pilot can replace both functions in the existing search, including imported
@@ -62,7 +62,7 @@ coordinates that Python keeps as `int` (for example envelope `states[0]`) return
 equal floats. Canonical digests encode `1` and `1.0` differently, and envelope
 contents feed `interaction_context_key`, so native and Python digests of the same
 bounds differ. The shared comparator in
-[`tools/profiling/parity.py`](../../tools/profiling/parity.py) rejects that by
+`tools/profiling/parity.py` (removed after c79eaf17) rejects that by
 default; the pilot opts out explicitly (65 of the 87 focused tests hit it).
 The comparison oracle does not recursively call the C++ replacement.
 Existing reachability, encounter, contact and policy tests run through checked

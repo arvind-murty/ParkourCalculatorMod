@@ -1,4 +1,4 @@
-// Port of scene/normalize.py.
+// Scene normalization.
 #include "pkc/scene/normalize.hpp"
 
 #include <algorithm>
@@ -53,12 +53,12 @@ Value prepare_scene(const Value& request) {
         fail("Supply 2 through 64 candidate supports");
     const bool solid_scene = scene_model == "collision_boxes";
     if (solid_scene) {
-        integer(setdefault(scene, "maxWallHits", integer_value(2)), "maxWallHits", 0, 8);
-        integer(setdefault(scene, "maxWallHitCandidates", integer_value(24)), "maxWallHitCandidates", 1, 512);
-        integer(setdefault(scene, "maxContactCombinations", integer_value(64)), "maxContactCombinations", 0, 100000);
-        integer(setdefault(scene, "maxSteppingProfiles", integer_value(128)), "maxSteppingProfiles", 1, 100000);
-        integer(setdefault(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
-        if (!is_bool(setdefault(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
+        integer(get_or_insert(scene, "maxWallHits", integer_value(2)), "maxWallHits", 0, 8);
+        integer(get_or_insert(scene, "maxWallHitCandidates", integer_value(24)), "maxWallHitCandidates", 1, 512);
+        integer(get_or_insert(scene, "maxContactCombinations", integer_value(64)), "maxContactCombinations", 0, 100000);
+        integer(get_or_insert(scene, "maxSteppingProfiles", integer_value(128)), "maxSteppingProfiles", 1, 100000);
+        integer(get_or_insert(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
+        if (!is_bool(get_or_insert(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
         scene = fields(normalize_geometry(object(std::move(scene))));
         if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision sub-boxes");
     } else if (get(scene, "collisionScene") || get(scene, "geometryBounds")) {
@@ -91,7 +91,7 @@ Value prepare_scene(const Value& request) {
     if (!start || !goal) fail("Start and goal must name candidate support IDs");
     if (*start == *goal) fail("This route search requires different start and goal supports");
     const std::string start_id = *start;
-    if (!is_bool(setdefault(scene, "stairBoost", boolean(true)))) fail("stairBoost must be boolean");
+    if (!is_bool(get_or_insert(scene, "stairBoost", boolean(true)))) fail("stairBoost must be boolean");
     const Value* inputs_value = get(scene, "inputs");
     if (inputs_value && !is_object(*inputs_value)) fail("Input policy must be an object");
     Object inputs = inputs_value ? fields(*inputs_value) : Object{};
@@ -100,10 +100,10 @@ Value prepare_scene(const Value& request) {
         if (k != "forward" && k != "strafe" && k != "sprint" && k != "incomingSprint" && k != "force45")
             fail("Unsupported input-policy fields");
     }
-    setdefault(inputs, "sprint", boolean(true));
-    setdefault(inputs, "force45", boolean(true));
-    if (!py_equal(at(inputs, "sprint"), boolean(true)) || !is_bool(at(inputs, "sprint")) ||
-        !py_equal(at(inputs, "force45"), boolean(true)) || !is_bool(at(inputs, "force45")))
+    get_or_insert(inputs, "sprint", boolean(true));
+    get_or_insert(inputs, "force45", boolean(true));
+    if (!json_equal(at(inputs, "sprint"), boolean(true)) || !is_bool(at(inputs, "sprint")) ||
+        !json_equal(at(inputs, "force45"), boolean(true)) || !is_bool(at(inputs, "force45")))
         fail("Block search uses sprint jump and sprint 45");
     put(scene, "inputs", object(inputs));
     for (auto [key, fallback, lo, hi] : {std::tuple{"maxJumps", 4, 1, 12}, std::tuple{"maxPrefixes", 200, 1, 100000},
@@ -111,7 +111,7 @@ Value prepare_scene(const Value& request) {
                                          std::tuple{"maxRunTicksPerJump", 6, 0, 1000},
                                          std::tuple{"maxTotalRunTicks", 12, 0, 1000},
                                          std::tuple{"maxFlightInputs", 200, 2, 200}})
-        integer(setdefault(scene, key, integer_value(fallback)), key, lo, hi);
+        integer(get_or_insert(scene, key, integer_value(fallback)), key, lo, hi);
     for (const char* key : {"maxContactBranches", "maxBlockagesPerObstacle", "maxPassageCandidates",
                             "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle",
                             "supportClearance"})
@@ -130,7 +130,7 @@ Value prepare_scene(const Value& request) {
          {"inputs", object(inputs)}, {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")}})));
     if (scene_model == "coplanar_support_planes")
         for (const auto& block : blocks)
-            if (!py_equal(at(fields(block), "top"), at(fields(ordered[0]), "top")))
+            if (!json_equal(at(fields(block), "top"), at(fields(ordered[0]), "top")))
                 fail("Use sceneModel=support_planes for different support heights");
     put(scene, "inputs", at(checked, "inputs"));
     put(scene, "initial", at(checked, "initial"));
@@ -139,7 +139,7 @@ Value prepare_scene(const Value& request) {
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")
                 fail("Collision-box avoidance requires a clear initial input state; additional resume fields need "
                      "shared movement compilation");
-    if (py_truthy(get_or_null(scene, "climbableCells"))) {
+    if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");
         put(scene, "ladderSearch", ladder_settings(scene));
         return object(std::move(scene));

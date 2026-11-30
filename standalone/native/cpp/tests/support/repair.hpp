@@ -1,0 +1,36 @@
+// The repair harness and its builders. RepairOptions::route_search and vertical_check stand in for the route search
+// and the vertical schedule check.
+#pragma once
+
+#include <functional>
+#include <memory>
+
+#include "pkc/search/ordered_route.hpp"
+#include "pkc/value.hpp"
+#include "pkc/work.hpp"
+#include "value_ops.hpp"
+
+namespace pkc::test::repair_resume {
+
+Value route();
+Value best(const Value& value);
+Value outcome(const Value& value = integer_value(1));
+Value vertical();
+
+using Find = std::function<Value(const Value& request, const RouteSearch& search)>;
+using Filter = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)>;
+
+Filter accepts(bool accepted);
+
+// The optional arguments the tests give invoke.
+struct Extra {
+    std::shared_ptr<SearchWork> work;  // null: SearchWork(1)
+    Value resume_state, repair_scope;
+    std::function<void(const Value&)> on_progress;
+    std::function<bool()> cancelled;
+};
+
+// Runs the repair loop on `request` with `find` as its route search and `filter_candidate` as its candidate check.
+Value invoke(const Value& request, const Find& find, const Filter& filter_candidate, Extra extra = {});
+
+}  // namespace pkc::test::repair_resume

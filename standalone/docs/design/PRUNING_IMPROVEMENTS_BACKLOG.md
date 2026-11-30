@@ -13,9 +13,9 @@ Use actual movement/contact/avoidance requirements, without authored opportunity
 ranges or dependency lists. The fixed-program path already assembles contact
 regions and avoidance alternatives in one `ConstraintVariants` iterator, conditions
 later items on accumulated rows and solves the complete joint alternative.
-See [assembly](../../src/parkour_solver/search/engine.py),
-[joint traversal](../../src/parkour_solver/constraints/variants.py) and
-[three-way conflict control](../../tests/unit/constraints/test_encounters.py).
+See [assembly](../../native/cpp/include/pkc/search/engine.hpp),
+[joint traversal](../../native/cpp/include/pkc/constraints/variants.hpp) and
+[three-way conflict control](../../native/cpp/tests/constraints/encounters_test.cpp).
 
 Every interaction type now reads one `SceneGeometry`; every surface records its
 avoidance cluster and every region alternative is a walk item, so the re-plan

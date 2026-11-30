@@ -18,7 +18,7 @@ This document is a future design record, not permission to enable revisit famili
 6. Service repetition counts incrementally, preserve residual work, and avoid blanket generic visit-count caps or witness-based speed/position dominance.
 7. Test useful adjacent-block momentum loops, same-block chains, required-order preservation, different incoming/input/resource histories, interruption/resume and cold performance before default integration.
 
-Expected files: anchor_policy.py for visit eligibility/occurrences; movement_frontier.py/movement_generation.py for lazy choices/family cursors; depth_first.py for actual owners/latch/time-bound integration; solve_spec.py/repair_state.py for exact model identity; focused future revisit-family tests and source-specific experiments. Reuse the current engine.
+Expected files: `search/anchors/policy` for visit eligibility/occurrences; `search/frontier` and `movement/generation` for lazy choices/family cursors; `search/dfs_search` for actual owners/latch/time-bound integration; `search/identity` and `search/repair` for exact model identity; focused future revisit-family tests and source-specific experiments. Reuse the current engine.
 
 ## Preserved analysis and proposed controls
 
@@ -30,9 +30,9 @@ The following preserves the earlier analysis as **future context**. References t
 
 A repeated block is not automatically a duplicate: A→B→A can return with different elapsed time, input history, speed/direction possibilities and physical commitments. Same-block jump chains and sideways bouncing between adjacent blocks may produce useful momentum with little forward displacement. We must not remove them merely because block position or guide progress repeats.
 
-The existing search has a finite maxInputs horizon (stored Real11 200), and [`append_choice`](../../src/parkour_solver/movement/program.py) enforces positive duration for every physical movement choice. Thus no infinite physical cycle exists within the declared finite horizon. Finite does not imply cheap: long alternating sequences can still produce many combinations. [`movement_settings`](../../src/parkour_solver/search/movement.py) also bounds interactions/work allocations; a work slice stops with residual cursors rather than proving no route.
+The existing search has a finite maxInputs horizon (stored Real11 200), and [`append_choice`](../../native/cpp/include/pkc/program.hpp) enforces positive duration for every physical movement choice. Thus no infinite physical cycle exists within the declared finite horizon. Finite does not imply cheap: long alternating sequences can still produce many combinations. [`movement_settings`](../../native/cpp/include/pkc/reachability/service.hpp) also bounds interactions/work allocations; a work slice stops with residual cursors rather than proving no route.
 
-The [event backing graph](../../src/parkour_solver/spatial/event_routes.py) is already cyclic. Its raw silent-closure seen set prevents repeated geometry expansion within one query; that set is not a global ban on physical support revisits. Do not reintroduce a catalogue of all simple/cyclic raw-cell paths just to support A→B→A.
+The [event backing graph](../../native/cpp/include/pkc/spatial/event_routes.hpp) is already cyclic. Its raw silent-closure seen set prevents repeated geometry expansion within one query; that set is not a global ban on physical support revisits. Do not reintroduce a catalogue of all simple/cyclic raw-cell paths just to support A→B→A.
 
 ### Recommended controls, in order
 

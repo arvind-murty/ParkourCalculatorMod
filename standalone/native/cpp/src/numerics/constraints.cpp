@@ -1,5 +1,4 @@
-// Port of numerics/constraints.py. Group keys compare with Python == (1 == 1.0),
-// in first-seen order like the Python dict.
+// Equivalent numerical rows. Group keys compare numbers by value (1 == 1.0), in first-seen order.
 #include "pkc/numerics/constraints.hpp"
 
 #include <vector>
@@ -32,7 +31,7 @@ Value reduce_walls(const Value& walls_value) {
                   simple ? Value{nullptr} : at(wall, "rhs")};
         Group* group = nullptr;
         for (auto& candidate : groups)
-            if (py_equal(candidate.key, key)) group = &candidate;
+            if (json_equal(candidate.key, key)) group = &candidate;
         if (!group) group = &groups.emplace_back(Group{std::move(key), index, {}});
         group->sources.push_back(integer_value(static_cast<std::int64_t>(index)));
         if (simple) {

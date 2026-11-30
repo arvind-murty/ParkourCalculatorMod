@@ -1,0 +1,19 @@
+// File-local parts of engine.cpp that the C++ tests reach.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "pkc/value.hpp"
+
+namespace pkc {
+
+// The solids a program segment through state `through` can meet; reachable_faces is the gate's.
+std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
+    const Value& scene, const Value& program, const Object& profile, std::int64_t through,
+    const std::function<Value(const std::string&)>& reachable_faces);
+
+}  // namespace pkc

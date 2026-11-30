@@ -79,14 +79,7 @@ Total elapsed inputs remain the primary rank; the numerical objective ranks equa
 
 ## Run and measured cases
 
-Prepare the Java coefficient compiler as in README.md, including rebuilding it after this change, then:
-
-```sh
-"$PKC_IPOPT_PYTHON" -m parkour_solver.cli.blocks \
-  --input tests/fixtures/movement/obstacle-wide-neo.json \
-  --output /new/path/wide-neo-result.json \
-  --seconds 35 --route-seconds 25 --candidate-seconds 1 --retries 0
-```
+These cases ran on the blocks search, which was removed (2026-11-21); reproduce them at `8266a38d` or earlier.
 
 The actual IPOPT/Java integration tests find a 12-input cross neo, a 12-input wide neo, a five-input side run-off and a 12-input passage under a ceiling. A further [interleaved wall/ceiling case](../../research/interleaved-blockages/README.md) solves in 12 inputs with two horizontal gates for the wall and two vertical gates for the ceiling; the four events interleave on one timeline while both per-block caps hold. A tall, broad wall retains no reachable passage in that fixed single-jump family and is never accepted. [Saved requests and results](../../research/obstacle-avoidance/README.md) include independent scalar and shared swept-collision checks. Gate compilation is also cross-checked against all 24 signed cases from the Minecraft-method probe.
 

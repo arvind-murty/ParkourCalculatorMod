@@ -1,5 +1,5 @@
-// JSON-shaped values with Python dict/list semantics, shared by the native
-// units that port Python code operating on dicts and lists.
+// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, numbers that keep their
+// integer or real kind, and truthiness.
 #pragma once
 
 #include <algorithm>
@@ -47,7 +47,7 @@ inline const Value* get(const Object& object, std::string_view key) {
     return nullptr;
 }
 
-// dict.get(key) where an absent key reads as None.
+// The value at `key`, or null when absent.
 inline const Value& get_or_null(const Object& object, std::string_view key) {
     const Value* value = get(object, key);
     return value ? *value : kNull;
@@ -55,7 +55,7 @@ inline const Value& get_or_null(const Object& object, std::string_view key) {
 
 inline const Value& at(const Object& object, std::string_view key) {
     if (const Value* value = get(object, key)) return *value;
-    fail("KeyError: '" + std::string(key) + "'");
+    fail("Missing key '" + std::string(key) + "'");
 }
 
 inline void put(Object& object, std::string_view key, Value value) {
@@ -68,7 +68,7 @@ inline void put(Object& object, std::string_view key, Value value) {
     object.emplace_back(std::string(key), std::move(value));
 }
 
-inline const Value& setdefault(Object& object, std::string_view key, Value value) {
+inline const Value& get_or_insert(Object& object, std::string_view key, Value value) {
     if (!get(object, key)) object.emplace_back(std::string(key), std::move(value));
     return at(object, key);
 }
@@ -78,14 +78,14 @@ inline void erase(Object& object, std::string_view key) {
                  object.end());
 }
 
-inline Object with(Object object, std::string_view key, Value value) {  // dict(row, key=value)
+inline Object with(Object object, std::string_view key, Value value) {  // a copy with `key` set
     put(object, key, std::move(value));
     return object;
 }
 
 inline const std::string& as_text(const Value& value) {
     auto* held = std::get_if<std::string>(&value.data);
-    if (!held) fail("expected a str");
+    if (!held) fail("expected a string");
     return *held;
 }
 
@@ -102,38 +102,38 @@ inline bool numeric(const Value& value, double& out) {
     return true;
 }
 
-// Python ==: numbers compare by value (1 == 1.0 == True), containers elementwise.
-inline bool py_equal(const Array& left, const Array& right);
+// Value equality: numbers compare by value (1 == 1.0 == true), containers elementwise.
+inline bool json_equal(const Array& left, const Array& right);
 
-inline bool py_equal(const Value& a, const Value& b) {
+inline bool json_equal(const Value& a, const Value& b) {
     double x, y;
     if (numeric(a, x) && numeric(b, y)) return x == y;
     if (a.data.index() != b.data.index()) return false;
     if (is_null(a)) return true;
     if (auto* s = std::get_if<std::string>(&a.data)) return *s == std::get<std::string>(b.data);
-    if (is_list(a)) return py_equal(items(a), items(b));
+    if (is_list(a)) return json_equal(items(a), items(b));
     const auto &left = fields(a), &right = fields(b);
     if (left.size() != right.size()) return false;
     for (const auto& [key, value] : left) {
         const Value* other = get(right, key);
-        if (!other || !py_equal(value, *other)) return false;
+        if (!other || !json_equal(value, *other)) return false;
     }
     return true;
 }
 
-inline bool py_equal(const Array& left, const Array& right) {
+inline bool json_equal(const Array& left, const Array& right) {
     if (left.size() != right.size()) return false;
     for (std::size_t i = 0; i < left.size(); ++i)
-        if (!py_equal(left[i], right[i])) return false;
+        if (!json_equal(left[i], right[i])) return false;
     return true;
 }
 
 inline bool contains(const Array& values, const Value& value) {
-    return std::any_of(values.begin(), values.end(), [&](const Value& item) { return py_equal(item, value); });
+    return std::any_of(values.begin(), values.end(), [&](const Value& item) { return json_equal(item, value); });
 }
 
-// Python ordering of JSON scalars and lists as tuple members: numbers by value, strings bytewise.
-inline int py_compare(const Value& a, const Value& b) {
+// Ordering of JSON scalars and lists: numbers by value, strings bytewise, lists lexicographically.
+inline int json_compare(const Value& a, const Value& b) {
     double x, y;
     if (numeric(a, x) && numeric(b, y)) return x < y ? -1 : y < x ? 1 : 0;
     if (auto* s = std::get_if<std::string>(&a.data)) {
@@ -143,14 +143,14 @@ inline int py_compare(const Value& a, const Value& b) {
     if (is_list(a)) {
         const Array &l = items(a), &r = items(b);
         for (std::size_t i = 0; i < std::min(l.size(), r.size()); ++i)
-            if (int c = py_compare(l[i], r[i])) return c;
+            if (int c = json_compare(l[i], r[i])) return c;
         return l.size() < r.size() ? -1 : r.size() < l.size() ? 1 : 0;
     }
     if (is_null(a) && is_null(b)) return 0;
-    fail("TypeError: unorderable values");
+    fail("Values of different kinds have no order");
 }
 
-// ---- numbers with Python int/float kinds: int op int stays int, anything else is float.
+// ---- numbers with integer or real kinds: integer op integer stays an integer, anything else is real.
 
 inline Value value(const Num& num) {
     if (num.integral) return integer_value(static_cast<std::int64_t>(num.value));
@@ -163,12 +163,12 @@ inline Num mul(const Num& a, const Num& b) { return {a.value * b.value, a.integr
 inline Num whole(std::int64_t v) { return {static_cast<double>(v), true}; }
 inline Num flt(double v) { return {v, false}; }
 
-// Python max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
-inline Num py_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
-inline Num py_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
+// max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
+inline Num num_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
+inline Num num_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
 
-// Python truthiness: None, False, 0, 0.0 and empty str/list/dict are false.
-inline bool py_truthy(const Value& value) {
+// Truthiness: null, false, 0, 0.0 and empty strings, lists and objects are false.
+inline bool is_truthy(const Value& value) {
     double number;
     if (numeric(value, number)) return number != 0;
     if (is_null(value)) return false;

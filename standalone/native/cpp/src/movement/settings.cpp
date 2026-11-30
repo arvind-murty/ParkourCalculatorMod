@@ -1,4 +1,4 @@
-// Port of movement/settings.py.
+// The declared movement domain settings.
 #include "pkc/movement/settings.hpp"
 
 #include <algorithm>
@@ -22,7 +22,7 @@ Value movement_settings(const Value& scene, const std::vector<std::string>& regi
         if (std::none_of(defaults.begin(), defaults.end(), [&](const auto& d) { return d.first == field.first; }))
             fail("Unsupported movement search settings");
     for (const auto& [key, value] : defaults) {
-        setdefault(settings, key, value);
+        get_or_insert(settings, key, value);
         if (key != "types")
             integer(at(settings, key), key, key == "maxEntryInputs" ? 0 : 1,
                     key == "maxInputs" || key == "maxInteractions" ? 200 : 200000);

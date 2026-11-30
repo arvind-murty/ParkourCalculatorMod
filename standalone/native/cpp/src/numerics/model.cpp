@@ -1,5 +1,4 @@
-// Port of numerics/model.py. prepare fills defaults with setdefault, so new
-// keys land at the end of each dict as in the Python.
+// Continuous request checks. prepare fills missing defaults at the end of each object, so key order is stable.
 #include "pkc/numerics/model.hpp"
 
 #include <algorithm>
@@ -22,13 +21,13 @@ bool is_one_of(const Value& value, std::initializer_list<const char*> options) {
     return std::any_of(options.begin(), options.end(), [&](const char* option) { return is_text(value, option); });
 }
 
-// Python str(value) for the error message; containers keep a plain list/dict layout.
-std::string py_str(const Value& value) {
+// The text of a value for an error message.
+std::string message_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return *s;
     if (is_null(value)) return "None";
     if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
-    if (auto* d = std::get_if<double>(&value.data)) return float_repr(*d);
+    if (auto* d = std::get_if<double>(&value.data)) return float_text(*d);
     return dumps(value, false, false);
 }
 
@@ -45,7 +44,7 @@ void booleans(const Value* values, std::size_t length, const std::string& error)
 
 bool truthy_get(const Object& object, std::string_view key) {
     const Value* value = get(object, key);
-    return value && py_truthy(*value);
+    return value && is_truthy(*value);
 }
 
 Value check_vertical(const Value& config_value, std::int64_t n) {
@@ -55,7 +54,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const char* key : {"position", "velocity"}) number(get_or_null(config, key), std::string("vertical.") + key);
     for (const char* key : {"onGround", "previousHorizontalCollision"})
         if (!is_bool(get_or_null(config, key))) fail(std::string("vertical.") + key + " must be a boolean");
-    if (number(setdefault(config, "threshold", real(0.005)), "vertical.threshold").value < 0)
+    if (number(get_or_insert(config, "threshold", real(0.005)), "vertical.threshold").value < 0)
         fail("vertical.threshold must be nonnegative");
     for (const char* key : {"sneak", "jumpVelocity"}) {
         const Value& values = get_or_null(config, key);
@@ -67,7 +66,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const auto& value : items(at(config, "jumpVelocity")))
         if (!is_null(value) && number(value, "vertical.jumpVelocity").value < 0)
             fail("Jump velocities must be nonnegative or null");
-    const Value& contacts = setdefault(config, "contacts", array({}));
+    const Value& contacts = get_or_insert(config, "contacts", array({}));
     if (!is_list(contacts)) fail("vertical.contacts must be a list");
     std::set<std::int64_t> seen;
     for (const auto& contact_value : items(contacts)) {
@@ -123,19 +122,22 @@ Value prepare_problem(const Value& request) {
         if (num(m).value < 0) fail("Acceleration magnitudes must be nonnegative");
     for (const auto& f : items(at(problem, "friction")))
         if (num(f).value < 0 || num(f).value > 1) fail("Friction must be between zero and one");
-    const double threshold = number(setdefault(problem, "threshold", real(0.0)), "threshold").value;
+    const double threshold = number(get_or_insert(problem, "threshold", real(0.0)), "threshold").value;
     if (threshold < 0 || (0 < threshold && threshold <= 1e-8))
         fail("Threshold must be zero or greater than the 1e-8 branch guard");
-    number(setdefault(problem, "startYaw", real(0.0)), "startYaw");
-    if (number(setdefault(problem, "seconds", real(10.0)), "seconds").value <= 0) fail("seconds must be positive");
-    if (!is_bool(setdefault(problem, "stopOnFeasible", boolean(false)))) fail("stopOnFeasible must be a boolean");
-    const Value mode = setdefault(problem, "objectiveMode", text("configured"));
+    number(get_or_insert(problem, "startYaw", real(0.0)), "startYaw");
+    // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity.
+    if (const Value& seconds = get_or_insert(problem, "seconds", real(10.0));
+        !is_null(seconds) && number(seconds, "seconds").value <= 0)
+        fail("seconds must be positive");
+    if (!is_bool(get_or_insert(problem, "stopOnFeasible", boolean(false)))) fail("stopOnFeasible must be a boolean");
+    const Value mode = get_or_insert(problem, "objectiveMode", text("configured"));
     if (!is_one_of(mode, {"configured", "constant_zero"})) fail("Unsupported numerical objective mode");
     if (is_text(mode, "constant_zero") && !std::get<bool>(at(problem, "stopOnFeasible").data))
         fail("Constant-zero objective requires feasible stopping");
-    integer(setdefault(problem, "maxIterations", integer_value(10000)), "maxIterations", 1, 1000000);
+    integer(get_or_insert(problem, "maxIterations", integer_value(10000)), "maxIterations", 1, 1000000);
 
-    const Value contacts = setdefault(problem, "contacts", array({}));
+    const Value contacts = get_or_insert(problem, "contacts", array({}));
     if (!is_list(contacts) ||
         std::any_of(items(contacts).begin(), items(contacts).end(), [](const Value& c) { return !is_object(c); }))
         fail("contacts must be a list of objects");
@@ -144,15 +146,15 @@ Value prepare_problem(const Value& request) {
         const Object& contact = fields(contact_value);
         std::int64_t state = integer(get_or_null(contact, "state"), "contact state", 1, n);
         std::int64_t axis = integer(get_or_null(contact, "axis"), "contact axis", 0, 1);
-        const Value& direction = get_or_null(contact, "direction");  // `in (-1, 1)`: -1.0 passes, True does not
-        if (is_bool(direction) || !(py_equal(direction, integer_value(-1)) || py_equal(direction, integer_value(1))) ||
+        const Value& direction = get_or_null(contact, "direction");  // -1 or 1 by value: -1.0 passes, true does not
+        if (is_bool(direction) || !(json_equal(direction, integer_value(-1)) || json_equal(direction, integer_value(1))) ||
             seen.count({state, axis}))
             fail("Invalid or duplicate contact");
         number(get_or_null(contact, "plane"), "contact plane");
         seen.insert({state, axis});
     }
 
-    const Value walls = setdefault(problem, "walls", array({}));
+    const Value walls = get_or_insert(problem, "walls", array({}));
     if (!is_list(walls) ||
         std::any_of(items(walls).begin(), items(walls).end(), [](const Value& w) { return !is_object(w); }))
         fail("walls must be a list of objects");
@@ -161,7 +163,7 @@ Value prepare_problem(const Value& request) {
         Object wall = fields(wall_value);
         const Value mode_value = get_or_null(wall, "mode");
         if (!is_one_of(mode_value, {"X", "Z", "F", "DXZ", "DZX"}))
-            fail("Unsupported constraint mode: " + py_str(mode_value));
+            fail("Unsupported constraint mode: " + message_text(mode_value));
         const std::string& wall_mode = as_text(mode_value);
         const std::int64_t limit = wall_mode == "F" ? n - 1 : n;
         integer(get_or_null(wall, "t1"), "constraint t1", 0, limit);
@@ -170,7 +172,7 @@ Value prepare_problem(const Value& request) {
         } else if (wall_mode == "DXZ" || wall_mode == "DZX") {
             fail(wall_mode + " needs t2");
         }
-        setdefault(wall, "op", text("PLUS"));
+        get_or_insert(wall, "op", text("PLUS"));
         if (!is_one_of(at(wall, "op"), {"PLUS", "MINUS"}) || !is_one_of(get_or_null(wall, "cmp"), {"GE", "LE", "EQ"}))
             fail("Invalid constraint comparison or operation");
         number(get_or_null(wall, "rhs"), "constraint rhs");
@@ -185,10 +187,10 @@ Value prepare_problem(const Value& request) {
     if (!is_one_of(get_or_null(objective, "axis"), {"X", "Z"}) ||
         !is_one_of(get_or_null(objective, "sense"), {"MAX", "MIN"}))
         fail("Invalid objective axis or sense");
-    setdefault(objective, "type", text("POSITION"));
-    setdefault(objective, "smoothLambda", real(0.0));
+    get_or_insert(objective, "type", text("POSITION"));
+    get_or_insert(objective, "smoothLambda", real(0.0));
     if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION"}) ||
-        !py_equal(at(objective, "smoothLambda"), integer_value(0)))
+        !json_equal(at(objective, "smoothLambda"), integer_value(0)))
         fail("Only position/motion objectives with zero smooth lambda are supported");
     const Value& custom = get_or_null(objective, "customYaw");
     if (!is_null(custom)) number(custom, "customYaw");
@@ -253,7 +255,7 @@ Value prepare_problem(const Value& request) {
         }
     }
     Value prepared = object(std::move(problem));
-    canonical_json(prepared);  // json.dumps(problem, allow_nan=False)
+    canonical_json(prepared);  // throws on NaN or infinity
     return prepared;
 }
 

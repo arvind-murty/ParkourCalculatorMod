@@ -1,5 +1,4 @@
-// Player-space contact faces and obstacle clusters: spatial/surfaces.py. The Python
-// SceneGeometry keeps its caches and dataclasses and asks this one on a miss.
+// Player-space contact faces and obstacle clusters.
 #pragma once
 
 #include <cstdint>
@@ -18,7 +17,7 @@ class SceneGeometry {
 public:
     explicit SceneGeometry(const Value& solids);  // collision solids; boxes are their expanded boxes
 
-    // _cluster_map(indices) as its groups: sorted member lists, keyed in Python by their minimum.
+    // The clusters of `indices` as sorted member lists, in the order of their minimum members.
     std::vector<std::vector<std::int64_t>> cluster_groups(std::vector<std::int64_t> indices) const;
 
     // sides(cluster, active) for the cluster with these member solids, as

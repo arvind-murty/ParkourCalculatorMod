@@ -1,9 +1,7 @@
-// Port of numerics/worker.py: the IPOPT worker process, speaking the same
-// JSON-lines protocol on stdin/stdout. The casadi graph is built with the
-// Python's operations in the Python's operand order (`float + SX` is
-// plus(SX(float), SX) in both), so IPOPT sees the same functions and
-// derivatives; the Python's DM constants are SX constants here, which casadi
-// folds to the same values.
+// The IPOPT worker process: one JSON-lines request per problem on stdin, its answers on stdout, solved with casadi's
+// IPOPT interface.
+#include "worker_internal.hpp"
+
 #include <casadi/casadi.hpp>
 
 #include <array>
@@ -18,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/constraints.hpp"
@@ -30,18 +28,21 @@ namespace {
 
 using casadi::DM;
 using casadi::SX;
-using Rows = std::vector<std::array<std::int64_t, 2>>;
 const double kInf = std::numeric_limits<double>::infinity();
 
 double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+}  // namespace
+
 void send(const Value& message) {
     std::string line = dumps(message, false, true) + "\n";
     std::fwrite(line.data(), 1, line.size(), stdout);
     std::fflush(stdout);
 }
+
+namespace {
 
 std::vector<double> doubles(const Value& values) {
     std::vector<double> out;
@@ -67,51 +68,33 @@ Value reals(const std::vector<double>& values) {
     return array(std::move(out));
 }
 
-struct Contact {
-    double plane;  // world coordinate
-    Num direction;
-};
+}  // namespace
 
-// The prepared request's fields the worker reads.
-struct Problem {
-    explicit Problem(const Value& value) : value(value) {
-        const Object& p = fields(value);
-        n = as_int(at(p, "ticks"));
-        position = doubles(at(p, "position"));
-        velocity = doubles(at(p, "velocity"));
-        magnitude = doubles(at(p, "magnitude"));
-        friction = doubles(at(p, "friction"));
-        base = doubles(at(p, "base"));
-        threshold = num(at(p, "threshold")).value;
-        for (const auto& c : items(at(p, "contacts"))) {
-            const Object& contact = fields(c);
-            contacts[{as_int(at(contact, "state")), as_int(at(contact, "axis"))}] =
-                Contact{num(at(contact, "plane")).value, num(at(contact, "direction"))};
-        }
-        if (const Value* flags = get(p, "ladderTicks")) {
-            for (const auto& f : items(*flags)) ladder.push_back(std::get<bool>(f.data));
-        } else {
-            ladder.assign(n + 1, false);
-        }
-        for (bool active : ladder) has_ladders |= active;
-        max_iterations = get(p, "maxIterations") ? as_int(at(p, "maxIterations")) : 10000;
-        objective_mode = get(p, "objectiveMode") ? as_text(at(p, "objectiveMode")) : "configured";
+Problem::Problem(const Value& value) : value(value) {
+    const Object& p = fields(value);
+    n = as_int(at(p, "ticks"));
+    position = doubles(at(p, "position"));
+    velocity = doubles(at(p, "velocity"));
+    magnitude = doubles(at(p, "magnitude"));
+    friction = doubles(at(p, "friction"));
+    base = doubles(at(p, "base"));
+    threshold = num(at(p, "threshold")).value;
+    for (const auto& c : items(at(p, "contacts"))) {
+        const Object& contact = fields(c);
+        contacts[{as_int(at(contact, "state")), as_int(at(contact, "axis"))}] =
+            Contact{num(at(contact, "plane")).value, num(at(contact, "direction"))};
     }
-    const Contact* contact(std::int64_t state, std::int64_t axis) const {
-        auto found = contacts.find({state, axis});
-        return found == contacts.end() ? nullptr : &found->second;
+    if (const Value* flags = get(p, "ladderTicks")) {
+        for (const auto& f : items(*flags)) ladder.push_back(std::get<bool>(f.data));
+    } else {
+        ladder.assign(n + 1, false);
     }
+    for (bool active : ladder) has_ladders |= active;
+    max_iterations = get(p, "maxIterations") ? as_int(at(p, "maxIterations")) : 10000;
+    objective_mode = get(p, "objectiveMode") ? as_text(at(p, "objectiveMode")) : "configured";
+}
 
-    Value value;
-    std::int64_t n;
-    std::vector<double> position, velocity, magnitude, friction, base;
-    double threshold;
-    std::map<std::pair<std::int64_t, std::int64_t>, Contact> contacts;
-    std::vector<bool> ladder;
-    bool has_ladders = false;
-    std::int64_t max_iterations;
-    std::string objective_mode;
-};
+namespace {
 
 struct Replay {
     std::vector<std::array<double, 2>> positions, velocities, raw;
@@ -144,7 +127,7 @@ Replay forward(const Problem& problem, const std::vector<double>& yaw, double th
             for (int a = 0; a < 2; ++a) {
                 r.caps[t][a] = move[a] < -kCap ? -1 : move[a] > kCap ? 1 : 0;
                 if (!cap_pattern) {
-                    move[a] = std::fmin(std::fmax(move[a], -kCap), kCap);  // np.clip
+                    move[a] = std::fmin(std::fmax(move[a], -kCap), kCap);
                 } else if ((*cap_pattern)[t][a] != 0) {
                     move[a] = static_cast<double>((*cap_pattern)[t][a]) * kCap;
                 }
@@ -164,81 +147,67 @@ Replay forward(const Problem& problem, const std::vector<double>& yaw, double th
 
 std::vector<double> dense(const DM& value) { return casadi::DM::densify(value).nonzeros(); }
 
-class Monitor : public casadi::Callback {
-public:
-    Monitor(casadi_int nx, casadi_int ng, casadi::Function decode, casadi::Function constraints,
-            std::vector<double> lower, std::vector<double> upper, bool stop,
-            const std::function<bool(const Value&)>& on_candidate)
-        : nx_(nx), ng_(ng), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
-          upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate) {
-        construct("monitor", casadi::Dict());
-    }
+}  // namespace
 
-    casadi_int get_n_in() override { return casadi::nlpsol_n_out(); }
-    casadi_int get_n_out() override { return 1; }
-    std::string get_name_in(casadi_int i) override { return casadi::nlpsol_out(i); }
-    std::string get_name_out(casadi_int) override { return "stop"; }
-    casadi::Sparsity get_sparsity_in(casadi_int i) override {
-        const std::string name = get_name_in(i);
-        if (name == "x" || name == "lam_x") return casadi::Sparsity::dense(nx_, 1);
-        if (name == "g" || name == "lam_g") return casadi::Sparsity::dense(ng_, 1);
-        return name == "f" ? casadi::Sparsity::dense(1, 1) : casadi::Sparsity(0, 1);
-    }
+Monitor::Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
+                 std::vector<double> upper, bool stop, const std::function<bool(const Value&)>& on_candidate,
+                 bool iteration_candidates)
+    : nx_(nx), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
+      upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate), iteration_candidates_(iteration_candidates) {
+    construct("monitor", casadi::Dict());
+}
 
-    // With bound extraction, returned/callback g need not carry the original
-    // expressions. Check the unextracted NLP at x on callbacks AND final
-    // output. The parent still replays every original requested wall.
-    bool record(const DM& x, double f) const {
-        const std::vector<double> values = dense(constraints_(std::vector<DM>{x}).at(0));
-        for (double v : dense(x))
-            if (!std::isfinite(v)) return false;
-        for (double v : values)
-            if (!std::isfinite(v)) return false;
-        if (!std::isfinite(f)) return false;
-        double below = 0, above = 0;  // np.max(..., initial=0)
-        for (std::size_t i = 0; i < values.size(); ++i) {
-            below = std::fmax(below, lower_[i] - values[i]);
-            above = std::fmax(above, values[i] - upper_[i]);
+casadi_int Monitor::get_n_in() { return casadi::nlpsol_n_out(); }
+casadi_int Monitor::get_n_out() { return 1; }
+std::string Monitor::get_name_in(casadi_int i) { return casadi::nlpsol_out(i); }
+std::string Monitor::get_name_out(casadi_int) { return "stop"; }
+casadi::Sparsity Monitor::get_sparsity_in(casadi_int i) {
+    const std::string name = get_name_in(i);
+    if (name == "x" || name == "lam_x") return casadi::Sparsity::dense(nx_, 1);
+    // g and lam_g stay empty (record re-evaluates the original constraints): with detect_simple_bounds, casadi
+    // 3.7 checks them against the original g size but passes Ipopt's reduced g, and copying it over-reads.
+    return name == "f" ? casadi::Sparsity::dense(1, 1) : casadi::Sparsity(0, 1);
+}
+
+// With bound extraction, returned/callback g need not carry the original
+// expressions. Check the unextracted NLP at x on callbacks AND final
+// output. The parent still replays every original requested wall.
+bool Monitor::record(const DM& x, double f) const {
+    const std::vector<double> values = dense(constraints_(std::vector<DM>{x}).at(0));
+    for (double v : dense(x))
+        if (!std::isfinite(v)) return false;
+    for (double v : values)
+        if (!std::isfinite(v)) return false;
+    if (!std::isfinite(f)) return false;
+    double below = 0, above = 0;  // maxima, 0 when empty
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        below = std::fmax(below, lower_[i] - values[i]);
+        above = std::fmax(above, values[i] - upper_[i]);
+    }
+    if (std::fmax(below, above) <= 1e-8) {
+        Value yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
+        const bool accepted = on_candidate_(yaw);
+        if (f < best || (accepted && stop_)) {
+            best = f;
+            best_yaw = yaw;
         }
-        if (std::fmax(below, above) <= 1e-8) {
-            Value yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
-            const bool accepted = on_candidate_(yaw);
-            if (f < best || (accepted && stop_)) {
-                best = f;
-                best_yaw = yaw;
-            }
-            return accepted;
-        }
-        return false;
+        return accepted;
     }
+    return false;
+}
 
-    std::vector<DM> eval(const std::vector<DM>& arguments) const override {
-        const auto& names = casadi::nlpsol_out();
-        auto index = [&](const char* name) { return std::find(names.begin(), names.end(), name) - names.begin(); };
-        const bool accepted = record(arguments.at(index("x")), static_cast<double>(arguments.at(index("f"))));
-        return {DM(accepted && stop_ ? 1 : 0)};
-    }
-
-    mutable double best = kInf;
-    mutable std::optional<Value> best_yaw;
-
-private:
-    casadi_int nx_, ng_;
-    casadi::Function decode_, constraints_;
-    std::vector<double> lower_, upper_;
-    bool stop_;
-    const std::function<bool(const Value&)>& on_candidate_;
-};
-
-struct PhaseOutcome {
-    Value yaw;
-    std::string status;
-    double cost;
-};
+std::vector<DM> Monitor::eval(const std::vector<DM>& arguments) const {
+    if (!iteration_candidates_) return {DM(0)};
+    const auto& names = casadi::nlpsol_out();
+    auto index = [&](const char* name) { return std::find(names.begin(), names.end(), name) - names.begin(); };
+    const bool accepted = record(arguments.at(index("x")), static_cast<double>(arguments.at(index("f"))));
+    return {DM(accepted && stop_ ? 1 : 0)};
+}
 
 PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
                          const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed_name, const Rows& caps, std::int64_t attempt) {
+                         const std::string& seed_name, const Rows& caps, std::int64_t attempt,
+                         bool iteration_candidates) {
     const double started = monotonic();
     const std::int64_t n = problem.n;
     const std::vector<double> yaw = doubles(yaw_value);
@@ -361,14 +330,16 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});
     casadi::Function constraints("original_constraints", {x}, {g});
-    Monitor monitor(x.numel(), g.numel(), decode, constraints, lower, upper, stop, on_candidate);
-    casadi::Function solver = casadi::nlpsol(
-        "local_ipopt", "ipopt", casadi::SXDict{{"x", x}, {"g", g}, {"f", cost}},
-        casadi::Dict{{"print_time", false}, {"error_on_fail", false}, {"iteration_callback", monitor},
-                     {"detect_simple_bounds", true}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"},
-                     {"ipopt.max_wall_time", std::fmax(0.01, seconds)}, {"ipopt.max_iter", problem.max_iterations},
-                     {"ipopt.tol", 1e-9}, {"ipopt.constr_viol_tol", 1e-9}, {"ipopt.acceptable_tol", 1e-8},
-                     {"ipopt.acceptable_constr_viol_tol", 1e-9}, {"ipopt.bound_relax_factor", 0.0}});
+    Monitor monitor(x.numel(), decode, constraints, lower, upper, stop, on_candidate, iteration_candidates);
+    casadi::Dict options{{"print_time", false}, {"error_on_fail", false}, {"iteration_callback", monitor},
+                         {"detect_simple_bounds", true}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"},
+                         {"ipopt.max_iter", problem.max_iterations},
+                         {"ipopt.tol", 1e-9}, {"ipopt.constr_viol_tol", 1e-9}, {"ipopt.acceptable_tol", 1e-8},
+                         {"ipopt.acceptable_constr_viol_tol", 1e-9}, {"ipopt.bound_relax_factor", 0.0}};
+    // A request without a wall limit stops on max_iter only.
+    if (std::isfinite(seconds)) options["ipopt.max_wall_time"] = std::fmax(0.01, seconds);
+    casadi::Function solver =
+        casadi::nlpsol("local_ipopt", "ipopt", casadi::SXDict{{"x", x}, {"g", g}, {"f", cost}}, options);
     casadi::DMDict solution = solver(casadi::DMDict{{"x0", DM(initial)}, {"lbg", DM(lower)}, {"ubg", DM(upper)}});
     monitor.record(solution.at("x"), static_cast<double>(solution.at("f")));
     const casadi::Dict stats = solver.stats();
@@ -398,6 +369,8 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
                  {"stopOnFeasible", boolean(stop)}}));
     return {monitor.best_yaw ? *monitor.best_yaw : yaw_value, status, monitor.best};
 }
+
+namespace {
 
 std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, const Value& pattern_value,
                                     double seconds, bool stop, const std::function<bool(const Value&)>& on_candidate,
@@ -453,11 +426,13 @@ std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, co
     return {best, best_status};
 }
 
+}  // namespace
+
 int main_worker() {
     std::string line;
     std::getline(std::cin, line);
     const Value request = loads(line);
-    if (!py_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
+    if (!json_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
     {
         // casadi writes to std::cout, which carries the protocol.
         std::streambuf* protocol = std::cout.rdbuf(std::cerr.rdbuf());
@@ -479,15 +454,4 @@ int main_worker() {
     return 0;
 }
 
-}  // namespace
 }  // namespace pkc
-
-int main() {
-    try {
-        return pkc::main_worker();
-    } catch (const std::exception& error) {
-        pkc::send(pkc::object({{"type", pkc::text("error")}, {"message", pkc::text(error.what())}}));
-        std::fprintf(stderr, "%s\n", error.what());
-        return 1;
-    }
-}

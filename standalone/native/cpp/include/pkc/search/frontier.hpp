@@ -1,7 +1,5 @@
-// The movement frontier's persistent continuation: search/frontier.py persistent_programs on the path the anchor DFS
-// takes under PKC_NATIVE_CORE, where each movement type's proposals are expanded natively (search/node.hpp). The
-// Python proposal path (screen, context_adapter, Python minimum runs) is not ported; its in-flight proposal fields
-// are kept so Python-mode states round-trip.
+// The movement frontier's persistent continuation, where each movement type's proposals are expanded by
+// search/node.hpp.
 #pragma once
 
 #include <array>
@@ -19,27 +17,24 @@
 
 namespace pkc {
 
-struct SideMove {  // expansion['sides'][key]: one step's or slab boost's sides queued by this expansion (queue_child)
+struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
     std::vector<Value> forwards;  // [decision node, side] of each forward side that waits for a node solve
     std::vector<Value> held;      // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
 
-struct ExpansionState {  // continuation['expansion']: one decision's expansion, a movement type at a time
+struct ExpansionState {  // one decision's expansion, a movement type at a time
     Value program;
-    std::int64_t kind = 0, cursor = 0;  // kind == len(types): the types are done
+    std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
     // An ordinary decision's jump-now children for minimum_runs: advantageous key -> [[node, landed ticks]], and the
     // landings on other faces.
     std::optional<OrderedMap<std::vector<Value>>> reached;
     std::optional<std::vector<Value>> landings;
-    std::optional<std::vector<Nullable<std::string>>> queued_nodes;  // what a held same-face jump waits for
-    std::optional<std::vector<Value>> held;                          // same-face fits with their program
-    std::optional<Value> choice, child, full_program, projected;     // the Python proposal path's proposal
-    std::optional<bool> proposal_checked;
+    std::optional<std::vector<Value>> held;  // same-face fits with their program
     std::optional<OrderedMap<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
-struct HeldAlternative {  // continuation['alternatives'][node]
+struct HeldAlternative {  // a node's held alternative
     std::vector<Value> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
@@ -47,7 +42,7 @@ struct HeldAlternative {  // continuation['alternatives'][node]
     std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
 };
 
-struct SideReserve {  // continuation['sideReserves'] entry: held sides waiting for their forwards' node solves
+struct SideReserve {  // held sides waiting for their forwards' node solves
     std::vector<Value> programs;
     std::vector<Value> forwards;  // [decision node, side]
     OrderedMap<Value> outcomes;   // forward node -> 'failed' | 'tight' | 'slack'
@@ -94,23 +89,28 @@ struct Generation {  // a frame's generation: {} until its frontier first report
     const Continuation* continuation() const { return report ? &report->continuation : nullptr; }
 };
 
-// restore_alternatives(state, extra_live): queues each held decision-node alternative whose branch died; whether
-// anything was queued.
-bool restore_alternatives(Continuation& state, const std::vector<Value>& extra_live);
+// The node a frame's initial program decides at: every node of the frame descends from it.
+inline constexpr const char* kFrameStart = "frameStart";
+
+// restore_alternatives(state, extra_live, priority): queues each held decision-node alternative whose branch died;
+// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
+// included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
+bool restore_alternatives(Continuation& state, const std::vector<Value>& extra_live,
+                          const std::function<Value(const Value& program, const std::string& identity)>& priority);
 
 struct FrontierHooks {
     std::function<void()> budget;  // throws Timeout when cancelled, out of work or past the deadline
     std::function<Value(const Value& program, const std::string& identity)> priority;  // priority_key
     std::function<bool(Value& program)> eligible;                                      // program_filter
     std::function<std::vector<Value>()> live_programs;
-    // node_evaluator(program, state['nodes'], False) on the program in flight, which its hooks update in place.
+    // The decision check of the program in flight against the node table, which its hooks update in place.
     std::function<Value(Value& program, OrderedMap<Value>& nodes)> evaluate_node;
-    // native_expansion's node_search(): the native screen and eligibility on the frame's current state, with the
+    // The node search: the screen and eligibility on the frame's current state, with the
     // comparison context id its effects record; apply(effects, context_id) makes those DFS state changes.
     std::function<NodeSearch(Value& context_id)> node_search;
     std::function<void(const NodeEffects& effects, const Value& context_id)> apply;
-    std::function<bool(const Value& program)> ordinary;  // run_policy['ordinary']
-    std::function<Value()> termination;                  // work.termination
+    std::function<bool(const Value& program)> ordinary;  // the run policy's ordinary test
+    std::function<Value()> termination;                  // the work budget's termination
 };
 
 struct FrontierOptions {
@@ -120,23 +120,21 @@ struct FrontierOptions {
     std::optional<std::vector<std::string>> stop_supports;
     Value policy_context;
     double threshold = 0;
-    std::int64_t comparison_policy = 0;  // comparison.POLICY_VERSION
+    std::int64_t comparison_policy = 0;  // the comparison policy version
 };
 
-// persistent_programs(scene, settings=..., report=..., continuation=report.get('continuation'), ...) as a pull
-// iterator over the frame's generation: next() runs to the next emitted program, nullopt once the generator
-// returned; close() closes it. It works in place on the report's continuation where Python works on a deep copy that
-// the report takes at the first update(): nothing reads the report before then.
+// A pull iterator over the frame's generation: next() runs to the next emitted program, nullopt once the generation is
+// done; close() closes it. It works in place on the report's continuation.
 class Frontier {
 public:
     Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks);
 
     std::optional<Value> next();
     void close();
+    Value take(std::vector<Value>& items) const;  // take_first(items, priority); public for the C++ tests
 
 private:
     bool complete(const Value& program) const;
-    Value take(std::vector<Value>& items) const;
     bool restore();
     void commit(const Value& exclusions, std::int64_t screened, std::int64_t policy_rejections, const Value& node);
     void minimum_runs(ExpansionState& e);
@@ -157,7 +155,7 @@ private:
     std::int64_t expanded_ = 0;
     std::array<double, 4> initial_bounds_{};
     std::vector<std::string> types_;
-    std::vector<std::string> goal_blocks_;  // stop_supports or [scene['goalBlock']]
+    std::vector<std::string> goal_blocks_;  // the stop supports, else the scene's goalBlock
     std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0,
                  max_interactions_ = 0;
     bool finished_ = false;
