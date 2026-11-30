@@ -34,6 +34,7 @@ using test::py_eq;
 
 
 using test::recorded;
+using test::fixture_path;
 using test::file_sha256;
 using test::replaced;
 const Value& at_path(const Value& root, const std::vector<std::string>& path) {
@@ -92,7 +93,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
     for (const std::string name :
          {"ladder-top", "ladder-side-entry", "ladder-side-landing", "ladder-thin-top", "ladder-prefix-suffix"}) {
         SCOPED_TRACE(name);
-        const Value e = read_json(recorded("experiments/ladder-search/" + name + ".json"));
+        const Value e = read_json(fixture_path("ladder-search/" + name + ".json"));
         const std::string fixture = as_text(key(e, "fixture"));
         const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // Path(e['fixture']).name
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
@@ -108,7 +109,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
 }
 
 TEST(SavedLadderEvidenceTests, SharedAcceptanceRejectsMissingExtraAndMistimedHitsOccupancyAndCarry) {
-    const Value source = read_json(recorded("experiments/ladder-search/ladder-top.json"));
+    const Value source = read_json(fixture_path("ladder-search/ladder-top.json"));
     std::vector<Value> mutations;
     const Array& contacts = items(at_path(source, {"plan", "sceneContacts"}));
     (void)contacts.at(0);  // sceneContacts.pop(0) raises IndexError on an empty list

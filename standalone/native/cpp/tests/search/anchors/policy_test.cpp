@@ -972,9 +972,9 @@ TEST(AnchorPolicyTests, SourceContactAtTargetArrivalIsPartOfTheSameTransfer) {
 }
 
 TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
-    const Value fixture = read_json(kStandalone + "/research/anchor-feasibility/real11-anchors.json");
+    const Value fixture = read_json(std::string(PKC_TEST_FIXTURES) + "/anchor-feasibility/real11-anchors.json");
     const Value s = prepare_scene(key(fixture, "request"));
-    const Value saved = current_events(read_json(kStandalone + "/research/virtual-finish/evidence/initial0-cold.json.gz"));
+    const Value saved = current_events(read_json(std::string(PKC_TEST_FIXTURES) + "/virtual-finish/initial0-cold.json.gz"));
     const Program program = program_from_value(key(key(key(saved, "result"), "best"), "movementProgram"));
     const Program setup = truncate_program(program, 12);
     EXPECT_TRUE(valid(transfer(s, setup, 0, "b1", "b2")));

@@ -50,6 +50,7 @@ const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
 using test::is;
 
 using test::recorded;
+using test::fixture_path;
 using test::file_sha256;
 using test::worker;
 using test::coefficient_request;
@@ -83,7 +84,7 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
                                                                                  {"five-climbing-ladders", 5, 99}};
     for (const auto& [name, count, ticks] : cases) {
         SCOPED_TRACE(name);
-        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
+        const Value e = read_json(fixture_path("contact-combinations/" + name + ".json"));
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
         const Value p = prepare_problem(key(e, "problem"));
         const Value c = validate(p, key(key(e, "candidate"), "yaw"));
@@ -226,7 +227,7 @@ TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
 // fake ignores the wall, so what that patch fixes is one wall per region, which the real movement_contexts gives these
 // columns without solids (checked first).
 TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
-    const Value evidence = read_json(recorded("experiments/contact-combinations/five-airborne-ladders.json"));
+    const Value evidence = read_json(fixture_path("contact-combinations/five-airborne-ladders.json"));
     const Value episodes = key(evidence, "episodes");
     ASSERT_EQ(5u, items(episodes).size());
     std::vector<Value> prefixes;

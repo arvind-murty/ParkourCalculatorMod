@@ -206,9 +206,10 @@ bool is(const Value& v, const char* expected) { return py_equal(v, text(expected
 
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
+std::string fixture_path(const std::string& relative) { return std::string(PKC_TEST_FIXTURES) + "/" + relative; }
+
 std::string recorded(const std::string& relative) {
     if (relative.rfind("fixtures/", 0) == 0) return kStandalone + "/tests/fixtures/movement/" + relative.substr(9);
-    if (relative.rfind("experiments/", 0) == 0) return kStandalone + "/research/" + relative.substr(12);
     throw std::invalid_argument("Unrecognized recorded fixture location: " + relative);
 }
 

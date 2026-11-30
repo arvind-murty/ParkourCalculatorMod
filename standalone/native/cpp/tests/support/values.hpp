@@ -40,8 +40,9 @@ Value current_events(const Value& node);
 using Named = std::vector<std::pair<std::string, Value>>;  // keyword arguments in call order
 // tests/unit/movement/test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
-// tests/support/paths.AUTONOMY_DATA / relative: fixtures/ under tests/fixtures/movement, experiments/ under research.
+// A path a saved candidate names: fixtures/ under tests/fixtures/movement.
 std::string recorded(const std::string& relative);
+std::string fixture_path(const std::string& relative);  // tests/fixtures/<relative>
 std::string read_bytes(const std::string& path);   // open(path, 'rb').read()
 std::string file_sha256(const std::string& path);  // hashlib.sha256(open(path, 'rb').read()).hexdigest()
 // copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.

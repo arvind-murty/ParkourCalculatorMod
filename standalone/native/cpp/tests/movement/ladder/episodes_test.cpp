@@ -51,6 +51,7 @@ using test::py_eq;
 using test::is;
 
 using test::recorded;
+using test::fixture_path;
 using test::file_sha256;
 using test::worker;
 using test::coefficient_request;
@@ -163,7 +164,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
     for (const std::string name :
          {"two-ladders", "ladder-ceiling", "airborne-transfer", "automatic-airborne-transfer", "contact-blockage"}) {
         SCOPED_TRACE(name);
-        const Value e = read_json(recorded("experiments/contact-combinations/" + name + ".json"));
+        const Value e = read_json(fixture_path("contact-combinations/" + name + ".json"));
         if (get(fields(e), "fixtureSha256")) {
             const std::string fixture = as_text(key(e, "fixture"));
             const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // Path(e['fixture']).name

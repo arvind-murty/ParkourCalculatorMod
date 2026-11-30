@@ -44,6 +44,7 @@ using test::almost_equal;
 using test::is;
 using test::any_of;
 using test::recorded;
+using test::fixture_path;
 using test::file_sha256;
 using test::compiler;
 
@@ -207,7 +208,7 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
 // ---- HangingVineIntegrationTests (Python skips it without PKC_IPOPT_PYTHON; it runs no IPOPT)
 
 TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysicsAndScene) {
-    const Value e = read_json(recorded("experiments/contact-combinations/hanging-vines.json"));
+    const Value e = read_json(fixture_path("contact-combinations/hanging-vines.json"));
     EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
     const Value problem = prepare_problem(key(e, "problem"));
     const Value candidate = validate(problem, key(key(e, "candidate"), "yaw"));

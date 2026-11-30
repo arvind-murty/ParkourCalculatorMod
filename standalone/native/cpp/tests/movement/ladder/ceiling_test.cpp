@@ -61,6 +61,7 @@ using test::number;
 using test::is;
 
 using test::recorded;
+using test::fixture_path;
 using test::file_sha256;
 using test::replaced;
 using test::flags;
@@ -472,7 +473,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
 }
 
 TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterRetiming) {
-    const Value evidence = current_events(read_json(recorded("experiments/contact-combinations/appended-ladder-ceiling.json")));
+    const Value evidence = current_events(read_json(fixture_path("contact-combinations/appended-ladder-ceiling.json")));
     const Value route = key(evidence, "route");
     Program program = empty_program(key(route, "initial"));
     std::int64_t cut = 0;
@@ -522,7 +523,7 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
 TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndSharedSceneAcceptance) {
     for (const char* name : {"continuous", "beginning-stop", "end-stop", "both-stops"}) {
         SCOPED_TRACE(name);
-        const Value evidence = read_json(recorded(std::string("experiments/ladder-climbing-ceiling/") + name + ".json"));
+        const Value evidence = read_json(fixture_path(std::string("ladder-climbing-ceiling/") + name + ".json"));
         EXPECT_EQ(as_text(key(evidence, "fixtureSha256")), file_sha256(recorded(as_text(key(evidence, "fixture")))));
         const Value problem = prepare_problem(key(evidence, "problem"));
         const Value candidate = key(evidence, "candidate");

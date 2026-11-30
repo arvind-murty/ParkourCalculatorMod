@@ -32,7 +32,7 @@ using test::read_bytes;
 
 // tests/support/paths.AUTONOMY_DATA: 'fixtures/...' is tests/fixtures/movement, 'experiments/...' is research.
 std::string movement_fixture(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/movement/" + name; }
-std::string experiment(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/../../research/" + name; }
+std::string experiment(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/" + name; }
 Value read_json(const std::string& path) { return loads(read_bytes(path)); }
 
 std::vector<std::int64_t> ints(const Value& list) {

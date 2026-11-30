@@ -314,7 +314,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
 
 TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
     const Value evidence = loads(read_bytes(std::string(PKC_TEST_FIXTURES) +
-                                            "/../../research/contact-combinations/five-airborne-ladders.json"));
+                                            "/contact-combinations/five-airborne-ladders.json"));
     const Value route = key(evidence, "route");
     Program program = empty_program(key(route, "initial"));
     std::int64_t cut = 0;

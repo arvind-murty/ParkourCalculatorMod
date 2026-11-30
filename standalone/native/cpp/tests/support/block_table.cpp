@@ -74,8 +74,8 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
 
 std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
     const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Value fixture = standalone_json("research/linkcraft11-opening/fixtures/clock64-orchestrator.json");
-    const Value ledger = standalone_json("research/orchestrator-fixes/audit/candidate-ledger.json.gz");
+    const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
+    const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
     std::optional<Value> original;
     for (const Value& p : items(key(ledger, "programs")))
         if (py_equal(key(p, "label"), text("P03"))) {
@@ -84,7 +84,7 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
         }
     Program prefix = truncate_program(program_from_value(original.value()), 21);
     prefix.terminal_support.value = "b2";
-    return {{scene, {empty_program(key(scene, "initial"))}}, {prepare_scene(key(fixture, "request")), {prefix}}};
+    return {{scene, {empty_program(key(scene, "initial"))}}, {prepare_scene(key(opening, "request")), {prefix}}};
 }
 
 Value random_box_request(PyRandom& rng) {
