@@ -10,6 +10,7 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -20,7 +21,8 @@ struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerical solve, the node's ScopedWork, cancellation
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
     // The gate's model analysis of the route's plan under the solve scope.
-    std::function<Value(const Route& route, const Plan& plan, const Value& vertical, const Value& scope)> analyze_model;
+    std::function<Value(const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope)>
+        analyze_model;
     // the gate's reachable faces of `face` as {ticks, solids (sorted)}
     std::function<Value(const std::string& face)> reachable_faces;
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
@@ -49,7 +51,7 @@ struct EvaluateOptions {
 // evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
 // schedule.
 Value evaluate_prepared(const Scene& scene, const Value& program, const Route& route, const Value& profiles,
-                        const Value& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
+                        const VerticalCheck& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.
 Value numerical_counts(const Array& diagnostics);

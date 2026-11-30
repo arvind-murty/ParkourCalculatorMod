@@ -574,7 +574,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const Value& vertical, const Value& scope) {
+    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope) {
         return core->analyze_model(route, plan, vertical, scope);
     };
     h.reachable_faces = [core](const std::string& face) {
@@ -1288,11 +1288,11 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     if (!json_equal(to_value(route.initial), to_value(scene.initial)))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route, {0});
-    const Value vertical_value = validate_vertical_schedule(route, at(best, "profiles"), scheduled);
+    const VerticalCheck check = validate_vertical_schedule(route, at(best, "profiles"), scheduled);
+    if (!check.feasible) return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
+    scheduled.vertical = check.vertical;
+    const Value vertical_value = to_value(check);
     const Object& vertical = fields(vertical_value);
-    if (!is_truthy(at(vertical, "feasible")))
-        return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
-    scheduled.vertical = at(vertical, "vertical");
     const Value plan_value = to_value(scheduled);
     const Object& plan = fields(plan_value);
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.

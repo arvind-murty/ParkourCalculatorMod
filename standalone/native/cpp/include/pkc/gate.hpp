@@ -7,18 +7,19 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
 // A program prefix prepared for solving: its one-leg route, the program's vertical profile, the route's plan with its
-// vertical reference and the vertical schedule check. The check stays JSON until it has a record.
+// vertical reference and the vertical schedule check.
 struct Preparation {
     std::string key;  // the identity a gate session caches it under; empty from gate_prepare
     Route route;
     Array profiles;
     Plan plan;
-    Value vertical;
+    VerticalCheck vertical;
 };
 
 // The preparation of an open or complete program prefix: compile_program, prepare_route, schedule([0]) and

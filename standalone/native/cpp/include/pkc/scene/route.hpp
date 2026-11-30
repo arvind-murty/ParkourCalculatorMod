@@ -78,6 +78,21 @@ struct PlanEvent {
     std::string kind;
 };
 
+// The vertical setup of a plan's ticks: the start state, the jump and sneak inputs and the vertical contacts, with the
+// checked heights and vertical speeds as the reference once a solve uses it.
+struct VerticalSetup {
+    std::string profile;
+    Num position, velocity;
+    bool on_ground = true, previous_horizontal_collision = false;
+    Num threshold;
+    std::vector<Nullable<Num>> jump_velocity;  // the jump speed on jump ticks, else null
+    std::vector<bool> sneak;
+    std::vector<Value> contacts;
+    std::optional<std::vector<Num>> reference_position, reference_velocity;
+};
+
+Value to_value(const VerticalSetup& setup);
+
 using SupportCheck = std::tuple<std::int64_t, std::int64_t, std::string>;  // (state, block index, support kind)
 
 // A route scheduled for one run-tick allocation: the per-tick inputs, the support and exit checks, the constraint
@@ -96,7 +111,7 @@ struct Plan {
     std::optional<std::vector<Value>> vertical_contacts;
     std::vector<Value> movement_units;
     std::optional<bool> movement_composition;
-    std::optional<Value> vertical;  // the vertical reference a solve uses, once the schedule is checked
+    std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };
 
 Value to_value(const Plan& plan);

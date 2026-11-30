@@ -249,7 +249,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const Value& vertical,
+Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const VerticalCheck& vertical,
                                      const Value& scope) {
     const Preparation prepared{"", route, {}, plan, vertical};
     const Value request = coefficient_request(prepared);
@@ -258,7 +258,7 @@ Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const
         return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
     });
     const Value model = analysis_model(prepared, *coefficient, false);
-    const Value& y = at(fields(vertical), "y");
+    const Value y = numbers(vertical.y);
     const std::string key = interaction_context_key(
         object({{"model", model}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
     return *cached<Value>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const Value> {

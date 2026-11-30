@@ -91,7 +91,23 @@ PKC_RECORD(ContactEntry);
 PKC_RECORD(WalkOffExit);
 PKC_RECORD(ProfileDerivation);
 PKC_RECORD(Route);
+PKC_RECORD(VerticalSetup);
 PKC_RECORD(PlanEvent);
+
+template <class R, class V>
+void describe(R& s, V& v, VerticalSetup*) {
+    v.req("profile", s.profile);
+    v.req("position", s.position);
+    v.req("velocity", s.velocity);
+    v.req("onGround", s.on_ground);
+    v.req("previousHorizontalCollision", s.previous_horizontal_collision);
+    v.req("threshold", s.threshold);
+    v.req("jumpVelocity", s.jump_velocity);
+    v.req("sneak", s.sneak);
+    v.req("contacts", s.contacts);
+    v.opt("referencePosition", s.reference_position);
+    v.opt("referenceVelocity", s.reference_velocity);
+}
 PKC_RECORD(Plan);
 
 template <class R, class V>

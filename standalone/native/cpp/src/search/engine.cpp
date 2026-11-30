@@ -95,7 +95,7 @@ Value numerical_counts(const Array& diagnostics) {
 }
 
 Value evaluate_prepared(const Scene& scene, const Value& program_value, const Route& route,
-                        const Value& profiles, const Value& vertical_value, const EvaluateHooks& hooks,
+                        const Value& profiles, const VerticalCheck& vertical, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
     double marked = monotonic();
@@ -106,7 +106,6 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     };
     const Object& program = fields(program_value);
     const Value route_value = to_value(route);
-    const Object& vertical = fields(vertical_value);
     const Value& policy = options.policy;
     const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
     const Object& scope = fields(scope_value);
@@ -115,14 +114,13 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
 
     Plan plan = schedule(route, {0});
-    if (!is_truthy(at(vertical, "feasible")))
+    if (!vertical.feasible)
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                        {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
                        {"solveScope", scope_value}, {"fullSceneValidated", boolean(false)}});
-    plan.vertical = object(with(with(fields(at(vertical, "vertical")), "referencePosition", at(vertical, "y")),
-                                "referenceVelocity", at(vertical, "vy")));
+    plan.vertical = with_reference(vertical);
     mark("scopeAndVerticalPreparation");
-    const Value analysis = hooks.analyze_model(route, plan, vertical_value, scope_value);
+    const Value analysis = hooks.analyze_model(route, plan, vertical, scope_value);
     const Value& coefficients = at(fields(analysis), "coefficient");
     mark("coefficientCompilation");
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
@@ -135,7 +133,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     put(model, "position", planar(scene.initial.position));
     put(model, "velocity", planar(scene.initial.velocity));
     put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(model, "vertical", at(vertical, "vertical"));
+    put(model, "vertical", to_value(vertical.vertical));
     put(model, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));
     const Value& envelopes = at(fields(analysis), "envelopes");
     mark("reachability");

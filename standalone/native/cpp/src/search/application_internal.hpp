@@ -204,7 +204,7 @@ public:
         Object model = fields(analysis_model(prepared, coefficient, true));
         put(model, "initialIntervals", intervals);
         const Value model_value = object(std::move(model));
-        const Value& y = at(fields(prepared.vertical), "y");
+        const Value y = numbers(prepared.vertical.y);
         const std::string key = interaction_context_key(
             object({{"model", model_value}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
         return *cached<Value>("analysis\x1f" + key, "analysis", [&] {

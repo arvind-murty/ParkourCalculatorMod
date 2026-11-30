@@ -57,7 +57,7 @@ public:
         const std::shared_ptr<const Program>& program);
     Value required(const std::shared_ptr<const Program>& program);  // a proof or null
     // The analysis of a node solve's own route, keyed by its model's content, with the model in its envelopes.
-    Value analyze_model(const Route& route, const Plan& plan, const Value& vertical, const Value& scope);
+    Value analyze_model(const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope);
     // The approach envelopes at `tick`, or null when unknown.
     Value approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One proof (or null) per box of `bounds` at `tick`.

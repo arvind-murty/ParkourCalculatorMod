@@ -289,15 +289,11 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
-                const Value vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
-                const Object& v = fields(vertical);
-                if (!is_truthy(at(v, "feasible")))
+                const VerticalCheck vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
+                if (!vertical.feasible)
                     return object({{"status", text("blocked")}, {"plan", to_value(scheduled)},
                                    {"certificate", object({{"reason", text("vertical_schedule")}})}});
-                Object reference = fields(at(v, "vertical"));
-                put(reference, "referencePosition", at(v, "y"));
-                put(reference, "referenceVelocity", at(v, "vy"));
-                scheduled.vertical = object(std::move(reference));
+                scheduled.vertical = with_reference(vertical);
             }
             const Value plan_value = to_value(scheduled);
             const Object& plan = fields(plan_value);

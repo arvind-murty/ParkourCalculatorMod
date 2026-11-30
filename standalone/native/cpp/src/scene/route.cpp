@@ -71,6 +71,7 @@ Route route_from_value(const Value& value) { return codec::from_value<Route>(val
 Value to_value(const Route& route) { return codec::encode(route); }
 Value to_value(const RouteBlock& block) { return codec::encode(block); }
 Value to_value(const Plan& plan) { return codec::encode(plan); }
+Value to_value(const VerticalSetup& setup) { return codec::encode(setup); }
 Plan plan_from_value(const Value& value) { return codec::from_value<Plan>(value, "plan"); }
 
 Route prepare_route(const Value& request) {

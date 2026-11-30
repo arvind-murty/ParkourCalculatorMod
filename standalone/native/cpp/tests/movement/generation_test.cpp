@@ -200,7 +200,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
         }
     ASSERT_TRUE(first_up.has_value());
     EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan_from_value(plan)), "feasible")));
+    EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(plan)).feasible);
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},

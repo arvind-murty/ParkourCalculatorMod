@@ -362,10 +362,10 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
             moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
         EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
         const Value profiles = key(compiled, "profiles");
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan_from_value(b)), "feasible")));
+        EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(b)).feasible);
         const Value partial = to_value(schedule(route, {2}, "run"));
         EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan_from_value(partial)), "feasible")));
+        EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(partial)).feasible);
         Array typed;
         for (const Value& u : items(key(a, "movementUnits"))) {
             const std::string type = as_text(key(u, "type"));

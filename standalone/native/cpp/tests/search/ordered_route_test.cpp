@@ -352,7 +352,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Value problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
-        const Value vertical = validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan));
+        const Value vertical = to_value(validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan)));
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));

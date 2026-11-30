@@ -164,6 +164,13 @@ inline Value value(const Num& num) {
     return real(num.value);
 }
 
+inline Value numbers(const std::vector<Num>& values) {
+    Array out;
+    out.reserve(values.size());
+    for (const Num& v : values) out.push_back(value(v));
+    return array(std::move(out));
+}
+
 inline Num add(const Num& a, const Num& b) { return {a.value + b.value, a.integral && b.integral}; }
 inline Num sub(const Num& a, const Num& b) { return {a.value - b.value, a.integral && b.integral}; }
 inline Num mul(const Num& a, const Num& b) { return {a.value * b.value, a.integral && b.integral}; }

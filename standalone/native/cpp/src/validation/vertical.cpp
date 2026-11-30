@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
+#include "../scene/records.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
@@ -13,7 +14,7 @@
 namespace pkc {
 namespace {
 
-Value slice(const Array& values, std::int64_t first, std::int64_t end) {  // values[first:end]
+Value slice(const Array& values, std::int64_t first, std::int64_t end) {  // the items in [first, end), clamped
     const auto size = static_cast<std::int64_t>(values.size());
     first = std::min(std::max(first, std::int64_t{0}), size);
     end = std::min(std::max(end, first), size);
@@ -28,7 +29,7 @@ bool is_program(const Object& profile) {
 
 }  // namespace
 
-Value validate_vertical_schedule(const Route& route, const Value& profiles_value, const Plan& plan) {
+VerticalCheck validate_vertical_schedule(const Route& route, const Value& profiles_value, const Plan& plan) {
     const Array& profiles = items(profiles_value);
     const std::int64_t n = plan.ticks;
     const std::vector<PlanEvent>& events = plan.events;
@@ -56,17 +57,14 @@ Value validate_vertical_schedule(const Route& route, const Value& profiles_value
         erase(fields_without_axis, "axis");
         untagged.push_back(object(std::move(fields_without_axis)));
     }
-    Array jumps;
-    for (bool j : plan.jump) jumps.push_back(j ? real(kJumpVelocity) : Value{nullptr});
-    Object vertical{{"profile", text("minecraft-1.8.9")},
-                    {"position", value(route.initial.position[1])},
-                    {"velocity", value(route.initial.velocity[1])},
-                    {"onGround", boolean(true)},
-                    {"previousHorizontalCollision", boolean(false)},
-                    {"threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005)},
-                    {"jumpVelocity", array(std::move(jumps))},
-                    {"sneak", plan.sneak ? booleans(*plan.sneak) : array(Array(n, boolean(false)))},
-                    {"contacts", array(std::move(untagged))}};
+    VerticalSetup vertical;
+    vertical.profile = "minecraft-1.8.9";
+    vertical.position = route.initial.position[1];
+    vertical.velocity = route.initial.velocity[1];
+    vertical.threshold = route.physics_threshold.value_or(Num{.005, false});
+    for (bool j : plan.jump) vertical.jump_velocity.push_back({j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt});
+    vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
+    vertical.contacts = std::move(untagged);
     std::set<std::int64_t> hit_states;
     for (const auto& c : plan.contacts) hit_states.insert(as_int(at(fields(c), "state")));
     double x = 0.;
@@ -78,7 +76,7 @@ Value validate_vertical_schedule(const Route& route, const Value& profiles_value
             synthetic_hits.push_back(object({{"state", integer_value(t + 1)}, {"axis", integer_value(0)},
                                              {"direction", integer_value(1)}, {"plane", real(x)}}));
     }
-    const Value vertical_value = object(vertical);
+    const Value vertical_value = to_value(vertical);
     const Value problem = prepare_problem(object({
         {"version", integer_value(1)},
         {"ticks", integer_value(n)},
@@ -119,11 +117,24 @@ Value validate_vertical_schedule(const Route& route, const Value& profiles_value
     const Value expected_ground = booleans(grounded);
     const bool feasible = matched && is_truthy(at(checked, "feasible")) &&
                           json_equal(at(checked, "onGround"), expected_ground);
-    return object({{"feasible", boolean(feasible)},
-                   {"vertical", vertical_value},
-                   {"y", at(checked, "y")},
-                   {"vy", at(checked, "vy")},
-                   {"onGround", at(checked, "onGround")}});
+    return VerticalCheck{feasible, std::move(vertical), codec::from_value<std::vector<Num>>(at(checked, "y"), "y"),
+                         codec::from_value<std::vector<Num>>(at(checked, "vy"), "vy"),
+                         codec::from_value<std::vector<bool>>(at(checked, "onGround"), "onGround")};
+}
+
+Value to_value(const VerticalCheck& check) {
+    return object({{"feasible", boolean(check.feasible)},
+                   {"vertical", to_value(check.vertical)},
+                   {"y", numbers(check.y)},
+                   {"vy", numbers(check.vy)},
+                   {"onGround", booleans(check.on_ground)}});
+}
+
+VerticalSetup with_reference(const VerticalCheck& check) {
+    VerticalSetup setup = check.vertical;
+    setup.reference_position = check.y;
+    setup.reference_velocity = check.vy;
+    return setup;
 }
 
 }  // namespace pkc

@@ -77,13 +77,10 @@ std::optional<Preparation> gate_prepare(const Scene& scene, const Program& progr
     Object profile = fields(items(at(compiled, "profiles")).at(0));
     const Route route = prepare_route(at(compiled, "route"));
     Plan plan = schedule(route, {0});
-    Object vertical = fields(validate_vertical_schedule(route, array({object(profile)}), plan));
-    if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
-    Object plan_vertical = fields(at(vertical, "vertical"));
-    put(plan_vertical, "referencePosition", at(vertical, "y"));
-    put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
-    plan.vertical = object(std::move(plan_vertical));
-    return Preparation{"", route, {object(std::move(profile))}, std::move(plan), object(std::move(vertical))};
+    VerticalCheck vertical = validate_vertical_schedule(route, array({object(profile)}), plan);
+    if (!vertical.feasible) return std::nullopt;
+    plan.vertical = with_reference(vertical);
+    return Preparation{"", route, {object(std::move(profile))}, std::move(plan), std::move(vertical)};
 }
 
 Value to_value(const Preparation& p) {
@@ -92,7 +89,7 @@ Value to_value(const Preparation& p) {
     out.emplace_back("route", to_value(p.route));
     out.emplace_back("profiles", array(p.profiles));
     out.emplace_back("plan", to_value(p.plan));
-    out.emplace_back("vertical", p.vertical);
+    out.emplace_back("vertical", to_value(p.vertical));
     return object(std::move(out));
 }
 

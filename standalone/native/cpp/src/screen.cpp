@@ -79,7 +79,7 @@ Value coefficient_request(const Preparation& prepared) {
         message.emplace_back("contacts", array(plan.scene_contacts));
         if (plan.sneak) message.emplace_back("sneak", booleans(*plan.sneak));
         if (plan.ladder_ticks) message.emplace_back("ladderTicks", booleans(*plan.ladder_ticks));
-        if (plan.vertical) message.emplace_back("vertical", *plan.vertical);
+        if (plan.vertical) message.emplace_back("vertical", to_value(*plan.vertical));
     }
     return object(std::move(message));
 }
@@ -87,7 +87,6 @@ Value coefficient_request(const Preparation& prepared) {
 Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
     const Route& route = prepared.route;
     const Plan& plan = prepared.plan;
-    const Object& vertical = fields(prepared.vertical);
     Array rows;
     for (const auto& row : plan.walls) {
         const Value& name = get_or_null(fields(row), "name");
@@ -104,7 +103,7 @@ Value analysis_model(const Preparation& prepared, const Value& coefficient, bool
     put(model, "position", horizontal(route.initial.position));
     put(model, "velocity", horizontal(route.initial.velocity));
     put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(model, "vertical", at(vertical, "vertical"));
+    put(model, "vertical", to_value(prepared.vertical.vertical));
     put(model, "ladderTicks", ladder);
     return object(std::move(model));
 }
@@ -112,7 +111,7 @@ Value analysis_model(const Preparation& prepared, const Value& coefficient, bool
 GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
     GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), kNull, coefficient,
-                          at(fields(prepared.vertical), "y")};
+                          numbers(prepared.vertical.y)};
     Object envelopes = fields(reachable_envelopes(analysis.model, analysis.y, parent_ticks));
     envelopes.emplace_back("modelKey", text(digest(coefficient)));
     analysis.envelopes = object(std::move(envelopes));
