@@ -224,6 +224,17 @@ bounds: the ends of the binding face the player is at or past, or reaches before
 its block's forward edge, and the tight corners of each obstacle pass (a jump past a cluster). A take-off is the last ground contact before an airborne tick; its forward edge is
 on the axis and side toward the next ground contact. The counts cover every record and each frame's chosen arrival.
 
+## Probing a frame's held strats
+
+`frame_facts probe CASE FACES TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over FACES (held faces in
+order, each optionally `move:face` for the move that lands on it) from the case's initial state with
+`pkc/frame/held_strats.hpp`. On each face it tries run ticks only while no jump back onto the face fits, then run
+ticks followed by one, two, ... such jumps, all run ticks first (register S15). The jumps come from the core's own
+generators, including grinds and ceiling hops, with the search's interaction gate screening every program.
+Each strat is followed by every way to land on TARGET, and the first LIMIT are each solved once with `solve_program`
+(`search/application.hpp`, the production node solve) and their witness's guide points written. `frame_facts choices
+CASE` lists every choice the generators build from the case's initial state.
+
 ## Training labels
 
 `labels.py` turns exhausted oracle runs into training rows, one per solved decision node and per anchor arrival

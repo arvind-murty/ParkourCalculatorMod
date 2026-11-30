@@ -30,6 +30,8 @@ add_executable(guide_points guide_points_main.cpp)
 target_link_libraries(guide_points PRIVATE learned_search)
 add_executable(frame_facts frame_facts.cpp)
 target_link_libraries(frame_facts PRIVATE learned_search)
+# The probe solves through the native build's IPOPT worker, as pkc_solve does.
+target_compile_definitions(frame_facts PRIVATE PKC_NUMERICS_WORKER="${PKC_NATIVE_DIR}/../../build/native/cpp/pkc_numerics_worker")
 
 enable_testing()
 add_executable(make_case_test make_case_test.cpp)
