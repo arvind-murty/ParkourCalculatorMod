@@ -30,6 +30,7 @@ struct Support {
     std::int64_t tick;
     Array region;  // [x lo, z lo, x hi, z hi]
     std::set<std::string> blocks;
+    Value surface;  // the merged top face's id
 };
 
 Array names(const std::set<std::string>& set) {
@@ -66,7 +67,8 @@ std::vector<Support> supports(const Object& route, const Object& plan, const Arr
         for (const Value& box : items(at(event, "boxes")))
             if (auto found = index.find(canonical_json(box)); found != index.end()) members.push_back(found->second);
         out.push_back({jump->second + as_int(at(event, "offset")) + (step ? 1 : 0),
-                       items(bounding_region(items(at(event, "regions")))), owners_of(members, owners)});
+                       items(bounding_region(items(at(event, "regions")))), owners_of(members, owners),
+                       get_or_null(event, "surface")});
     }
     return out;
 }
@@ -78,7 +80,7 @@ Value ground_contacts(const Value& scene_value, const Value& route_value, const 
     Array out;
     for (const Support& ground : supports(fields(route_value), fields(plan_value), solids, solid_owners(scene_value)))
         out.push_back(object({{"tick", integer_value(ground.tick)}, {"region", array(ground.region)},
-                              {"blocks", array(names(ground.blocks))}}));
+                              {"surface", ground.surface}, {"blocks", array(names(ground.blocks))}}));
     return array(std::move(out));
 }
 
@@ -90,6 +92,11 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
     const SolidOwners owners = solid_owners(scene_value);
     const SceneGeometry geometry(at(fields(at(scene, "collisionScene")), "solids"));
     const std::vector<Support> grounds = supports(fields(route_value), fields(plan_value), solids, owners);
+    std::vector<std::int64_t> all(solids.size());
+    for (std::size_t s = 0; s < solids.size(); ++s) all[s] = static_cast<std::int64_t>(s);
+    std::map<std::int64_t, std::vector<std::int64_t>> cluster_of;
+    for (const auto& members : geometry.cluster_groups(all))
+        for (auto member : members) cluster_of[member] = members;
     const Array& positions = items(at(replay, "positions"));
     const Array& ys = items(y_value);
     const Array slacks = items(wall_slacks(problem_value, at(replay, "positions"), at(replay, "yaw")));
@@ -109,26 +116,28 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
         const bool lo = cmp == "GE";
         std::string kind = "unmapped";
         std::set<std::string> blocks;
+        Value surface, corner;
         for (const Support& ground : grounds) {
             // A route-level row and the contact's own row bound the same region, rounded apart in the last bits.
             if (ground.tick != tick || std::fabs(num(ground.region.at(axis + (lo ? 0 : 2))).value - rhs) > kSameBound)
                 continue;
             kind = "support";
             blocks.insert(ground.blocks.begin(), ground.blocks.end());
+            surface = ground.surface;
         }
         if (kind == "unmapped") {
             // An avoidance row holds over its encounter's whole phase window, so the player can already be past the
             // obstacle's span on the other axis: take the face's solid nearest the player.
             const double other = num(items(positions.at(tick)).at(1 - axis)).value;
             const double feet = num(ys.at(tick)).value;
+            const int a = axis == 0 ? 0 : 2, b = axis == 0 ? 2 : 0;
+            auto face = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
+            auto level = [&](std::int64_t s) { return feet > geometry.boxes()[s][1].value && feet < geometry.boxes()[s][4].value; };
             double best = kSpanTolerance;
             std::int64_t nearest = -1;
             for (std::size_t s = 0; s < geometry.boxes().size(); ++s) {
                 const NumBox& box = geometry.boxes()[s];
-                const int a = axis == 0 ? 0 : 2, b = axis == 0 ? 2 : 0;
-                if (feet <= box[1].value || feet >= box[4].value ||
-                    std::fabs((lo ? box[a + 3] : box[a]).value - rhs) > kFaceTolerance)
-                    continue;
+                if (!level(s) || std::fabs(face(s) - rhs) > kFaceTolerance) continue;
                 const double away = std::max({0., box[b].value - other, other - box[b + 3].value});
                 if (away < best) {
                     best = away;
@@ -137,12 +146,26 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
             }
             if (nearest >= 0) {
                 kind = "obstacle";
-                blocks = owners_of({nearest}, owners);
+                // The guide point is the cluster's corner at the end of this face the player is nearest: the face
+                // flush members share, at the player's height, spans one side of the cluster.
+                const std::vector<std::int64_t>& members = cluster_of.at(nearest);
+                double from = geometry.boxes()[nearest][b].value, to = geometry.boxes()[nearest][b + 3].value;
+                for (auto m : members)
+                    if (level(m) && face(m) == face(nearest)) {
+                        from = std::min(from, geometry.boxes()[m][b].value);
+                        to = std::max(to, geometry.boxes()[m][b + 3].value);
+                    }
+                const double end = std::fabs(other - from) <= std::fabs(other - to) ? from : to;
+                corner = axis == 0 ? array({real(face(nearest)), real(end)}) : array({real(end), real(face(nearest))});
+                blocks = owners_of(members, owners);
             }
         }
-        out.push_back(object({{"tick", integer_value(tick)}, {"axis", text(mode)}, {"side", text(lo ? "lo" : "hi")},
-                              {"coordinate", at(wall, "rhs")}, {"slack", real(slack)},
-                              {"name", get_or_null(wall, "name")}, {"kind", text(kind)}, {"blocks", array(names(blocks))}}));
+        Object point{{"tick", integer_value(tick)}, {"axis", text(mode)}, {"side", text(lo ? "lo" : "hi")},
+                     {"coordinate", at(wall, "rhs")}, {"slack", real(slack)}, {"name", get_or_null(wall, "name")},
+                     {"kind", text(kind)}, {"blocks", array(names(blocks))}};
+        if (kind == "support") point.emplace_back("surface", surface);
+        if (kind == "obstacle") point.emplace_back("corner", corner);
+        out.push_back(object(std::move(point)));
     }
     return array(std::move(out));
 }

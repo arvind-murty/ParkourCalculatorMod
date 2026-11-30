@@ -44,9 +44,21 @@ Value solved_best(const Value& scene) {
     return key(key(solve_case(fixture, options), "result"), "best");
 }
 
-// Every guide point of the solved route lies on a face of the blocks it names: a support point on its block's own
-// expanded face on the row's side, an obstacle point on the obstacle's opposite face, which the player passes.
-TEST(TightGuidePointTests, EachGuidePointLiesOnAFaceOfItsBlocks) {
+// The expanded box of the scene block `id`.
+NumBox expanded(const Value& scene, const Value& id) {
+    for (const Value& b : items(key(scene, "blocks")))
+        if (json_equal(key(b, "id"), id))
+            return SceneGeometry(array({items(key(key(scene, "collisionScene"), "solids"))
+                                            .at(static_cast<std::size_t>(as_int(key(b, "solidIndex"))))}))
+                .boxes()
+                .at(0);
+    ADD_FAILURE() << dumps(id, false, true);
+    return {};
+}
+
+// Every guide point of the solved route sits on its blocks: a support point on its block's expanded face on the row's
+// side, an obstacle point (the pillar, which the route passes) at a corner of the pillar's expanded box.
+TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Value scene = pillar_scene();
     const Value best = solved_best(scene);
@@ -57,29 +69,25 @@ TEST(TightGuidePointTests, EachGuidePointLiesOnAFaceOfItsBlocks) {
     ASSERT_TRUE(json_equal(key(replay, "positions"), key(candidate, "positions")));
     const Value points = frame::tight_guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"),
                                                    key(rebuilt, "problem"), replay, key(candidate, "y"));
-    ASSERT_FALSE(items(points).empty());
     std::set<std::string> kinds;
     for (const Value& point : items(points)) {
         const std::string kind = as_text(key(point, "kind"));
         kinds.insert(kind);
-        EXPECT_NE("unmapped", kind) << dumps(point, false, true);
-        const bool x = as_text(key(point, "axis")) == "X", lo = as_text(key(point, "side")) == "lo";
-        const double coordinate = number(key(point, "coordinate"));
-        for (const Value& name : items(key(point, "blocks"))) {
-            bool on_face = false;
-            for (const Value& b : items(key(scene, "blocks"))) {
-                if (!json_equal(key(b, "id"), name)) continue;
-                const SceneGeometry geometry(array({items(key(key(scene, "collisionScene"), "solids"))
-                                                        .at(static_cast<std::size_t>(as_int(key(b, "solidIndex"))))}));
-                const NumBox& box = geometry.boxes().at(0);
-                const int a = x ? 0 : 2;
-                const bool min_face = kind == "support" ? lo : !lo;
-                on_face = on_face || std::fabs((min_face ? box[a] : box[a + 3]).value - coordinate) <= 1e-2;
-            }
-            EXPECT_TRUE(on_face) << dumps(point, false, true);
+        ASSERT_NE("unmapped", kind) << dumps(point, false, true);
+        const Array& blocks = items(key(point, "blocks"));
+        ASSERT_EQ(1u, blocks.size()) << dumps(point, false, true);
+        const NumBox box = expanded(scene, blocks.at(0));
+        if (kind == "obstacle") {
+            const Array& corner = items(key(point, "corner"));
+            const double x = number(corner.at(0)), z = number(corner.at(1));
+            EXPECT_TRUE((x == box[0].value || x == box[3].value) && (z == box[2].value || z == box[5].value))
+                << dumps(point, false, true);
+            continue;
         }
+        const int a = as_text(key(point, "axis")) == "X" ? 0 : 2;
+        const double face = (as_text(key(point, "side")) == "lo" ? box[a] : box[a + 3]).value;
+        EXPECT_LE(std::fabs(face - number(key(point, "coordinate"))), 1e-3) << dumps(point, false, true);
     }
-    // The route passes the pillar at its face.
     EXPECT_TRUE(kinds.count("obstacle")) << dumps(points, false, true);
 }
 
