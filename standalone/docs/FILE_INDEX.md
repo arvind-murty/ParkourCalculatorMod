@@ -59,7 +59,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43182 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9819 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 59348 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 59632 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27301 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
@@ -139,7 +139,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7373 |
+| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7498 |
 | [native/cpp/LICENSE.cpython](../native/cpp/LICENSE.cpython) | 13936 |
 | [native/cpp/include/pkc/canonical.hpp](../native/cpp/include/pkc/canonical.hpp) | 1091 |
 | [native/cpp/include/pkc/coefficients.hpp](../native/cpp/include/pkc/coefficients.hpp) | 355 |
@@ -311,6 +311,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/spatial/surfaces.cpp](../native/cpp/src/spatial/surfaces.cpp) | 18728 |
 | [native/cpp/src/tools/executable.hpp](../native/cpp/src/tools/executable.hpp) | 936 |
 | [native/cpp/src/tools/ipopt.cpp](../native/cpp/src/tools/ipopt.cpp) | 6264 |
+| [native/cpp/src/tools/report.cpp](../native/cpp/src/tools/report.cpp) | 1482 |
 | [native/cpp/src/tools/solve.cpp](../native/cpp/src/tools/solve.cpp) | 5018 |
 | [native/cpp/src/validation/numerical.cpp](../native/cpp/src/validation/numerical.cpp) | 16686 |
 | [native/cpp/src/validation/numerical_internal.hpp](../native/cpp/src/validation/numerical_internal.hpp) | 173 |
@@ -318,7 +319,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/value_ops.hpp](../native/cpp/src/value_ops.hpp) | 6992 |
 | [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 11724 |
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3812 |
-| [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1724 |
+| [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1825 |
 | [native/cpp/tests/bridge/java_bridge_test.cpp](../native/cpp/tests/bridge/java_bridge_test.cpp) | 6373 |
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4228 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1420 |
@@ -400,6 +401,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/support/variants.cpp](../native/cpp/tests/support/variants.cpp) | 1871 |
 | [native/cpp/tests/support/variants.hpp](../native/cpp/tests/support/variants.hpp) | 1110 |
 | [native/cpp/tests/tools/ipopt_test.cpp](../native/cpp/tests/tools/ipopt_test.cpp) | 3448 |
+| [native/cpp/tests/tools/report_test.cpp](../native/cpp/tests/tools/report_test.cpp) | 1802 |
 | [native/cpp/tests/tools/solve_test.cpp](../native/cpp/tests/tools/solve_test.cpp) | 4188 |
 | [native/cpp/tests/validation/numerical_test.cpp](../native/cpp/tests/validation/numerical_test.cpp) | 21264 |
 | [native/cpp/third_party/clarabel/Cargo.lock](../native/cpp/third_party/clarabel/Cargo.lock) | 11461 |
@@ -2485,9 +2487,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 2788 |
 | [tools/paths.py](../tools/paths.py) | 567 |
-| [tools/profiling/__init__.py](../tools/profiling/__init__.py) | 66 |
-| [tools/profiling/run.py](../tools/profiling/run.py) | 12633 |
-| [tools/profiling/trace.py](../tools/profiling/trace.py) | 58679 |
+| [tools/profiling/__init__.py](../tools/profiling/__init__.py) | 60 |
+| [tools/profiling/run.py](../tools/profiling/run.py) | 4320 |
+| [tools/profiling/trace.py](../tools/profiling/trace.py) | 59743 |
 | [tools/tests/__init__.py](../tools/tests/__init__.py) | 0 |
-| [tools/tests/test_trace.py](../tools/tests/test_trace.py) | 24116 |
+| [tools/tests/test_trace.py](../tools/tests/test_trace.py) | 24090 |
 | [tools/validate_layout.py](../tools/validate_layout.py) | 1715 |

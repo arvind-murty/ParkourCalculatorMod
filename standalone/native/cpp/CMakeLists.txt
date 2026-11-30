@@ -64,6 +64,9 @@ target_link_libraries(pkc_solve PRIVATE pkc_core)
 # cli/numerical.py (parkour-ipopt) natively: one numerical request, with no Python.
 add_executable(pkc_ipopt src/tools/ipopt.cpp)
 target_link_libraries(pkc_ipopt PRIVATE pkc_core)
+# A saved report as JSON.
+add_executable(pkc_report src/tools/report.cpp)
+target_link_libraries(pkc_report PRIVATE pkc_core)
 
 # Off: no Python at configure time; the IPOPT worker then needs PKC_CASADI_ROOT.
 option(PKC_PYTHON_MODULE "Build the _pkc_native Python module" ON)

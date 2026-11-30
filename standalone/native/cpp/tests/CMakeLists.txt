@@ -11,8 +11,9 @@ target_include_directories(pkc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PR
 target_compile_definitions(pkc_tests PRIVATE PKC_TEST_FIXTURES="${PROJECT_SOURCE_DIR}/../../tests/fixtures")
 target_link_libraries(pkc_tests PRIVATE pkc_core GTest::gtest_main)
 # The executables the tools/ tests run; their numerical solves need the IPOPT worker beside them.
-target_compile_definitions(pkc_tests PRIVATE PKC_SOLVE_BINARY="$<TARGET_FILE:pkc_solve>" PKC_IPOPT_BINARY="$<TARGET_FILE:pkc_ipopt>")
-add_dependencies(pkc_tests pkc_solve pkc_ipopt)
+target_compile_definitions(pkc_tests PRIVATE PKC_SOLVE_BINARY="$<TARGET_FILE:pkc_solve>" PKC_IPOPT_BINARY="$<TARGET_FILE:pkc_ipopt>"
+                                            PKC_REPORT_BINARY="$<TARGET_FILE:pkc_report>")
+add_dependencies(pkc_tests pkc_solve pkc_ipopt pkc_report)
 if(TARGET pkc_numerics_worker)
   target_compile_definitions(pkc_tests PRIVATE PKC_NUMERICS_WORKER)
   add_dependencies(pkc_tests pkc_numerics_worker)

@@ -210,7 +210,7 @@ class TraceTests(unittest.TestCase):
 
     def test_a_kept_over_or_under_side_is_named_by_its_passage_block(self):
         # The under side of an obstacle (vertical_side) names no solids; its X side names the encountered one.
-        from parkour_solver.search.repair_state import branch_key
+        from tools.profiling.trace import branch_key
         from tools.profiling.trace import node_trace
         lid = [0, 3, 0, 1, 4, 1]
         under = dict(axis='Y', direction=-1, plane=1.2, owners=[], bounds=[])
@@ -261,7 +261,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(item_label(item), ('b7 region', [6, 6]))
         trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
         self.assertEqual(trace['contactRegions'], [dict(ticks=[6], owner='b7', surface='surface:b7', options=options)])
-        from parkour_solver.search.repair_state import branch_key
+        from tools.profiling.trace import branch_key
         family = dict(order=[0], points=[dict(keys=[branch_key(options[1], [], [])])])
         self.assertEqual(family_sides({}, family, [item]), 'B7: X [729.700, 730.300] × Z [-1093.700, -1092.700]')
 
