@@ -103,7 +103,7 @@ Value bound(const char* axis, std::int64_t direction, const Value& plane) {
 const Value& at_side(const std::vector<std::pair<Value, Value>>& rows, const Value& bounds) {
     for (const auto& [k, v] : rows)
         if (py_eq(bounds, k)) return v;
-    throw std::out_of_range("KeyError: side bounds");
+    throw std::out_of_range("side bounds");
 }
 
 std::vector<std::pair<Value, Value>> by_bounds(const Value& rows) {

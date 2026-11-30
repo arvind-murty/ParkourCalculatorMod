@@ -310,7 +310,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         try {
             for (int i = 0; i < 12; ++i) {
                 auto v = current->next();
-                if (!v) throw std::logic_error("StopIteration");  // next() on an exhausted generator
+                if (!v) throw std::logic_error("not found");  // the owner is exhausted
                 actual.push_back(*v);
             }
         } catch (const Timeout&) {

@@ -59,7 +59,7 @@ Value boxes_value(const std::vector<Box>& boxes) {
 
 // landing_boxes(program, cut): the boxes a run-off from `cut` first lands on, or null.
 Value landing_boxes(const Program& program, std::int64_t cut) {
-    std::optional<std::pair<std::int64_t, Value>> first;  // min(..., key=tick) keeps the first of equal ticks
+    std::optional<std::pair<std::int64_t, Value>> first;  // the earliest tick, the first of equal ticks
     for (const auto& e : program.profile.contact_events)
         if (e.offset >= cut && (e.role == "landing" || e.role == "step") && e.boxes && (!first || e.offset < first->first))
             first = {e.offset, boxes_value(*e.boxes)};

@@ -42,7 +42,7 @@ std::vector<bool> bools(const Value& list) {
 using test::head;
 const Value& last(const Value& list) {  // list[-1]
     const Array& all = items(list);
-    if (all.empty()) throw std::out_of_range("IndexError");
+    if (all.empty()) throw std::out_of_range("empty");
     return all.back();
 }
 Array types_of(const Array& units) {

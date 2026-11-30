@@ -200,7 +200,7 @@ std::string support(const Value& p) {
     return is_null(s) ? "" : as_text(s);
 }
 bool grounded_end(const Program& p) {
-    if (p.profile.grounded.empty()) throw std::out_of_range("IndexError: list index out of range");
+    if (p.profile.grounded.empty()) throw std::out_of_range("empty list");
     return p.profile.grounded.back();
 }
 bool grounded_end(const Value& p) { return grounded_end(program_from_value(p)); }
@@ -324,7 +324,7 @@ bool hits(const Program& p) {
 bool hits(const Value& p) { return hits(program_from_value(p)); }
 
 std::int64_t min_of(const std::vector<std::int64_t>& values) {  // fails on an empty list
-    if (values.empty()) throw std::invalid_argument("ValueError: min() arg is an empty sequence");
+    if (values.empty()) throw std::invalid_argument("no values");
     return *std::min_element(values.begin(), values.end());
 }
 
@@ -336,7 +336,7 @@ std::vector<std::int64_t> durations(const std::vector<Value>& programs, const st
 }
 
 const Value& only(const Value& list) {  // (x,) = list
-    if (items(list).size() != 1) throw std::invalid_argument("ValueError: expected exactly one, got " + std::to_string(items(list).size()));
+    if (items(list).size() != 1) throw std::invalid_argument("expected exactly one, got " + std::to_string(items(list).size()));
     return items(list).at(0);
 }
 
@@ -373,7 +373,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
             break;
         }
     }
-    ASSERT_TRUE(decision.has_value());  // next(...) raises StopIteration
+    ASSERT_TRUE(decision.has_value());
     EXPECT_TRUE(landings(s, *decision).count("pad+rest"));
     Options o = screened([](const Program& p) {
         return support(p) == "start" || support(p) == "goal" ? json(R"({"reason": "off"})") : Value{nullptr};
@@ -454,7 +454,7 @@ TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRest
     EXPECT_TRUE(py_eq(json("[3]"), runs(r.emitted)));
     EXPECT_TRUE(py_eq(json("[0]"), runs(r.state.pending)));
     EXPECT_TRUE(py_eq(json(R"([["scan", "next", 4]])"), reserves(r.state)));
-    ASSERT_FALSE(r.emitted.empty());  // emitted[0] raises IndexError
+    ASSERT_FALSE(r.emitted.empty());
     Array scan;
     const Value scans = with_key(r.state, R"(["scan", "next"])");
     for (const Value& e : items(scans)) scan.push_back(array({key(e, "k"), key(e, "N")}));
@@ -499,7 +499,7 @@ TEST(MinimumRunTickTests, NoRunOptionOrReservePastTheCap) {
     EXPECT_TRUE(py_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
 
-Value search_keys(const std::vector<Value>& programs) {  // sorted(program_search_key(p) for p in programs)
+Value search_keys(const std::vector<Value>& programs) {  // the programs' search keys, sorted
     std::vector<std::string> keys;
     for (const Value& p : programs) keys.push_back(program_search_key(program_from_value(p)));
     std::sort(keys.begin(), keys.end());
@@ -642,7 +642,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
             A = as_int(key(rec, "A"));
             break;
         }
-    ASSERT_TRUE(A.has_value());  // next(...) raises StopIteration
+    ASSERT_TRUE(A.has_value());
     // Once the jump-now ceiling hits die, the dominated run-up is built, then each next count below N.
     for (int i = 0; i < 10; ++i) {
         Options o;
@@ -675,7 +675,7 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
             break;
         }
     }
-    ASSERT_TRUE(boost.has_value());  // next(...) raises StopIteration
+    ASSERT_TRUE(boost.has_value());
     EXPECT_EQ(2, landings(s, *boost).at("slab"));
     Array widen;
     for (const auto& [name, h] : r.state.alternatives.value().items) {
@@ -745,7 +745,7 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
             hit = p;
             break;
         }
-    ASSERT_TRUE(hit.has_value());  // next(...) raises StopIteration
+    ASSERT_TRUE(hit.has_value());
     const std::int64_t bound = landings(s, *hit).at("low");
     const std::int64_t unhit = min_of(durations(pending, [](const Value& p) { return support(p) == "low" && local_counts(p).J; }));
     EXPECT_LT(bound, unhit);

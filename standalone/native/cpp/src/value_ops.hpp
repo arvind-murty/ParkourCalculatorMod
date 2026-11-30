@@ -55,7 +55,7 @@ inline const Value& get_or_null(const Object& object, std::string_view key) {
 
 inline const Value& at(const Object& object, std::string_view key) {
     if (const Value* value = get(object, key)) return *value;
-    fail("KeyError: '" + std::string(key) + "'");
+    fail("Missing key '" + std::string(key) + "'");
 }
 
 inline void put(Object& object, std::string_view key, Value value) {
@@ -85,7 +85,7 @@ inline Object with(Object object, std::string_view key, Value value) {  // a cop
 
 inline const std::string& as_text(const Value& value) {
     auto* held = std::get_if<std::string>(&value.data);
-    if (!held) fail("expected a str");
+    if (!held) fail("expected a string");
     return *held;
 }
 
@@ -147,7 +147,7 @@ inline int py_compare(const Value& a, const Value& b) {
         return l.size() < r.size() ? -1 : r.size() < l.size() ? 1 : 0;
     }
     if (is_null(a) && is_null(b)) return 0;
-    fail("TypeError: unorderable values");
+    fail("Values of different kinds have no order");
 }
 
 // ---- numbers with integer or real kinds: integer op integer stays an integer, anything else is real.

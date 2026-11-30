@@ -174,7 +174,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     std::optional<Value> wall;
     for (const Value& w : items(walls))
         if (!wall && is(key(w, "axis"), "X") && py_equal(key(w, "direction"), integer_value(1))) wall = w;
-    if (!wall) throw std::runtime_error("StopIteration: no +X climb wall");
+    if (!wall) throw std::runtime_error("no +X climb wall");
     const std::vector<bool> hits{!beginning, true, !ending, false};
     const FaceOption option = ceiling_options(items(solids), {2}).at(0);
     Array finite;
@@ -213,7 +213,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     std::optional<Value> exit_face;
     for (const Value& f : items(faces))
         if (!exit_face && is(key(f, "axis"), "Z") && py_equal(key(f, "direction"), integer_value(1))) exit_face = f;
-    if (!exit_face) throw std::runtime_error("StopIteration: no +Z exit face");
+    if (!exit_face) throw std::runtime_error("no +Z exit face");
     const Value event = object({{"schedule", schedule}, {"column", column}, {"wall", *wall},
                                 {"entryFace", items(channels).at(0)}, {"exitFace", *exit_face}});
     const Value choice = ladder_event_choice(event);
@@ -287,7 +287,7 @@ TEST(LadderCeilingTests, ActualClipAndUnclippedEndpointStopsProduceDistinctHeigh
     const auto trace_of = [&](bool b, bool e) -> const Value& {
         for (const auto& [tb, te, t] : traces)
             if (tb == b && te == e) return t;
-        throw std::out_of_range("KeyError");
+        throw std::out_of_range("missing");
     };
     const double plane = 4 - f32(1.8);
     const double carry1 = (kClimbCarry - .08) * f32(.98);
@@ -312,7 +312,7 @@ TEST(LadderCeilingTests, ActualClipAndUnclippedEndpointStopsProduceDistinctHeigh
     }
     const auto last = [](const Value& t) {
         const Array& p = items(key(t, "position"));
-        if (p.empty()) throw std::out_of_range("IndexError");
+        if (p.empty()) throw std::out_of_range("empty");
         return number(p.back());
     };
     EXPECT_LT(last(trace_of(false, true)), last(trace_of(false, false)));
@@ -386,7 +386,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
         for (const Value& e : items(key(s, "contactEvents"))) labels.push_back(array({key(e, "offset"), key(e, "axis")}));
         if (py_equal(array(labels), json(R"([[1, "Y"]])"))) found = s;
     }
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value schedule = *found;
     EXPECT_TRUE(py_eq(integer_value(1), key(items(key(schedule, "ladderCeilingEvents")).at(0), "offset")));
     EXPECT_TRUE(py_eq(text("ladder_climb"), key(items(key(schedule, "ladderCeilingEvents")).at(0), "successorType")));
@@ -403,8 +403,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
     EXPECT_THROW(own_schedule_ceilings(changed, kNull), std::invalid_argument);
 }
 
-// movement_choice(kind, initial, trace, units=, ladder_events=) is the native movement_choice_value; replay(state, 1,
-// ladder=[True, False]) is trace_ladder_schedule with replay's arguments.
+// movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
 TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateContactOrEffect) {
     const Value initial = object({{"position", integer_value(1)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
                                   {"previousHorizontalCollision", boolean(false)}});
@@ -432,7 +431,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
                                 {"onGround", boolean(climbing.on_ground)},
                                 {"previousHorizontalCollision", boolean(climbing.previous_horizontal_collision)}});
     EXPECT_TRUE(py_eq(real(kClimbCarry), key(state, "velocity")));
-    TraceArgs replay;  // replay(state, 1, ladder=[True, False])
+    TraceArgs replay;  // ladder flags [true, false]
     replay.jump = json("[null]");
     replay.contacts = json("[]");
     replay.stop_on_landing = false;

@@ -233,7 +233,7 @@ Value build_event_graph(const Value& data_value) {
             // This exact contact already is the task; do not score it twice under a generic visit and an identical
             // terminal request.
             continue;
-        if (names.empty()) throw std::out_of_range("list index out of range");
+        if (names.empty()) throw std::out_of_range("A target with no blocks");
         Array blocks;
         for (const auto& n : names) blocks.push_back(text(n));
         const std::string id = "visit:" + as_text(at(surface, "id"));
@@ -387,7 +387,7 @@ Value advance_cursor(const Value& data, const Value& graph, const Value& cursor_
             event = &e;
             break;
         }
-    if (!event) throw std::runtime_error("StopIteration");
+    if (!event) throw std::runtime_error("The request's event is not in the domain");
     Object cursor = fields(cursor_value);
     const Array& occurrences = items(at(cursor, "occurrences"));
     Array grown = occurrences;

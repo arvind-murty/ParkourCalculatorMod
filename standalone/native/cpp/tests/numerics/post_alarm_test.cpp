@@ -174,7 +174,7 @@ TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
 const std::pair<double, double>& sector(const Sectors& sectors, std::int64_t tick) {
     for (const auto& [t, bounds] : sectors)
         if (t == tick) return bounds;
-    throw std::out_of_range("KeyError: " + std::to_string(tick));
+    throw std::out_of_range("" + std::to_string(tick));
 }
 
 TEST(SectorTests, SectorChildrenSplitIntoQuadrantsThenHalves) {

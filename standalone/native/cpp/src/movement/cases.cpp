@@ -171,7 +171,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
         std::string owner;
         for (const auto& id : ids) owner += (owner.empty() ? "" : "+") + id;
         const Object label{{"owner", text(owner)}, {"role", text("take-off ceiling")}};
-        bool reachable = false;  // any(): the first reachable region stops the queries
+        bool reachable = false;  // the first reachable region stops the queries
         for (const auto& rv : option.regions) {
             const Array& r = items(rv);
             if (bounds_allowed_many(context, {Array{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]}}, 0,

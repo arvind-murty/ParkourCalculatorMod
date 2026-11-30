@@ -815,7 +815,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
                     if (landed(e)) ends.push_back(e);
             for (const Program& e : ends) best = best ? std::min(*best, e.profile.duration) : e.profile.duration;
         }
-        if (!best) throw std::invalid_argument("min() arg is an empty sequence");
+        if (!best) throw std::invalid_argument("no values");
         return *best - base.profile.duration;
     };
     auto fastest = [&](const std::string& owner, bool jump) {
@@ -823,7 +823,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         for (const auto& [c, child] : children(root, types))
             if (c.profile.jump.at(0) == jump && landed(child) && child.terminal_support.value == owner)
                 best = best ? std::min(*best, child.profile.duration) : child.profile.duration;
-        if (!best) throw std::invalid_argument("min() arg is an empty sequence");
+        if (!best) throw std::invalid_argument("no values");
         return *best;
     };
     auto entries_of = [&](const std::vector<std::string>& kinds) {

@@ -33,7 +33,7 @@ double d(const Value& v) {
 
 std::int64_t i64(const Value& v) {
     auto* held = std::get_if<std::int64_t>(&v.data);
-    if (!held) fail("expected an int");
+    if (!held) fail("expected an integer");
     return *held;
 }
 

@@ -30,7 +30,7 @@ inline std::int64_t integer(const Value& value, const std::string& name, std::in
 
 inline std::int64_t as_int(const Value& value) {  // an integer index
     auto* held = std::get_if<std::int64_t>(&value.data);
-    if (!held) fail("expected an int");
+    if (!held) fail("expected an integer");
     return *held;
 }
 

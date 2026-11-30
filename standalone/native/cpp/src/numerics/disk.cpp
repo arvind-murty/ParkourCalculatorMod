@@ -357,7 +357,7 @@ Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value
     const std::int64_t n = as_int(at(problem, "ticks"));
     auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
     std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
-    std::set<std::string> seen;  // value identities: set(rows) drops a row equal to an earlier one (1 == 1.0)
+    std::set<std::string> seen;  // drops a row equal to an earlier one (1 == 1.0)
     auto identity = [](const Array& row) {
         std::string out;
         for (const auto& v : row) {
@@ -498,7 +498,7 @@ std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const Value& content, dou
     } catch (const std::exception& error) {
         return {object({{"status", text("exception")}, {"outcome", text("infeasible")}, {"controls", Value{nullptr}},
                         {"objective", Value{nullptr}}, {"iterations", integer_value(0)},
-                        {"message", text(std::string("ValueError('") + error.what() + "')")}}),
+                        {"message", text(error.what())}}),
                 nullptr};
     }
 }

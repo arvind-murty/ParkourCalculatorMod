@@ -36,7 +36,7 @@ Num any_num(const Value& v) {  // a number of either kind, infinities included
 
 std::int64_t i64(const Value& v) {
     auto* held = std::get_if<std::int64_t>(&v.data);
-    if (!held) fail("expected an int");
+    if (!held) fail("expected an integer");
     return *held;
 }
 
@@ -147,7 +147,7 @@ Cluster cluster_of(const SceneGeometry& geometry, std::int64_t id, const Value& 
         for (auto m : members) cluster.boxes.push_back(geometry.boxes().at(m));
         return cluster;
     }
-    fail("KeyError: cluster " + std::to_string(id));
+    fail("Unknown cluster " + std::to_string(id));
 }
 
 std::vector<std::int64_t> active(const Cluster& cluster, double y_lo, double y_hi) {

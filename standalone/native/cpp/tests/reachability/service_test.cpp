@@ -321,7 +321,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
             hold = c;
             break;
         }
-    ASSERT_TRUE(hold.has_value());  // next(...) of nothing raises
+    ASSERT_TRUE(hold.has_value());
     const std::optional<Program> appended = append_choice(arrival, *hold);
     ASSERT_TRUE(appended.has_value());
     Object full_value = fields(to_value(*appended));
@@ -333,7 +333,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     put(profile, "constraintOwners", array(owners));
     put(full_value, "profile", object(profile));
     const Program full = program_from_value(object(full_value));
-    std::optional<Program> owned;  // min(..., key=duration)
+    std::optional<Program> owned;  // the shortest
     for (LandingPrefix& prefix : landing_prefixes(scene, full, "goal", true))
         if (!owned || prefix.program.profile.duration < owned->profile.duration) owned = std::move(prefix.program);
     ASSERT_TRUE(owned.has_value());  // min of nothing raises

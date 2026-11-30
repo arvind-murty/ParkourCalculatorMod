@@ -304,7 +304,7 @@ void CheckpointStore::compact() {
 
 namespace {
 
-// decode's 'p': parent[path[-1]] = replacement after walking path[:-1], by path copy (Values are immutable).
+// A patch ('p') entry: `replacement` at `path`, rebuilding the containers along the path.
 Value assign(const Value& node, const Array& path, std::size_t at_part, const Value& replacement) {
     if (at_part == path.size()) return replacement;
     const Value& part = path[at_part];

@@ -490,7 +490,7 @@ today.
   ±1. Visit every neighbour that is held. The family is done when every neighbour is
   visited or settled, or missing while its source is exhausted; otherwise it waits
   (the loop pulls more variants whenever the queue is empty).
-- When `variant_source` raises `StopIteration` (`repair:219`) and when a
+- When `variant_source` is exhausted (`repair:219`) and when a
   `repair_sources` record is popped (`repair:195`), call `advance` for every
   family that is not done.
 - Held branches that are never visited are not solved. Count them in the avoidance

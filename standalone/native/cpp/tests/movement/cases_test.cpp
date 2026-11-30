@@ -147,7 +147,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Value& scene, const
 std::int64_t hit_of(const Program& p, const std::string& kind) {
     for (const CaseEvent& e : p.profile.case_events)
         if (e.movement_case == kind) return e.anchors.at("hit");
-    throw std::invalid_argument("StopIteration");
+    throw std::invalid_argument("not found");
 }
 
 bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp) {
@@ -205,7 +205,7 @@ std::vector<Side> sides(const Value& solids, const std::string& kind, const std:
     for (const MovementChoice& choice : generate_choices("stepping", c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
-        if (events.size() != 1) throw std::invalid_argument("ValueError: expected one case event");
+        if (events.size() != 1) throw std::invalid_argument("expected one case event");
         if (!contains(items(key(events[0], "boxes")), items(solids).at(1))) continue;
         Side rows;
         for (const Value& r : items(key(profile, "positionConstraints"))) {
@@ -798,7 +798,7 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
                 for (std::size_t i = 0; i < 6; ++i) (*solid)[i] = num(s.at(i));
                 break;
             }
-        if (!solid) throw std::runtime_error("StopIteration: no block " + block);
+        if (!solid) throw std::runtime_error("no block " + block);
         auto same = [&](const Box& box) {
             for (std::size_t i = 0; i < 6; ++i)
                 if (box[i].value != (*solid)[i].value) return false;
@@ -921,12 +921,12 @@ std::string side_of(const MovementChoice& choice) {
     std::vector<const PositionConstraint*> rows;
     for (const PositionConstraint& r : choice.profile.position_constraints)
         if (r.name == std::string("case:outside")) rows.push_back(&r);
-    if (rows.size() != 1) throw std::invalid_argument("ValueError: expected one case:outside row");
+    if (rows.size() != 1) throw std::invalid_argument("expected one case:outside row");
     return rows[0]->mode + (rows[0]->cmp == "LE" ? "-" : "+");
 }
 
 const std::string& last_case(const MovementChoice& choice) {
-    if (choice.profile.case_events.empty()) throw std::out_of_range("IndexError: list index out of range");
+    if (choice.profile.case_events.empty()) throw std::out_of_range("empty list");
     return choice.profile.case_events.back().movement_case;
 }
 

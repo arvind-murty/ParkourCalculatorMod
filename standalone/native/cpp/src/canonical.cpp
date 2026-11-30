@@ -282,7 +282,7 @@ private:
 
 std::string float_repr(double value) {
     if (!std::isfinite(value))
-        throw std::invalid_argument(std::string("Out of range float values are not JSON compliant: ") +
+        throw std::invalid_argument(std::string("JSON has no NaN or infinity: ") +
                                     (std::isnan(value) ? "nan" : value > 0 ? "inf" : "-inf"));
     // Shortest round-trip digits, laid out scientific when
     // the decimal point position is <= -4 or > 16, otherwise fixed with ".0".

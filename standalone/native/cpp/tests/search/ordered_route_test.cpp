@@ -312,7 +312,7 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
             found = true;
             break;
         }
-        if (!found) throw std::runtime_error("StopIteration: no goal block");
+        if (!found) throw std::runtime_error("no goal block");
         put(request, "blocks", array(blocks));
         Object initial = fields(at(request, "initial"));
         Array velocity = items(at(initial, "velocity"));

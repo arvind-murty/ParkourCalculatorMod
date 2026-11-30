@@ -434,7 +434,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
     s.owner->mutable_state().items = replaced;
     const std::vector<Value> variants = drain(*s.owner);
-    ASSERT_EQ(1u, variants.size());  // variant, = list(owner)
+    ASSERT_EQ(1u, variants.size());  // exactly one variant
     bool found = false;
     for (const Value& r : items(key(variants[0], "rows")))
         found = found || py_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));

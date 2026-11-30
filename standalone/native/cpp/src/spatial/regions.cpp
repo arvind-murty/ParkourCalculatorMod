@@ -335,7 +335,7 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
             goal_block = &fields(b_value);
             break;
         }
-    if (!goal_block) fail("StopIteration");
+    if (!goal_block) fail("No goal block");
     const Value* goal_source = get(*goal_block, "sourceBlock");
     const Value goal_owner = goal_source ? *goal_source : goal_id;
     Array goals;

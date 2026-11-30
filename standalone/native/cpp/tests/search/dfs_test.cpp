@@ -72,7 +72,7 @@ Value solid_of(const Value& s, const std::string& block) {
     for (const Value& b : items(key(s, "blocks")))
         if (as_text(key(b, "id")) == block)
             return items(key(key(s, "collisionScene"), "solids")).at(static_cast<std::size_t>(as_int(key(b, "solidIndex"))));
-    throw std::out_of_range("StopIteration: no block " + block);
+    throw std::out_of_range("no block " + block);
 }
 
 // The empty program on the start block.
@@ -477,8 +477,8 @@ std::vector<Leg> legs_to(const std::vector<Leg>& legs, const std::string& suppor
     return out;
 }
 
-std::int64_t min_ticks(const std::vector<Leg>& legs) {  // min() of the logged durations, raising on none
-    if (legs.empty()) throw std::out_of_range("ValueError: min() arg is an empty sequence");
+std::int64_t min_ticks(const std::vector<Leg>& legs) {  // the shortest logged duration; throws when there is none
+    if (legs.empty()) throw std::out_of_range("no values");
     std::int64_t out = legs.front().ticks;
     for (const Leg& l : legs) out = std::min(out, l.ticks);
     return out;
@@ -581,7 +581,7 @@ Value setup_arrival(const Value& prepared) {
                 if (!child) throw std::invalid_argument("append_choice returned None");
                 return *child;
             }
-        throw std::out_of_range("StopIteration: no " + support + " choice");
+        throw std::out_of_range("no " + support + " choice");
     };
     Program parent = program_from_value(object(with(fields(empty_program(key(base, "initial"), 0.)), "terminalSupport",
                                                     text("start"))));
@@ -776,7 +776,7 @@ std::pair<TreeRun, TreeRun> with_injected(const Tree& t, const Value& extra) {
     TreeRun stopped = run_tree(first);
     Object saved = fields(round_trip(stopped.dfs()));
     Array stack = items(at(saved, "stack"));
-    if (stack.empty()) throw std::out_of_range("IndexError: no frame on the stack");
+    if (stack.empty()) throw std::out_of_range("no frame on the stack");
     Object root = fields(stack.front());
     Array ready = items(at(root, "ready"));
     ready.push_back(extra);
@@ -950,7 +950,7 @@ std::vector<Value> saved_frames(const TreeRun& r, std::optional<std::int64_t> in
 // The root the DFS annotated and handed frame `index`'s frontier (dfs_search.cpp:609-620): its first parent.
 Value frame_root(const TreeRun& r, std::int64_t index) {
     const std::vector<Value> frames = saved_frames(r, index);
-    if (frames.empty()) throw std::out_of_range("StopIteration: no frame " + std::to_string(index));
+    if (frames.empty()) throw std::out_of_range("no frame " + std::to_string(index));
     return items(key(frames[0], "parents")).at(0);
 }
 
@@ -986,7 +986,7 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
     std::vector<const FaceOption*> found;
     for (const FaceOption& o : gate.top_faces())
         if (face_name(o, gate.owners()) == name) found.push_back(&o);
-    if (found.size() != 1) throw std::runtime_error("ValueError: " + std::to_string(found.size()) + " faces " + name);
+    if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
     for (const Value& region : found[0]->regions) edge = std::max(edge, num(items(region).at(2)).value);
     return edge;
@@ -1988,7 +1988,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
                 auto q = append_choice(p, c, 40);
                 if (q && q->terminal_support.value == std::optional<std::string>("start")) next.push_back(std::move(*q));
             }
-            if (next.size() != 1) throw std::runtime_error("ValueError: " + std::to_string(next.size()) + " run ticks");
+            if (next.size() != 1) throw std::runtime_error("" + std::to_string(next.size()) + " run ticks");
             p = std::move(next[0]);
         }
         std::vector<MovementChoice> boosts;
@@ -1996,9 +1996,9 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" && c.side_variant &&
                 py_truthy(get_or_null(fields(*c.side_variant), "forward")))
                 boosts.push_back(c);
-        if (boosts.size() != 1) throw std::runtime_error("ValueError: " + std::to_string(boosts.size()) + " forward slab boosts");
+        if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");
         const auto appended = append_choice(p, boosts[0], 40);
-        if (!appended) throw std::runtime_error("TypeError: the forward slab boost does not append");
+        if (!appended) throw std::runtime_error("the forward slab boost does not append");
         Object child = fields(to_value(*appended));
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
             if (const Value* v = get(root.annotations, f)) put(child, f, *v);
@@ -2088,7 +2088,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                 return;
             }
         }
-        throw std::out_of_range("StopIteration: no discovery entry for the chosen arrival");
+        throw std::out_of_range("no discovery entry for the chosen arrival");
     };
     const TreeRun r = run_tree(t);
     ASSERT_FALSE(r.legs.empty());

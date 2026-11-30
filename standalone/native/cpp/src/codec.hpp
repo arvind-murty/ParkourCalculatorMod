@@ -88,15 +88,15 @@ Value encode(const std::shared_ptr<T>& value);
 template <class T>
 Value encode(const OrderedMap<T>& map);
 
-inline void decode(const Value& value, bool& out, const Path& path) { out = as<bool>(value, path, "bool"); }
+inline void decode(const Value& value, bool& out, const Path& path) { out = as<bool>(value, path, "boolean"); }
 
 inline void decode(const Value& value, std::int64_t& out, const Path& path) {
-    out = as<std::int64_t>(value, path, "int");
+    out = as<std::int64_t>(value, path, "integer");
 }
 
 inline void decode(const Value& value, Num& out, const Path& path) {
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        if (*integer > kExactInteger || *integer < -kExactInteger) fail(path, "int outside the exact double range");
+        if (*integer > kExactInteger || *integer < -kExactInteger) fail(path, "integer outside the exact double range");
         out = {static_cast<double>(*integer), true};
     } else {
         out = {as<double>(value, path, "number"), false};
@@ -104,14 +104,14 @@ inline void decode(const Value& value, Num& out, const Path& path) {
 }
 
 inline void decode(const Value& value, std::string& out, const Path& path) {
-    out = as<std::string>(value, path, "str");
+    out = as<std::string>(value, path, "string");
 }
 
 inline void decode(const Value& value, Value& out, const Path&) { out = value; }
 
 inline void decode(const Value& value, Anchors& out, const Path& path) {
     for (const auto& [key, item] : *as<std::shared_ptr<const Object>>(value, path, "object"))
-        out[key] = as<std::int64_t>(item, child(path, key), "int");
+        out[key] = as<std::int64_t>(item, child(path, key), "integer");
 }
 
 template <class T>

@@ -128,13 +128,13 @@ Value descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
 Program run_off(const Value& scene) {  // the first normal landing program with no jump
     for (const Program& p : test::landing_programs(scene, "normal"))
         if (std::none_of(p.profile.jump.begin(), p.profile.jump.end(), [](bool j) { return j; })) return p;
-    throw std::out_of_range("StopIteration: no run-off");
+    throw std::out_of_range("no run-off");
 }
 
 Program ordinary_jump(const Value& scene) {  // the first normal landing program jumping at once in one unit
     for (const Program& p : test::landing_programs(scene, "normal"))
         if (p.profile.jump.at(0) && items(key(to_value(p), "movementUnits")).size() == 1) return p;
-    throw std::out_of_range("StopIteration: no ordinary jump");
+    throw std::out_of_range("no ordinary jump");
 }
 
 Array profiles_of(const Program& p) { return {to_value(p.profile)}; }
@@ -351,10 +351,10 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
         std::vector<MovementChoice> found;
         for (MovementChoice& choice : generate_choices("normal", c))
             if (choice.terminal_support.value == std::string("b1")) found.push_back(std::move(choice));
-        if (found.size() != 1) throw std::invalid_argument("ValueError: expected one b1 landing");
+        if (found.size() != 1) throw std::invalid_argument("expected one b1 landing");
         const Value profile = to_value(found[0].profile);
         const Array& events = items(key(profile, "contactEvents"));
-        if (events.size() != 1) throw std::invalid_argument("ValueError: expected one contact event");
+        if (events.size() != 1) throw std::invalid_argument("expected one contact event");
         const Value* given = get(fields(profile), "regionChoices");
         return std::make_pair(key(events[0], "regions"), given ? *given : array({}));
     };
@@ -393,7 +393,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
                 std::optional<Program> child = append_choice(prefix, *choice);
                 if (!child) throw std::invalid_argument("gate.envelopes(None)");
                 const auto analysis = gate.analysis(std::make_shared<const Program>(std::move(*child)));
-                if (!analysis) throw std::invalid_argument("TypeError: None is not subscriptable");
+                if (!analysis) throw std::invalid_argument("no analysis");
                 return analysis->envelopes;
             };
             auto prefix_of = [](const Value& list, std::int64_t n) {
@@ -796,7 +796,7 @@ std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vect
     const AnchorScene anchors(scene);
     for (const Program& node : nodes(roots, gate)) {
         const std::optional<Visit> launched = anchors.launch(node);
-        if (!launched) throw std::invalid_argument("TypeError: cannot unpack non-iterable NoneType object");
+        if (!launched) throw std::invalid_argument("no launch");
         const std::string& owner = launched->second;
         const Value plain = described(generated(node, gate, std::nullopt));
         const Value tabled = described(generated(node, gate, owner));

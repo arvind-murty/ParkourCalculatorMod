@@ -32,7 +32,7 @@ void validate_ladder_events(Object& route) {
             templates = profile_program(profile);
         Array units;
         if (py_equal(get_or_null(profile, "composition"), text("movement_program"))) {
-            if (!templates) fail("TypeError: 'NoneType' object is not iterable");
+            if (!templates) fail("A movement_program profile without units or events");
             units = *templates;
         } else {
             units = movement_program(ticks, Array{});

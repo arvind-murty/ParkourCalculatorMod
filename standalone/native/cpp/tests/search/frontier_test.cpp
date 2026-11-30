@@ -394,7 +394,7 @@ TEST(AnchorSearchTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSourc
         AnchorFrontier source(evaluate);
         const std::optional<Value> first = source.source->next();
         source.source->close();
-        ASSERT_TRUE(first.has_value());  // next(source) raises StopIteration
+        ASSERT_TRUE(first.has_value());
         EXPECT_EQ(1, local_counts(*first).J);
         saved = test::saved_and_resumed(source.state());
         first_rejections = source.state().policy_rejections;
@@ -447,7 +447,7 @@ TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFu
             goal = b;
             break;
         }
-    ASSERT_FALSE(is_null(goal));  // next(...) raises StopIteration
+    ASSERT_FALSE(is_null(goal));
     const Value solids = key(key(s, "collisionScene"), "solids");
     const Array& box = items(items(solids).at(static_cast<std::size_t>(as_int(key(goal, "solidIndex")))));
     Box typed;
@@ -489,7 +489,7 @@ TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFu
     Frontier source = run.frontier(generation, movement_settings(s), {object(root)});
     const std::optional<Value> p = source.next();
     source.close();
-    ASSERT_TRUE(p.has_value());  // next(source) raises StopIteration
+    ASSERT_TRUE(p.has_value());
     EXPECT_TRUE(py_eq(integer_value(12), key(key(*p, "profile"), "duration")));
     EXPECT_TRUE(py_eq(text("goal"), key(*p, "terminalSupport")));
     EXPECT_TRUE(py_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
@@ -516,7 +516,7 @@ Value held_sides(const Continuation& state) {
     return array(list);
 }
 
-Value sorted_texts(const Array& values) {  // sorted(values) of str values
+Value sorted_texts(const Array& values) {  // string values, sorted
     std::vector<std::string> out;
     for (const Value& v : values) out.push_back(as_text(v));
     std::sort(out.begin(), out.end());
@@ -590,7 +590,7 @@ SideRun side_frontier(const SideOptions& o) {
             break;
         }
     }
-    if (!root) throw std::runtime_error("StopIteration: no one-tick root child");
+    if (!root) throw std::runtime_error("no one-tick root child");
     const Array& position = items(key(key(s, "initial"), "position"));
     Object root_value = fields(to_value(*root));
     put(root_value, "decisionPoint", array({position.at(0), position.at(2)}));
@@ -708,7 +708,7 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
                       array({forward_side, key(minus, "outcomes"), key(minus, "case"), key(minus, "face")})));
     // Once the forward's branch died, both are restored.
     r = side_frontier(corridor_long());
-    ASSERT_FALSE(r.log.empty());  // log[0] raises IndexError
+    ASSERT_FALSE(r.log.empty());
     EXPECT_TRUE(py_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                       array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_reserves.has_value());
@@ -722,7 +722,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         o.outcomes = {{"Z-", outcome}};
         o.live = Live::forwards;
         const SideRun r = side_frontier(o);
-        ASSERT_FALSE(r.log.empty());  // log[0] raises IndexError
+        ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(py_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
         std::set<std::string> outcomes;
@@ -774,7 +774,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     std::set<std::string> nodes;
     for (const Value& v : saved.side_variants.value())
         for (const Value& f : items(key(v, "forwards"))) {
-            if (items(f).size() != 2) throw std::invalid_argument("ValueError: expected [node, side]");
+            if (items(f).size() != 2) throw std::invalid_argument("expected [node, side]");
             nodes.insert(as_text(items(f).at(0)));
         }
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
@@ -790,7 +790,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     const auto interrupt = [&stopped](const Program& p) -> Value {
         // The X sides of the slab boost are generated before its Z- forward: stop the expansion there once.
         if (side(p) == std::optional<std::string>("Z-")) {
-            if (p.profile.case_events.empty()) throw std::out_of_range("IndexError: list index out of range");
+            if (p.profile.case_events.empty()) throw std::out_of_range("empty list");
             if (p.profile.case_events.back().movement_case == "slab_boost" && !stopped) {
                 stopped = true;
                 throw Timeout("deadline");
@@ -815,7 +815,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     EXPECT_TRUE(py_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
 }
 
-Value sides(const std::vector<Value>& programs) {  // sorted(side(p) for p in programs if side(p))
+Value sides(const std::vector<Value>& programs) {  // the programs' sides, sorted, skipping programs without one
     Array out;
     for (const Value& p : programs)
         if (std::optional<std::string> s = side(p)) out.push_back(text(*s));

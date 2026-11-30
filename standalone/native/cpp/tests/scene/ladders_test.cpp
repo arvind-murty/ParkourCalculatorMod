@@ -171,7 +171,7 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
     put(hit_first, "hit", json("[true, false, false, false]"));
     try {
         schedule_constraints(object(hit_first), column, fall, items(channels).at(0), kNull, integer_value(0));
-        ADD_FAILURE() << "ValueError not raised";
+        ADD_FAILURE() << "no std::invalid_argument thrown";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("finite wall")) << error.what();
     }

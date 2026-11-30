@@ -71,7 +71,7 @@ Value sorted_keys(const Value& value) {  // every object's keys sorted, recursiv
     return value;
 }
 
-// sorted(set(tuples)): equal tuples (1 == 1.0) keep the first seen.
+// Sorted distinct tuples: equal tuples (1 == 1.0) keep the first seen.
 Value sorted_set(std::vector<Value> tuples) {
     std::vector<Value> unique;
     for (auto& t : tuples)
@@ -240,7 +240,7 @@ Array gate_timeline(const Array& passages, const Array& events) {
         for (std::size_t i = 0; i + 1 < faces.size() && i < gates.size(); ++i) {
             const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
             const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
-            if (order(fa) < 0 || order(sa) < 0) fail("KeyError: '" + (order(fa) < 0 ? fa : sa) + "'");
+            if (order(fa) < 0 || order(sa) < 0) fail("Unknown face axis '" + (order(fa) < 0 ? fa : sa) + "'");
             const std::int64_t state = as_int(at(event, "jump")) + as_int(gates[i]);
             const Value& block = get_or_null(passage, "blockId");
             const Value block_id = get(passage, "blockId") ? block
@@ -354,7 +354,7 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
         const Object& clip = fields(items(at(checked, "clips"))[0]);
         const Array& solids = items(at(geometry, "solids"));
         const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return py_equal(s, at(clip, "box")); });
-        if (found == solids.end()) fail("ValueError: clip box is not in the scene");
+        if (found == solids.end()) fail("The clip box is not in the scene");
         put(checked, "solidIndex", integer_value(found - solids.begin()));
         put(checked, "axis", at(clip, "axis"));
     }
@@ -1303,7 +1303,7 @@ Value RepairLoop::run() {
         resumed_branches_ = static_cast<std::int64_t>(queue_.size());
         advance_all();
     }
-    auto min_score_less_one = [&] {  // min([b[0] for b in queue] + [0.]) - 1, over the heap's list order
+    auto min_score_less_one = [&] {  // min(queued scores, 0.) - 1, over the heap's list order
         Num m = flt(0.);
         bool first = true;
         for (const auto& e : queue_) {
@@ -1419,7 +1419,7 @@ Value RepairLoop::run() {
                 std::int64_t leg = -1;
                 for (std::size_t i = 0; i < events.size(); ++i)
                     if (as_int(at(fields(events[i]), "landed")) <= tick) leg = static_cast<std::int64_t>(i);
-                if (leg < 0) fail("ValueError: max() arg is an empty sequence");
+                if (leg < 0) fail("No event has landed by tick " + std::to_string(tick));
                 return leg;
             };
             Array converted;

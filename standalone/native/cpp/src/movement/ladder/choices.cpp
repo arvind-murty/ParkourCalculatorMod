@@ -357,7 +357,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
             goal = &fields(b);
             break;
         }
-    if (!goal) fail("StopIteration: no goal block");
+    if (!goal) fail("No goal block");
     const Array& bounds = items(at(*goal, "bounds"));
     const Value toward = array({real((num(bounds[0]).value + num(bounds[1]).value) / 2),
                                 real((num(bounds[2]).value + num(bounds[3]).value) / 2)});

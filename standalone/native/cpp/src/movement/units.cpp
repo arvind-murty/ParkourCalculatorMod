@@ -36,7 +36,7 @@ Array inputs_where(const Object& profile, const char* mask, std::int64_t start, 
 
 bool is_ladder_type(const std::string& type) {
     auto found = types().find(type);
-    if (found == types().end()) fail("KeyError: '" + type + "'");
+    if (found == types().end()) fail("Unknown movement type '" + type + "'");
     return found->second;
 }
 
@@ -107,7 +107,7 @@ Array ladder_units(const Object& schedule, const Value& region_id) {
         put(unit, "occupiedStates", ints({std::max(e, s), std::min(x, u_end)}));
         std::vector<std::int64_t> sneaks;
         for (std::int64_t t = s; t < u_end; ++t)
-            if (sneak ? py_truthy(items(*sneak).at(t)) : (t < x ? false : (fail("IndexError: list index out of range"), false)))
+            if (sneak ? py_truthy(items(*sneak).at(t)) : (t < x ? false : (fail("The profile has no sneak flag for tick " + std::to_string(t)), false)))
                 sneaks.push_back(t);
         put(unit, "sneakInputs", ints(sneaks));
         unit_value = object(std::move(unit));

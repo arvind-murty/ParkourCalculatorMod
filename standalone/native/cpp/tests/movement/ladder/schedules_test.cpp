@@ -79,7 +79,7 @@ Value py_slice_from(const Value& list, std::int64_t start) {  // list[start:], n
     const std::int64_t n = static_cast<std::int64_t>(items(list).size());
     return slice(list, static_cast<std::size_t>(std::clamp<std::int64_t>(start < 0 ? start + n : start, 0, n)));
 }
-const Value& py_index(const Value& list, std::int64_t i) {  // list[i], negative from the end; IndexError throws
+const Value& py_index(const Value& list, std::int64_t i) {  // item i, negative from the end; throws when out of range
     const Array& all = items(list);
     const std::int64_t n = static_cast<std::int64_t>(all.size());
     return all.at(static_cast<std::size_t>(i < 0 ? i + n : i));
@@ -176,7 +176,7 @@ TEST(ClimbPatternTests, FourStopChoicesOmitFirstFinalOrBothHits) {
     std::optional<Value> end;
     for (const Value& v : choices)
         if (!end && py_truthy(key(v, "endStop")) && !py_truthy(key(v, "beginningStop"))) end = v;
-    ASSERT_TRUE(end) << "StopIteration";
+    ASSERT_TRUE(end) << "not found";
     EXPECT_FALSE(py_truthy(items(key(*end, "hit")).at(6)));
     EXPECT_TRUE(py_truthy(items(key(*end, "hit")).at(5)));
 }
@@ -201,7 +201,7 @@ TEST(ClimbPatternTests, InvalidClimbWindowsAreRejected) {
     }
 }
 
-// list(sneak_patterns(ticks, eligible, first_clamped)) on the native stream (src/movement/ladder/schedules_internal.hpp).
+// Every sneak pattern the stream yields (src/movement/ladder/schedules_internal.hpp).
 std::vector<std::vector<bool>> sneak_patterns(std::int64_t ticks, std::vector<std::int64_t> eligible,
                                               std::optional<std::int64_t> first_clamped = std::nullopt) {
     SneakPatterns stream(ticks, std::move(eligible), first_clamped);
@@ -544,7 +544,7 @@ TEST(LadderGeneratorTests, GeneratedEndStopLowersExitHeightAndLandsOneInputEarli
         if (!baseline && !py_truthy(key(s, "endStop"))) baseline = s;
         if (!stopped && py_truthy(key(s, "endStop"))) stopped = s;
     }
-    ASSERT_TRUE(baseline && stopped) << "StopIteration";
+    ASSERT_TRUE(baseline && stopped) << "not found";
     EXPECT_TRUE(py_eq(json("[17, 16]"), array({key(*baseline, "ticks"), key(*stopped, "ticks")})));
     EXPECT_TRUE(py_eq(json("[6, 5]"), array({key(*stopped, "exitInput"), key(*stopped, "lastClimbEligibleInput")})));
     EXPECT_FALSE(py_truthy(items(key(*stopped, "hit")).at(5)));

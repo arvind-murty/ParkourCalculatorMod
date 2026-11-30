@@ -448,7 +448,7 @@ GenerationScene::GenerationScene(Value scene_value)
 namespace {
 
 const GenerationScene& own_scene(const GenerationContext& context) {
-    if (!context.scene) fail("KeyError: 'scene'");
+    if (!context.scene) fail("The generator context has no scene");
     return *context.scene;
 }
 

@@ -61,7 +61,7 @@ TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
     std::optional<Value> found;
     for (const Value& c : choices)
         if (!found && py_equal(key(c, "climbWindow"), json("[0, 7]")) && py_truthy(items(key(c, "hit")).at(0))) found = c;
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value& c = *found;
     const Value& first = items(key(c, "units")).at(0);
     EXPECT_TRUE(py_eq(text("ladder_climb"), key(first, "type")));
@@ -97,7 +97,7 @@ TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
             std::optional<std::string> last;
             for (auto u = units.rbegin(); u != units.rend() && !last; ++u)
                 if (as_text(key(*u, "type")) != "normal") last = as_text(key(*u, "type"));
-            if (!last) throw std::runtime_error("StopIteration");
+            if (!last) throw std::runtime_error("not found");
             ends.insert(*last);
         }
         const std::set<std::string> expected = std::string(kind) == "top"
@@ -118,7 +118,7 @@ TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt
             if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
         EXPECT_NE(hits.end(), std::find(hits.begin(), hits.end(), 2));
         EXPECT_NE(hits.end(), std::find(hits.begin(), hits.end(), 5));
-        ASSERT_FALSE(hits.empty());  // min(hits) and max(hits)
+        ASSERT_FALSE(hits.empty());
         std::vector<std::int64_t> run;
         for (std::int64_t t = hits.front(); t < hits.back() + 1; ++t) run.push_back(t);
         EXPECT_EQ(run, hits);
@@ -132,7 +132,7 @@ TEST(MovementGenerationTests, SneakDomainKeepsFallingAndEndpointStopAndFirstClam
         if (!found && py_equal(key(c, "climbWindow"), json("[0, 7]")) && py_truthy(key(c, "beginningStop")) &&
             py_truthy(key(c, "endStop")))
             found = c;
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value& choice = *found;
     std::vector<std::int64_t> primary;  // the distinct hit inputs, sorted, as sneak_domain takes them
     const Array& hit = items(key(choice, "hit"));
@@ -153,7 +153,7 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules")))
         if (!found && any_of(key(s, "hit"))) found = s;
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value& s = *found;
     const Value event = object({{"schedule", s}, {"column", json(R"({"id": "a"})")}});
     const std::int64_t ticks = as_int(key(s, "ticks"));
@@ -168,11 +168,11 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
             u = object(with(fields(u), "hitInputs", array({})));
             edited = true;
         }
-    if (!edited) throw std::runtime_error("StopIteration");
+    if (!edited) throw std::runtime_error("not found");
     const Value broken = object(with(fields(event), "schedule", object(with(fields(s), "movementUnits", array(schedule_units)))));
     try {
         movement_program(ticks, {broken});
-        ADD_FAILURE() << "ValueError not raised";
+        ADD_FAILURE() << "no std::invalid_argument thrown";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("disagree")) << error.what();
     }

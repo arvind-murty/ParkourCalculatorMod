@@ -91,10 +91,10 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
         const char* message;
     };
     const Case cases[] = {{"profile", "typo", integer_value(1), "program.profile: unknown key typo"},
-                          {"profile", "duration", real(1.), "program.profile.duration: expected int"},
+                          {"profile", "duration", real(1.), "program.profile.duration: expected integer"},
                           {"initial", "position", text("64"), "program.initial.position: expected number"},
                           {"profile", "velocity", array({integer_value(std::int64_t{1} << 60)}),
-                           R"(program.profile.velocity\[0\]: int outside)"}};
+                           R"(program.profile.velocity\[0\]: integer outside)"}};
     for (const Case& c : cases) {
         SCOPED_TRACE(c.field);
         const Object record = with(fields(key(base, c.record)), c.field, c.value);

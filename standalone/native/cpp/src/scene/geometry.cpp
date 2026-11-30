@@ -92,9 +92,9 @@ std::optional<double> first(const std::function<bool(double)>& predicate, double
     return unordered(lo);
 }
 
-double as_float(const Value& value) {  // float(value)
+double as_float(const Value& value) {
     double out;
-    if (!numeric(value, out)) fail("could not convert to float");
+    if (!numeric(value, out)) fail("not a number");
     return out;
 }
 
@@ -227,7 +227,7 @@ Value route_footprints(const Value& blocks_value, bool standing) {
             }
         }
         const Array& b = items(bounds ? *bounds : at(block, "bounds"));
-        if (b.size() != 4) fail("ValueError: wrong number of support bounds");
+        if (b.size() != 4) fail("Wrong number of support bounds");
         auto x = support_center_interval(as_float(b[0]), as_float(b[1]));
         auto z = support_center_interval(as_float(b[2]), as_float(b[3]));
         footprints.push_back(array({real(x.first), real(x.second), real(z.first), real(z.second)}));

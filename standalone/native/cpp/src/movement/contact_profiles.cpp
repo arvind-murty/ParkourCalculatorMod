@@ -269,7 +269,7 @@ struct ContactCombinations::State {
             return true;
         }
     };
-    std::vector<std::shared_ptr<Stream>> streams, pass;  // `pass`: the snapshot `for stream in streams[:]` walks
+    std::vector<std::shared_ptr<Stream>> streams, pass;  // `pass`: the snapshot of `streams` one pass walks
     std::size_t position = 0;
 };
 

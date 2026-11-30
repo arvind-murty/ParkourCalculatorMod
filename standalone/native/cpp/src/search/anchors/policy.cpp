@@ -485,7 +485,7 @@ namespace {
 const Object& block_named(const Object& scene, const Value& id) {
     for (const auto& b : items(at(scene, "blocks")))
         if (py_equal(at(fields(b), "id"), id)) return fields(b);
-    throw std::runtime_error("StopIteration");
+    throw std::runtime_error("No block " + dumps(id, false, true));
 }
 
 Value landing_cover(const Object& data, const Value& block) {
@@ -746,7 +746,7 @@ Value encounter_groups(const Value& scene_value, const std::vector<std::string>&
         std::optional<std::size_t> reached;
         for (std::size_t m = first + 1; m < names.size(); ++m)
             if (owners.count(anchors.owner(names[m]))) reached = m;
-        if (!reached) fail("max() arg is an empty sequence");
+        if (!reached) fail("No later guide point belongs to a landing's owner");
         const std::size_t last = *reached - 1;
         Array group_anchors, member_list, landing_list;
         for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group_anchors.push_back(text(names[k]));

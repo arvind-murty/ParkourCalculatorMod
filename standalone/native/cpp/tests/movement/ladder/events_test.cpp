@@ -70,7 +70,7 @@ TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
         for (const Value& h : items(key(s, "hit"))) hits += py_truthy(h);
         if (!found && hits >= 3) found = s;
     }
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value column = json(R"({"x": 0, "z": 0, "minY": 0, "maxY": 5})");
     const Value walls = climb_walls(column, json("[[1, -1, -1, 2, 0.1, 2]]"));
     const Value wall = items(walls).at(0);
@@ -112,9 +112,9 @@ TEST(SavedLadderEvidenceTests, SharedAcceptanceRejectsMissingExtraAndMistimedHit
     const Value source = read_json(fixture_path("ladder-search/ladder-top.json"));
     std::vector<Value> mutations;
     const Array& contacts = items(at_path(source, {"plan", "sceneContacts"}));
-    (void)contacts.at(0);  // sceneContacts.pop(0) raises IndexError on an empty list
+    (void)contacts.at(0);  // throws on an empty sceneContacts
     {
-        Array changed(contacts.begin() + 1, contacts.end());  // sceneContacts.pop(0)
+        Array changed(contacts.begin() + 1, contacts.end());  // without the first scene contact
         mutations.push_back(replaced(source, {"plan", "sceneContacts"}, array(changed)));
     }
     {

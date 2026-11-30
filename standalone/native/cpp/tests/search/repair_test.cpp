@@ -91,7 +91,7 @@ Filter alternatives(const Value& rows) {
 std::size_t length(const Value& list) { return items(list).size(); }
 
 const Value& first_of(const Value& list) {  // the first item, failing on an empty list
-    if (items(list).empty()) throw std::out_of_range("IndexError: list index out of range");
+    if (items(list).empty()) throw std::out_of_range("empty list");
     return items(list)[0];
 }
 
@@ -440,7 +440,7 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
 std::size_t first_new(const Twin& restarted, const Value& solved) {
     for (std::size_t i = 0; i < restarted.variants.size(); ++i)
         if (!py_equal(restarted.rows(i), solved)) return i;
-    throw std::out_of_range("StopIteration: the restarted generator emits nothing new");
+    throw std::out_of_range("the restarted generator emits nothing new");
 }
 
 // The whole request list once the restarted generator runs out (budget 1000, seconds 30; the restarted generator emits

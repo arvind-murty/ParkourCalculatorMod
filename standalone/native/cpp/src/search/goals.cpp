@@ -54,7 +54,7 @@ bool landing_satisfied(const Value& scene, const std::string& block_id, const Va
             block = &fields(b);
             break;
         }
-    if (!block) fail("StopIteration");
+    if (!block) fail("No block " + block_id);
     const Object& vertical = fields(vertical_value);
     return py_truthy(items(at(vertical, "onGround")).back()) &&
            std::fabs(num(items(at(vertical, "y")).back()).value - num(at(*block, "top")).value) <= 1e-7;
@@ -69,7 +69,7 @@ std::vector<LandingPrefix> landing_prefixes(const Value& scene_value, const Prog
             block = &fields(b);
             break;
         }
-    if (!block) fail("StopIteration: no block " + block_id);
+    if (!block) fail("No block " + block_id);
     const Array& box = items(items(at(fields(at(scene, "collisionScene")), "solids")).at(as_int(at(*block, "solidIndex"))));
     const double top = num(at(*block, "top")).value;
     const Profile& p = program.profile;

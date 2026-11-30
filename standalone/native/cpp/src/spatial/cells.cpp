@@ -165,7 +165,7 @@ std::vector<Patch> contact_patches(const std::vector<NumBox>& cells, const std::
                         if (a != axis && thin((*overlap)[a + 3].value - (*overlap)[a].value)) slim = true;
                     if (slim) continue;
                     auto owner = owners.find(static_cast<std::int64_t>(i));
-                    if (owner == owners.end()) fail("KeyError: " + std::to_string(i));
+                    if (owner == owners.end()) fail("Solid " + std::to_string(i) + " has no owner block");
                     const std::string kind = axis == 1 && side == 1 ? "support" : axis == 1 ? "ceiling" : "wall";
                     contacts.push_back({static_cast<std::int64_t>(c), static_cast<std::int64_t>(i), owner->second, axis,
                                         side, kind, *overlap});

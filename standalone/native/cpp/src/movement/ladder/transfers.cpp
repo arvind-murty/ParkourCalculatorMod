@@ -22,7 +22,7 @@ bool is_text(const Value& value, const char* expected) {
     return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
 }
 
-Array padded(const Array& values, std::size_t size) {  // (values + [False] * n)[:size]
+Array padded(const Array& values, std::size_t size) {  // `values` padded with false or cut to `size`
     Array out(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(std::min(size, values.size())));
     out.resize(size, boolean(false));
     return out;

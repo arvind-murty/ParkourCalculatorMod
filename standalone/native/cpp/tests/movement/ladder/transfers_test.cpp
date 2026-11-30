@@ -57,14 +57,14 @@ using test::coefficient_request;
 using test::compiler;
 
 
-bool any_between(const Value& list, std::size_t from, std::size_t before_end) {  // any(list[from:-before_end])
+bool any_between(const Value& list, std::size_t from, std::size_t before_end) {  // a truthy item from `from` up to `before_end` from the end
     const Array& all = items(list);
     for (std::size_t t = from; t + before_end < all.size(); ++t)
         if (py_truthy(all[t])) return true;
     return false;
 }
 
-std::int64_t count_true(const Value& list) {  // sum(list)
+std::int64_t count_true(const Value& list) {
     std::int64_t n = 0;
     for (const Value& v : items(list)) n += py_truthy(v);
     return n;
@@ -150,11 +150,11 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     EXPECT_EQ((std::set<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), keys);
     const auto baseline_entry = std::find_if(variants.begin(), variants.end(),
                                              [](const auto& entry) { return entry.first == std::pair{false, false}; });
-    ASSERT_NE(variants.end(), baseline_entry);  // variants[False, False]
+    ASSERT_NE(variants.end(), baseline_entry);  // the (false, false) variant
     const Value baseline = baseline_entry->second;
     const auto last = [](const Value& list) -> const Value& {
         const Array& all = items(list);
-        if (all.empty()) throw std::out_of_range("IndexError");
+        if (all.empty()) throw std::out_of_range("empty");
         return all.back();
     };
     for (const auto& [k, s] : variants) {
@@ -272,7 +272,7 @@ TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequirin
     EXPECT_TRUE(py_truthy(key(result, "unprobedEntries")));
     const Value next_prefix = first_where(key(result, "programs"), [](const Value& p) {
         const Array& episodes = items(key(p, "episodes"));
-        if (episodes.empty()) throw std::out_of_range("IndexError");
+        if (episodes.empty()) throw std::out_of_range("empty");
         return py_equal(key(episodes.back(), "entryState"), integer_value(11)) && is(key(episodes.back(), "exitKind"), "top");
     });
     EXPECT_TRUE(py_eq(text("airborne"), key(next_prefix, "terminal")));
@@ -305,7 +305,7 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
         Array choices;
         for (const Value& p : items(key(result, "programs"))) {
             const Array& episodes = items(key(p, "episodes"));
-            if (episodes.empty()) throw std::out_of_range("IndexError");
+            if (episodes.empty()) throw std::out_of_range("empty");
             if (py_equal(key(episodes.back(), "entryState"), integer_value(duration + 5)) &&
                 is(key(episodes.back(), "exitKind"), "top"))
                 choices.push_back(p);

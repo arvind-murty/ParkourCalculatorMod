@@ -382,7 +382,7 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
         if (const Value* v = get(parent.annotations, field)) annotate(*out.full, field, *v);
     const Value* turnaround = get(parent.annotations, "decisionTurnaround");
     annotate(*out.full, "priorityTurnaround", turnaround ? *turnaround : boolean(false));
-    std::optional<LandingPrefix> best;  // project_owned: min(arrivals, key=(duration, terminalSupport))
+    std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
     for (const auto& block : supports)
         for (auto& prefix : landing_prefixes(search.frame.scene, *out.full, block, true))
             if (!best || std::make_pair(prefix.program.profile.duration, *prefix.program.terminal_support.value) <

@@ -255,7 +255,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
                 break;
             }
         }
-        ASSERT_TRUE(choice.has_value());  // next(...) of nothing raises
+        ASSERT_TRUE(choice.has_value());
         const Value profile = to_value(choice->profile);
         const Value events = key(profile, "caseEvents");
         const Value event = items(events).at(0);
@@ -272,8 +272,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
     }
 }
 
-// movement_choice(kind, initial, trace, units=, ladder_events=) is the native movement_choice_value; replay(state, 1,
-// ladder=[True, False]) is trace_ladder_schedule with replay's arguments.
+// movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
 TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAndRefinesOwnership) {
     const Program empty = empty_program(scalar_value(initial()));
     ChoiceParts parts;
@@ -474,7 +473,7 @@ Program select(const Program& program, const Value& scene, const std::string& ki
         if (!combined) throw std::runtime_error("Generated choice cannot extend its consumed state");
         return *combined;
     }
-    throw std::runtime_error("StopIteration");
+    throw std::runtime_error("not found");
 }
 
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
@@ -503,7 +502,7 @@ Value numerical_solve(const Value& scene, const Program& program) {
     return best;
 }
 
-bool none_between(const Value& list) {  // not any(list[1:-1])
+bool none_between(const Value& list) {  // no truthy item but the first and last
     const Array& all = items(list);
     for (std::size_t i = 1; i + 1 < all.size(); ++i)
         if (py_truthy(all[i])) return false;
@@ -551,7 +550,7 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
             grind_blip = &r;
             break;
         }
-    ASSERT_NE(nullptr, grind_blip);  // next(...) of nothing raises
+    ASSERT_NE(nullptr, grind_blip);
     EXPECT_TRUE(py_eq(json("[true, false, false, false, false]"), key(key(key(*grind_blip, "witness"), "plan"), "jump")));
     // The grind-then-blip finish is the final frame's first: it bounds the frame (frame-best reserves) before a
     // single-jump finish can latch the span as a hard transfer and exclude it, so it is confirmed and wins.
@@ -598,7 +597,7 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     for (const Value& u : items(key(plan, "movementUnits"))) ceilings += py_equal(key(u, "type"), text("ceiling"));
     EXPECT_EQ(2, ceilings);
     const Array& y = items(key(key(best, "candidate"), "y"));
-    ASSERT_GE(y.size(), 9u);  // y[5:9] has four items
+    ASSERT_GE(y.size(), 9u);  // y holds items 5 to 8
     EXPECT_TRUE(py_eq(json("[0.75, 0.75, 0.75, 0.75]"), array(Array(y.begin() + 5, y.begin() + 9))));
     Array jumps;
     const Array& jump = items(key(plan, "jump"));

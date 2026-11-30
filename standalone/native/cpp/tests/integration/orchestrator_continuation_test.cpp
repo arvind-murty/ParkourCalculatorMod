@@ -374,7 +374,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     {
         Frontier gen = persistent_programs(report, scene, cfg, gate, anchors, generated);
         first = gen.next();
-        ASSERT_TRUE(first.has_value());  // next(gen) raises StopIteration
+        ASSERT_TRUE(first.has_value());
         saved = saved_and_resumed(report.report.value().continuation);
         gen.close();
     }

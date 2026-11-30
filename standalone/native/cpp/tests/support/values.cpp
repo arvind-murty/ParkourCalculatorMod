@@ -245,7 +245,7 @@ Value head(const Value& list, std::size_t n) {
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {
     for (const Value& v : items(list))
         if (match(v)) return v;
-    throw std::runtime_error("StopIteration");
+    throw std::runtime_error("not found");
 }
 
 bool any_of(const Value& list) {

@@ -122,7 +122,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
         for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || py_truthy(v);
         if (!sneaking) found = s;
     }
-    ASSERT_TRUE(found) << "StopIteration";
+    ASSERT_TRUE(found) << "not found";
     const Value s = *found;
     const Value col = json(R"({"id": "a", "x": 0, "z": 0, "minY": 0, "maxY": 5})");
     const Value walls = climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));

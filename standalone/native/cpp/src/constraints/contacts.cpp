@@ -100,7 +100,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         const Object* found = nullptr;  // the last block with the id
         for (const auto& b : blocks)
             if (as_text(at(fields(b), "id")) == id) found = &fields(b);
-        if (!found) fail("KeyError: '" + id + "'");
+        if (!found) fail("Unknown block '" + id + "'");
         return *found;
     };
     // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
@@ -264,7 +264,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     }
     if (held.size() != 1) return std::nullopt;
     std::vector<Array> pieces;
-    std::map<std::string, const Object*> blocks;  // sorted ids, as '+'.join(sorted(blocks)) reads them
+    std::map<std::string, const Object*> blocks;  // sorted ids, as the '+'-joined name lists them
     for (auto i : *held[0]) {
         pieces.push_back(regions[i].second);
         blocks.emplace(as_text(at(*regions[i].first, "id")), regions[i].first);
@@ -320,7 +320,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     std::vector<std::vector<Face>> sets;
     if (beyond[0] == 0 && beyond[1] == 0) {
         std::vector<Face> all;
-        for (const auto& row : rows) {  // list(face): the rows' order
+        for (const auto& row : rows) {  // in the face's row order
             const Object& r = fields(row);
             Face f{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1};
             if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);

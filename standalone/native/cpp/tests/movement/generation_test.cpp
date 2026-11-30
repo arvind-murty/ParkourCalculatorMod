@@ -124,7 +124,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
                 found = as_int(key(e, "offset"));
                 break;
             }
-        ASSERT_TRUE(found.has_value());  // next(...) of nothing raises
+        ASSERT_TRUE(found.has_value());
         const std::size_t hit = static_cast<std::size_t>(*found);
         const auto ordinary = ordinary_jump_profile(whole(1), whole(1), flt(.005));
         ASSERT_TRUE(ordinary.has_value());
@@ -160,7 +160,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     EXPECT_TRUE(jumping);
     const std::vector<Program> ceiling = landing_programs(scene, "ceiling");
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
-    ASSERT_NE(ceiling.end(), bonk);  // next(...) of nothing raises
+    ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
     const Value compiled = compile_program(scene, *bonk, true);
     const SolveHooks compiler = python_compiler();
@@ -193,7 +193,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
             const std::int64_t state = as_int(key(c, "state"));
             first_up = first_up ? std::min(*first_up, state) : state;
         }
-    ASSERT_TRUE(first_up.has_value());  // min() of nothing raises
+    ASSERT_TRUE(first_up.has_value());
     EXPECT_EQ(3, *first_up);
     EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));

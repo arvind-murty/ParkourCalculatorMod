@@ -354,7 +354,7 @@ std::vector<std::int64_t> sneak_domain(const Array& units, const Object& context
             for (std::int64_t t = start; t < end; ++t)
                 if (!hits.count(t) || t == entry) selected.insert(t);
         } else if (type != "ceiling" && type != "stepping") {
-            fail("KeyError: '" + type + "'");
+            fail("Unknown movement type '" + type + "'");
         }
     }
     return {selected.begin(), selected.end()};

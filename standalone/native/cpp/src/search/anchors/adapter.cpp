@@ -48,7 +48,7 @@ std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
         const Object& group = fields(g);
         if (as_int(at(group, "first")) <= index && index <= as_int(at(group, "last"))) return as_int(at(group, "last"));
     }
-    throw std::runtime_error("StopIteration");
+    throw std::runtime_error("No encounter group holds pair " + std::to_string(index));
 }
 
 Value AnchorAdapter::initial_cursor(const Array& roots) const {
@@ -114,7 +114,7 @@ Value AnchorAdapter::stage(const Value& request, const Value& cursor_value) cons
     const std::int64_t span = as_int(at(cursor, "anchorIndex")), end = as_int(at(cursor, "groupEnd"));
     const Array& points = items(at(plan, "points"));
     const auto size = static_cast<std::int64_t>(points.size());
-    if (end + 1 >= size) throw std::out_of_range("list index out of range");
+    if (end + 1 >= size) throw std::out_of_range("The cursor's group ends past the guide points");
     const auto first = std::clamp<std::int64_t>(span, 0, size), last = std::clamp<std::int64_t>(end + 2, first, size);
     const std::string id = as_text(at(plan, "id")) + ":" + std::to_string(span);
     const Value guide = object({{"version", integer_value(1)}, {"id", text(id)},
@@ -195,7 +195,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
                 surface = s;
                 break;
             }
-        if (is_null(surface)) throw std::runtime_error("StopIteration");
+        if (is_null(surface)) throw std::runtime_error("The goal's surface is not in the domain");
     }
     const Value terminal = at(request, "terminal");
     return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,

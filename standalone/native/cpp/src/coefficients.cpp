@@ -33,13 +33,13 @@ struct LegacyRow {
 // A lookup the coefficient tables do not cover; the message names the missing key.
 template <std::size_t N>
 [[noreturn]] void missing_row(const std::array<bool, N>& key, std::optional<std::uint32_t> bits = std::nullopt) {
-    std::string text = "KeyError: (";
+    std::string text = "No coefficient table row for (";
     if (bits) text += std::to_string(*bits) + ", ";
-    for (std::size_t i = 0; i < N; ++i) text += (i ? ", " : "") + std::string(key[i] ? "True" : "False");
+    for (std::size_t i = 0; i < N; ++i) text += (i ? ", " : "") + std::string(key[i] ? "true" : "false");
     fail(text + ")");
 }
 
-std::vector<bool> flags(const Value& value, const std::string& name, std::size_t size = 0) {  // _flags
+std::vector<bool> flags(const Value& value, const std::string& name, std::size_t size = 0) {
     if (!is_list(value)) fail(name + " must be a list of booleans");
     std::vector<bool> out;
     out.reserve(items(value).size());

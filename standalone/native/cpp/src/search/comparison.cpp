@@ -165,7 +165,7 @@ bool remember_peer(Value& peers, const Value& label_value) {
     const std::string key = dumps(array(std::move(parts)), false, false);
     Object index = fields(peers);
     const Value* old = get(index, key);
-    // min((old, label), key=priority_key) keeps old unless the label orders strictly first.
+    // Keeps old unless the label's priority key orders strictly first.
     const Value& chosen = !old || py_compare(priority_key(label_value), priority_key(*old)) < 0 ? label_value : *old;
     Object kept;
     for (const auto& [name, value] : fields(chosen))

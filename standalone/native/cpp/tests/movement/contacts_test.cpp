@@ -47,7 +47,7 @@ using test::with_field;
 const Value& first_where(const Value& rows, const std::function<bool(const Value&)>& predicate) {
     for (const Value& r : items(rows))
         if (predicate(r)) return r;
-    throw std::out_of_range("StopIteration");
+    throw std::out_of_range("not found");
 }
 
 // An airborne ladder composition case: (scene, episodes, program).

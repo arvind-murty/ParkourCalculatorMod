@@ -868,7 +868,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     record->solve_identity = get_or_null(result, "solveIdentity");
     {
         const Value* repair = get(result, "repairState");
-        if (repair && is_null(*repair)) throw std::runtime_error("AttributeError: 'NoneType' object has no attribute 'get'");
+        if (repair && is_null(*repair)) throw std::runtime_error("A node solve returned a null repairState");
         const Object repair_fields = repair ? fields(*repair) : Object{};
         const Value* attempts = get(repair_fields, "attemptLog");
         const Value* fallback_attempts = get(result, "attempts");

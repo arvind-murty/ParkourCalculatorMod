@@ -86,7 +86,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
         distances.push_back(distance);
         segments.push_back(object({{"source", text(a)}, {"target", text(b)}, {"distance", real(distance)}}));
     }
-    const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // sum(...), an int 0 when empty
+    const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // an integer 0 when empty
     const Value* speed_value = get(fields(motion), "movementAfterSupportCheck");
     const Value speed = speed_value ? *speed_value : real(0.);
     const double s = n(speed);

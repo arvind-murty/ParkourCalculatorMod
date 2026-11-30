@@ -146,7 +146,7 @@ Value prepare_problem(const Value& request) {
         const Object& contact = fields(contact_value);
         std::int64_t state = integer(get_or_null(contact, "state"), "contact state", 1, n);
         std::int64_t axis = integer(get_or_null(contact, "axis"), "contact axis", 0, 1);
-        const Value& direction = get_or_null(contact, "direction");  // `in (-1, 1)`: -1.0 passes, True does not
+        const Value& direction = get_or_null(contact, "direction");  // -1 or 1 by value: -1.0 passes, true does not
         if (is_bool(direction) || !(py_equal(direction, integer_value(-1)) || py_equal(direction, integer_value(1))) ||
             seen.count({state, axis}))
             fail("Invalid or duplicate contact");

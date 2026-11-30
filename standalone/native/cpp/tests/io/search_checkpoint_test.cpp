@@ -146,7 +146,7 @@ RepairTargets state_targets() {
 
 const Value& stack_repair(const Value& search_state) {  // the stack top's in-flight program's repairState
     const Array& stack = items(key(search_state, "stack"));
-    if (stack.empty()) throw std::out_of_range("IndexError: list index out of range");
+    if (stack.empty()) throw std::out_of_range("empty list");
     return key(key(key(stack.back(), "inFlight"), "program"), "repairState");
 }
 

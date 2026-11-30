@@ -138,7 +138,7 @@ Value flight(const Value& base, std::int64_t runs) {
                 if (!child) throw std::invalid_argument("append_choice returned None");
                 return *child;
             }
-        throw std::out_of_range("StopIteration: no " + support + " choice");
+        throw std::out_of_range("no " + support + " choice");
     };
     Program p = program_from_value(empty_program(key(base, "initial"), 0.));
     for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
