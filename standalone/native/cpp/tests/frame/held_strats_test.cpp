@@ -34,7 +34,7 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     base.threshold = Num{0., false};
     base.max_inputs = 60;
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", 6);
+    const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", 4);
     ASSERT_FALSE(strats.empty());
     // The shortest jump back onto the face that any strat makes, read off the strats themselves.
     std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
@@ -42,7 +42,7 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     for (std::size_t i = 0; i < strats.size(); ++i) {
         const frame::HeldStrat& s = strats[i];
         EXPECT_EQ("slab_boost", s.moves.front().substr(0, s.moves.front().find(' ')));
-        EXPECT_LE(s.held, 6);
+        EXPECT_LE(s.held, 4);
         if (i > 0) EXPECT_LE(strats[i - 1].held, s.held);
         if (s.jumps > 0) {
             hops = true;
@@ -80,12 +80,28 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
     base.threshold = Num{0., false};
     base.max_inputs = 60;
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", 6);
+    const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", 4);
     ASSERT_FALSE(strats.empty());
-    bool boosted_within = false;
+    bool boosted_within = false, ground = false;
     for (const frame::HeldStrat& s : strats) {
         EXPECT_EQ("high", s.face);
-        EXPECT_LE(s.held, 6);
+        // A grind names the side it enters the ceiling from.
+        for (const std::string& move : s.moves)
+            if (move.rfind("grind", 0) == 0)
+                EXPECT_TRUE(move.rfind("grind x", 0) == 0 || move.rfind("grind z", 0) == 0) << move;
+        // Facts per held move: its ticks add up to the held ticks. Against a guide point at high's far x+ edge, a move
+        // whose rows allow standing on that edge's line is no offset away from it.
+        const auto facts = frame::move_facts(s, s.entry, {4.7, 0.}, {1., 0.});
+        ASSERT_EQ(s.moves.size() - s.entry, facts.size());
+        std::int64_t ticks = 0;
+        for (const auto& f : facts) {
+            ticks += f.ticks;
+            EXPECT_GE(f.offset, 0.);
+            EXPECT_GE(f.distance, f.offset - 1e-12);
+            ground = ground || f.offset == 0.;
+        }
+        EXPECT_EQ(s.held, ticks);
+        EXPECT_LE(s.held, 4);
         // After the entry slab boost and its landing on low: run ticks, then only jumps and the landings that end them.
         bool hopped = false;
         for (std::size_t m = 2; m < s.moves.size(); ++m) {
@@ -97,6 +113,7 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
         }
     }
     EXPECT_TRUE(boosted_within);
+    EXPECT_TRUE(ground);
 }
 
 }  // namespace

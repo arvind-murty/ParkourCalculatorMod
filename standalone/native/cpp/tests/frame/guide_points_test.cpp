@@ -95,5 +95,24 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     EXPECT_GT(corners, 0) << dumps(points, false, true);
 }
 
+// A side of the pillar is its expanded face on that axis, ending at the corners of its expanded box; a plane off the
+// face is no side.
+TEST(SideCornerTests, ASideEndsAtThePillarsExpandedCorners) {
+    const Value scene = pillar_scene();
+    const NumBox box = expanded(scene, text("pillar"));
+    const std::int64_t solid = 1;
+    const Value west = frame::side_corners(scene, solid, "X", false, box[0].value - 1e-4);
+    EXPECT_TRUE(json_equal(array({array({real(box[0].value), real(box[2].value)}),
+                                  array({real(box[0].value), real(box[5].value)})}),
+                           west))
+        << dumps(west, false, true);
+    const Value north = frame::side_corners(scene, solid, "Z", true, box[5].value + 1e-4);
+    EXPECT_TRUE(json_equal(array({array({real(box[0].value), real(box[5].value)}),
+                                  array({real(box[3].value), real(box[5].value)})}),
+                           north))
+        << dumps(north, false, true);
+    EXPECT_TRUE(is_null(frame::side_corners(scene, solid, "X", false, box[0].value - 0.5)));
+}
+
 }  // namespace
 }  // namespace pkc

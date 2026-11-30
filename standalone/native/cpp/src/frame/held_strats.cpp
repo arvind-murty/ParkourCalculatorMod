@@ -13,12 +13,24 @@
 #include "../value_ops.hpp"
 
 namespace pkc::frame {
+
+std::optional<std::array<double, 4>> ground_region(const Program& program) {
+    for (auto e = program.profile.contact_events.rbegin(); e != program.profile.contact_events.rend(); ++e) {
+        if (e->axis != "Y" || e->direction != -1 || !e->regions || e->regions->empty()) continue;
+        std::array<double, 4> out{INFINITY, INFINITY, -INFINITY, -INFINITY};
+        for (const Region& r : *e->regions)
+            for (int k = 0; k < 4; ++k) out[k] = k < 2 ? std::min(out[k], r[k].value) : std::max(out[k], r[k].value);
+        return out;
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 // Two region edges are one edge when they agree to this (the solver margin is 1e-4).
 constexpr double kSameEdge = 2e-4;
-// The side variants kept per shape of moves while enumerating.
-constexpr std::size_t kVariantsPerShape = 2;
+// The variants kept per shape of moves while enumerating; a shape names its moves' entry sides.
+constexpr std::size_t kVariantsPerShape = 1;
 
 std::vector<MovementChoice> choices_from(const GenerationContext& base, const Program& program,
                                          std::initializer_list<const char*> kinds = {"normal", "stepping", "ceiling"}) {
@@ -46,18 +58,6 @@ const std::string* lands_on(const MovementChoice& choice) {
 }
 
 bool jumps(const MovementChoice& choice) { return !choice.profile.jump.empty() && choice.profile.jump.front(); }
-
-// The region of the program's last ground contact, [x lo, z lo, x hi, z hi].
-std::optional<std::array<double, 4>> ground_region(const Program& program) {
-    for (auto e = program.profile.contact_events.rbegin(); e != program.profile.contact_events.rend(); ++e) {
-        if (e->axis != "Y" || e->direction != -1 || !e->regions || e->regions->empty()) continue;
-        std::array<double, 4> out{INFINITY, INFINITY, -INFINITY, -INFINITY};
-        for (const Region& r : *e->regions)
-            for (int k = 0; k < 4; ++k) out[k] = k < 2 ? std::min(out[k], r[k].value) : std::max(out[k], r[k].value);
-        return out;
-    }
-    return std::nullopt;
-}
 
 // Whether the rows `child` added to `parent` hold the player on one side of the edge where the parent's ground region
 // meets the child's: a step across the boundary two faces share.
@@ -87,11 +87,12 @@ HeldStrat appended(const HeldStrat& from, const Program& program, const Movement
     HeldStrat out = from;
     out.program = program;
     out.moves.push_back(describe(choice));
+    out.ends.push_back(program.profile.duration);
     return out;
 }
 
-// At most `per_shape` strats per sequence of moves (the shape), the first in `strats`' order: a shape's other
-// variants differ only in sides and enter later as variants of a shape being solved.
+// At most `per_shape` strats per sequence of moves (the shape), the first in `strats`' order. A move's description
+// carries the sides it enters from, so variants that differ in parkour terms are different shapes and never merged.
 std::vector<HeldStrat> by_shape(std::vector<HeldStrat> strats, std::size_t per_shape) {
     std::map<std::vector<std::string>, std::size_t> kept;
     std::vector<HeldStrat> out;
@@ -148,8 +149,62 @@ std::string move_of(const MovementChoice& choice) {
 }
 
 std::string describe(const MovementChoice& choice) {
+    std::set<std::string> sides;
+    for (const PositionConstraint& row : choice.profile.position_constraints) {
+        const std::string& name = row.name ? *row.name : "";
+        if (name.size() > 8 && name.compare(name.size() - 8, 8, ":outside") == 0 && (row.mode == "X" || row.mode == "Z"))
+            sides.insert(std::string(1, row.mode == "X" ? 'x' : 'z') + (row.cmp == "GE" ? "+" : "-"));
+    }
+    std::string move = move_of(choice);
+    for (const std::string& side : sides) move += " " + side;
     const std::string* onto = lands_on(choice);
-    return move_of(choice) + " " + std::to_string(choice.profile.duration) + "t onto " + (onto ? *onto : "air");
+    return move + " " + std::to_string(choice.profile.duration) + "t onto " + (onto ? *onto : "air");
+}
+
+std::vector<MoveFacts> move_facts(const HeldStrat& strat, std::size_t first, const std::array<double, 2>& guide,
+                                  const std::array<double, 2>& direction) {
+    // The held set's faces: every ground contact the strat schedules.
+    std::array<double, 4> faces{INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (const ContactEvent& e : strat.program.profile.contact_events) {
+        if (e.axis != "Y" || e.direction != -1 || !e.regions) continue;
+        for (const Region& r : *e.regions)
+            for (int k = 0; k < 4; ++k) faces[k] = k < 2 ? std::min(faces[k], r[k].value) : std::max(faces[k], r[k].value);
+    }
+    // The range of a linear function n . (p - origin) over a box, with unbounded sides.
+    auto range = [](const std::array<double, 4>& box, const std::array<double, 2>& n, const std::array<double, 2>& origin) {
+        double lo = 0., hi = 0.;
+        for (int a = 0; a < 2; ++a) {
+            if (n[a] == 0.) continue;
+            const double u = (box[a] - origin[a]) * n[a], v = (box[a + 2] - origin[a]) * n[a];
+            lo += std::min(u, v);
+            hi += std::max(u, v);
+        }
+        return std::pair{lo, hi};
+    };
+    auto off = [](std::pair<double, double> r) { return r.first > 0. ? r.first : r.second < 0. ? -r.second : 0.; };
+    const std::array<double, 2> normal{-direction[1], direction[0]};
+    const auto& rows = strat.program.profile.position_constraints;
+    std::vector<MoveFacts> out;
+    for (std::size_t m = first; m < strat.moves.size(); ++m) {
+        const std::int64_t begin = m ? strat.ends[m - 1] : 0, end = strat.ends[m];
+        MoveFacts facts{strat.moves[m], end - begin, 0., 0.};
+        for (std::int64_t t = begin; t <= end; ++t) {
+            std::array<double, 4> box = faces;
+            for (const PositionConstraint& row : rows) {
+                if (row.t1 != t || row.t2 || (row.mode != "X" && row.mode != "Z")) continue;
+                const int a = row.mode == "X" ? 0 : 1;
+                if (row.cmp == "GE" || row.cmp == "EQ") box[a] = std::max(box[a], row.rhs.value);
+                if (row.cmp == "LE" || row.cmp == "EQ") box[a + 2] = std::min(box[a + 2], row.rhs.value);
+            }
+            if (box[0] > box[2] || box[1] > box[3]) continue;
+            facts.offset = std::max(facts.offset, off(range(box, normal, guide)));
+            const double dx = std::max({0., box[0] - guide[0], guide[0] - box[2]});
+            const double dz = std::max({0., box[1] - guide[1], guide[1] - box[3]});
+            facts.distance = std::max(facts.distance, std::hypot(dx, dz));
+        }
+        out.push_back(std::move(facts));
+    }
+    return out;
 }
 
 std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& from, const std::string& face,
@@ -164,6 +219,8 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
     std::vector<HeldStrat> level;
     for (const HeldStrat& entered : landings(base, HeldStrat{start, {}, 0, 0, 0, ""}, entry.face, entry.entry)) {
         const std::int64_t landed = entered.program.profile.duration;
+        HeldStrat on_set = entered;
+        on_set.entry = entered.moves.size();
         auto held_of = [&](const HeldStrat& strat) { return strat.program.profile.duration - landed; };
         // The jumps onto a face of the set from a strat on it (a grind or ceiling hop ends at its ceiling contact and
         // lands with the next choice; a slab boost to another face of the set is one too).
@@ -174,10 +231,10 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
             return out;
         };
         std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
-        for (const HeldStrat& hop : hops(entered)) shortest = std::min(shortest, held_of(hop));
+        for (const HeldStrat& hop : hops(on_set)) shortest = std::min(shortest, held_of(hop));
         // All run ticks first, on any face of the set: fewer than the shortest jump, or up to the held bound when none
         // fits. Per tick, one run onto each face (a normal step joins two faces).
-        std::vector<HeldStrat> runs{entered}, ends{entered};
+        std::vector<HeldStrat> runs{on_set}, ends{on_set};
         for (std::int64_t r = 1; r < shortest && !ends.empty(); ++r) {
             std::vector<HeldStrat> next;
             for (const HeldStrat& strat : ends) {

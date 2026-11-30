@@ -1,6 +1,9 @@
 // Guide points read off a solved witness: the block faces its tight rows bind.
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 #include "pkc/value.hpp"
 
 namespace pkc::frame {
@@ -25,5 +28,10 @@ Value ground_contacts(const Value& scene, const Value& route, const Value& plan)
 // - kind 'unmapped' otherwise, with no blocks.
 Value tight_guide_points(const Value& scene, const Value& route, const Value& plan, const Value& problem,
                          const Value& replay, const Value& y);
+
+// The corners [[x, z], [x, z]] of an obstacle cluster's side: the side of `solid`'s cluster on `axis` that a row
+// `axis` GE (`lo`) or LE `rhs` holds the player beyond (an avoidance branch's row), the ends of the cluster's expanded
+// face there at the obstacle's height. Null when `rhs` is not on that face.
+Value side_corners(const Value& scene, std::int64_t solid, const std::string& axis, bool lo, double rhs);
 
 }  // namespace pkc::frame

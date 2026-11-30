@@ -73,6 +73,31 @@ std::vector<Support> supports(const Object& route, const Object& plan, const Arr
     return out;
 }
 
+std::map<std::int64_t, std::vector<std::int64_t>> clusters(const SceneGeometry& geometry) {
+    std::vector<std::int64_t> all(geometry.boxes().size());
+    for (std::size_t s = 0; s < all.size(); ++s) all[s] = static_cast<std::int64_t>(s);
+    std::map<std::int64_t, std::vector<std::int64_t>> cluster_of;
+    for (const auto& members : geometry.cluster_groups(all))
+        for (auto member : members) cluster_of[member] = members;
+    return cluster_of;
+}
+
+// The expanded face of `solid` on `axis` (0 X, 1 Z) that bounds the player from below (`lo`) or above, extended over
+// the flush members of its cluster that `level` accepts: the cluster's side there, from..to along the other axis.
+template <class Level>
+std::pair<double, double> cluster_face(const SceneGeometry& geometry, const std::vector<std::int64_t>& members,
+                                       std::int64_t solid, int axis, bool lo, const Level& level) {
+    const int a = axis == 0 ? 0 : 2, b = axis == 0 ? 2 : 0;
+    auto face = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
+    double from = geometry.boxes()[solid][b].value, to = geometry.boxes()[solid][b + 3].value;
+    for (auto m : members)
+        if (level(m) && face(m) == face(solid)) {
+            from = std::min(from, geometry.boxes()[m][b].value);
+            to = std::max(to, geometry.boxes()[m][b + 3].value);
+        }
+    return {from, to};
+}
+
 }  // namespace
 
 Value ground_contacts(const Value& scene_value, const Value& route_value, const Value& plan_value) {
@@ -92,11 +117,7 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
     const SolidOwners owners = solid_owners(scene_value);
     const SceneGeometry geometry(at(fields(at(scene, "collisionScene")), "solids"));
     const std::vector<Support> grounds = supports(fields(route_value), fields(plan_value), solids, owners);
-    std::vector<std::int64_t> all(solids.size());
-    for (std::size_t s = 0; s < solids.size(); ++s) all[s] = static_cast<std::int64_t>(s);
-    std::map<std::int64_t, std::vector<std::int64_t>> cluster_of;
-    for (const auto& members : geometry.cluster_groups(all))
-        for (auto member : members) cluster_of[member] = members;
+    const std::map<std::int64_t, std::vector<std::int64_t>> cluster_of = clusters(geometry);
     const Array& positions = items(at(replay, "positions"));
     const Array& ys = items(y_value);
     const Array slacks = items(wall_slacks(problem_value, at(replay, "positions"), at(replay, "yaw")));
@@ -149,12 +170,7 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
                 // The face flush members share at the player's height spans one side of the cluster; its ends are
                 // the cluster's corners there.
                 const std::vector<std::int64_t>& members = cluster_of.at(nearest);
-                double from = geometry.boxes()[nearest][b].value, to = geometry.boxes()[nearest][b + 3].value;
-                for (auto m : members)
-                    if (level(m) && face(m) == face(nearest)) {
-                        from = std::min(from, geometry.boxes()[m][b].value);
-                        to = std::max(to, geometry.boxes()[m][b + 3].value);
-                    }
+                const auto [from, to] = cluster_face(geometry, members, nearest, axis, lo, level);
                 // An end is a tight corner when the player is at or past it, or reaches it before the next tick;
                 // a face pressed only along its middle has no tight corner.
                 const double step = tick + 1 < static_cast<std::int64_t>(positions.size())
@@ -179,6 +195,21 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
         out.push_back(object(std::move(point)));
     }
     return array(std::move(out));
+}
+
+Value side_corners(const Value& scene_value, std::int64_t solid, const std::string& axis_name, bool lo, double rhs) {
+    const SceneGeometry geometry(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
+    const int axis = axis_name == "X" ? 0 : 1, a = axis == 0 ? 0 : 2;
+    const NumBox& box = geometry.boxes().at(static_cast<std::size_t>(solid));
+    const double plane = (lo ? box[a + 3] : box[a]).value;
+    if (std::fabs(plane - rhs) > kFaceTolerance) return kNull;
+    // Cluster members beside the obstacle: their expanded heights overlap its own.
+    auto level = [&](std::int64_t s) {
+        return geometry.boxes()[s][1].value < box[4].value && geometry.boxes()[s][4].value > box[1].value;
+    };
+    const auto [from, to] = cluster_face(geometry, clusters(geometry).at(solid), solid, axis, lo, level);
+    auto corner = [&](double end) { return axis == 0 ? array({real(plane), real(end)}) : array({real(end), real(plane)}); };
+    return array({corner(from), corner(to)});
 }
 
 }  // namespace pkc::frame

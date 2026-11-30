@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +20,8 @@ struct HeldStrat {
     std::int64_t jumps = 0;          // jumps back onto a held face
     std::int64_t meeting_steps = 0;  // steps between held faces across the edge where their regions meet
     std::string face;                // the face the program ends grounded on, empty before the first landing
+    std::vector<std::int64_t> ends;  // the program's duration after each move
+    std::size_t entry = 0;           // moves before the first landing on the held set
 };
 
 struct HeldFace {
@@ -27,7 +31,7 @@ struct HeldFace {
 
 // The ways to land on `face` from `from`'s program: one choice landing there, or a choice ending in the air (a slab
 // boost ends at its step) and the landing after it; with `move` not empty, only those whose first choice is that move.
-// Each is `from` with the moves appended, at most two variants per shape of moves.
+// Each is `from` with the moves appended, one per shape of moves (the moves with the sides they enter from).
 std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& from, const std::string& face,
                                 const std::string& move);
 
@@ -42,10 +46,28 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
                                    const std::vector<std::string>& faces, const std::string& takeoff,
                                    std::int64_t max_held);
 
+// A move's facts against the next guide point: its ticks; offset, how far its rows hold the player off the line through
+// the guide point along the direction of progress; distance, how far they hold it from the guide point. Each is the
+// largest over the move's ticks of the least distance from the points the rows at that tick allow (within the held
+// set's faces) to the line or point.
+struct MoveFacts {
+    std::string move;
+    std::int64_t ticks = 0;
+    double offset = 0., distance = 0.;
+};
+
+// The facts of `strat`'s moves from move `first` on, against `guide` [x, z] and the unit `direction` of progress there.
+std::vector<MoveFacts> move_facts(const HeldStrat& strat, std::size_t first, const std::array<double, 2>& guide,
+                                  const std::array<double, 2>& direction);
+
+// The bounding region [x lo, z lo, x hi, z hi] of the program's last ground contact.
+std::optional<std::array<double, 4>> ground_region(const Program& program);
+
 // What a choice does: its named case (slab_boost, grind, ...), else jump or run by its first input.
 std::string move_of(const MovementChoice& choice);
 
-// A choice described for reports: its move, its ticks and the face it lands on ("air" when none).
+// A choice described for reports: its move with the sides its outside rows enter from (a grind entering b15's strip
+// from x+ is "grind x+"), its ticks and the face it lands on ("air" when none).
 std::string describe(const MovementChoice& choice);
 
 }  // namespace pkc::frame

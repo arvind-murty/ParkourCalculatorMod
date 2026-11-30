@@ -6,6 +6,7 @@
 //
 // frame_facts probe: candidate strats for one frame, each solved once (see probe below).
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <tuple>
 
 #include "pkc/canonical.hpp"
 #include "pkc/frame/guide_points.hpp"
@@ -116,11 +118,76 @@ int choices(const std::string& case_path) {
     return 0;
 }
 
+// The obstacle sides a node solve tried: per obstacle it added, each avoidance branch row that lies on the obstacle's
+// cluster face, {solid, axis, cmp, rhs, corners}.
+Array obstacle_sides(const Value& scene, const Object& repair) {
+    const Value& generation = get_or_null(repair, "constraintGeneration");
+    if (!is_truthy(generation)) return {};
+    Array out;
+    std::set<std::tuple<std::int64_t, std::string, std::string, double>> seen;
+    for (const Value& obstacle : items(get_or_null(fields(generation), "obstacles"))) {
+        const std::int64_t solid = as_int(items(obstacle).at(1));
+        for (const Value& contact : items(get_or_null(repair, "contactLog")))
+            for (const Value& group : items(get_or_null(fields(contact), "branch")))
+                for (const Value& row_value : items(group)) {
+                    const Array& row = items(row_value);  // [leg, tick, axis, cmp, rhs]
+                    const std::string& axis = as_text(row.at(2));
+                    const std::string& cmp = as_text(row.at(3));
+                    const double rhs = num(row.at(4)).value;
+                    if (!seen.insert({solid, axis, cmp, rhs}).second) continue;
+                    const Value corners = frame::side_corners(scene, solid, axis, cmp == "GE", rhs);
+                    if (is_null(corners)) continue;
+                    out.push_back(object({{"solid", integer_value(solid)}, {"axis", text(axis)}, {"cmp", text(cmp)},
+                                          {"rhs", real(rhs)}, {"corners", corners}}));
+                }
+    }
+    return out;
+}
+
+// A held strat's facts per obstacle side: the side's corner nearest the take-off face, the take-off guide point (the
+// face's point nearest that corner), the direction of progress from it to the corner, and each held move's facts
+// against them (frame::move_facts).
+Array strat_facts(const frame::HeldStrat& held, const Array& sides) {
+    Array out;
+    const auto region = frame::ground_region(held.program);
+    if (!region) return out;
+    auto clamp = [&](double v, int a) { return std::min(std::max(v, (*region)[a]), (*region)[a + 2]); };
+    for (const Value& side_value : sides) {
+        const Object& side = fields(side_value);
+        std::array<double, 2> corner{}, guide{};
+        double best = INFINITY;
+        for (const Value& c : items(at(side, "corners"))) {
+            const std::array<double, 2> p{num(items(c).at(0)).value, num(items(c).at(1)).value};
+            const std::array<double, 2> g{clamp(p[0], 0), clamp(p[1], 1)};
+            const double d = std::hypot(p[0] - g[0], p[1] - g[1]);
+            if (d < best) best = d, corner = p, guide = g;
+        }
+        if (!(best > 0.)) continue;
+        const std::array<double, 2> direction{(corner[0] - guide[0]) / best, (corner[1] - guide[1]) / best};
+        Array moves;
+        double offset = 0., distance = 0.;
+        for (const frame::MoveFacts& f : frame::move_facts(held, held.entry, guide, direction)) {
+            offset = std::max(offset, f.offset);
+            distance = std::max(distance, f.distance);
+            moves.push_back(object({{"move", text(f.move)}, {"ticks", integer_value(f.ticks)},
+                                    {"offset", real(f.offset)}, {"distance", real(f.distance)}}));
+        }
+        out.push_back(object({{"side", side_value},
+                              {"corner", array({real(corner[0]), real(corner[1])})},
+                              {"guide", array({real(guide[0]), real(guide[1])})},
+                              {"direction", array({real(direction[0]), real(direction[1])})},
+                              {"maxOffset", real(offset)}, {"maxDistance", real(distance)},
+                              {"moves", array(std::move(moves))}}));
+    }
+    return out;
+}
+
 // frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS: the held strats over the held SET (comma
 // list of generator face names) from the case's initial state, entering on ENTRY ("move:face" or "face") and ending on
 // TAKEOFF (pkc/frame/held_strats.hpp), each followed by every way to land on TARGET ("-": none), in held strat order;
 // one JSON line each. The first LIMIT are each solved once as the anchor search solves a
-// node (solve_program, SECONDS each), with their witness's guide points.
+// node (solve_program, SECONDS each), with their witness's guide points and the obstacle sides they tried; every line
+// then gets its held moves' facts against each of those sides (strat_facts).
 int probe(const std::string& case_path, const std::string& entry_text, const std::string& set_text,
           const std::string& takeoff, const std::string& target, const std::string& out_path, std::int64_t max_held,
           std::size_t limit, double seconds) {
@@ -146,21 +213,21 @@ int probe(const std::string& case_path, const std::string& entry_text, const std
     base.threshold = Num{0., false};
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
     const Program start = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
-    std::vector<frame::HeldStrat> strats;
+    std::vector<std::pair<frame::HeldStrat, frame::HeldStrat>> strats;  // (held strat, finished on TARGET)
     for (const frame::HeldStrat& held : frame::held_strats(base, start, held_face(entry_text), faces, takeoff, max_held)) {
         if (target == "-") {  // the held strats alone
-            strats.push_back(held);
+            strats.emplace_back(held, held);
             continue;
         }
         for (frame::HeldStrat finished : frame::landings(base, held, goal.face, goal.entry))
-            strats.push_back(std::move(finished));
+            strats.emplace_back(held, std::move(finished));
     }
     std::cerr << strats.size() << " strats\n";
     SolveCaseOptions options;
     options.worker = PKC_NUMERICS_WORKER;
-    std::ofstream out(out_path);
+    std::vector<Object> lines;
     for (std::size_t i = 0; i < strats.size(); ++i) {
-        const frame::HeldStrat& strat = strats[i];
+        const frame::HeldStrat& strat = strats[i].second;
         Array moves;
         for (const auto& m : strat.moves) moves.push_back(text(m));
         Object line{{"strat", integer_value(static_cast<std::int64_t>(i))}, {"held", integer_value(strat.held)},
@@ -186,12 +253,24 @@ int probe(const std::string& case_path, const std::string& entry_text, const std
                     line.emplace_back("objective", get_or_null(fields(at(fields(best), "candidate")), "objective"));
                     for (auto& field : witness_facts(scene, fields(best))) line.push_back(std::move(field));
                 }
+                if (is_truthy(repair)) line.emplace_back("obstacleSides", array(obstacle_sides(scene, fields(repair))));
             } catch (const std::exception& error) {
                 line.emplace_back("status", text(std::string("error: ") + error.what()));
             }
         }
-        out << dumps(object(std::move(line)), false, true) << '\n';
-        out.flush();
+        lines.push_back(std::move(line));
+    }
+    // The obstacle sides the solved strats met: the frame's final jump shares its obstacles with every held strat.
+    Array sides;
+    std::set<std::string> seen;
+    for (const Object& line : lines)
+        if (const Value* found = get(line, "obstacleSides"))
+            for (const Value& side : items(*found))
+                if (seen.insert(dumps(side, false, true)).second) sides.push_back(side);
+    std::ofstream out(out_path);
+    for (std::size_t i = 0; i < strats.size(); ++i) {
+        lines[i].emplace_back("facts", array(strat_facts(strats[i].first, sides)));
+        out << dumps(object(std::move(lines[i])), false, true) << '\n';
     }
     return 0;
 }
