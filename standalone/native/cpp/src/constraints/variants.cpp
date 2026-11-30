@@ -436,7 +436,7 @@ Value ConstraintVariants::analyze(const Array& rows) {
         }
     Timed timed(state_->analysis_seconds);
     metric("analysisMisses");
-    const Value result = condition_envelopes(inputs_.envelopes, rows, !obstacles_,
+    const Value result = condition_envelopes(inputs_.envelopes, constraint_rows_from_value(array(rows)), !obstacles_,
                                              is_null(inputs_.objective) ? nullptr : &inputs_.objective);
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
@@ -479,9 +479,11 @@ Value ConstraintVariants::prepare_item(Value item_value) {
                 x = (d(r[0]) + d(r[2])) / 2;
                 z = (d(r[1]) + d(r[3])) / 2;
             }
-            for (const auto& row : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
-                                                      as_text(at(fields(at(c, "block")), "id")), r, x, z))
+            for (const auto& typed : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
+                                                        as_text(at(fields(at(c, "block")), "id")), r, x, z)) {
+                const Value row = to_value(typed);
                 if (!ruled_out(interaction_reachability(envelopes, array({row})))) rows.push_back(array({row}));
+            }
         }
         Object item = fields(item_value);
         put(item, "rows", array(std::move(rows)));

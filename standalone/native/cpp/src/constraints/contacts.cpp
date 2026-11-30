@@ -62,20 +62,21 @@ Array exposed_tops(const SceneGeometry& geometry, const Support& block) {
     return out;
 }
 
-Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
-                         const Array& region, double x, double z) {
+std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
+                                              const std::string& block_id, const Array& region, double x, double z) {
     const double clearance = kSolverMargin;
-    std::vector<std::pair<double, Value>> rows;
+    std::vector<std::pair<double, ConstraintRow>> rows;
     const std::tuple<const char*, double, double, double> axes[] = {{"X", x, n(region[0]), n(region[2])},
                                                                     {"Z", z, n(region[1]), n(region[3])}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
-        for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}})
-            rows.emplace_back(std::fabs(coordinate - edge),
-                              object({{"leg", integer_value(leg)}, {"offset", integer_value(offset)},
-                                      {"mode", text(axis)}, {"cmp", text(cmp)}, {"rhs", real(edge)},
-                                      {"name", text(reason + ":" + block_id)}}));
+        for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}}) {
+            ConstraintRow row{cmp, axis, reason + ":" + block_id, flt(edge)};
+            row.leg = leg;
+            row.offset = offset;
+            rows.emplace_back(std::fabs(coordinate - edge), std::move(row));
+        }
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    Array out;
+    std::vector<ConstraintRow> out;
     for (auto& [_, row] : rows) out.push_back(std::move(row));
     return out;
 }
@@ -274,13 +275,11 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     const Array &sx = items(at(state, "X")), &sz = items(at(state, "Z"));
     std::string id;
     for (const auto& [name, _] : blocks) id += (id.empty() ? "" : "+") + name;
-    const Array rows = avoid_contact_rows(0, cut, "walk_off", id, region, (0. + n(sx[0]) + n(sx[1])) / 2,
-                                          (0. + n(sz[0]) + n(sz[1])) / 2);
-    std::map<std::pair<std::string, int>, Value> face;
-    for (const auto& row : rows) {
-        const Object& r = fields(row);
-        face[{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1}] = row;
-    }
+    const std::vector<ConstraintRow> rows = avoid_contact_rows(0, cut, "walk_off", id, region,
+                                                               (0. + n(sx[0]) + n(sx[1])) / 2,
+                                                               (0. + n(sz[0]) + n(sz[1])) / 2);
+    std::map<std::pair<std::string, int>, ConstraintRow> face;
+    for (const auto& row : rows) face[{row.mode, row.cmp == "GE" ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
     for (auto i : members) {
         const Box& box = solids.at(i);
@@ -307,8 +306,7 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     if (beyond[0] == 0 && beyond[1] == 0) {
         std::vector<Face> all;
         for (const auto& row : rows) {  // in the face's row order
-            const Object& r = fields(row);
-            Face f{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1};
+            Face f{row.mode, row.cmp == "GE" ? 1 : -1};
             if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
         }
         sets = {all};
@@ -361,14 +359,14 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
             break;
         }
     }
-    Array options;
+    std::vector<ConstraintRow> options;
     for (const auto& f : chosen)
-        if (!is_truthy(at(fields(interaction_reachability(envelopes, array({face.at(f)}))), "ruledOut")))
+        if (!is_truthy(at(fields(interaction_reachability(envelopes, array({to_value(face.at(f))}))), "ruledOut")))
             options.push_back(face.at(f));
     Array sorted;
     for (auto s : members) sorted.push_back(integer_value(s));
     return object({{"solids", array(sorted)}, {"region", array(region)},
-                   {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", array(options)}});
+                   {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", to_value(options)}});
 }
 
 }  // namespace pkc

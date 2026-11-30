@@ -63,15 +63,13 @@ std::vector<double> travel_radii(double speed, const std::vector<Num>& magnitude
 
 Value reachable_envelopes(const Model& model, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
-    for (const auto& row_value : model.walls) {
-        const Object& row = fields(row_value);
-        const std::string& mode = as_text(at(row, "mode"));
-        if ((mode != "X" && mode != "Z") || !is_null(get_or_null(row, "t2"))) continue;
-        auto& range = bounds.try_emplace({std::get<std::int64_t>(at(row, "t1").data), mode == "X" ? 0 : 1},
-                                         Interval{flt(-kInf), flt(kInf)})
-                          .first->second;
-        const std::string& cmp = as_text(at(row, "cmp"));
-        Num rhs = num(at(row, "rhs"));
+    for (const ConstraintRow& row : model.walls) {
+        const std::string& mode = row.mode;
+        if ((mode != "X" && mode != "Z") || row.t2) continue;
+        auto& range =
+            bounds.try_emplace({row.t1.value(), mode == "X" ? 0 : 1}, Interval{flt(-kInf), flt(kInf)}).first->second;
+        const std::string& cmp = row.cmp;
+        const Num& rhs = row.rhs;
         if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
         if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
     }
@@ -266,54 +264,45 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
     }
     const Array& states = items(at(envelopes, "states"));
     const auto count = static_cast<std::int64_t>(states.size());
-    auto in_states = [&](const Value& t) {
-        return std::holds_alternative<std::int64_t>(t.data) && integer_of(t) >= 0 && integer_of(t) < count;
-    };
+    auto in_states = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t < count; };
     std::map<std::pair<std::int64_t, std::string>, std::array<Num, 2>> tightened;
-    if (const Value* rows = get(interaction, "rows")) {
-        for (const auto& row_value : items(*rows)) {
-            const Object& row = fields(row_value);
-            const Value& axis_value = get_or_null(row, "mode");
-            const Value* t1 = get(row, "t1");
-            const Value& t_value = t1 ? *t1 : get_or_null(row, "offset");
-            const bool horizontal = std::holds_alternative<std::string>(axis_value.data) &&
-                                    (as_text(axis_value) == "X" || as_text(axis_value) == "Z");
-            if (!horizontal || is_null(t_value) || !in_states(t_value)) continue;
-            const std::string& axis = as_text(axis_value);
-            const std::int64_t t = integer_of(t_value);
-            auto found = tightened.find({t, axis});
-            std::array<Num, 2> range;
-            if (found != tightened.end()) {
-                range = found->second;
-            } else {
-                const Array& state = items(at(fields(states[t]), axis));
-                range = {num(state[0]), num(state[1])};
-            }
-            Num lo = range[0], hi = range[1];
-            const Value& t2 = get_or_null(row, "t2");
-            if (!is_null(t2)) {
-                if (!in_states(t2)) continue;
-                const Array& other = items(at(fields(states[integer_of(t2)]), axis));
-                const Num a = num(other[0]), b = num(other[1]);
-                const Value* op = get(row, "op");
-                if (op && std::holds_alternative<std::string>(op->data) && as_text(*op) == "MINUS") {
-                    std::tie(lo, hi) = std::make_pair(sub(lo, b), sub(hi, a));
-                } else {
-                    std::tie(lo, hi) = std::make_pair(add(lo, a), add(hi, b));
-                }
-            }
-            const Num rhs = num(at(row, "rhs"));
-            const std::string& cmp = as_text(at(row, "cmp"));
-            const bool lower = cmp == "GE" || cmp == "EQ", upper = cmp == "LE" || cmp == "EQ";
-            if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7))
-                return ruled_out({{"reason", text("interaction_row_unreachable")}, {"tick", t_value},
-                                  {"phase", text("state")}, {"axis", axis_value},
-                                  {"reachable", array({value(lo), value(hi)})},
-                                  {"required", object({{"cmp", at(row, "cmp")}, {"rhs", at(row, "rhs")}})}});
-            if (is_null(t2))
-                tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
-                                        upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
+    std::vector<ConstraintRow> rows;
+    if (const Value* listed = get(interaction, "rows")) rows = constraint_rows_from_value(*listed);
+    for (const ConstraintRow& row : rows) {
+        const std::optional<std::int64_t> t_value = row.t1 ? row.t1 : row.offset;
+        if ((row.mode != "X" && row.mode != "Z") || !in_states(t_value)) continue;
+        const std::string& axis = row.mode;
+        const std::int64_t t = *t_value;
+        auto found = tightened.find({t, axis});
+        std::array<Num, 2> range;
+        if (found != tightened.end()) {
+            range = found->second;
+        } else {
+            const Array& state = items(at(fields(states[t]), axis));
+            range = {num(state[0]), num(state[1])};
         }
+        Num lo = range[0], hi = range[1];
+        if (row.t2) {
+            if (!in_states(row.t2)) continue;
+            const Array& other = items(at(fields(states[*row.t2]), axis));
+            const Num a = num(other[0]), b = num(other[1]);
+            if (row.op == "MINUS") {
+                std::tie(lo, hi) = std::make_pair(sub(lo, b), sub(hi, a));
+            } else {
+                std::tie(lo, hi) = std::make_pair(add(lo, a), add(hi, b));
+            }
+        }
+        const Num& rhs = row.rhs;
+        const std::string& cmp = row.cmp;
+        const bool lower = cmp == "GE" || cmp == "EQ", upper = cmp == "LE" || cmp == "EQ";
+        if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7))
+            return ruled_out({{"reason", text("interaction_row_unreachable")}, {"tick", integer_value(t)},
+                              {"phase", text("state")}, {"axis", text(axis)},
+                              {"reachable", array({value(lo), value(hi)})},
+                              {"required", object({{"cmp", text(cmp)}, {"rhs", value(rhs)}})}});
+        if (!row.t2)
+            tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
+                                    upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
     }
     if (const Value* regions = get(interaction, "regions")) {
         const Value& origin = get_or_null(envelopes, "origin");
@@ -358,8 +347,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
         }
     }
     if (const Value* model = get(envelopes, "model"); refine && model && !is_null(*model)) {
-        const Value* rows = get(interaction, "rows");
-        const Value checked = disk_screen(model_from_value(*model), rows ? *rows : array({}), objective, DiskLimits{});
+        const Value checked = disk_screen(model_from_value(*model), rows, objective, DiskLimits{});
         if (!is_null(checked)) {
             const Object& c = fields(checked);
             if (as_text(at(c, "outcome")) == "infeasible") return ruled_out(fields(at(c, "proof")));

@@ -431,7 +431,7 @@ Value InteractionGate::sequence(const GenerationContext& context, const Movement
 }
 
 Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                  const Value& objective, const Array& rows) {
+                                  const Value& objective, const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
     route.objective = {"X", "MAX"};
@@ -454,7 +454,7 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
     }
     Plan plan = schedule(route, {0});
     plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficient, nullptr), array({}), nullptr, DiskLimits{});
+    return disk_screen(numerical_problem(route, plan, analysis.coefficient, nullptr), {}, nullptr, DiskLimits{});
 }
 
 std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
@@ -466,7 +466,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
     const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
                             (cut ? std::to_string(*cut) : std::string("null"));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
-    auto relax = [&](const Array& rows) {
+    auto relax = [&](const std::vector<ConstraintRow>& rows) {
         count("relaxationChecks");
         return relaxation(program, *analysis, objective, rows);
     };
@@ -492,9 +492,9 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
             return made(object({{"reason", text("launch_support_not_left")}, {"input", integer_value(*cut)},
                                 {"solids", at(f, "solids")}}),
                         Value{nullptr});
-        Array kept;
+        std::vector<ConstraintRow> kept;
         proof = Value{nullptr};
-        for (const auto& row : items(at(f, "options"))) {
+        for (const ConstraintRow& row : constraint_rows_from_value(at(f, "options"))) {
             const Value checked = wall_hits ? Value{nullptr} : relax({row});
             if (infeasible(checked)) {
                 proof = at(fields(checked), "proof");
@@ -507,7 +507,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
         }
         if (kept.empty()) return made(proof, Value{nullptr});
         return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"solids", at(f, "solids")},
-                                            {"options", array(std::move(kept))}}));
+                                            {"options", to_value(kept)}}));
     });
     return *verdict;
 }

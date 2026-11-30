@@ -305,7 +305,7 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     limited.retry_max_iter = 1;
     const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
                        hits = disk_count("screen", "cacheHits");
-    const Value limit = disk_screen(model_of(disk_model(1.25)), json("[]"), nullptr, limited);
+    const Value limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
     EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
                       array({key(limit, "outcome"), key(limit, "status"), key(key(limit, "proof"), "reason")})));
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
@@ -319,7 +319,8 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
     EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model_of(disk_model(1.7)), json("[]"), nullptr, DiskLimits{}), "outcome")));
+    EXPECT_TRUE(json_eq(json(R"("infeasible")"),
+                      key(disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}), "outcome")));
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
@@ -332,7 +333,7 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
                                "objectiveMode": "constant_zero", "stopOnFeasible": true})");
     for (const auto& [name, value] : fields(run)) put(request, name, value);
     Problem problem = prepare_problem(object(request));
-    const Value none = json("[]");
+    const std::vector<ConstraintRow> none;
     EXPECT_TRUE(json_eq(json(R"("Z")"), key(key(disk_spec(problem, none, &supplied, false), "objective"), "axis")));
     EXPECT_TRUE(json_eq(json("2"), key(key(disk_spec(problem, none, &supplied, false), "objective"), "tick")));
     EXPECT_EQ(nullptr, get(fields(disk_spec(problem, none, nullptr, false)), "objective"));
@@ -343,8 +344,8 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     Model model = model_of(disk_model(1.75));
-    model.walls.push_back(json(R"({"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90.0})"));
-    const Value none = json("[]");
+    model.walls.push_back(ConstraintRow{"EQ", "F", std::nullopt, Num{90., false}, 0});
+    const std::vector<ConstraintRow> none;
     EXPECT_TRUE(is_null(disk_spec(model, none, nullptr, true)));
     EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
     Model open = model;

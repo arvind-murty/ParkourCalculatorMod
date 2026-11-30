@@ -87,10 +87,9 @@ Value coefficient_request(const Preparation& prepared) {
 Model analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
     const Route& route = prepared.route;
     const Plan& plan = prepared.plan;
-    Array rows;
+    std::vector<ConstraintRow> rows;
     for (const auto& row : plan.walls) {
-        const Value& name = get_or_null(fields(row), "name");
-        bool landing = !is_null(name) && as_text(name).rfind("landing:1:", 0) == 0;
+        bool landing = row.name && row.name->rfind("landing:1:", 0) == 0;
         if (!open_terminal || !landing) rows.push_back(row);
     }
     auto horizontal = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
@@ -98,7 +97,7 @@ Model analysis_model(const Preparation& prepared, const Value& coefficient, bool
     const Value ladder = booleans(plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false)));
     Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
     put(model, "ticks", integer_value(ticks));
-    put(model, "walls", array(std::move(rows)));
+    put(model, "walls", to_value(rows));
     put(model, "contacts", array(plan.contacts));
     put(model, "position", horizontal(route.initial.position));
     put(model, "velocity", horizontal(route.initial.velocity));

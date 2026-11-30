@@ -63,11 +63,12 @@ CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& even
         out.scene_contacts.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(1)},
                                              {"plane", at(contact, "plane")}, {"direction", integer_value(1)},
                                              {"boxes", at(contact, "boxes")}, {"regions", at(contact, "regions")}}));
-        for (auto& row : finite_rows(1, items(bounding_region(items(at(contact, "regions")))), {{"t1", integer_value(tick)}}))
+        for (auto& row : finite_rows(1, items(bounding_region(items(at(contact, "regions")))), tick))
             out.rows.push_back(std::move(row));
-        for (const auto& choice : listed(contact, "avoidBefore"))
-            out.rows.push_back(
-                object(with(fields(choice), "t1", integer_value(jump + as_int(at(fields(choice), "t1"))))));
+        for (ConstraintRow choice : constraint_rows_from_value(array(listed(contact, "avoidBefore")))) {
+            *choice.t1 += jump;
+            out.rows.push_back(std::move(choice));
+        }
     }
     return out;
 }

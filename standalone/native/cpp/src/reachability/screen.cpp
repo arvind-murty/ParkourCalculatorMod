@@ -19,15 +19,13 @@ double bound(const Value& v) {
 
 }  // namespace
 
-Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows, bool refine, const Value* objective) {
+Value condition_envelopes(const Value& envelopes_value, const std::vector<ConstraintRow>& extra_rows, bool refine,
+                          const Value* objective) {
     const Object& envelopes = fields(envelopes_value);
-    Array rows;
-    for (const auto& r : extra_rows) {
-        const Object& row = fields(r);
-        const Value* t1 = get(row, "t1");
-        rows.push_back(object(with(row, "t1", t1 ? *t1 : get_or_null(row, "offset"))));
-    }
-    const Value proof = interaction_reachability(envelopes_value, array(rows));
+    std::vector<ConstraintRow> rows = extra_rows;
+    for (auto& row : rows)
+        if (!row.t1) row.t1 = row.offset;
+    const Value proof = interaction_reachability(envelopes_value, to_value(rows));
     const Value& model = get_or_null(envelopes, "model");
     Value tightened = envelopes_value;
     if (!rows.empty() && !is_null(model)) {
@@ -49,16 +47,15 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
         // The old phase boxes remain a conservative superset without a motion model.
         Object copy = envelopes;
         Array states = items(at(copy, "states"));
-        for (const auto& r : rows) {
-            const Object& row = fields(r);
-            const std::string& mode = as_text(at(row, "mode"));
-            if ((mode != "X" && mode != "Z") || !is_null(get_or_null(row, "t2"))) continue;
-            const auto t = static_cast<std::size_t>(std::get<std::int64_t>(at(row, "t1").data));
+        for (const ConstraintRow& row : rows) {
+            const std::string& mode = row.mode;
+            if ((mode != "X" && mode != "Z") || row.t2) continue;
+            const auto t = static_cast<std::size_t>(row.t1.value());
             Object state = fields(states.at(t));
             const Array& range = items(at(state, mode));
             Value lo = range[0], hi = range[1];
-            const std::string& cmp = as_text(at(row, "cmp"));
-            const double rhs = bound(at(row, "rhs"));
+            const std::string& cmp = row.cmp;
+            const double rhs = row.rhs.value;
             // max/min keep the first argument on ties.
             if (cmp == "GE" || cmp == "EQ")
                 if (rhs - 1e-7 > bound(lo)) lo = real(rhs - 1e-7);

@@ -79,7 +79,7 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, con
 
 std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<PositionConstraint> constraints,
+                                           std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
                                            std::vector<RegionChoice> region_choices) {
     event.type = kind;

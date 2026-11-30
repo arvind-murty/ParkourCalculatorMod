@@ -61,7 +61,7 @@ Value full_controls(const Problem& p, const Value& yaw) {
 
 // The strict spec solved at the cap, and its controls' replay (null without controls).
 std::pair<Value, Value> relaxed(const Problem& p) {
-    const Value content = disk_spec(p, json("[]"), nullptr, true);
+    const Value content = disk_spec(p, {}, nullptr, true);
     const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
     const Value& controls = key(result, "controls");
     return {result, is_truthy(controls) ? validate_controls(p, controls) : kNull};
@@ -74,7 +74,7 @@ Problem request(std::int64_t ticks, double magnitude, std::initializer_list<std:
     return prepare_problem(object(value));
 }
 
-Value spec(const Problem& p, bool strict = true) { return disk_spec(p, json("[]"), nullptr, strict); }
+Value spec(const Problem& p, bool strict = true) { return disk_spec(p, {}, nullptr, strict); }
 
 Value cached_solve(const Value& content, double seconds, const DiskLimits& limits = kDefaults) {
     return disk_cached_solve(content, seconds, "candidate", limits);
@@ -299,7 +299,7 @@ TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
                                              "friction": [0.5], "base": [0.0], "threshold": 0.0,
                                              "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 1.0}], "contacts": []})"));
     const auto outcome = [&] {
-        return as_text(key(cached_solve(disk_spec(model, json("[]"), nullptr, true), kDefaults.cap), "outcome"));
+        return as_text(key(cached_solve(disk_spec(model, {}, nullptr, true), kDefaults.cap), "outcome"));
     };
     EXPECT_EQ("infeasible", outcome());
     model.initial_intervals = {{{flt(.85), flt(-.1)}, {flt(.95), flt(.1)}, {flt(0.), flt(0.)}, {flt(0.), flt(0.)}}};
@@ -615,7 +615,7 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
 TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     REQUIRE_WORKER();
     Problem p = analytic("true-gap");
-    p.walls[1] = with_field(p.walls[1], "cmp", text("GE"));
+    p.walls[1].cmp = "GE";
     p.objective.sense = "MIN";
     p.yaw = {flt(0.)};
     Confirming c;

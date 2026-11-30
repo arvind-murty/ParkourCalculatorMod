@@ -235,7 +235,7 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     std::vector<std::string> kinds;
     for (const MovementChoice& choice : generate_choices("ceiling", c)) {
         std::vector<std::string> entry;
-        for (const PositionConstraint& r : choice.profile.position_constraints)
+        for (const ConstraintRow& r : choice.profile.position_constraints)
             if (r.name == std::string("grind:outside")) entry.push_back(r.mode + (r.cmp == "GE" ? "+" : "-"));
         kinds.push_back(entry.empty() ? "ceiling" : "grind " + entry[0]);
     }

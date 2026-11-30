@@ -76,11 +76,9 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         }
         const std::int64_t offset = e.offset + (e.axis == "Z" || (e.axis == "Y" && e.role == "step"));
         if (offset != 0) continue;
-        for (const auto& row : finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, items(bounding_region(regions)),
-                                           {{"t1", integer_value(offset)}})) {
-            const Object& r = fields(row);
-            apply(as_text(at(r, "mode")), as_text(at(r, "cmp")), num(at(r, "rhs")).value);
-        }
+        for (const ConstraintRow& r :
+             finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, items(bounding_region(regions)), offset))
+            apply(r.mode, r.cmp, r.rhs.value);
     }
     return x[0] <= x[1] && z[0] <= z[1];
 }
@@ -307,11 +305,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
         WalkOff w;
         w.offset = as_int(at(s, "offset"));
         for (const auto& i : items(at(s, "solids"))) w.solids.push_back(as_int(i));
-        for (const auto& row : items(at(s, "options"))) {
-            const Object& r = fields(row);
-            w.options.push_back(LegConstraint{as_text(at(r, "cmp")), as_text(at(r, "mode")), as_text(at(r, "name")),
-                                              num(at(r, "rhs")), as_int(at(r, "leg")), as_int(at(r, "offset"))});
-        }
+        w.options = constraint_rows_from_value(at(s, "options"));
         walk_offs.push_back(std::move(w));
         program.walk_offs = std::move(walk_offs);
     }

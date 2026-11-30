@@ -31,7 +31,7 @@ struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<VerticalContact> vertical;
     std::vector<ContactEvent> finite;
     std::vector<CaseEvent> cases;
-    std::vector<PositionConstraint> constraints;
+    std::vector<ConstraintRow> constraints;
     std::optional<std::string> support;
     std::string landing_phase = "post";
     std::vector<RegionChoice> region_choices;
@@ -44,7 +44,7 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, con
 // named_choice: `event` becomes the choice's one case event (its type set to `kind`), contacted at input + 1.
 std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<PositionConstraint> constraints,
+                                           std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
                                            std::vector<RegionChoice> region_choices);
 

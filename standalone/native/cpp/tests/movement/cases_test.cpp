@@ -153,7 +153,7 @@ std::int64_t hit_of(const Program& p, const std::string& kind) {
 
 bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp) {
     std::map<std::string, std::string> rows;
-    for (const PositionConstraint& r : p.profile.position_constraints)
+    for (const ConstraintRow& r : p.profile.position_constraints)
         if (r.name == std::string("case:outside")) rows[r.mode] = r.cmp;
     return rows == std::map<std::string, std::string>{{"X", x_cmp}, {"Z", z_cmp}};
 }
@@ -455,14 +455,14 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
     const Array box = items(json("[0.85, 1, 0, 1.15, 1.5, 0.55]"));
     for (std::int64_t direction : {-1, 1})
         for (std::int64_t escape : {-1, 1}) {
-            const Array rows = corner_rows(box, 4, 5, direction, escape, {});
+            const auto rows = corner_rows(box, 4, 5, direction, escape, {});
             ASSERT_GE(rows.size(), 2u);
-            EXPECT_EQ("X", as_text(key(rows[0], "mode")));
-            EXPECT_TRUE(json_eq(json("4"), key(rows[0], "t1")));
-            EXPECT_EQ("Z", as_text(key(rows[1], "mode")));
-            EXPECT_TRUE(json_eq(json("5"), key(rows[1], "t1")));
-            EXPECT_EQ(direction > 0 ? "LE" : "GE", as_text(key(rows[0], "cmp")));
-            EXPECT_EQ(escape > 0 ? "GE" : "LE", as_text(key(rows[1], "cmp")));
+            EXPECT_EQ("X", rows[0].mode);
+            EXPECT_EQ(std::optional<std::int64_t>(4), rows[0].t1);
+            EXPECT_EQ("Z", rows[1].mode);
+            EXPECT_EQ(std::optional<std::int64_t>(5), rows[1].t1);
+            EXPECT_EQ(direction > 0 ? "LE" : "GE", rows[0].cmp);
+            EXPECT_EQ(escape > 0 ? "GE" : "LE", rows[1].cmp);
         }
 }
 
@@ -854,11 +854,10 @@ TEST(ExposureTests, AFlushSeamIsNotACorner) {
 
 TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     const Value target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
-    auto tangent = [](const Array& rows) {
+    auto tangent = [](const std::vector<ConstraintRow>& rows) {
         std::vector<std::pair<std::string, double>> found;
-        for (const Value& r : rows) {
-            if (as_text(key(r, "name")) == "case:finite" && as_text(key(r, "mode")) == "Z")
-                found.emplace_back(as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+        for (const ConstraintRow& r : rows) {
+            if (r.name == std::string("case:finite") && r.mode == "Z") found.emplace_back(r.cmp, round6(r.rhs.value));
         }
         std::sort(found.begin(), found.end());
         Array out;
@@ -868,8 +867,8 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(items(target), 0, 1, 1, -1, {}))));
     EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
                       tangent(corner_rows(items(target), 0, 1, 1, -1, {target, wall}))));
-    EXPECT_TRUE(json_eq(array(corner_rows(items(target), 0, 1, 1, -1, {})),
-                      array(corner_rows(items(target), 0, 1, 1, -1, {target}))));
+    EXPECT_TRUE(json_eq(to_value(corner_rows(items(target), 0, 1, 1, -1, {})),
+                      to_value(corner_rows(items(target), 0, 1, 1, -1, {target}))));
 }
 
 
@@ -917,8 +916,8 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
 }
 
 std::string side_of(const MovementChoice& choice) {
-    std::vector<const PositionConstraint*> rows;
-    for (const PositionConstraint& r : choice.profile.position_constraints)
+    std::vector<const ConstraintRow*> rows;
+    for (const ConstraintRow& r : choice.profile.position_constraints)
         if (r.name == std::string("case:outside")) rows.push_back(&r);
     if (rows.size() != 1) throw std::invalid_argument("expected one case:outside row");
     return rows[0]->mode + (rows[0]->cmp == "LE" ? "-" : "+");

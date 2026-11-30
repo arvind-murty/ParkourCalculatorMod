@@ -19,7 +19,7 @@ Problem numerical_problem(const Route& route, const Plan& plan, const Value& coe
     put(problem, "velocity", array({value(velocity[0]), value(velocity[2])}));
     put(problem, "yaw", initial_guess(route, plan, parent));
     put(problem, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(problem, "walls", array(plan.walls));
+    put(problem, "walls", to_value(plan.walls));
     put(problem, "contacts", array(plan.contacts));
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
     put(problem, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));

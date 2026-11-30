@@ -7,8 +7,7 @@
 namespace pkc::codec {
 
 PKC_RECORD(ScalarState);
-PKC_RECORD(PositionConstraint);
-PKC_RECORD(LegConstraint);
+PKC_RECORD(ConstraintRow);
 PKC_RECORD(VerticalContact);
 PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
@@ -31,23 +30,17 @@ void describe(R& s, V& v, ScalarState*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, PositionConstraint*) {
+void describe(R& c, V& v, ConstraintRow*) {
     v.req("cmp", c.cmp);
     v.req("mode", c.mode);
     v.opt("name", c.name);
     v.req("rhs", c.rhs);
-    v.req("t1", c.t1);
+    v.opt("t1", c.t1);
     v.opt("t2", c.t2);
-}
-
-template <class R, class V>
-void describe(R& c, V& v, LegConstraint*) {
-    v.req("cmp", c.cmp);
-    v.req("mode", c.mode);
-    v.req("name", c.name);
-    v.req("rhs", c.rhs);
-    v.req("leg", c.leg);
-    v.req("offset", c.offset);
+    v.opt("op", c.op);
+    v.opt("leg", c.leg);
+    v.opt("offset", c.offset);
+    v.opt("phase", c.phase);
 }
 
 template <class R, class V>

@@ -128,7 +128,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     Object model = fields(coefficients);
     put(model, "version", integer_value(1));
     put(model, "ticks", integer_value(plan.ticks));
-    put(model, "walls", array(plan.walls));
+    put(model, "walls", to_value(plan.walls));
     put(model, "contacts", array(plan.contacts));
     put(model, "position", planar(scene.initial.position));
     put(model, "velocity", planar(scene.initial.velocity));

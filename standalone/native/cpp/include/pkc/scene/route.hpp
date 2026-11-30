@@ -42,8 +42,8 @@ struct ProfileDerivation {
     bool solid_side_faces = false;
 };
 
-// A prepared route: one leg per airtime between consecutive blocks. Constraint rows, contact and ceiling events and
-// vertical profiles stay JSON until their own records exist.
+// A prepared route: one leg per airtime between consecutive blocks. Contact and ceiling events and vertical profiles
+// stay JSON until their own records exist.
 struct Route {
     std::int64_t version = 1;
     SceneInitial initial;
@@ -56,7 +56,8 @@ struct Route {
     std::vector<Nullable<WalkOffExit>> walk_off_exits;
     std::int64_t max_total_run_ticks = 0;
     std::vector<std::array<std::int64_t, 2>> run_bounds;
-    std::vector<Value> constraints, passages, hit_events, ceiling_events, ladder_events;
+    std::vector<ConstraintRow> constraints;
+    std::vector<Value> passages, hit_events, ceiling_events, ladder_events;
     std::optional<Value> movement_units;
     std::vector<Value> contact_events;
     std::optional<ProfileDerivation> profile_derivation;
@@ -96,14 +97,14 @@ Value to_value(const VerticalSetup& setup);
 using SupportCheck = std::tuple<std::int64_t, std::int64_t, std::string>;  // (state, block index, support kind)
 
 // A route scheduled for one run-tick allocation: the per-tick inputs, the support and exit checks, the constraint
-// rows and contacts the solver gets. Rows, contacts and units stay JSON until they have records.
+// rows and contacts the solver gets. Contacts and units stay JSON until they have records.
 struct Plan {
     std::int64_t ticks = 0;
     std::vector<bool> grounded, jump;
     std::vector<PlanEvent> events;
     std::vector<SupportCheck> support_checks;
     std::vector<std::array<std::int64_t, 2>> exit_checks;  // (state, block index)
-    std::vector<Value> walls;
+    std::vector<ConstraintRow> walls;
     std::vector<std::int64_t> allocation;
     std::string stage;
     std::vector<Value> passage_failures, contacts, scene_contacts;

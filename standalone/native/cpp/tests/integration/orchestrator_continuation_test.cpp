@@ -356,7 +356,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         for (int i = 0; i < 30; ++i) {
             MovementChoice c = *tick;
             c.terminal_support = Nullable<std::string>{std::string("goal")};
-            c.profile.position_constraints = {PositionConstraint{"GE", "X", std::nullopt, Num{double(i), false}, 1, std::nullopt}};
+            c.profile.position_constraints = {ConstraintRow{"GE", "X", std::nullopt, Num{double(i), false}, 1}};
             out.push_back(std::move(c));
         }
         return out;

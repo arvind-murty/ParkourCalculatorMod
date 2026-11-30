@@ -21,10 +21,13 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
 void validate_contact_events(Object& route);  // edits the route in place
 Value bounding_region(const Array& regions);
 Value expanded_face(const Array& box, int axis, const Num& clearance);
-// finite_rows(axis, region, **at): `at` holds the trailing keys (t1, or leg and offset).
-Array finite_rows(int axis, const Array& region, const Object& at);
+// The rows that keep the position on the tangent rectangle `region` of a face on `axis`, at state t1.
+std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t t1);
+// The same rows addressed by leg and input offset.
+std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t leg, std::int64_t offset);
 struct CompiledContacts {
-    Array rows, horizontal, scene, vertical;
+    std::vector<ConstraintRow> rows;
+    Array horizontal, scene, vertical;
 };
 CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks);
 

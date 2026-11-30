@@ -357,7 +357,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
         bool f_wall = false;
-        for (const Value& w : problem.walls) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
+        for (const ConstraintRow& w : problem.walls) f_wall = f_wall || w.mode == "F";
         EXPECT_FALSE(f_wall);
     }
 }

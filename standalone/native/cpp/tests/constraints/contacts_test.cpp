@@ -194,14 +194,14 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     EXPECT_TRUE(json_eq(json("13"), key(conflict, "state")));
     const Value region = key(conflict, "region");
     const Array& position = items(key(conflict, "position"));
-    const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
-                                          as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
-                                          items(region), num(position.at(0)).value, num(position.at(1)).value);
+    const auto rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
+                                         as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
+                                         items(region), num(position.at(0)).value, num(position.at(1)).value);
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
-    for (const Value& r : rows) {
-        kinds.insert({as_text(key(r, "mode")), as_text(key(r, "cmp"))});
-        placed = placed && json_equal(key(r, "leg"), integer_value(0)) && json_equal(key(r, "offset"), integer_value(11));
+    for (const ConstraintRow& r : rows) {
+        kinds.insert({r.mode, r.cmp});
+        placed = placed && r.leg == 0 && r.offset == 11;
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
     EXPECT_TRUE(placed);
@@ -462,11 +462,11 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const Value region_value = key(conflict, "region");
     const Array& region = items(region_value);
     const Array& position = items(key(conflict, "position"));
-    const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
-                                          as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
-                                          region, num(position.at(0)).value, num(position.at(1)).value);
+    const auto rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
+                                         as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
+                                         region, num(position.at(0)).value, num(position.at(1)).value);
     std::set<std::tuple<std::string, std::string, double>> found;
-    for (const Value& r : rows) found.insert({as_text(key(r, "mode")), as_text(key(r, "cmp")), num(key(r, "rhs")).value});
+    for (const ConstraintRow& r : rows) found.insert({r.mode, r.cmp, r.rhs.value});
     const auto edge = [&](std::size_t i) { return num(region.at(i)).value; };
     const std::set<std::tuple<std::string, std::string, double>> expected{
         {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
@@ -722,7 +722,7 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     const auto shared = std::make_shared<const Program>(runoff);
     const auto analysis = gate.analysis(shared);
     ASSERT_TRUE(analysis);
-    for (const Value& row : items(key(selections[0], "options"))) {
+    for (const ConstraintRow& row : runoff.walk_offs->at(0).options) {
         const Value verdict = gate.relaxation(shared, *analysis, to_value(scene.objective), {row});
         EXPECT_FALSE(json_equal(key(verdict, "outcome"), text("infeasible")));
     }

@@ -40,18 +40,18 @@ struct ScalarState {  // program initial state, boundary_state()
     Num velocity;
 };
 
-struct PositionConstraint {  // profile.positionConstraints rows, addressed by state
+// One constraint row: `mode` (a coordinate X, Y or Z, the facing F, or DXZ/DZX, the |dX| - |dZ| difference between
+// two states and its reverse) compared by `cmp` (GE, LE or EQ) with `rhs`. A scheduled row is addressed by state t1,
+// or by t1 op t2 (op PLUS or MINUS) for a relative row; a route row by leg and input offset, with the phase (departure
+// or run) it binds in.
+struct ConstraintRow {
     std::string cmp, mode;
     std::optional<std::string> name;
     Num rhs;
-    std::int64_t t1 = 0;
-    std::optional<std::int64_t> t2;
-};
-
-struct LegConstraint {  // walk-off and region-choice options, addressed by leg and input offset
-    std::string cmp, mode, name;
-    Num rhs;
-    std::int64_t leg = 0, offset = 0;
+    std::optional<std::int64_t> t1{}, t2{};
+    std::optional<std::string> op{};
+    std::optional<std::int64_t> leg{}, offset{};
+    std::optional<std::string> phase{};
 };
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
@@ -104,12 +104,12 @@ struct MovementUnit {
 struct RegionChoice {
     std::int64_t offset = 0;
     std::string owner, surface;
-    std::vector<std::vector<LegConstraint>> options;
+    std::vector<std::vector<ConstraintRow>> options;
 };
 
 struct WalkOff {
     std::int64_t offset = 0;
-    std::vector<LegConstraint> options;
+    std::vector<ConstraintRow> options;
     std::vector<std::int64_t> solids;
 };
 
@@ -120,7 +120,7 @@ struct Profile {
     std::vector<VerticalContact> contacts;
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
-    std::vector<PositionConstraint> position_constraints;
+    std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
     std::optional<std::vector<RegionChoice>> region_choices;
@@ -209,9 +209,11 @@ Value to_value(const MovementChoice& choice);
 Value to_value(const Profile& profile);
 Value to_value(const ContactEvent& event);
 Value to_value(const CaseEvent& event);
+Value to_value(const ConstraintRow& row);
+Value to_value(const std::vector<ConstraintRow>& rows);
 
 // Typed records from their JSON lists (strict, as program_from_value), for builders that assemble them as JSON.
-std::vector<PositionConstraint> position_constraints_from_value(const Value& value);
+std::vector<ConstraintRow> constraint_rows_from_value(const Value& value);
 std::vector<VerticalContact> vertical_contacts_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
@@ -246,7 +248,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile);
 // trace.
 std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
-                                              std::vector<PositionConstraint> constraints,
+                                              std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, const std::string& landing_phase,
                                               std::vector<RegionChoice> region_choices);
 

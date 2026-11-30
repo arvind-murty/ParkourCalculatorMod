@@ -45,6 +45,8 @@ Value to_value(const MovementChoice& choice) { return encode(choice); }
 Value to_value(const Profile& profile) { return encode(profile); }
 Value to_value(const ContactEvent& event) { return encode(event); }
 Value to_value(const CaseEvent& event) { return encode(event); }
+Value to_value(const ConstraintRow& row) { return encode(row); }
+Value to_value(const std::vector<ConstraintRow>& rows) { return encode(rows); }
 
 template <class T>
 std::vector<T> records(const Value& value, const char* name) {
@@ -52,8 +54,8 @@ std::vector<T> records(const Value& value, const char* name) {
     decode(value, out, Path{nullptr, name});
     return out;
 }
-std::vector<PositionConstraint> position_constraints_from_value(const Value& value) {
-    return records<PositionConstraint>(value, "positionConstraints");
+std::vector<ConstraintRow> constraint_rows_from_value(const Value& value) {
+    return records<ConstraintRow>(value, "constraints");
 }
 std::vector<VerticalContact> vertical_contacts_from_value(const Value& value) {
     return records<VerticalContact>(value, "contacts");
@@ -203,7 +205,7 @@ void own_ceiling_contacts(const std::vector<ContactEvent>& contacts, std::vector
 
 // _profile
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
-                         std::vector<PositionConstraint> constraints, std::vector<MovementUnit> units,
+                         std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
                          const std::string& landing_phase, std::vector<RegionChoice> region_choices) {
     Profile p;
     p.duration = trace.ticks;
@@ -512,7 +514,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     decode(trace_value, built.trace, Path{nullptr, "trace"});
     std::vector<ContactEvent> typed_contacts;
     std::vector<CaseEvent> typed_cases;
-    std::vector<PositionConstraint> typed_constraints;
+    std::vector<ConstraintRow> typed_constraints;
     std::vector<MovementUnit> typed_units;
     std::vector<RegionChoice> typed_choices;
     decode(array(contacts), typed_contacts, Path{nullptr, "contacts"});
@@ -587,16 +589,16 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
         for (auto& [key, t] : event.anchors) t += cut;
         cases.push_back(std::move(event));
     }
-    std::vector<PositionConstraint> constraints = old.position_constraints;
-    for (PositionConstraint row : tail.position_constraints) {
-        row.t1 += cut;  // only t1 is shifted; t2 keeps the tail's value
+    std::vector<ConstraintRow> constraints = old.position_constraints;
+    for (ConstraintRow row : tail.position_constraints) {
+        *row.t1 += cut;  // only t1 is shifted; t2 keeps the tail's value
         constraints.push_back(std::move(row));
     }
     std::vector<RegionChoice> region_choices = old.region_choices.value_or(std::vector<RegionChoice>{});
     for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
         entry.offset += cut;
         for (auto& rows : entry.options)
-            for (auto& row : rows) row.offset += cut;
+            for (auto& row : rows) *row.offset += cut;
         region_choices.push_back(std::move(entry));
     }
     std::vector<MovementUnit> units;
@@ -688,9 +690,9 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
         for (const auto& c : *profile.region_choices)
             if (Owned* o = slot(c.offset + 1)) o->region_choices.push_back(encode(c));
     for (const auto& row : profile.position_constraints) {
-        std::int64_t t = !row.t2 || *row.t2 < row.t1 ? row.t1 : *row.t2;
+        std::int64_t t = !row.t2 || *row.t2 < *row.t1 ? *row.t1 : *row.t2;
         if (Owned* o = slot(t)) {
-            PositionConstraint unnamed = row;
+            ConstraintRow unnamed = row;
             unnamed.name.reset();
             Value value = encode(unnamed);
             o->rows.emplace_back(canonical_json(value), std::move(value));
@@ -824,7 +826,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
 
 std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
-                                              std::vector<PositionConstraint> constraints,
+                                              std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, const std::string& landing_phase,
                                               std::vector<RegionChoice> region_choices) {
     if (trace.status == "invalid") return std::nullopt;
@@ -891,12 +893,12 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
         for (auto a = event.anchors.begin(); a != event.anchors.end();) a = a->second <= ticks ? std::next(a) : event.anchors.erase(a);
     const std::vector<std::int64_t> owners =
         profile.constraint_owners.value_or(std::vector<std::int64_t>(profile.position_constraints.size(), 0));
-    std::vector<PositionConstraint> rows;
+    std::vector<ConstraintRow> rows;
     std::vector<std::int64_t> kept_owners;
     for (std::size_t i = 0; i < profile.position_constraints.size(); ++i) {
         const auto& r = profile.position_constraints[i];
         const std::int64_t owner = owners.at(i);
-        if (r.t1 <= ticks && (!r.t2 || *r.t2 <= ticks) &&
+        if (*r.t1 <= ticks && (!r.t2 || *r.t2 <= ticks) &&
             (!owner || owner <= ticks || program.committed_through.value_or(0) >= owner)) {
             rows.push_back(r);
             kept_owners.push_back(owner);

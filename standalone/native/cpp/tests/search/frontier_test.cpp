@@ -460,7 +460,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.surface = Nullable<std::string>{};
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
-    parts.constraints = {PositionConstraint{"GE", "X", std::string("future-owned"), Num{100., false}, 13, std::nullopt}};
+    parts.constraints = {ConstraintRow{"GE", "X", std::string("future-owned"), Num{100., false}, 13}};
     std::optional<MovementChoice> choice =
         event_choice(threshold, "normal", boundary_state(program_from_value(object(root))), 13, true, parts);
     ASSERT_TRUE(choice.has_value());
@@ -489,8 +489,8 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
 
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
 std::optional<std::string> side(const Program& p) {
-    const PositionConstraint* last = nullptr;
-    for (const PositionConstraint& r : p.profile.position_constraints)
+    const ConstraintRow* last = nullptr;
+    for (const ConstraintRow& r : p.profile.position_constraints)
         if (r.name == std::string("case:outside")) last = &r;
     if (!last) return std::nullopt;
     return last->mode + (last->cmp == "LE" ? "-" : "+");

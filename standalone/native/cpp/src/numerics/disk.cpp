@@ -36,7 +36,6 @@ const double kTol = 1e-9;
 const double kInfeasibilityTol = 1e-8;
 const double kSeedTilt = 1e-4;
 
-bool is_int(const Value& value) { return std::holds_alternative<std::int64_t>(value.data); }
 bool is_one(const Value& value, std::string_view expected) {
     auto* held = std::get_if<std::string>(&value.data);
     return held && *held == expected;
@@ -352,7 +351,8 @@ Value DiskProblem::run() {
 namespace {
 
 // `own` is a problem's objective, which wins over `objective_value`.
-Value spec(const Model& model, const NumericalObjective* own, const Value& extra_rows, const Value* objective_value,
+Value spec(const Model& model, const NumericalObjective* own, const std::vector<ConstraintRow>& extra_rows,
+           const Value* objective_value,
            bool strict) {
     if (model.threshold.value != 0) return {nullptr};
     if (model.ladder_ticks)
@@ -360,7 +360,7 @@ Value spec(const Model& model, const NumericalObjective* own, const Value& extra
             if (flag) return {nullptr};
     if (model.inertia_pattern) return {nullptr};
     const std::int64_t n = model.ticks;
-    auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
+    auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
     std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
     std::set<std::string> seen;  // drops a row equal to an earlier one (1 == 1.0)
     auto identity = [](const Array& row) {
@@ -372,17 +372,13 @@ Value spec(const Model& model, const NumericalObjective* own, const Value& extra
         }
         return out;
     };
-    auto collect = [&](const Array& source) -> bool {
-        for (const auto& r_value : source) {
-            const Object& r = fields(r_value);
-            const Value* t1 = get(r, "t1");
-            const Value& t = t1 ? *t1 : get_or_null(r, "offset");
-            const Value& t2 = get_or_null(r, "t2");
-            const Value& mode = get_or_null(r, "mode");
-            if (is_one(mode, "X") || is_one(mode, "Z")) {
-                if (in_range(t) && (is_null(t2) || in_range(t2))) {
-                    const Value* op = get(r, "op");
-                    Array row{mode, t, t2, op ? *op : text("PLUS"), at(r, "cmp"), at(r, "rhs")};
+    auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
+        for (const ConstraintRow& r : source) {
+            const std::optional<std::int64_t> t = r.t1 ? r.t1 : r.offset;
+            if (r.mode == "X" || r.mode == "Z") {
+                if (in_range(t) && (!r.t2 || in_range(r.t2))) {
+                    Array row{text(r.mode), integer_value(*t), r.t2 ? integer_value(*r.t2) : Value{nullptr},
+                              text(r.op.value_or("PLUS")), text(r.cmp), value(r.rhs)};
                     if (seen.insert(identity(row)).second) rows.emplace_back(row_key(row), std::move(row));
                     continue;
                 }
@@ -391,7 +387,7 @@ Value spec(const Model& model, const NumericalObjective* own, const Value& extra
         }
         return true;
     };
-    if (!collect(model.walls) || !collect(items(extra_rows))) return {nullptr};
+    if (!collect(model.walls) || !collect(extra_rows)) return {nullptr};
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     Array sorted;
     for (auto& row : rows) sorted.push_back(array(std::move(row.second)));
@@ -422,11 +418,12 @@ Value spec(const Model& model, const NumericalObjective* own, const Value& extra
 
 }  // namespace
 
-Value disk_spec(const Model& model, const Value& extra_rows, const Value* objective, bool strict) {
+Value disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective, bool strict) {
     return spec(model, nullptr, extra_rows, objective, strict);
 }
 
-Value disk_spec(const Problem& problem, const Value& extra_rows, const Value* objective, bool strict) {
+Value disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                bool strict) {
     return spec(problem, problem.objective_mode == "constant_zero" ? nullptr : &problem.objective, extra_rows,
                 objective, strict);
 }
@@ -582,11 +579,13 @@ Value screen(const Value& content, const DiskLimits& limits) {
 
 }  // namespace
 
-Value disk_screen(const Model& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits) {
+Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                  const DiskLimits& limits) {
     return screen(disk_spec(model, extra_rows, objective, false), limits);
 }
 
-Value disk_screen(const Problem& problem, const Value& extra_rows, const Value* objective, const DiskLimits& limits) {
+Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                  const DiskLimits& limits) {
     return screen(disk_spec(problem, extra_rows, objective, false), limits);
 }
 
@@ -751,7 +750,7 @@ Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feas
                                 text("ipopt")),
                            "fallback", text(reason)));
     };
-    const Value content = disk_spec(problem, array({}), nullptr, true);
+    const Value content = disk_spec(problem, {}, nullptr, true);
     if (is_null(content)) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())

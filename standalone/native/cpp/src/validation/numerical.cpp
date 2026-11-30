@@ -166,34 +166,32 @@ Object replay(const Problem& problem, const Array& yaw_values, const std::vector
             }
         }
     }
-    for (const auto& wall_value : problem.walls) {
-        const Object& wall = fields(wall_value);
-        const std::string& mode = as_text(at(wall, "mode"));
-        const std::int64_t t1 = as_int(at(wall, "t1"));
-        const Value& t2 = get_or_null(wall, "t2");
-        auto sign = [&] { return whole(as_text(at(wall, "op")) == "PLUS" ? 1 : -1); };
+    for (const ConstraintRow& wall : problem.walls) {
+        const std::string& mode = wall.mode;
+        const std::int64_t t1 = *wall.t1;
+        const std::optional<std::int64_t>& t2 = wall.t2;
+        auto sign = [&] { return whole(wall.op == "PLUS" ? 1 : -1); };
         Num lhs;
         if (mode == "X" || mode == "Z") {
             const int axis = mode == "X" ? 0 : 1;
             lhs = positions[t1][axis];
-            if (!is_null(t2)) lhs = add(lhs, mul(sign(), positions[as_int(t2)][axis]));
+            if (t2) lhs = add(lhs, mul(sign(), positions[*t2][axis]));
         } else if (mode == "F") {
             lhs = yaw[t1];
-            if (!is_null(t2)) lhs = add(lhs, mul(sign(), yaw[as_int(t2)]));
+            if (t2) lhs = add(lhs, mul(sign(), yaw[*t2]));
         } else {
-            const Pair &a = positions[t1], &b = positions[as_int(t2)];
+            const Pair &a = positions[t1], &b = positions[t2.value()];
             const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
             lhs = mode == "DXZ" ? sub(dx, dz) : sub(dz, dx);
         }
-        Num residual = sub(lhs, num(at(wall, "rhs")));
+        Num residual = sub(lhs, wall.rhs);
         if (mode == "F") residual = flt(wrap(residual.value));
         finite(residual, "constraint residual");
-        const std::string& cmp = as_text(at(wall, "cmp"));
+        const std::string& cmp = wall.cmp;
         const Num violation = cmp == "EQ" ? num_abs(residual) : num_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
-            const Value* name = get(wall, "name");
-            worst_name = name ? *name : text(mode + "@" + std::to_string(t1));
+            worst_name = text(wall.name.value_or(mode + "@" + std::to_string(t1)));
         }
     }
     const NumericalObjective& objective = problem.objective;

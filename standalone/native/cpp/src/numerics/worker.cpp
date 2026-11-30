@@ -268,16 +268,14 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, co
         v.push_back(vn);
     }
 
-    const Value numerical = reduce_walls(array(problem.request.walls));
-    for (const auto& wall_value : items(at(fields(numerical), "walls"))) {
-        const Object& wall = fields(wall_value);
-        const std::string& mode = as_text(at(wall, "mode"));
-        const std::int64_t t1 = as_int(at(wall, "t1"));
-        const Value& t2_value = get_or_null(wall, "t2");
-        const bool relative = !is_null(t2_value);
-        const std::int64_t t2 = relative ? as_int(t2_value) : 0;
-        const double sign = relative && as_text(at(wall, "op")) == "PLUS" ? 1 : -1;
-        const double rhs = num(at(wall, "rhs")).value;
+    const ReducedWalls numerical = reduce_walls(problem.request.walls);
+    for (const ConstraintRow& wall : numerical.walls) {
+        const std::string& mode = wall.mode;
+        const std::int64_t t1 = *wall.t1;
+        const bool relative = wall.t2.has_value();
+        const std::int64_t t2 = wall.t2.value_or(0);
+        const double sign = relative && wall.op == "PLUS" ? 1 : -1;
+        const double rhs = wall.rhs.value;
         SX value;
         if (mode == "DXZ" || mode == "DZX") {
             SX dx = fabs(p[t1](0) - p[t2](0)), dz = fabs(p[t1](1) - p[t2](1));
@@ -293,7 +291,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, co
             fail("Unsupported constraint mode: " + mode);
         }
         SX residual = value - rhs;
-        const std::string& cmp = as_text(at(wall, "cmp"));
+        const std::string& cmp = wall.cmp;
         if (mode == "F") {
             double seed = yaw[t1] - rhs;
             if (relative) seed += sign * yaw[t2];
@@ -355,7 +353,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, co
                  {"capAttempt", integer_value(attempt)},
                  {"simpleBoundExtraction", boolean(true)},
                  {"constraintRowsBeforeExtraction", integer_value(g.numel())},
-                 {"wallReduction", at(fields(numerical), "audit")},
+                 {"wallReduction", numerical.audit},
                  {"objectiveMode", text(problem.request.objective_mode)},
                  {"stopOnFeasible", boolean(stop)}}));
     return {monitor.best_yaw ? *monitor.best_yaw : yaw_value, status, monitor.best};

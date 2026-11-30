@@ -184,20 +184,37 @@ Value bounding_region(const Array& regions) {
     return array({pick(0, true), pick(1, true), pick(2, false), pick(3, false)});
 }
 
-Array finite_rows(int axis, const Array& region, const Object& at) {
-    Array rows;
+namespace {
+std::vector<ConstraintRow> finite_rows(int axis, const Array& region, const ConstraintRow& at) {
+    std::vector<ConstraintRow> rows;
     for (int k = 0; k < 2; ++k) {
         int a = kTangentAxes[axis][k];
         if (a == 1) continue;
         for (const char* cmp : {"GE", "LE"}) {
             bool le = std::string(cmp) == "LE";
-            Object row = {{"mode", text(std::string(1, "XYZ"[a]))}, {"cmp", text(cmp)},
-                          {"rhs", region.at(k + 2 * le)}, {"name", text("contact:region")}};
-            for (const auto& field : at) row.push_back(field);
-            rows.push_back(object(std::move(row)));
+            ConstraintRow row = at;
+            row.cmp = cmp;
+            row.mode = std::string(1, "XYZ"[a]);
+            row.name = "contact:region";
+            row.rhs = num(region.at(k + 2 * le));
+            rows.push_back(std::move(row));
         }
     }
     return rows;
+}
+}  // namespace
+
+std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t t1) {
+    ConstraintRow at;
+    at.t1 = t1;
+    return finite_rows(axis, region, at);
+}
+
+std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t leg, std::int64_t offset) {
+    ConstraintRow at;
+    at.leg = leg;
+    at.offset = offset;
+    return finite_rows(axis, region, at);
 }
 
 CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks) {
@@ -229,25 +246,24 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
                                              {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
         }
         std::int64_t region_offset = offset + (axis_name == "Z" || (axis_name == "Y" && step));
-        for (auto& row : finite_rows(axis, items(bounding_region(items(at(event, "regions")))),
-                                     {{"t1", integer_value(jump + region_offset)}}))
+        for (auto& row : finite_rows(axis, items(bounding_region(items(at(event, "regions")))), jump + region_offset))
             out.rows.push_back(std::move(row));
         std::int64_t direction = as_int(at(event, "direction"));
+        const char* away = direction > 0 ? "LE" : "GE";
         for (const auto& avoid : listed(event, "avoidOffsets"))
             if (axis != 1)
-                out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(jump + as_int(avoid))},
-                                           {"cmp", text(direction > 0 ? "LE" : "GE")}, {"rhs", at(event, "plane")},
-                                           {"name", text("contact:avoid")}}));
+                out.rows.push_back(ConstraintRow{away, axis_name, "contact:avoid", num(at(event, "plane")),
+                                                 jump + as_int(avoid)});
         Array avoidance = listed(event, "avoidBefore");
         for (const auto& row : listed(event, "avoidAfter")) avoidance.push_back(row);
-        for (const auto& row : avoidance)
-            out.rows.push_back(object(with(with(fields(row), "t1", integer_value(jump + as_int(at(fields(row), "t1")))),
-                                           "name", text("contact:avoidance"))));
+        for (ConstraintRow row : constraint_rows_from_value(array(std::move(avoidance)))) {
+            *row.t1 += jump;
+            row.name = "contact:avoidance";
+            out.rows.push_back(std::move(row));
+        }
         if (as_text(at(event, "role")) == "reversal" && tick + 2 <= ticks)
-            out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(tick + 2)},
-                                       {"cmp", text(direction > 0 ? "LE" : "GE")},
-                                       {"rhs", value(sub(num(at(event, "plane")), mul(whole(direction), margin)))},
-                                       {"name", text("contact:reverse")}}));
+            out.rows.push_back(ConstraintRow{away, axis_name, "contact:reverse",
+                                             sub(num(at(event, "plane")), mul(whole(direction), margin)), tick + 2});
     }
     return out;
 }

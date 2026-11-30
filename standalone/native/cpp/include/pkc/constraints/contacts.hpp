@@ -21,8 +21,8 @@ Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids
                    const Value* envelopes);
 
 // The rows that avoid a contact conflict, given its leg, offset, reason, block id, region and position.
-Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
-                         const Array& region, double x, double z);
+std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
+                                              const std::string& block_id, const Array& region, double x, double z);
 
 // The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.
 // `landing_boxes` may be null.

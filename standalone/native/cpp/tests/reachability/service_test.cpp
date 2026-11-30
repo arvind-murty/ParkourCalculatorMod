@@ -296,7 +296,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
-    plan.walls.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "LE", "rhs": 10000.0})"));
+    plan.walls.push_back(ConstraintRow{"LE", "X", std::nullopt, Num{10000., false}, 1});
     const Value other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
     EXPECT_TRUE(json_eq(first->coefficient, key(other, "coefficient")));
     EXPECT_NE(first->key, as_text(key(other, "key")));
@@ -340,7 +340,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     EXPECT_EQ("pre", owned->profile.landing_phase);
     EXPECT_TRUE(json_eq(json("0"), key(comparison_label(*owned, 0, std::nullopt, "", "ordinary", {}, {}), "R")));
     bool tail_row = false;
-    for (const PositionConstraint& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
+    for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
     EXPECT_FALSE(tail_row);
     InteractionGate gate(scene);
     const Coefficients compiler;

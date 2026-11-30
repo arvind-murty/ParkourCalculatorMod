@@ -18,8 +18,9 @@ namespace pkc {
 
 // A model's canonical content, or null outside the supported class. A problem's own objective wins unless its mode is
 // constant_zero; `objective` (may be null) is the objective otherwise.
-Value disk_spec(const Model& model, const Value& extra_rows, const Value* objective, bool strict);
-Value disk_spec(const Problem& problem, const Value& extra_rows, const Value* objective, bool strict);
+Value disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective, bool strict);
+Value disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                bool strict);
 
 inline constexpr double kDiskAllowance = 1e-9;  // ALLOWANCE, added to every disk's radius
 
@@ -92,8 +93,10 @@ void disk_clear_decided();  // clear_decided(): empties the decided cache (a cha
 
 // screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}. A problem screens
 // against its own objective, as disk_spec.
-Value disk_screen(const Model& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
-Value disk_screen(const Problem& problem, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
+Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                  const DiskLimits& limits);
+Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+                  const DiskLimits& limits);
 
 // deficits(model, controls) as [peak, values, tick of peak].
 Value disk_deficits(const Model& model, const Value& controls);

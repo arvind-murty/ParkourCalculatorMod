@@ -105,7 +105,7 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     ASSERT_FALSE(phases.empty());
     EXPECT_TRUE(is_truthy(key(phases[0], "simpleBoundExtraction")));
     EXPECT_TRUE(json_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));
-    EXPECT_TRUE(json_eq(key(reduce_walls(key(request, "walls")), "audit"), key(phases[0], "wallReduction")));
+    EXPECT_TRUE(json_eq(reduce_walls(prepare_problem(request).walls).audit, key(phases[0], "wallReduction")));
     EXPECT_LT(num(key(key(phases[0], "wallReduction"), "retained")).value,
               static_cast<double>(items(key(request, "walls")).size()));
     EXPECT_TRUE(json_eq(original, request));  // Values are immutable: passes by construction

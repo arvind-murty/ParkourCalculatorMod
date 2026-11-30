@@ -86,7 +86,7 @@ public:
         : started(seconds_now()),
           sense(problem.objective.sense == "MAX" ? 1 : -1),
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
-          deadline_(started + seconds), content_(disk_spec(problem, array({}), nullptr, true)) {
+          deadline_(started + seconds), content_(disk_spec(problem, {}, nullptr, true)) {
         Array magnitude;
         for (const auto& m : items(at(fields(content_), "magnitude")))
             magnitude.push_back(real(num(m).value - kDiskAllowance));

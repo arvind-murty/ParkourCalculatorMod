@@ -1792,9 +1792,9 @@ Value RepairLoop::run() {
         for (const auto& row : avoid_contact_rows(as_int(at(conflict, "leg")), as_int(at(conflict, "offset")),
                                                   as_text(at(conflict, "reason")), as_text(at(fields(at(conflict, "block")), "id")),
                                                   items(at(conflict, "region")), d(position[0]), d(position[1]))) {
-            const Object& r = fields(row);
-            const double delta = std::fabs(d(position[as_text(at(r, "mode")) == "X" ? 0 : 1]) - d(at(r, "rhs")));
-            offer(value(add(any_num(score), flt(delta))), joined(rows, {row}), passages, hits, proposal_yaw, nullptr, meta);
+            const double delta = std::fabs(d(position[row.mode == "X" ? 0 : 1]) - row.rhs.value);
+            offer(value(add(any_num(score), flt(delta))), joined(rows, {to_value(row)}), passages, hits, proposal_yaw,
+                  nullptr, meta);
         }
     }
     if (settling_) {

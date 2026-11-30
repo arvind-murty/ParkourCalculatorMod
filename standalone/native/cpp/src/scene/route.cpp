@@ -289,7 +289,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     std::int64_t allocated = 0;
     for (auto a : allocation) allocated += a;
     if (allocated > route.max_total_run_ticks) fail("Allocation exceeds the total run-tick limit");
-    Array walls;
+    std::vector<ConstraintRow> walls;
     const Num clearance = flt(kSolverMargin);
     std::set<std::tuple<std::int64_t, std::int64_t, std::string>> checked(supports_at.begin(), supports_at.end());
     for (const auto& [tick, index, kind] : checked) {
@@ -299,10 +299,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
             Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
             Num upper = sub(flt(std::nextafter(bounds[2 * a + 1].value, -INFINITY)), clearance);
             std::string name = kind + ":" + std::to_string(index) + ":" + axis;
-            walls.push_back(object({{"mode", text(axis)}, {"t1", integer_value(tick)}, {"cmp", text("GE")},
-                                    {"rhs", value(lower)}, {"name", text(name + ":lo")}}));
-            walls.push_back(object({{"mode", text(axis)}, {"t1", integer_value(tick)}, {"cmp", text("LE")},
-                                    {"rhs", value(upper)}, {"name", text(name + ":hi")}}));
+            walls.push_back(ConstraintRow{"GE", axis, name + ":lo", lower, tick});
+            walls.push_back(ConstraintRow{"LE", axis, name + ":hi", upper, tick});
         }
     }
     for (const auto& [tick, index] : exit_checks) {
@@ -323,10 +321,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         }
         int k = axis == "X" ? 0 : 2;
         Num edge = direction > 0 ? source[k + 1] : source[k];
-        walls.push_back(object({{"mode", text(axis)}, {"t1", integer_value(tick)},
-                                {"cmp", text(direction > 0 ? "GE" : "LE")},
-                                {"rhs", value(add(edge, mul(whole(direction), clearance)))},
-                                {"name", text("walk_off:" + std::to_string(index))}}));
+        walls.push_back(ConstraintRow{direction > 0 ? "GE" : "LE", axis, "walk_off:" + std::to_string(index),
+                                      add(edge, mul(whole(direction), clearance)), tick});
     }
     for (const PlanEvent& event : events) {
         if (!event.landing.value) continue;
@@ -340,27 +336,23 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         Num edge = direction > 0 ? target[k + 1] : target[k];
         std::string outside = "contact_outside:" + std::to_string(leg);
         for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
-            walls.push_back(object({{"mode", text(axis)}, {"t1", integer_value(fire + offset)},
-                                    {"cmp", text(direction > 0 ? "GE" : "LE")},
-                                    {"rhs", value(add(edge, mul(whole(direction), clearance)))}, {"name", text(outside)}}));
+            walls.push_back(ConstraintRow{direction > 0 ? "GE" : "LE", axis, outside,
+                                          add(edge, mul(whole(direction), clearance)), fire + offset});
         std::int64_t tick = fire + entry.enter;
         supports_at.emplace_back(tick, leg + 1, "contact");
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
             const char* name = a == 0 ? "X" : "Z";
-            walls.push_back(object({{"mode", text(name)}, {"t1", integer_value(tick)}, {"cmp", text("GE")},
-                                    {"rhs", value(add(target[2 * a], clearance))}, {"name", text(enter)}}));
-            walls.push_back(object({{"mode", text(name)}, {"t1", integer_value(tick)}, {"cmp", text("LE")},
-                                    {"rhs", value(sub(target[2 * a + 1], clearance))}, {"name", text(enter)}}));
+            walls.push_back(ConstraintRow{"GE", name, enter, add(target[2 * a], clearance), tick});
+            walls.push_back(ConstraintRow{"LE", name, enter, sub(target[2 * a + 1], clearance), tick});
         }
     }
-    for (const auto& row_value : route.constraints) {
-        const Object& row = fields(row_value);
-        std::int64_t leg = as_int(at(row, "leg"));
+    for (const ConstraintRow& row : route.constraints) {
+        std::int64_t leg = *row.leg;
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
         const PlanEvent& event = events[leg];
-        bool run = json_equal(get_or_null(row, "phase"), text("run"));
-        std::int64_t offset = as_int(at(row, "offset"));
+        bool run = row.phase == "run";
+        std::int64_t offset = *row.offset;
         if (run) {
             if (offset >= event.run_ticks) continue;
         } else if (!event.landing.value) {
@@ -368,10 +360,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         }
         std::int64_t tick = (run ? event.landed : event.jump) + offset;
         if (!run && tick > *event.landing.value) fail("Constraint lies beyond its transition");
-        const Value* name = get(row, "name");
-        walls.push_back(object({{"mode", at(row, "mode")}, {"t1", integer_value(tick)}, {"cmp", at(row, "cmp")},
-                                {"rhs", at(row, "rhs")},
-                                {"name", name ? *name : text("route:" + std::to_string(leg))}}));
+        walls.push_back(ConstraintRow{row.cmp, row.mode, row.name.value_or("route:" + std::to_string(leg)), row.rhs,
+                                      tick});
     }
     CompiledHits hits = compile_hits(route, events);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
@@ -386,8 +376,10 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         const Object& profile = fields(profiles[i]);
         std::int64_t leg = event.leg, offset = event.jump;
         std::int64_t duration = airtimes[leg];
-        for (const auto& row : listed(profile, "positionConstraints"))
-            walls.push_back(object(with(fields(row), "t1", integer_value(offset + as_int(at(fields(row), "t1"))))));
+        for (ConstraintRow row : constraint_rows_from_value(array(listed(profile, "positionConstraints")))) {
+            *row.t1 += offset;
+            walls.push_back(std::move(row));
+        }
         for (const auto& case_value : listed(profile, "caseEvents")) {
             const Object& c = fields(case_value);
             const Value& kind = at(c, "case");

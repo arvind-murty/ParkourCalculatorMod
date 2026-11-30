@@ -47,7 +47,7 @@ struct Model {
     std::int64_t ticks = 0;
     std::array<Num, 2> position, velocity;  // X, Z
     Num threshold;
-    std::vector<Value> walls;  // constraint rows stay JSON until they have a record
+    std::vector<ConstraintRow> walls;
     std::vector<HorizontalContact> contacts;
     std::optional<std::vector<bool>> ladder_ticks;  // one per state
     std::optional<std::vector<Branches>> inertia_pattern, ladder_pattern;  // one row per tick
