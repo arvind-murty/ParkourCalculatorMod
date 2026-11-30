@@ -68,17 +68,17 @@ geometry uses `HALF_WIDTH = f32(0.6)/2 = 0.30000001192092896` and
 These are the existing Python spatial constants, not a new body model.
 
 For physical box [xmin,ymin,zmin,xmax,ymax,zmax], the existing
-[expanded_box](../src/parkour_solver/scene/geometry.py) returns the forbidden
+[expanded_box](../native/cpp/include/pkc/scene/geometry.hpp) returns the forbidden
 **open interior** for the player’s feet/center:
 
 `[xmin−halfWidth, ymin−bodyHeight, zmin−halfWidth, xmax+halfWidth, ymax, zmax+halfWidth]`.
 
 At a top surface Y=ymax, support initially permits body overlap within the
 expanded horizontal footprint. Subtract every neighboring forbidden interior
-at that height. The existing [decompose](../src/parkour_solver/spatial/cells.py)
-and [support_components](../src/parkour_solver/spatial/regions.py) retain the
+at that height. The existing [decompose](../native/cpp/include/pkc/spatial/cells.hpp)
+and [support_components](../native/cpp/include/pkc/spatial/regions.hpp) retain the
 result as a union rather than selecting one arbitrary rectangle. The report
-uses the existing [supports](../src/parkour_solver/scene/route.py) predicate to
+uses the existing [supports](../native/cpp/include/pkc/scene/route.hpp) predicate to
 omit regions where the body merely touches its own support edge with zero area
 of overlap. The routing geometry itself keeps no free line, point or sliver
 narrower than the 0.012 minimum free width (see [decisions](DECISIONS_AND_PLANS.md));

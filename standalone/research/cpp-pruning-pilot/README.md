@@ -2,7 +2,7 @@
 
 The first experiment measures a C++17 port of the production
 `reachable_envelopes` and `interaction_reachability` functions in
-[`reachability/intervals.py`](../../src/parkour_solver/reachability/intervals.py).
+`reachability/intervals.py` (`src/parkour_solver/reachability/intervals.py`, removed after 575690da).
 They build conservative bounds and reject unreachable movement/contact/avoidance
 choices inside the real candidate-generation and constraint-enumeration paths.
 The pilot can replace both functions in the existing search, including imported

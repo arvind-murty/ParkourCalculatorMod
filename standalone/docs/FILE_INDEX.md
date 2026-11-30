@@ -20,27 +20,19 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 6883 |
+| [AGENTS.md](../AGENTS.md) | 6841 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 6883 |
+| [CLAUDE.md](../CLAUDE.md) | 6841 |
 
 ## README.md
 
 | File | Bytes |
 | --- | ---: |
 | [README.md](../README.md) | 1967 |
-
-## autonomy
-
-| File | Bytes |
-| --- | ---: |
-| [autonomy/__init__.py](../autonomy/__init__.py) | 101 |
-| [autonomy/cell_routes/__init__.py](../autonomy/cell_routes/__init__.py) | 77 |
-| [autonomy/cell_routes/automatic_experiment.py](../autonomy/cell_routes/automatic_experiment.py) | 178 |
 
 ## cases
 
@@ -56,46 +48,45 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | File | Bytes |
 | --- | ---: |
 | [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3797 |
-| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43182 |
-| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
-| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9819 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 59791 |
+| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43299 |
+| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16448 |
+| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9837 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 30266 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27301 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 41096 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38994 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324968 |
-| [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
-| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29280 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 311405 |
+| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5587 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 13583 |
-| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5349 |
+| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5355 |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | 24067 |
-| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12104 |
+| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12124 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 24349 |
-| [docs/TESTING.md](TESTING.md) | 29925 |
-| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47562 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 24337 |
+| [docs/TESTING.md](TESTING.md) | 29857 |
+| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47558 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
 | [docs/design/CONTACT_COMBINATIONS.md](design/CONTACT_COMBINATIONS.md) | 9645 |
 | [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | 41134 |
 | [docs/design/GENERATION_RELEVANCE_PLAN.md](design/GENERATION_RELEVANCE_PLAN.md) | 11545 |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8373 |
-| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66343 |
+| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66237 |
 | [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | 39077 |
 | [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 6026 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 13690 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 25624 |
-| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 23091 |
+| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 23096 |
 | [docs/design/OBSTACLE_SEARCH.md](design/OBSTACLE_SEARCH.md) | 11808 |
 | [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | 2449 |
-| [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3535 |
-| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10265 |
+| [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3545 |
+| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10276 |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 9236 |
-| [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2331 |
+| [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2327 |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 6702 |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14429 |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 18625 |
@@ -105,7 +96,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12360 |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 31036 |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | 8680 |
-| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 65989 |
+| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 68155 |
 | [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | 17131 |
 | [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | 15424 |
 | [docs/research/PRUNING_RESEARCH.md](research/PRUNING_RESEARCH.md) | 285642 |
@@ -127,13 +118,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/validation/layout-final/witness-bound-controls.json](validation/layout-final/witness-bound-controls.json) | 20340 |
 | [docs/validation/layout-stage2/report.json](validation/layout-stage2/report.json) | 16841 |
 | [docs/validation/layout-stage2/tests.log](validation/layout-stage2/tests.log) | 114520 |
-
-## ipopt
-
-| File | Bytes |
-| --- | ---: |
-| [ipopt/__init__.py](../ipopt/__init__.py) | 187 |
-| [ipopt/solve.py](../ipopt/solve.py) | 186 |
 
 ## native
 
@@ -412,12 +396,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/java/ipopt/CompileStandaloneIpoptPhysics.java](../native/java/ipopt/CompileStandaloneIpoptPhysics.java) | 1311 |
 | [native/java/ipopt/ExportStandaloneIpopt.java](../native/java/ipopt/ExportStandaloneIpopt.java) | 10468 |
 | [native/java/ipopt/ReplayStandaloneIpopt.java](../native/java/ipopt/ReplayStandaloneIpopt.java) | 3967 |
-
-## pyproject.toml
-
-| File | Bytes |
-| --- | ---: |
-| [pyproject.toml](../pyproject.toml) | 714 |
 
 ## research
 
@@ -891,7 +869,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/contact-combinations/three-climbing-ladders.json](../research/contact-combinations/three-climbing-ladders.json) | 262701 |
 | [research/contact-combinations/two-ladders.json](../research/contact-combinations/two-ladders.json) | 141811 |
 | [research/cpp-pruning-pilot/LICENSE.cpython](../research/cpp-pruning-pilot/LICENSE.cpython) | 13936 |
-| [research/cpp-pruning-pilot/README.md](../research/cpp-pruning-pilot/README.md) | 11483 |
+| [research/cpp-pruning-pilot/README.md](../research/cpp-pruning-pilot/README.md) | 11502 |
 | [research/cpp-pruning-pilot/batch-results.json](../research/cpp-pruning-pilot/batch-results.json) | 6219 |
 | [research/cpp-pruning-pilot/pruning.cpp](../research/cpp-pruning-pilot/pruning.cpp) | 25862 |
 | [research/cpp-pruning-pilot/requirements.txt](../research/cpp-pruning-pilot/requirements.txt) | 16 |
@@ -993,7 +971,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/disk-relaxation/2026-11-19/seed_tilt.py](../research/disk-relaxation/2026-11-19/seed_tilt.py) | 3844 |
 | [research/disk-relaxation/README.md](../research/disk-relaxation/README.md) | 14863 |
 | [research/early-passage-screen/B6_OPTIONS.md](../research/early-passage-screen/B6_OPTIONS.md) | 89574 |
-| [research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md](../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md) | 87134 |
+| [research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md](../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md) | 88426 |
 | [research/early-passage-screen/README.md](../research/early-passage-screen/README.md) | 5291 |
 | [research/early-passage-screen/b6-options-evidence/events.jsonl.gz](../research/early-passage-screen/b6-options-evidence/events.jsonl.gz) | 28429 |
 | [research/early-passage-screen/b6-options-evidence/history-A-input.json.gz](../research/early-passage-screen/b6-options-evidence/history-A-input.json.gz) | 403365 |
@@ -2177,127 +2155,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/virtual-finish/fixture.json](../research/virtual-finish/fixture.json) | 5665 |
 | [research/virtual-finish/initial0-fixture.json](../research/virtual-finish/initial0-fixture.json) | 5739 |
 
-## src
-
-| File | Bytes |
-| --- | ---: |
-| [src/parkour_solver/__init__.py](../src/parkour_solver/__init__.py) | 103 |
-| [src/parkour_solver/__main__.py](../src/parkour_solver/__main__.py) | 85 |
-| [src/parkour_solver/api.py](../src/parkour_solver/api.py) | 1363 |
-| [src/parkour_solver/bridge/__init__.py](../src/parkour_solver/bridge/__init__.py) | 0 |
-| [src/parkour_solver/bridge/compiler.py](../src/parkour_solver/bridge/compiler.py) | 4886 |
-| [src/parkour_solver/bridge/counting.py](../src/parkour_solver/bridge/counting.py) | 1071 |
-| [src/parkour_solver/bridge/python_compiler.py](../src/parkour_solver/bridge/python_compiler.py) | 3403 |
-| [src/parkour_solver/canonical.py](../src/parkour_solver/canonical.py) | 437 |
-| [src/parkour_solver/cli/__init__.py](../src/parkour_solver/cli/__init__.py) | 0 |
-| [src/parkour_solver/cli/numerical.py](../src/parkour_solver/cli/numerical.py) | 3443 |
-| [src/parkour_solver/cli/solve.py](../src/parkour_solver/cli/solve.py) | 2728 |
-| [src/parkour_solver/constraints/__init__.py](../src/parkour_solver/constraints/__init__.py) | 0 |
-| [src/parkour_solver/constraints/avoidance.py](../src/parkour_solver/constraints/avoidance.py) | 4258 |
-| [src/parkour_solver/constraints/contacts.py](../src/parkour_solver/constraints/contacts.py) | 11599 |
-| [src/parkour_solver/constraints/encounters.py](../src/parkour_solver/constraints/encounters.py) | 18956 |
-| [src/parkour_solver/constraints/hit_events.py](../src/parkour_solver/constraints/hit_events.py) | 2803 |
-| [src/parkour_solver/constraints/variants.py](../src/parkour_solver/constraints/variants.py) | 21772 |
-| [src/parkour_solver/io/__init__.py](../src/parkour_solver/io/__init__.py) | 0 |
-| [src/parkour_solver/io/capture.py](../src/parkour_solver/io/capture.py) | 6608 |
-| [src/parkour_solver/io/checkpoint_store.py](../src/parkour_solver/io/checkpoint_store.py) | 14781 |
-| [src/parkour_solver/io/provenance.py](../src/parkour_solver/io/provenance.py) | 708 |
-| [src/parkour_solver/io/reports.py](../src/parkour_solver/io/reports.py) | 514 |
-| [src/parkour_solver/io/search_checkpoint.py](../src/parkour_solver/io/search_checkpoint.py) | 7746 |
-| [src/parkour_solver/movement/__init__.py](../src/parkour_solver/movement/__init__.py) | 0 |
-| [src/parkour_solver/movement/cases.py](../src/parkour_solver/movement/cases.py) | 10518 |
-| [src/parkour_solver/movement/ceiling_generation.py](../src/parkour_solver/movement/ceiling_generation.py) | 4912 |
-| [src/parkour_solver/movement/ceiling_profiles.py](../src/parkour_solver/movement/ceiling_profiles.py) | 2674 |
-| [src/parkour_solver/movement/contact_combinations.py](../src/parkour_solver/movement/contact_combinations.py) | 13319 |
-| [src/parkour_solver/movement/contact_profiles.py](../src/parkour_solver/movement/contact_profiles.py) | 6097 |
-| [src/parkour_solver/movement/contacts.py](../src/parkour_solver/movement/contacts.py) | 10821 |
-| [src/parkour_solver/movement/generation.py](../src/parkour_solver/movement/generation.py) | 12819 |
-| [src/parkour_solver/movement/ladder/__init__.py](../src/parkour_solver/movement/ladder/__init__.py) | 0 |
-| [src/parkour_solver/movement/ladder/ceiling.py](../src/parkour_solver/movement/ladder/ceiling.py) | 4067 |
-| [src/parkour_solver/movement/ladder/contacts.py](../src/parkour_solver/movement/ladder/contacts.py) | 5905 |
-| [src/parkour_solver/movement/ladder/episodes.py](../src/parkour_solver/movement/ladder/episodes.py) | 5915 |
-| [src/parkour_solver/movement/ladder/events.py](../src/parkour_solver/movement/ladder/events.py) | 1935 |
-| [src/parkour_solver/movement/ladder/generation.py](../src/parkour_solver/movement/ladder/generation.py) | 9369 |
-| [src/parkour_solver/movement/ladder/schedules.py](../src/parkour_solver/movement/ladder/schedules.py) | 17503 |
-| [src/parkour_solver/movement/ladder/settings.py](../src/parkour_solver/movement/ladder/settings.py) | 1599 |
-| [src/parkour_solver/movement/ladder/transfers.py](../src/parkour_solver/movement/ladder/transfers.py) | 17377 |
-| [src/parkour_solver/movement/normal.py](../src/parkour_solver/movement/normal.py) | 5833 |
-| [src/parkour_solver/movement/profiles.py](../src/parkour_solver/movement/profiles.py) | 1976 |
-| [src/parkour_solver/movement/program.py](../src/parkour_solver/movement/program.py) | 27125 |
-| [src/parkour_solver/movement/settings.py](../src/parkour_solver/movement/settings.py) | 1126 |
-| [src/parkour_solver/movement/stepping.py](../src/parkour_solver/movement/stepping.py) | 14561 |
-| [src/parkour_solver/movement/units.py](../src/parkour_solver/movement/units.py) | 11044 |
-| [src/parkour_solver/movement/vertical_profiles.py](../src/parkour_solver/movement/vertical_profiles.py) | 5951 |
-| [src/parkour_solver/native_core.py](../src/parkour_solver/native_core.py) | 793 |
-| [src/parkour_solver/numerics/__init__.py](../src/parkour_solver/numerics/__init__.py) | 154 |
-| [src/parkour_solver/numerics/builders.py](../src/parkour_solver/numerics/builders.py) | 1503 |
-| [src/parkour_solver/numerics/constraints.py](../src/parkour_solver/numerics/constraints.py) | 1410 |
-| [src/parkour_solver/numerics/continuation.py](../src/parkour_solver/numerics/continuation.py) | 4295 |
-| [src/parkour_solver/numerics/disk.py](../src/parkour_solver/numerics/disk.py) | 28251 |
-| [src/parkour_solver/numerics/model.py](../src/parkour_solver/numerics/model.py) | 12409 |
-| [src/parkour_solver/numerics/post_alarm.py](../src/parkour_solver/numerics/post_alarm.py) | 15717 |
-| [src/parkour_solver/numerics/solver.py](../src/parkour_solver/numerics/solver.py) | 9206 |
-| [src/parkour_solver/numerics/worker.py](../src/parkour_solver/numerics/worker.py) | 14296 |
-| [src/parkour_solver/observability/__init__.py](../src/parkour_solver/observability/__init__.py) | 0 |
-| [src/parkour_solver/observability/turns.py](../src/parkour_solver/observability/turns.py) | 3162 |
-| [src/parkour_solver/physics/__init__.py](../src/parkour_solver/physics/__init__.py) | 0 |
-| [src/parkour_solver/physics/_coefficient_tables.py](../src/parkour_solver/physics/_coefficient_tables.py) | 25230 |
-| [src/parkour_solver/physics/angles.py](../src/parkour_solver/physics/angles.py) | 204 |
-| [src/parkour_solver/physics/coefficients.py](../src/parkour_solver/physics/coefficients.py) | 5989 |
-| [src/parkour_solver/physics/vertical.py](../src/parkour_solver/physics/vertical.py) | 4172 |
-| [src/parkour_solver/reachability/__init__.py](../src/parkour_solver/reachability/__init__.py) | 0 |
-| [src/parkour_solver/reachability/intervals.py](../src/parkour_solver/reachability/intervals.py) | 12018 |
-| [src/parkour_solver/reachability/screen.py](../src/parkour_solver/reachability/screen.py) | 1923 |
-| [src/parkour_solver/reachability/service.py](../src/parkour_solver/reachability/service.py) | 36397 |
-| [src/parkour_solver/reachability/viability.py](../src/parkour_solver/reachability/viability.py) | 2511 |
-| [src/parkour_solver/scene/__init__.py](../src/parkour_solver/scene/__init__.py) | 0 |
-| [src/parkour_solver/scene/geometry.py](../src/parkour_solver/scene/geometry.py) | 7562 |
-| [src/parkour_solver/scene/ladders.py](../src/parkour_solver/scene/ladders.py) | 11567 |
-| [src/parkour_solver/scene/normalize.py](../src/parkour_solver/scene/normalize.py) | 6556 |
-| [src/parkour_solver/scene/objectives.py](../src/parkour_solver/scene/objectives.py) | 508 |
-| [src/parkour_solver/scene/route.py](../src/parkour_solver/scene/route.py) | 21743 |
-| [src/parkour_solver/scene/static_collision.py](../src/parkour_solver/scene/static_collision.py) | 16709 |
-| [src/parkour_solver/schema.py](../src/parkour_solver/schema.py) | 831 |
-| [src/parkour_solver/search/__init__.py](../src/parkour_solver/search/__init__.py) | 0 |
-| [src/parkour_solver/search/anchors/__init__.py](../src/parkour_solver/search/anchors/__init__.py) | 0 |
-| [src/parkour_solver/search/anchors/adapter.py](../src/parkour_solver/search/anchors/adapter.py) | 7509 |
-| [src/parkour_solver/search/anchors/policy.py](../src/parkour_solver/search/anchors/policy.py) | 24606 |
-| [src/parkour_solver/search/application.py](../src/parkour_solver/search/application.py) | 2475 |
-| [src/parkour_solver/search/bounds/__init__.py](../src/parkour_solver/search/bounds/__init__.py) | 0 |
-| [src/parkour_solver/search/bounds/flight.py](../src/parkour_solver/search/bounds/flight.py) | 5262 |
-| [src/parkour_solver/search/bounds/remaining.py](../src/parkour_solver/search/bounds/remaining.py) | 4009 |
-| [src/parkour_solver/search/comparison.py](../src/parkour_solver/search/comparison.py) | 4860 |
-| [src/parkour_solver/search/deferrals.py](../src/parkour_solver/search/deferrals.py) | 1228 |
-| [src/parkour_solver/search/dfs.py](../src/parkour_solver/search/dfs.py) | 79936 |
-| [src/parkour_solver/search/domain.py](../src/parkour_solver/search/domain.py) | 960 |
-| [src/parkour_solver/search/engine.py](../src/parkour_solver/search/engine.py) | 18683 |
-| [src/parkour_solver/search/events/__init__.py](../src/parkour_solver/search/events/__init__.py) | 0 |
-| [src/parkour_solver/search/events/adapter.py](../src/parkour_solver/search/events/adapter.py) | 9469 |
-| [src/parkour_solver/search/events/engine.py](../src/parkour_solver/search/events/engine.py) | 13273 |
-| [src/parkour_solver/search/feasibility.py](../src/parkour_solver/search/feasibility.py) | 3788 |
-| [src/parkour_solver/search/frontier.py](../src/parkour_solver/search/frontier.py) | 45681 |
-| [src/parkour_solver/search/goals.py](../src/parkour_solver/search/goals.py) | 2506 |
-| [src/parkour_solver/search/identity.py](../src/parkour_solver/search/identity.py) | 4188 |
-| [src/parkour_solver/search/movement.py](../src/parkour_solver/search/movement.py) | 1292 |
-| [src/parkour_solver/search/ordered_route.py](../src/parkour_solver/search/ordered_route.py) | 14949 |
-| [src/parkour_solver/search/ranking.py](../src/parkour_solver/search/ranking.py) | 952 |
-| [src/parkour_solver/search/repair.py](../src/parkour_solver/search/repair.py) | 46254 |
-| [src/parkour_solver/search/repair_state.py](../src/parkour_solver/search/repair_state.py) | 3038 |
-| [src/parkour_solver/spatial/__init__.py](../src/parkour_solver/spatial/__init__.py) | 0 |
-| [src/parkour_solver/spatial/anchor_guides.py](../src/parkour_solver/spatial/anchor_guides.py) | 6039 |
-| [src/parkour_solver/spatial/cells.py](../src/parkour_solver/spatial/cells.py) | 11378 |
-| [src/parkour_solver/spatial/checkpoints.py](../src/parkour_solver/spatial/checkpoints.py) | 1716 |
-| [src/parkour_solver/spatial/event_routes.py](../src/parkour_solver/spatial/event_routes.py) | 17243 |
-| [src/parkour_solver/spatial/guides.py](../src/parkour_solver/spatial/guides.py) | 6441 |
-| [src/parkour_solver/spatial/regions.py](../src/parkour_solver/spatial/regions.py) | 10966 |
-| [src/parkour_solver/spatial/surfaces.py](../src/parkour_solver/spatial/surfaces.py) | 14885 |
-| [src/parkour_solver/validation/__init__.py](../src/parkour_solver/validation/__init__.py) | 0 |
-| [src/parkour_solver/validation/numerical.py](../src/parkour_solver/validation/numerical.py) | 9272 |
-| [src/parkour_solver/validation/scene.py](../src/parkour_solver/validation/scene.py) | 1952 |
-| [src/parkour_solver/validation/vertical.py](../src/parkour_solver/validation/vertical.py) | 3081 |
-| [src/parkour_solver/validation/witness.py](../src/parkour_solver/validation/witness.py) | 3929 |
-| [src/parkour_solver/work.py](../src/parkour_solver/work.py) | 3487 |
-
 ## tests
 
 | File | Bytes |
@@ -2458,10 +2315,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | --- | ---: |
 | [tools/__init__.py](../tools/__init__.py) | 63 |
 | [tools/check_docs.py](../tools/check_docs.py) | 1520 |
-| [tools/docs_index.py](../tools/docs_index.py) | 6731 |
+| [tools/docs_index.py](../tools/docs_index.py) | 5541 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 367085 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 369379 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 2788 |
 | [tools/paths.py](../tools/paths.py) | 567 |
@@ -2471,4 +2328,4 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/tests/__init__.py](../tools/tests/__init__.py) | 0 |
 | [tools/tests/test_geometry_bounds.py](../tools/tests/test_geometry_bounds.py) | 4069 |
 | [tools/tests/test_trace.py](../tools/tests/test_trace.py) | 24090 |
-| [tools/validate_layout.py](../tools/validate_layout.py) | 1715 |
+| [tools/validate_layout.py](../tools/validate_layout.py) | 821 |

@@ -13,14 +13,13 @@ control work; inclusion here is not authorization to implement a historical plan
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | Current navigation / implementation or evidence record: Anchor search: combinations, pruning and IPOPT dispatch |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | Current navigation / implementation or evidence record: Architecture and execution flow |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | Current navigation / implementation or evidence record: Search checkpoint storage |
-| [docs/CODE_MAP.md](CODE_MAP.md) | Current navigation / implementation or evidence record: Production code map |
+| [docs/CODE_MAP.md](CODE_MAP.md) | Current navigation / implementation or evidence record: Code map |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | Current navigation / implementation or evidence record: Current standalone state |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | Current navigation / implementation or evidence record: Decisions |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | Current navigation / implementation or evidence record: Deferred work and unimplemented follow-ups |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | Current navigation / implementation or evidence record: Writing code and fixes |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | Current navigation / implementation or evidence record: Documentation index |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | Current navigation / implementation or evidence record: Tracked standalone file index |
-| [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | Current navigation / implementation or evidence record: Production function index |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | Current navigation / implementation or evidence record: IPOPT constraint cleanup |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | Current navigation / implementation or evidence record: Intermediate feasibility: objective, stopping and worker dispatch |
 | [docs/LAYOUT.md](LAYOUT.md) | Current navigation / implementation or evidence record: Standalone ownership and package layout |

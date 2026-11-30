@@ -81,7 +81,7 @@ while another numerical job uses that classpath. Four bridge sources and the Jav
 table generator live under `native/java/`; [mod references](MOD_REFERENCES.md) identifies reused APIs.
 
 After changing a Java source listed in `SOURCES` of
-[the generated coefficient tables](../src/parkour_solver/physics/_coefficient_tables.py),
+[the generated coefficient tables](../native/cpp/src/coefficient_tables.inc),
 regenerate them from `standalone/`. The generator writes the Python module and its C++ twin
 `native/cpp/src/coefficient_tables.inc` from the same rows (rebuild the native core
 afterwards); `--check` fails when either checked-in file differs:

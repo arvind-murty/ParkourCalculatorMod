@@ -1,6 +1,6 @@
 # Scene surfaces
 
-[`spatial/surfaces.py`](../../src/parkour_solver/spatial/surfaces.py) keeps one memoized `SceneGeometry` per collision
+[surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) keeps one memoized `SceneGeometry` per collision
 scene. `scene_geometry(collision_scene)` returns it for `scene['collisionScene']` (solids and optional bounds); it never
 rides inside the scene dict. It serves the merged contact faces below and the obstacle clusters and sides of
 [avoidance](AVOIDANCE_PASSAGES.md).
