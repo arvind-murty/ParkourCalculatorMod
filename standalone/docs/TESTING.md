@@ -47,6 +47,11 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
   `randint`, `randrange`, `choice`, `shuffle` and `sample`; call it in a fixed order, never inside one function
   call's arguments (their order is unspecified). The standard library's distributions differ between libc++ and
   libstdc++: do not use them.
+- A test that asserts a real solve's outcome runs it
+  [work-only](RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) so machine load cannot decide it: the case
+  setting `work_only`, or `test::WorkOnly` for the whole test (a change empties the disk's decided cache) with
+  unbounded seconds (`test::work_only_settings()` for a `Settings`). Only a test of a time limit itself keeps a finite
+  one, long enough for the event it waits on at any load.
 - An executable runs through `test::run(program, arguments, timeout)`.
 - A DFS test that stubs a leg, frame-end or decision-check solve sets `DfsHooks::solve_override` (`NodeHooks::solve_override`
   when it calls `evaluate_node` directly), which runs after the real gate preparation; only faked programs (a faked

@@ -459,17 +459,19 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 }
 
 using test::worker;
+using test::WorkOnly;
 using test::coefficient_request;
 using test::route_compiler;
 
-// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
-// floor checks.
-Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
+// The module's solve(scene, program, compiler): compile_program, then solve_contact_branches with the scene's floor
+// checks, work-only (unbounded seconds, as task_settings sets them) so machine load cannot decide the outcome.
+Value solve(const Value& scene, const Program& program, const SolveHooks& compiler) {
+    const WorkOnly mode;
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
-    options.seconds = seconds;
-    options.candidate_seconds = 1;
+    options.seconds = INFINITY;
+    options.candidate_seconds = INFINITY;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
     const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
@@ -546,7 +548,7 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
     for (const std::string name : {"corner_jump_cancel", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
         const Value scene = prepare_scene(key(fixture(name), "request"));
-        const Value result = solve(scene, fixture_program(name), compiler, 8);
+        const Value result = solve(scene, fixture_program(name), compiler);
         ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
         const Value best = key(result, "best");
         Object candidate = fields(key(best, "candidate"));
@@ -618,7 +620,7 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
     const Value scene = prepare_scene(object(request));
     const auto found = case_programs(scene, as_text(key(data, "case")));
     ASSERT_FALSE(found.empty());  // found[0]
-    const Value result = solve(scene, found[0].second, route_compiler(), 8);
+    const Value result = solve(scene, found[0].second, route_compiler());
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));

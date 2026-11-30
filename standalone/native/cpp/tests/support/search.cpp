@@ -1,6 +1,7 @@
 #include "support/search.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -122,6 +123,13 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     hooks.termination = [] { return Value{nullptr}; };
     hooks.record = record;
     return Frontier(generation, std::move(options), std::move(hooks));
+}
+
+Settings work_only_settings() {
+    Settings s;
+    s.work_only = true;
+    s.seconds = s.candidate_seconds = INFINITY;
+    return s;
 }
 
 Value flight(const Value& base, std::int64_t runs) {

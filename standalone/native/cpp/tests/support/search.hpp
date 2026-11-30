@@ -14,7 +14,14 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
 
+namespace pkc {
+struct Settings;  // search/application_internal.hpp
+}
+
 namespace pkc::test {
+
+// Settings as task_settings makes them for a `work_only` case: no wall-time limit decides the outcome.
+Settings work_only_settings();
 
 Value route(int jumps = 2);  // a scheduled route of `jumps` jumps over equal blocks
 Object flat_request();       // flat_scene's request, unprepared

@@ -1,5 +1,6 @@
 #include "support/compiler.hpp"
 
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 
@@ -12,6 +13,8 @@
 namespace pkc::test {
 
 std::chrono::steady_clock::time_point deadline_after(double seconds) {
+    // A work-only budget is infinite, which no clock duration can hold.
+    if (std::isinf(seconds)) return std::chrono::steady_clock::time_point::max();
     return std::chrono::steady_clock::now() +
            std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 }
@@ -54,10 +57,9 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
 
 SolveHooks route_compiler() {
     const auto within = [](double seconds, const std::function<Value()>& call) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
+        const auto deadline = deadline_after(seconds);
         const Value result = call();
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+        check_budget(deadline);
         return result;
     };
     SolveHooks h;
@@ -101,13 +103,7 @@ SolveHooks compiler() {
         for (const auto& [name, v] : contract) put(message, name, v);
         return check_scene(object(message), seconds);
     };
-    h.compile = [](const Value& route, const Value& plan, double seconds) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = compile_coefficients(coefficient_request(route, plan));
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
+    h.compile = compile;
     // The numerical solve on the IPOPT worker built beside the tests.
     h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Value&)>& on_incumbent) {

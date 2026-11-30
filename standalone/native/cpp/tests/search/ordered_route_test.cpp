@@ -176,9 +176,10 @@ TEST(OrderedRouteIntegrationTests, KnownRoutesZeroOneAndBacktracking) {
         SCOPED_TRACE(name);
         const Value request = movement_fixture(name);
         const Value original = request;
+        const test::WorkOnly mode;  // machine load cannot decide the outcome
         RouteSearch search;
-        search.seconds = 25;
-        search.candidate_seconds = 3;
+        search.seconds = INFINITY;
+        search.candidate_seconds = INFINITY;
         search.retries = 0;
         const Value result = find_route(request, route_compiler(), search);
         EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
@@ -209,6 +210,7 @@ TEST(OrderedRouteIntegrationTests, KnownRoutesZeroOneAndBacktracking) {
 
 TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings) {
     REQUIRE_WORKER();
+    const test::WorkOnly mode;  // machine load cannot decide the outcome
     const Value request = movement_fixture("linkcraft11-j5-j9.json");
     const Value source = key(request, "source"), initial = key(request, "initial");
     EXPECT_FALSE(is_truthy(key(source, "recordedFacingsUsed")));
@@ -217,8 +219,8 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     EXPECT_FALSE(is_truthy(key(source, "authoredScalarRulesUsed")));
     EXPECT_TRUE(json_eq(json("[0, 0, 0, 0, 0, 1]"), key(source, "recordedAllocation")));
     RouteSearch search;
-    search.seconds = 30;
-    search.candidate_seconds = 3;
+    search.seconds = INFINITY;
+    search.candidate_seconds = INFINITY;
     search.retries = 1;
     const Value result = find_route(request, route_compiler(), search);
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
@@ -278,8 +280,7 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     SolveCaseOptions options;
     options.worker = worker();
     Run run{options};
-    Settings settings;
-    settings.seconds = 60;
+    const Settings settings = test::work_only_settings();
     return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
 }
 
