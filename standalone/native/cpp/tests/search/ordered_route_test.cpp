@@ -123,7 +123,7 @@ Value slice(const Value& list, std::size_t from, std::size_t to) {
     return array(Array(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(to)));
 }
 
-TEST(IntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBottom) {
+TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBottom) {
     const Value geometry = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -5, -5, 10, 10, 10],
                                     "solids": [[1, 0, -3, 2, 5, 3]], "stepHeight": 0.6})");
     const Value blocked = scene_check(geometry, json("[[0.5, 1, 0.5], [3.5, 1, 0.5]]"), json("[[3, 0, 0]]"),
@@ -139,7 +139,7 @@ TEST(IntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBott
     EXPECT_TRUE(is_truthy(key(clear, "feasible"))) << canonical_json(clear);
 }
 
-TEST(IntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
+TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     const Value r = prepare_route(movement_fixture("one-required-run-tick.json"));
     const Value plan = schedule(r, {1});
     const Value coefficients = compile(r, plan, 3);
@@ -150,7 +150,7 @@ TEST(IntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     EXPECT_GT(at_number(magnitude, 0), at_number(magnitude, 2));
 }
 
-TEST(IntegrationTests, JavaReusesTheModFootprintDeriver) {
+TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
     Object r = fields(prepare_route(movement_fixture("one-required-run-tick.json")));
     const Value derived = footprints(object(r), 3, false);
     Array blocks = items(at(r, "blocks"));
@@ -168,7 +168,7 @@ TEST(IntegrationTests, JavaReusesTheModFootprintDeriver) {
     EXPECT_TRUE(json_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
 }
 
-TEST(IntegrationTests, KnownRoutesZeroOneAndBacktracking) {
+TEST(OrderedRouteIntegrationTests, KnownRoutesZeroOneAndBacktracking) {
     REQUIRE_WORKER();
     for (const auto& [name, expected] : std::vector<std::pair<std::string, std::string>>{
              {"two-jumps.json", "[0, 0]"}, {"one-required-run-tick.json", "[1]"}, {"backtrack.json", "[2, 0]"},
@@ -207,7 +207,7 @@ TEST(IntegrationTests, KnownRoutesZeroOneAndBacktracking) {
     }
 }
 
-TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings) {
+TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings) {
     REQUIRE_WORKER();
     const Value request = movement_fixture("linkcraft11-j5-j9.json");
     const Value source = key(request, "source"), initial = key(request, "initial");
@@ -283,7 +283,7 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
 }
 
-TEST(IntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
+TEST(OrderedRouteIntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
     REQUIRE_WORKER();
     const Value result = anchor_route("obstacle-interleaved.json");
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(key(result, "termination"));
@@ -292,7 +292,7 @@ TEST(IntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
     EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
 }
 
-TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothModels) {
+TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothModels) {
     REQUIRE_WORKER();
     // wide_goal: the goal's first box narrowed to z .4 to .6 and the initial x velocity .1.
     const auto wide_goal = [](const Value& request_value) {
@@ -362,7 +362,7 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
     }
 }
 
-TEST(IntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
+TEST(OrderedRouteIntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
     REQUIRE_WORKER();
     const Value under = anchor_route("obstacle-under-ceiling.json");
     const Value blocked = anchor_route("obstacle-blocked.json");
@@ -393,7 +393,7 @@ Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false
     return search_allocations(r, evaluate, 60, improve, rank_equal_cost, hooks);
 }
 
-TEST(SearchTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
+TEST(OrderedRouteTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
     const Evaluate evaluate = [](const Allocation& allocation, const std::string& stage, const Value&, double) {
         if (allocation == Allocation{0, 0} && stage == "jump") return outcome("unknown");
         const std::int64_t value = allocation == Allocation{1, 0} ? 10 : 1;
@@ -409,7 +409,7 @@ TEST(SearchTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
     EXPECT_TRUE(json_eq(json("10"), key(key(key(result, "best"), "candidate"), "objective")));
 }
 
-TEST(SearchTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
+TEST(OrderedRouteTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
     std::vector<std::pair<Allocation, std::string>> calls;
     const Evaluate evaluate = [&](const Allocation& allocation, const std::string& stage, const Value&, double) {
         calls.emplace_back(allocation, stage);
@@ -429,7 +429,7 @@ TEST(SearchTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
     EXPECT_TRUE(is_truthy(key(result, "unresolved")));
 }
 
-TEST(SearchTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
+TEST(OrderedRouteTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
     const Evaluate evaluate = [](const Allocation& allocation, const std::string& stage, const Value&, double) {
         if (allocation == Allocation{0}) return outcome("unknown");
         return outcome(stage == "run" ? "unknown" : "feasible");
@@ -443,7 +443,7 @@ TEST(SearchTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
     EXPECT_FALSE(is_truthy(key(result, "minimumProven")));
 }
 
-TEST(SearchTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
+TEST(OrderedRouteTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
     Value r = route();
     Array bounds = items(key(r, "runBounds"));
     bounds[1] = json("[0, 3]");
@@ -458,7 +458,7 @@ TEST(SearchTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
     EXPECT_TRUE(json_eq(json("[1, 0]"), key(key(better, "best"), "allocation")));
 }
 
-TEST(SearchTests, ZeroRunWitnessAttainsNonnegativeLowerBound) {
+TEST(OrderedRouteTests, ZeroRunWitnessAttainsNonnegativeLowerBound) {
     const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
         return outcome("feasible");
     });
@@ -466,7 +466,7 @@ TEST(SearchTests, ZeroRunWitnessAttainsNonnegativeLowerBound) {
     EXPECT_TRUE(is_truthy(key(result, "minimumProven")));
 }
 
-TEST(SearchTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
+TEST(OrderedRouteTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
     const Value r = object(with(fields(route()), "maxTotalRunTicks", integer_value(0)));
     Value result = allocations(r, [](const Allocation&, const std::string&, const Value&, double) { return outcome("unknown"); });
     EXPECT_TRUE(is_null(key(result, "best")));
@@ -481,7 +481,7 @@ TEST(SearchTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
     EXPECT_TRUE(json_eq(json(R"("cancelled")"), key(result, "status")));
 }
 
-TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
+TEST(OrderedRouteTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
     const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
         return json(R"({"status": "error", "error": "missing runtime"})");
     });
@@ -491,7 +491,7 @@ TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
 
 // ---- find_route publishes only complete plans
 
-TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
+TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
     // route(2): three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
     const Value request = json(R"({"version": 1, "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90},
                                    "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [0, 1, 0, 1], "top": 1},
@@ -518,7 +518,7 @@ TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
 }
 
 
-TEST(SearchFixTests, CustomProjectionControlsFallbackDirection) {
+TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
     Object problem = fields(json(R"({"yaw": [0], "base": [0], "objective": {"axis": "X", "sense": "MAX", "customYaw": 0}})"));
     EXPECT_TRUE(json_eq(json("[10.0]"), objective_seed(problem)));
     put(problem, "objective", json(R"({"axis": "X", "sense": "MAX", "customYaw": -180})"));

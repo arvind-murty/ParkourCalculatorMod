@@ -51,7 +51,7 @@ bool almost_equal(double a, double b, int places) {  // equal to `places` decima
     return std::round((a - b) * std::pow(10., places)) == 0;
 }
 
-TEST(IntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallback) {
+TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallback) {
     REQUIRE_WORKER();
     Object request = problem(4);
     put(request, "position", json("[0, 0]"));
@@ -78,7 +78,7 @@ TEST(IntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallback) {
     EXPECT_TRUE(is_truthy(key(validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw")), "feasible")));
 }
 
-TEST(IntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
+TEST(SolverIntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
     REQUIRE_WORKER();
     Object request = problem(4);
     put(request, "velocity", json("[0, 0]"));
@@ -97,7 +97,7 @@ TEST(IntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
                       array({key(unlimited, "termination"), key(unlimited, "candidate")})));
 }
 
-TEST(IntegrationTests, Real11200And400WithAllRowsAndContacts) {
+TEST(SolverIntegrationTests, Real11200And400WithAllRowsAndContacts) {
     REQUIRE_WORKER();
     for (const auto& [ticks, rows, contacts] : {std::tuple{200, 197, 21}, std::tuple{400, 341, 34}}) {
         SCOPED_TRACE("ticks=" + std::to_string(ticks));
@@ -121,7 +121,7 @@ TEST(IntegrationTests, Real11200And400WithAllRowsAndContacts) {
     }
 }
 
-TEST(IntegrationTests, InconsistentRowsReturnUnknown) {
+TEST(SolverIntegrationTests, InconsistentRowsReturnUnknown) {
     REQUIRE_WORKER();
     Object request = problem(1);
     put(request, "walls", json(R"([{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 2},
@@ -131,7 +131,7 @@ TEST(IntegrationTests, InconsistentRowsReturnUnknown) {
     EXPECT_TRUE(is_null(key(result, "candidate")));
 }
 
-TEST(IntegrationTests, ExplicitFixedInertiaPattern) {
+TEST(SolverIntegrationTests, ExplicitFixedInertiaPattern) {
     REQUIRE_WORKER();
     Object request = problem();
     put(request, "velocity", json("[0.004, 0.2]"));
@@ -143,7 +143,7 @@ TEST(IntegrationTests, ExplicitFixedInertiaPattern) {
     EXPECT_TRUE(json_eq(integer_value(0), items(items(key(key(result, "candidate"), "positions"))[2])[0]));
 }
 
-TEST(IntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSeed) {
+TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSeed) {
     REQUIRE_WORKER();
     const Value original = read("real11-400.json.gz");
     const Value seeds = read("real11-400-warm-yaws.json.gz");
@@ -169,7 +169,7 @@ TEST(IntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSeed) {
     }
 }
 
-TEST(IntegrationTests, LadderBranchChangesPreserveOptimizationAndExplicitPatterns) {
+TEST(SolverIntegrationTests, LadderBranchChangesPreserveOptimizationAndExplicitPatterns) {
     REQUIRE_WORKER();
     Object request = problem(1);
     put(request, "velocity", json("[0, 0]"));
@@ -187,7 +187,7 @@ TEST(IntegrationTests, LadderBranchChangesPreserveOptimizationAndExplicitPattern
                              std::sqrt(std::pow(0.2, 2) - std::pow(0.15000000596046448, 2)), 6));
 }
 
-TEST(IntegrationTests, Real11LaddersAndVerticalReplay) {
+TEST(SolverIntegrationTests, Real11LaddersAndVerticalReplay) {
     REQUIRE_WORKER();
     for (const auto& [ticks, minimum] : {std::pair{200, 737.51}, std::pair{400, 691.57}}) {
         SCOPED_TRACE("ticks=" + std::to_string(ticks));
@@ -217,7 +217,7 @@ TEST(IntegrationTests, Real11LaddersAndVerticalReplay) {
     }
 }
 
-TEST(IntegrationTests, CliAttachesLadderCapture) {
+TEST(SolverIntegrationTests, CliAttachesLadderCapture) {
     REQUIRE_WORKER();
     // pkc_ipopt runs the worker beside it.
     test::TemporaryDirectory target;
@@ -264,7 +264,7 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 }
 
 
-TEST(ProcessTests, TimeoutStopsWorkerThatNeverReadsLargeRequest) {
+TEST(WorkerProcessTests, TimeoutStopsWorkerThatNeverReadsLargeRequest) {
     Object request = problem(4000);
     put(request, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90}])"));
     const auto start = std::chrono::steady_clock::now();
@@ -275,7 +275,7 @@ TEST(ProcessTests, TimeoutStopsWorkerThatNeverReadsLargeRequest) {
     EXPECT_TRUE(is_null(key(result, "candidate")));
 }
 
-TEST(ProcessTests, ActiveCancellationDiscardsCandidate) {
+TEST(WorkerProcessTests, ActiveCancellationDiscardsCandidate) {
     std::atomic<bool> event{false};
     std::thread timer([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -287,7 +287,7 @@ TEST(ProcessTests, ActiveCancellationDiscardsCandidate) {
     EXPECT_TRUE(is_null(key(result, "candidate")));
 }
 
-TEST(ProcessTests, TimeoutRetainsValidatedIncumbent) {
+TEST(WorkerProcessTests, TimeoutRetainsValidatedIncumbent) {
     const Value result = run_worker(kCandidateThenSleep, object(problem()), 0.2);
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     EXPECT_TRUE(json_eq(text("time_limit"), key(result, "termination")));
@@ -295,7 +295,7 @@ TEST(ProcessTests, TimeoutRetainsValidatedIncumbent) {
     EXPECT_FALSE(is_null(key(result, "firstFeasibleSeconds")));
 }
 
-TEST(ProcessTests, WorkerSuccessDoesNotOverrideFailedFacingConstraint) {
+TEST(WorkerProcessTests, WorkerSuccessDoesNotOverrideFailedFacingConstraint) {
     Object request = problem();
     put(request, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90}])"));
     const Value result = run_worker(
@@ -306,7 +306,7 @@ TEST(ProcessTests, WorkerSuccessDoesNotOverrideFailedFacingConstraint) {
     EXPECT_TRUE(json_eq(integer_value(1), key(key(result, "diagnostics"), "rejectedCandidates")));
 }
 
-TEST(ProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
+TEST(WorkerProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
     Object request = problem();
     put(request, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90}])"));
     Value result = run_worker("echo broken\n", object(request));
@@ -321,7 +321,7 @@ TEST(ProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
     EXPECT_TRUE(json_eq(text("runtime_error"), key(result, "termination")));
 }
 
-TEST(ProcessTests, FirstFeasibleStopAndCallback) {
+TEST(WorkerProcessTests, FirstFeasibleStopAndCallback) {
     std::vector<Value> seen;
     Object request = problem();
     put(request, "velocity", json("[0, 0]"));
@@ -340,7 +340,7 @@ TEST(ProcessTests, FirstFeasibleStopAndCallback) {
     EXPECT_TRUE(json_eq(integer_value(0), items(key(key(result, "candidate"), "yaw")).at(0)));
 }
 
-TEST(ProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
+TEST(WorkerProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
     // The script answers with the request's raw "seconds" JSON as the done status; solve_numerical reports a null
     // status as 'None'.
     const char* echo =
@@ -352,7 +352,7 @@ TEST(ProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
                       array({key(result, "termination"), key(result, "workerStatus")})));
 }
 
-TEST(ProcessTests, ValidSeedSurvivesTimeoutWithoutWorkerCandidates) {
+TEST(WorkerProcessTests, ValidSeedSurvivesTimeoutWithoutWorkerCandidates) {
     std::vector<Value> seen;
     const Value result = run_worker("exec sleep 30\n", object(problem()), 0.2, std::nullopt, {},
                                     [&](const Value& c) { seen.push_back(c); });
@@ -362,7 +362,7 @@ TEST(ProcessTests, ValidSeedSurvivesTimeoutWithoutWorkerCandidates) {
     EXPECT_EQ(1u, seen.size());
 }
 
-TEST(ProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
+TEST(WorkerProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
     // The worker is never started: workerLaunched stays false, and the worker script would leave a marker.
     test::TemporaryDirectory directory;
     const std::filesystem::path marker = directory.path() / "started";
@@ -374,7 +374,7 @@ TEST(ProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
     EXPECT_TRUE(is_truthy(key(result, "feasible")));
 }
 
-TEST(ProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) {
+TEST(WorkerProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) {
     Object request = problem();
     put(request, "velocity", json("[0, 0]"));
     put(request, "magnitude", json("[0.1, 0.1]"));

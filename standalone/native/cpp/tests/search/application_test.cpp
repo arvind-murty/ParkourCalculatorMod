@@ -33,7 +33,7 @@ using test::key;
 
 // transfer_bounds over a fresh gate reproduces the expected bounds on two ceiling scenes (a ceiling the launch can
 // reach, and one it cannot) and the archived Real11 anchor contexts.
-TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
+TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
     for (const Value& row : items(key(g, "cases")))
         EXPECT_TRUE(identical(key(row, "expected"), transfer_bounds(key(row, "scene"), key(row, "guides"), key(row, "motion"), kNull)));
@@ -48,9 +48,9 @@ using test::json_eq;
 
 using test::worker;
 
-// The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the tests skip.
+// The IPOPT worker built beside the tests: without it the tests skip.
 #define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "Set PKC_IPOPT_PYTHON for relaxed automatic search"
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
 
 using test::flat_request;
 using test::flat_scene;
@@ -71,7 +71,7 @@ bool replays(const Value& result) {
 
 using test::number;
 
-TEST(AnchorNativeTests, ColdFiniteLandingWithObservableInternalQueries) {
+TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value fixture = object({{"request", flat_scene()},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,

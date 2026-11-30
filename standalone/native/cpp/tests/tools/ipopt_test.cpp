@@ -23,13 +23,13 @@ using test::timeless;
 
 const std::string kData = std::string(PKC_TEST_FIXTURES) + "/numerics/";
 
-TEST(SolveEntryTests, PkcIpoptReportsWhatThePythonCliReports) {
+TEST(IpoptToolTests, ResultsMatchTheExpectedResults) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
     const Value g = expected("ipopt");
     test::TemporaryDirectory directory;
-    const std::string initial = (directory.path() / "ladder-python.json").string();
+    const std::string initial = (directory.path() / "ladder-initial.json").string();
     std::ofstream(initial) << dumps(key(g, "initialSolution"), false, false);
     const std::vector<std::string> ladder = {"--input", kData + "real11-200.json.gz", "--seconds", "10", "--ladder-capture",
                                              kData + "real11-ladder-evidence.json.gz"};
@@ -53,7 +53,7 @@ TEST(SolveEntryTests, PkcIpoptReportsWhatThePythonCliReports) {
 
 // ---- pkc_ipopt's process behavior
 
-TEST(ProcessTests, CliWritesStructuredErrorAtomically) {
+TEST(IpoptToolTests, CliWritesStructuredErrorAtomically) {
     test::TemporaryDirectory directory;
     const std::filesystem::path source = directory.path() / "bad.json", target = directory.path() / "result.json";
     std::ofstream(source) << "{}";

@@ -15,7 +15,7 @@ using test::key;
 
 // compile_coefficients replies exactly as recorded: random shared requests (seed 7), legacy requests around the forward
 // tolerance (seed 3) and invalid requests, each with its reply or error message.
-TEST(CoefficientCompilerTests, RequestsReplyLikePython) {
+TEST(CoefficientCompilerTests, RequestsReplyAsRecorded) {
     const Value g = expected("coefficients");
     int replies = 0, errors = 0, index = 0;
     for (const Value& row : items(key(g, "requests"))) {
@@ -24,7 +24,7 @@ TEST(CoefficientCompilerTests, RequestsReplyLikePython) {
         if (const Value* error = get(fields(row), "error")) {
             try {
                 compile_coefficients(request);
-                ADD_FAILURE() << "no error; Python raised " << as_text(*error);
+                ADD_FAILURE() << "no error; expected " << as_text(*error);
             } catch (const std::invalid_argument& raised) {
                 EXPECT_EQ(as_text(*error), raised.what());
             }

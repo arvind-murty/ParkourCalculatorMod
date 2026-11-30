@@ -36,7 +36,7 @@ Value with_settings(const Value& fixture, const std::string& name, Value value) 
     return object(with(fields(fixture), "settings", object(with(fields(key(fixture, "settings")), name, value))));
 }
 
-TEST(SolveEntryTests, PkcSolveReportsWhatThePythonCliReports) {
+TEST(SolveToolTests, ReportsMatchTheExpectedReports) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
@@ -55,7 +55,7 @@ TEST(SolveEntryTests, PkcSolveReportsWhatThePythonCliReports) {
     }
 }
 
-TEST(SolveEntryTests, PkcSolveResumesWhatThePythonCliResumes) {
+TEST(SolveToolTests, ResumeMatchesTheExpectedReport) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif

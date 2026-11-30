@@ -16,7 +16,7 @@ using test::key;
 
 // reachable_envelopes reproduces the recorded envelopes on the Real11 analyses, their widened initial intervals and
 // their blocked walls.
-TEST(EnvelopeTests, Real11AnalysesBuildLikePython) {
+TEST(EnvelopeTests, Real11AnalysesBuildAsRecorded) {
     const Value g = expected("envelopes");
     std::set<std::string> reasons;
     for (const Value& row : items(key(g, "cases"))) {

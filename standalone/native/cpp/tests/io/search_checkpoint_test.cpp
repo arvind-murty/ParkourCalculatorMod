@@ -204,10 +204,10 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
 // solve_case on flat_scene (maxInputs 28, maxPrefixes 64, an empty anchor search, 8 s, 20 solver calls, initial jump
 // inputs [0]), saving progress into the store. SolveCaseOptions::observe_publication sees each publication of the
 // search's saver, and every one is read back here.
-using NativeCheckpointTests = StoreCase;
+using SolveCheckpointTests = StoreCase;
 
-TEST_F(NativeCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "Set PKC_IPOPT_PYTHON for native persistence checks";
+TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
     Object request = fields(flat_scene());
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));

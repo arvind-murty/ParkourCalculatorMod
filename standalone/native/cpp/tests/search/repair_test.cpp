@@ -967,16 +967,16 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     return result;
 }
 
-TEST(SearchFixTests, OuterIncumbentSurvivesInvalidPolishAndRepairContinues) { exercise_incumbent(true, true); }
+TEST(IncumbentFixTests, OuterIncumbentSurvivesInvalidPolishAndRepairContinues) { exercise_incumbent(true, true); }
 
-TEST(SearchFixTests, InvalidSeedIsNeverRetained) {
+TEST(IncumbentFixTests, InvalidSeedIsNeverRetained) {
     const Value result = exercise_incumbent(false);
     EXPECT_TRUE(is_null(key(result, "best")));
 }
 
-TEST(SearchFixTests, OuterIncumbentSurvivesLaterSolverError) { exercise_incumbent(true, false, true); }
+TEST(IncumbentFixTests, OuterIncumbentSurvivesLaterSolverError) { exercise_incumbent(true, false, true); }
 
-TEST(SearchFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incumbent(true, false, false, true); }
+TEST(IncumbentFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incumbent(true, false, false, true); }
 
 // ---- the anchor search's repair cases
 
@@ -992,7 +992,7 @@ RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     return o;
 }
 
-TEST(AnchorSearchTests, StopPolicyKeepsNativeValidationAndCannotReusePolishedContext) {
+TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) {
     Array requested;
     const Find solve = [&](const Value&, const RouteSearch& search) {
         requested.push_back(search.stop_on_feasible ? boolean(*search.stop_on_feasible) : kNull);
@@ -1013,7 +1013,7 @@ TEST(AnchorSearchTests, StopPolicyKeepsNativeValidationAndCannotReusePolishedCon
     EXPECT_FALSE(is_truthy(key(key(second, "repairResume"), "compatible")));
 }
 
-TEST(AnchorSearchTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
+TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
         const Value scope = object({{"solvePolicy", policy_spec(object({{"numerical", text(backend)}}), false)}});
         RepairOptions o = anchor_options(returns(outcome()), true);
@@ -1030,7 +1030,7 @@ TEST(AnchorSearchTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     EXPECT_THROW(policy_spec(object({{"numerical", text("gurobi")}}), false), std::invalid_argument);
 }
 
-TEST(AnchorSearchTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPending) {
+TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPending) {
     const auto invoke_with = [](const char* worker_status, const char* termination = "worker_finished") {
         const Value diagnostic = object({{"status", text("unknown")}, {"termination", text(termination)},
                                          {"workerStatus", text(worker_status)}});
@@ -1056,7 +1056,7 @@ TEST(AnchorSearchTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
     EXPECT_TRUE(is_truthy(key(first_of(completed), "oracleRejected")));
 }
 
-TEST(AnchorSearchTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
+TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     const Value certificate = json(R"({"reason": "disk_control_relaxation_infeasible"})");
     const auto invoke_with = [&](const char* termination) {
         const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text(termination)},

@@ -867,9 +867,9 @@ bool contains_value(const Value& list, const Value& item) {
 
 using test::worker;
 
-// The IPOPT worker built beside the tests stands in for PKC_IPOPT_PYTHON: without it the whole-run parts skip.
+// The IPOPT worker built beside the tests: without it the whole-run parts skip.
 #define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "Set PKC_IPOPT_PYTHON for relaxed automatic search"
+    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
 
 Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, const Value& resume_state = kNull) {
     SolveCaseOptions options;

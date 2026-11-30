@@ -14,6 +14,6 @@ Value alarmed(const std::string& kind);             // one alarmed fixture reque
 Value read(const std::string& name);  // a fixture under tests/fixtures/numerics
 // {"mode": mode, "t1": t1, "cmp": cmp, "rhs": rhs}: one position wall row
 Value wall(const std::string& mode, std::int64_t t1, const std::string& cmp, double rhs);
-std::string worker();  // PKC_IPOPT_PYTHON's stand-in: the pkc_numerics_worker built beside the tests
+std::string worker();  // the pkc_numerics_worker built beside the tests
 
 }  // namespace pkc::test

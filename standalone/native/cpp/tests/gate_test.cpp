@@ -16,7 +16,7 @@ using test::json;
 using test::key;
 
 // The gate's preparation build returns exactly the recorded preparation (without its key).
-TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
+TEST(GatePreparationTests, Real11PrefixesPrepareAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
     for (const Value& scene : items(key(g, "scenes")))
@@ -31,7 +31,7 @@ TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
     EXPECT_GT(checked, 0);
 }
 
-TEST(GatePreparationTests, CompleteRoutesAndPythonErrorsCarryOver) {
+TEST(GatePreparationTests, CompleteRoutesAndErrorsCarryOver) {
     const Value g = expected("gate");
     // real11_inputs()[1]: the clock64 orchestrator scene, whose first node is its root prefix.
     const Value& entry = items(key(g, "scenes")).at(1);

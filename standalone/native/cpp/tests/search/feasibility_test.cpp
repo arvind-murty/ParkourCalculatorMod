@@ -16,7 +16,7 @@ using test::json;
 using test::key;
 using test::json_eq;
 
-TEST(AnchorSearchTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
+TEST(FeasibilityTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     const Value policy = policy_spec(json(R"({"oracleRejection": true})"), false);
     const Value unknown = json(R"({"rows": [], "passages": [], "hits": [], "cause": "uncertain_interactions"})");
     const Value rejected = json(R"({"branch": "another branch", "oracleRejected": true})");
@@ -34,7 +34,7 @@ TEST(AnchorSearchTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     EXPECT_TRUE(json_eq(text("suspended"), status(with(repair, "pending", json(R"([{"next": "work"}])")))));
 }
 
-TEST(AnchorDFSTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {
+TEST(FeasibilityTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {
     for (const auto& [interval, expected] : {std::pair<std::int64_t, std::vector<std::int64_t>>{1, {1, 2, 3, 4}},
                                              std::pair<std::int64_t, std::vector<std::int64_t>>{2, {2, 4}},
                                              std::pair<std::int64_t, std::vector<std::int64_t>>{4, {4}}}) {

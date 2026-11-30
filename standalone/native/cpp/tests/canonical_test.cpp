@@ -47,7 +47,7 @@ void walk(const Value& value, std::vector<std::string>& out) {
 }
 
 // The encoder must reproduce the recorded canonical bytes exactly: search order ties break on them.
-TEST(CanonicalIdentityTests, EdgeValuesMatchPythonBytes) {
+TEST(CanonicalIdentityTests, EdgeValuesMatchTheRecordedBytes) {
     const Value g = expected("canonical");
     for (const Value& row : items(key(g, "edge"))) {
         const Array& r = items(row);

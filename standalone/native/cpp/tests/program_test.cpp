@@ -56,7 +56,7 @@ TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
     EXPECT_TRUE(effects);
 }
 
-TEST(ProgramModelTests, Real11AppendsBuildLikePython) {
+TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
     const Value g = expected("programs");
     int built = 0;
     for (const Value& row : items(key(g, "appends"))) {

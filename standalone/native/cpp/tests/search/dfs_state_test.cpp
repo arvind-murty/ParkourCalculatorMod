@@ -21,7 +21,7 @@ bool any_record_with_frame_end(const Value& state) {
 
 // The states a real search published: the recorded corpus must still cover frame-end records and
 // frontier generations, and each round-trips through the typed state.
-TEST(ProgramModelTests, PublishedDfsStatesRoundTrip) {
+TEST(DfsStateTests, PublishedDfsStatesRoundTrip) {
     const Value g = expected("programs");
     const Array& states = items(key(g, "dfsStates"));
     bool frame_ends = false, generations = false;

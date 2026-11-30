@@ -102,7 +102,7 @@ Frontier taking(Generation& generation, std::function<Value(const Value& program
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
-TEST(AnchorSearchTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
+TEST(FrontierTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
     Generation generation;
     Frontier frontier = taking(generation, [](const Value& p, const std::string& identity) {
         return array({key(p, "T"), integer_value(-std::get<std::int64_t>(key(p, "J").data)), text(identity)});
@@ -129,7 +129,7 @@ TEST(AnchorSearchTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
     }
 }
 
-TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
+TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
         alternatives["N"] = held({node("a0"), node("a1")});
@@ -163,7 +163,7 @@ TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
                       value_of(*n)));
 }
 
-TEST(AnchorSearchTests, WatchedAlternativesWaitForEveryWatchedBranch) {
+TEST(FrontierTests, WatchedAlternativesWaitForEveryWatchedBranch) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
         alternatives["R"] = held({node("R")}, std::vector<Nullable<std::string>>{named("o1"), named("o2")});
@@ -185,7 +185,7 @@ TEST(AnchorSearchTests, WatchedAlternativesWaitForEveryWatchedBranch) {
     EXPECT_TRUE(json_eq(programs({node("P"), node("R")}), programs(s.pending)));
 }
 
-TEST(AnchorSearchTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
+TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
     // The search passes its reserves as markers at the node that reserved them (user, 2026-11-24).
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
@@ -201,7 +201,7 @@ TEST(AnchorSearchTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
     EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
 }
 
-TEST(AnchorSearchTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
+TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     const auto timed = [](const char* name, std::int64_t T) {
         return object({{"decisionNode", text(name)}, {"T", integer_value(T)}});
     };
@@ -215,7 +215,7 @@ TEST(AnchorSearchTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
 }
 
-TEST(AnchorSearchTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
+TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
         alternatives["hop"] = held({node("hop")}, std::vector<Nullable<std::string>>{named(kFrameStart)});
@@ -290,7 +290,7 @@ struct AnchorFrontier {
 
 Value feasible(Value& p) { return object({{"status", text("feasible")}, {"program", p}}); }
 
-TEST(AnchorSearchTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
+TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
     std::vector<Value> calls;
     AnchorFrontier source(
         [&calls](Value& p, OrderedMap<Value>&) -> Value {
@@ -329,7 +329,7 @@ TEST(AnchorSearchTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsR
     EXPECT_TRUE(restored);
 }
 
-TEST(AnchorSearchTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
+TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
     std::vector<Value> calls;
     AnchorFrontier source(
         [&calls](Value& p, OrderedMap<Value>&) {
@@ -348,7 +348,7 @@ TEST(AnchorSearchTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
     for (const Value& p : calls) EXPECT_GE(as_int(key(p, "decisionDepth")), 1);
 }
 
-TEST(AnchorSearchTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
+TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     std::set<std::string> expanded{dumps(kNull, false, true)};
     AnchorFrontier source(
         [&expanded](Value& p, OrderedMap<Value>&) {
@@ -367,7 +367,7 @@ TEST(AnchorSearchTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     for (const Value& x : state.exclusions) EXPECT_TRUE(expanded.count(dumps(key(x, "node"), false, true))) << dumps(x, false, true);
 }
 
-TEST(AnchorSearchTests, RejectedChildPreservesParentAndOtherChildren) {
+TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {
     std::vector<Value> queried;
     AnchorFrontier source(
         [&queried](Value& p, OrderedMap<Value>&) {
@@ -382,7 +382,7 @@ TEST(AnchorSearchTests, RejectedChildPreservesParentAndOtherChildren) {
     if (!pending.empty()) EXPECT_EQ(nullptr, get(fields(pending[0]), "status"));
 }
 
-TEST(AnchorSearchTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
+TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     std::vector<Value> calls;
     const auto evaluate = [&calls](Value& p, OrderedMap<Value>&) {
         calls.push_back(p);
@@ -412,7 +412,7 @@ TEST(AnchorSearchTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSourc
     EXPECT_TRUE(start_hop);
 }
 
-TEST(AnchorSearchTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
+TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     std::vector<Value> calls;
     AnchorFrontier source([&calls](Value& p, OrderedMap<Value>&) {
         calls.push_back(key(p, "decisionNode"));
@@ -437,7 +437,7 @@ TEST(AnchorSearchTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     EXPECT_GE(resumed_calls, 1u);  // the resumed run evaluates the node in flight first
 }
 
-TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
+TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
     const Value s = flat_scene();
     Object root = fields(empty_program(key(s, "initial"), 0.));
     put(root, "terminalSupport", text("start"));

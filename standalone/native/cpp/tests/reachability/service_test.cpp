@@ -54,7 +54,7 @@ Value prepared_value(const GatePrepared& prepared) {
 
 // The gate screens as the fixture records: each choice's sequence proof, and per prefix its required proof, analysis
 // and program check (a run-off's face selection lands on the program); its metrics count the same work.
-TEST(GatePreparationTests, GateWithTheNativeCoreScreensLikeThePythonGate) {
+TEST(InteractionGateTests, ScreensAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
     std::set<std::string> proofs;
@@ -100,7 +100,7 @@ TEST(GatePreparationTests, GateWithTheNativeCoreScreensLikeThePythonGate) {
     EXPECT_TRUE(proofs.count(""));
 }
 
-TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
+TEST(InteractionGateTests, PreparesAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
     for (const Value& entry : items(key(g, "scenes"))) {
@@ -114,7 +114,7 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
                 if (const Value* error = get(fields(row), "error")) {
                     try {
                         gate.prepared(program, complete);
-                        ADD_FAILURE() << "no error; Python raised " << as_text(*error);
+                        ADD_FAILURE() << "no error; expected " << as_text(*error);
                     } catch (const std::invalid_argument& raised) {
                         EXPECT_EQ(as_text(*error), raised.what());
                     }
