@@ -45,9 +45,8 @@ Value vertical_move(const Object& config, std::int64_t tick, const Value& veloci
 
 Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal_collision);
 
-// A vertical config's contacts as vertical_step rows (a case is the truthy `case`
-// key, else `step`); callers have checked them.
-std::vector<VerticalContactRow> vertical_rows(const Array& contacts);
+// Vertical contacts as vertical_step rows (a case is a nonempty `case`, else `step`); callers have checked them.
+std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>& contacts);
 
 // A ladder schedule's vertical trace with a 0.42 (f32) jump on each jump tick, not stopping on landing: the form
 // append_choice traces, without a target top or occupied y bounds. Failures are not itemized; callers read only the status.

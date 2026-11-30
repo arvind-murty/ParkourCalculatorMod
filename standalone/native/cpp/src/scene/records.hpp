@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../codec.hpp"
+#include "../program_records.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 

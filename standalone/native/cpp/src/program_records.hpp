@@ -1,0 +1,253 @@
+// The field lists of the program's records, shared by their JSON conversions.
+#pragma once
+
+#include "codec.hpp"
+#include "pkc/program.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(ScalarState);
+PKC_RECORD(PositionConstraint);
+PKC_RECORD(LegConstraint);
+PKC_RECORD(VerticalContact);
+PKC_RECORD(ContactEvent);
+PKC_RECORD(CaseEvent);
+PKC_RECORD(MovementUnit);
+PKC_RECORD(RegionChoice);
+PKC_RECORD(WalkOff);
+PKC_RECORD(Profile);
+PKC_RECORD(TraceResume);
+PKC_RECORD(VerticalTrace);
+PKC_RECORD(Trace);
+PKC_RECORD(Program);
+PKC_RECORD(MovementChoice);
+
+template <class R, class V>
+void describe(R& s, V& v, ScalarState*) {
+    v.req("onGround", s.on_ground);
+    v.req("position", s.position);
+    v.req("previousHorizontalCollision", s.previous_horizontal_collision);
+    v.req("velocity", s.velocity);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, PositionConstraint*) {
+    v.req("cmp", c.cmp);
+    v.req("mode", c.mode);
+    v.opt("name", c.name);
+    v.req("rhs", c.rhs);
+    v.req("t1", c.t1);
+    v.opt("t2", c.t2);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, LegConstraint*) {
+    v.req("cmp", c.cmp);
+    v.req("mode", c.mode);
+    v.req("name", c.name);
+    v.req("rhs", c.rhs);
+    v.req("leg", c.leg);
+    v.req("offset", c.offset);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, VerticalContact*) {
+    v.req("state", c.state);
+    v.req("direction", c.direction);
+    v.req("plane", c.plane);
+    v.opt("case", c.movement_case);
+    v.opt("clearance", c.clearance);
+    v.opt("lowerHeight", c.lower_height);
+    v.opt("higherHeight", c.higher_height);
+    v.opt("step", c.step);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, ContactEvent*) {
+    v.req("axis", e.axis);
+    v.req("direction", e.direction);
+    v.req("offset", e.offset);
+    v.opt("leg", e.leg);
+    v.opt("state", e.state);
+    v.opt("solidIndex", e.solid_index);
+    v.opt("plane", e.plane);
+    v.opt("box", e.box);
+    v.opt("boxes", e.boxes);
+    v.opt("regions", e.regions);
+    v.opt("surface", e.surface);
+    v.opt("role", e.role);
+    v.opt("blockId", e.block_id);
+    v.opt("effect", e.effect);
+    v.opt("ownerRegion", e.owner_region);
+    v.opt("ownerType", e.owner_type);
+    v.opt("successorType", e.successor_type);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, CaseEvent*) {
+    v.req("type", e.type);
+    v.req("case", e.movement_case);
+    v.req("input", e.input);
+    v.req("plane", e.plane);
+    v.req("anchors", e.anchors);
+    v.req("boxes", e.boxes);
+    v.opt("lowerBoxes", e.lower_boxes);
+    v.opt("clearance", e.clearance);
+    v.opt("lowerHeight", e.lower_height);
+    v.opt("higherHeight", e.higher_height);
+}
+
+template <class R, class V>
+void describe(R& u, V& v, MovementUnit*) {
+    v.req("type", u.type);
+    v.req("start", u.start);
+    v.req("end", u.end);
+    v.opt("groundedInputs", u.grounded_inputs);
+    v.opt("jumpInputs", u.jump_inputs);
+    v.opt("sneakInputs", u.sneak_inputs);
+    v.opt("hitInputs", u.hit_inputs);
+    v.opt("hitWindow", u.hit_window);
+    v.opt("occupiedStates", u.occupied_states);
+    v.opt("stopInputs", u.stop_inputs);
+    v.opt("additionalOccupiedStates", u.additional_occupied_states);
+    v.opt("case", u.movement_case);
+    v.opt("region", u.region);
+    v.opt("successorType", u.successor_type);
+    v.opt("anchors", u.anchors);
+    v.opt("plane", u.plane);
+    v.opt("boxes", u.boxes);
+    v.opt("regions", u.regions);
+    v.opt("surface", u.surface);
+    v.opt("effects", u.effects);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, RegionChoice*) {
+    v.req("offset", c.offset);
+    v.req("owner", c.owner);
+    v.req("surface", c.surface);
+    v.req("options", c.options);
+}
+
+template <class R, class V>
+void describe(R& w, V& v, WalkOff*) {
+    v.req("offset", w.offset);
+    v.req("options", w.options);
+    v.req("solids", w.solids);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, Profile*) {
+    v.req("duration", p.duration);
+    v.req("position", p.position);
+    v.req("velocity", p.velocity);
+    v.req("grounded", p.grounded);
+    v.req("jump", p.jump);
+    v.req("sneak", p.sneak);
+    v.req("ladderTicks", p.ladder_ticks);
+    v.req("contacts", p.contacts);
+    v.req("contactEvents", p.contact_events);
+    v.req("caseEvents", p.case_events);
+    v.req("positionConstraints", p.position_constraints);
+    v.opt("constraintOwners", p.constraint_owners);
+    v.req("generatedUnits", p.generated_units);
+    v.opt("regionChoices", p.region_choices);
+    v.req("composition", p.composition);
+    v.req("landingPhase", p.landing_phase);
+    v.opt("threshold", p.threshold);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, TraceResume*) {
+    v.req("onGround", r.on_ground);
+    v.req("onLadder", r.on_ladder);
+    v.req("previousHorizontalCollision", r.previous_horizontal_collision);
+    v.req("position", r.position);
+    v.req("velocity", r.velocity);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, VerticalTrace*) {
+    v.req("contacts", t.contacts);
+    v.req("jumpVelocity", t.jump_velocity);
+    v.req("sneak", t.sneak);
+    v.req("onGround", t.on_ground);
+    v.req("previousHorizontalCollision", t.previous_horizontal_collision);
+    v.req("position", t.position);
+    v.req("velocity", t.velocity);
+    v.req("threshold", t.threshold);
+    v.req("profile", t.profile);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, Trace*) {
+    v.req("status", t.status);
+    v.req("ticks", t.ticks);
+    v.req("position", t.position);
+    v.req("velocity", t.velocity);
+    v.req("movement", t.movement);
+    v.req("onGround", t.on_ground);
+    v.req("ladderTicks", t.ladder_ticks);
+    v.req("hit", t.hit);
+    v.req("sneak", t.sneak);
+    v.req("climbRefreshed", t.climb_refreshed);
+    v.req("failures", t.failures);
+    v.req("resume", t.resume);
+    v.req("vertical", t.vertical);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, Program*) {
+    v.req("initial", p.initial);
+    v.req("profile", p.profile);
+    v.req("movementUnits", p.movement_units);
+    v.req("ladderEvents", p.ladder_events);
+    v.req("terminal", p.terminal);
+    v.req("terminalSupport", p.terminal_support);
+    v.req("interactions", p.interactions);
+    v.req("trace", p.trace);
+    v.opt("threshold", p.threshold);
+    v.opt("guideSeedYaw", p.guide_seed_yaw);
+    v.opt("committedThrough", p.committed_through);
+    v.opt("settledThrough", p.settled_through);
+    v.opt("walkOffs", p.walk_offs);
+    v.opt("repairState", p.repair_state);
+    v.opt("solveScope", p.solve_scope);
+    v.opt("parentTicks", p.parent_ticks);
+    v.opt("prefixChain", p.prefix_chain);
+    // The notes follow the order the search sets them in.
+    auto& n = p.notes;
+    v.opt("decisionPoint", n.decision_point);
+    v.opt("decisionVelocity", n.decision_velocity);
+    v.opt("decisionPointSource", n.decision_point_source);
+    v.opt("decisionPointTick", n.decision_point_tick);
+    v.opt("decisionTurnaround", n.decision_turnaround);
+    v.opt("priorityTurnaround", n.priority_turnaround);
+    v.opt("ownedEndpoint", n.owned_endpoint);
+    v.opt("comparisonCacheToken", n.comparison_cache_token);
+    v.opt("comparisonDecision", n.comparison_decision);
+    v.opt("decisionDepth", n.decision_depth);
+    v.opt("lastSolvedDepth", n.last_solved_depth);
+    v.opt("decisionParent", n.decision_parent);
+    v.opt("decisionNode", n.decision_node);
+    v.opt("needsNodeSolve", n.needs_node_solve);
+    v.opt("searchParent", n.search_parent);
+    v.opt("minimumRunSearch", n.minimum_run_search);
+    v.opt("sideVariant", n.side_variant);
+    v.opt("alternativeOf", n.alternative_of);
+    v.opt("restoredRun", n.restored_run);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, MovementChoice*) {
+    v.req("unit", c.unit);
+    v.req("units", c.units);
+    v.req("initial", c.initial);
+    v.req("profile", c.profile);
+    v.req("ladderEvents", c.ladder_events);
+    v.req("terminalSupport", c.terminal_support);
+    v.req("interaction", c.interaction);
+    v.opt("sideVariant", c.side_variant);
+}
+
+}  // namespace pkc::codec

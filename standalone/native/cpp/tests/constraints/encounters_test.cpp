@@ -341,7 +341,7 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     a.model_extra = {{"vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0.0, "onGround": true,
                                            "previousHorizontalCollision": false, "threshold": 0.005,
                                            "jumpVelocity": [null, null], "sneak": [false, false],
-                                           "contacts": [{"state": 1, "case": "grind"}]})")}};
+                                           "contacts": [{"state": 1, "direction": -1, "plane": 1.0, "case": "grind"}]})")}};
     Source s = source(a);
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
     EXPECT_TRUE(is_truthy(key(item, "uncertain")));

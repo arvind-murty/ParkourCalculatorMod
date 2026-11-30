@@ -261,8 +261,8 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
             Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
                            {"plane", real(num(c[5]).value + plane_shift)}, {"case", text(kind)}};
             for (const auto& [k, v] : fields(c[6])) contact.emplace_back(k, v);
-            return vertical_step(vertical_rows({object(contact)}), jump, {false}, Num{.005, false}, 0, num(c[1]),
-                                 num(c[2]), false, ground, 0, failures);
+            return vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
+                                 Num{.005, false}, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
         };
         Array failures;
         const StepResult result = step(0, &failures);
@@ -278,7 +278,7 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         const Value contact = object({{"state", integer_value(1)}, {"direction", integer_value(-1)},
                                       {"plane", real(1 + height)}, {"case", text("normal_step")}});
         Array failures;
-        const StepResult result = vertical_step(vertical_rows({contact}), {std::nullopt}, {false}, Num{.005, false}, 0,
+        const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))), {std::nullopt}, {false}, Num{.005, false}, 0,
                                                 Num{1., false}, Num{kRestCarry, false}, false, true, 0, &failures);
         if (height <= f32(.6)) {
             EXPECT_TRUE(failures.empty()) << height;
@@ -310,8 +310,8 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
         for (const auto& [k, v] : fields(c[4])) contact.emplace_back(k, v);
         const std::vector<std::optional<Num>> jump{jumps ? std::optional<Num>(Num{jump_rise, false}) : std::nullopt};
         Array failures;
-        vertical_step(vertical_rows({object(contact)}), jump, {false}, Num{.005, false}, 0, num(c[1]), num(c[2]), false,
-                      jumps, 0, &failures);
+        vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
+                      Num{.005, false}, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
         EXPECT_FALSE(failures.empty()) << kind;
     }
 }

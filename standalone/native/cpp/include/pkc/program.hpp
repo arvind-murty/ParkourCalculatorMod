@@ -59,6 +59,7 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     Num plane;
     std::optional<std::string> movement_case;  // key "case"
     std::optional<Num> clearance, lower_height, higher_height;
+    std::optional<bool> step;  // a prescribed step (a recorded capture's or a step event's)
 };
 
 struct ContactEvent {  // profile.contactEvents
@@ -211,6 +212,7 @@ Value to_value(const CaseEvent& event);
 
 // Typed records from their JSON lists (strict, as program_from_value), for builders that assemble them as JSON.
 std::vector<PositionConstraint> position_constraints_from_value(const Value& value);
+std::vector<VerticalContact> vertical_contacts_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
 std::vector<RegionChoice> region_choices_from_value(const Value& value);

@@ -53,7 +53,7 @@ TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
         const Array& source = items(key(evidence, "debug"));
         const Array& ladder = items(key(request, "ladderTicks"));
         // The native vertical_step takes the config's parsed rows, jumps, sneak and threshold.
-        const std::vector<VerticalContactRow> rows = vertical_rows(items(at(config, "contacts")));
+        const std::vector<VerticalContactRow> rows = vertical_rows(vertical_contacts_from_value(at(config, "contacts")));
         std::vector<std::optional<Num>> jumps;
         for (const Value& j : items(at(config, "jumpVelocity")))
             jumps.push_back(is_null(j) ? std::nullopt : std::optional<Num>(num(j)));

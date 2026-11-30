@@ -171,10 +171,10 @@ Value reachable_envelopes(const Model& model, const Value& y_value, std::optiona
     // Named step/grind events describe realized Y, not the heights of both legacy
     // step probes, so their phases keep unknown Y and widen X/Z to the realized box.
     if (model.vertical) {
-        for (const auto& contact_value : model.vertical->contacts) {
-            const Object& contact = fields(contact_value);
-            std::int64_t tick = std::get<std::int64_t>(at(contact, "state").data) - 1;
-            if (!is_truthy(get_or_null(contact, "case")) || tick < 0 || tick >= static_cast<std::int64_t>(phases.size()))
+        for (const VerticalContact& contact : model.vertical->contacts) {
+            const std::int64_t tick = contact.state - 1;
+            if (!contact.movement_case || contact.movement_case->empty() || tick < 0 ||
+                tick >= static_cast<std::int64_t>(phases.size()))
                 continue;
             for (auto& phase : phases[tick]) phase[2] = {flt(-kInf), flt(kInf)};
             for (int p : {1, 2}) {  // phases X and Z

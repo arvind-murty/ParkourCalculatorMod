@@ -140,7 +140,7 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
             }
             selected.push_back(contact_event(option, "Y", 1, tick, "ceiling"));
         }
-        const StepResult step = vertical_step(vertical_rows(contacts), jumps, sneak, threshold, tick, y, vy, on_ladder,
+        const StepResult step = vertical_step(vertical_rows(vertical_contacts_from_value(array(contacts))), jumps, sneak, threshold, tick, y, vy, on_ladder,
                                               ground, 0);
         if (step.failed) return {};
         y = step.proposed;

@@ -87,7 +87,7 @@ struct VerticalSetup {
     Num threshold;
     std::vector<Nullable<Num>> jump_velocity;  // the jump speed on jump ticks, else null
     std::vector<bool> sneak;
-    std::vector<Value> contacts;
+    std::vector<VerticalContact> contacts;
     std::optional<std::vector<Num>> reference_position, reference_velocity;
 };
 

@@ -57,6 +57,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
         erase(fields_without_axis, "axis");
         untagged.push_back(object(std::move(fields_without_axis)));
     }
+    std::vector<VerticalContact> merged = vertical_contacts_from_value(array(std::move(untagged)));
     VerticalSetup vertical;
     vertical.profile = "minecraft-1.8.9";
     vertical.position = route.initial.position[1];
@@ -64,7 +65,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
     vertical.threshold = route.physics_threshold.value_or(Num{.005, false});
     for (bool j : plan.jump) vertical.jump_velocity.push_back({j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt});
     vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
-    vertical.contacts = std::move(untagged);
+    vertical.contacts = std::move(merged);
     std::set<std::int64_t> hit_states;
     for (const auto& c : plan.contacts) hit_states.insert(as_int(at(fields(c), "state")));
     double x = 0.;

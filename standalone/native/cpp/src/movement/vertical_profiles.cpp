@@ -106,7 +106,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
     auto inside = [&](const Num& value) {
         return occupied->first.value <= value.value && value.value < occupied->second.value;
     };
-    std::vector<VerticalContactRow> rows = vertical_rows(config_contacts);
+    std::vector<VerticalContactRow> rows = vertical_rows(vertical_contacts_from_value(array(config_contacts)));
     for (std::int64_t t = 0; t < n; ++t) {
         if (occupied && ladder[t] && !inside(y)) {
             failure(t);
@@ -128,7 +128,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
                 if (!known) {
                     config_contacts.push_back(object({{"state", integer_value(t + 1)}, {"plane", value(*target_top)},
                                                       {"direction", integer_value(-1)}}));
-                    rows = vertical_rows(config_contacts);
+                    rows = vertical_rows(vertical_contacts_from_value(array(config_contacts)));
                 }
             }
         }

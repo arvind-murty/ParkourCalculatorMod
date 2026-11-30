@@ -23,7 +23,8 @@ std::vector<VerticalContact> merge_vertical(const std::vector<VerticalContact>& 
         if (inserted) continue;
         const VerticalContact& previous = *found->second;
         if (previous.plane.value != contact.plane.value || previous.direction != contact.direction ||
-            previous.movement_case != contact.movement_case || !same(previous.lower_height, contact.lower_height) ||
+            previous.movement_case != contact.movement_case || previous.step != contact.step ||
+            !same(previous.lower_height, contact.lower_height) ||
             !same(previous.higher_height, contact.higher_height) || !same(previous.clearance, contact.clearance))
             fail("Conflicting contacts on one input axis");
     }
@@ -160,11 +161,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     if (threshold.value < 0) fail("Velocity threshold must be nonnegative");
     std::vector<std::optional<Num>> jumps;
     for (bool j : jump) jumps.push_back(j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
-    std::vector<VerticalContactRow> rows;
-    rows.reserve(selected.size());
-    for (const auto& c : selected)
-        rows.push_back({c.state, c.direction, c.plane, false, c.movement_case, c.lower_height, c.higher_height,
-                        c.clearance});
+    const std::vector<VerticalContactRow> rows = vertical_rows(selected);
 
     Trace trace;
     trace.position.reserve(n + 1);
@@ -210,19 +207,17 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     return trace;
 }
 
-std::vector<VerticalContactRow> vertical_rows(const Array& contacts) {
+std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>& contacts) {
     std::vector<VerticalContactRow> rows;
-    for (const auto& contact_value : contacts) {
-        const Object& c = fields(contact_value);
-        VerticalContactRow row{as_int(at(c, "state")), as_int(at(c, "direction")), num(at(c, "plane")),
-                               false, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-        if (const Value* kind = get(c, "case"); kind && is_truthy(*kind)) {
-            row.movement_case = as_text(*kind);
-            if (const Value* v = get(c, "lowerHeight")) row.lower_height = num(*v);
-            if (const Value* v = get(c, "higherHeight")) row.higher_height = num(*v);
-            if (const Value* v = get(c, "clearance")) row.clearance = num(*v);
-        } else if (const Value* step = get(c, "step")) {
-            row.step = is_truthy(*step);
+    for (const VerticalContact& c : contacts) {
+        VerticalContactRow row{c.state, c.direction, c.plane, false, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
+        if (c.movement_case && !c.movement_case->empty()) {
+            row.movement_case = c.movement_case;
+            row.lower_height = c.lower_height;
+            row.higher_height = c.higher_height;
+            row.clearance = c.clearance;
+        } else {
+            row.step = c.step.value_or(false);
         }
         rows.push_back(std::move(row));
     }
