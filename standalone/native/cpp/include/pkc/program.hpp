@@ -57,9 +57,9 @@ struct ConstraintRow {
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;
     Num plane;
-    std::optional<std::string> movement_case;  // key "case"
-    std::optional<Num> clearance, lower_height, higher_height;
-    std::optional<bool> step;  // a prescribed step (a recorded capture's or a step event's)
+    std::optional<std::string> movement_case{};  // key "case"
+    std::optional<Num> clearance{}, lower_height{}, higher_height{};
+    std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
 struct ContactEvent {  // profile.contactEvents

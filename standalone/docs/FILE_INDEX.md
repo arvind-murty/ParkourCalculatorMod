@@ -162,7 +162,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 863 |
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 844 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 907 |
-| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 10550 |
+| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 10560 |
 | [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 520 |
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 7792 |
 | [native/cpp/include/pkc/reachability/viability.hpp](../native/cpp/include/pkc/reachability/viability.hpp) | 634 |
