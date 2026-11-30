@@ -26,8 +26,8 @@ bool is_one_of(const Value& value, std::initializer_list<const char*> options) {
 // The text of a value for an error message.
 std::string message_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return *s;
-    if (is_null(value)) return "None";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
+    if (is_null(value)) return "null";
+    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "true" : "false";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
     if (auto* d = std::get_if<double>(&value.data)) return float_text(*d);
     return dumps(value, false, false);

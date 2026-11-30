@@ -389,9 +389,9 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
             const GenerationContext ctx = program_context(prefix, nullptr, scene, horizon);
             auto envelope = [&](std::int64_t inputs) {
                 const std::optional<MovementChoice> choice = event_choice(ctx, "normal", ctx.state, inputs, jumping, {});
-                if (!choice) throw std::invalid_argument("append_choice(prefix, None)");
+                if (!choice) throw std::invalid_argument("no normal choice to append");
                 std::optional<Program> child = append_choice(prefix, *choice);
-                if (!child) throw std::invalid_argument("gate.envelopes(None)");
+                if (!child) throw std::invalid_argument("append_choice returned no program");
                 const auto analysis = gate.analysis(std::make_shared<const Program>(std::move(*child)));
                 if (!analysis) throw std::invalid_argument("no analysis");
                 return analysis->envelopes;

@@ -150,7 +150,7 @@ TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSee
     for (const auto& [name, minimum, fallback] : {std::tuple{"noInertia", 691.4017, false},
                                                   std::tuple{"noInertia", 691.4017, true},
                                                   std::tuple{"inertiaIncumbent", 691.3929, false}}) {
-        SCOPED_TRACE(std::string("seed=") + name + " fallback=" + (fallback ? "True" : "False"));
+        SCOPED_TRACE(std::string("seed=") + name + " fallback=" + (fallback ? "true" : "false"));
         Object request = with(fields(original), "yaw", key(seeds, name));
         if (fallback) put(request, "fallbackYaw", key(original, "yaw"));
         const Value result = solve(object(request), 10);
@@ -163,7 +163,7 @@ TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSee
         Array kinds;
         for (const Value& p : items(key(result, "phases"))) kinds.push_back(key(p, "kind"));
         EXPECT_TRUE(contains(kinds, text(std::string(name) == "inertiaIncumbent" ? "incumbent_polish" : "zero_events")));
-        std::cout << "real11 warm " << name << " fallback " << (fallback ? "True" : "False") << " seconds "
+        std::cout << "real11 warm " << name << " fallback " << (fallback ? "true" : "false") << " seconds "
                   << number(key(result, "elapsedSeconds")) << " objective " << number(key(replay, "objective"))
                   << " violation " << number(key(replay, "violation")) << "\n";
     }
@@ -342,13 +342,13 @@ TEST(WorkerProcessTests, FirstFeasibleStopAndCallback) {
 
 TEST(WorkerProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
     // The script answers with the request's raw "seconds" JSON as the done status; solve_numerical reports a null
-    // status as 'None'.
+    // status as null.
     const char* echo =
         "IFS= read -r line\n"
         "seconds=$(printf '%s\\n' \"$line\" | sed -e 's/.*\"seconds\": *\\([^,}]*\\).*/\\1/')\n"
         "printf '{\"type\": \"done\", \"status\": %s}\\n' \"$seconds\"\n";
     const Value result = run_worker(echo, object(problem()), std::numeric_limits<double>::infinity());
-    EXPECT_TRUE(json_eq(json(R"(["worker_finished", "None"])"),
+    EXPECT_TRUE(json_eq(json(R"(["worker_finished", null])"),
                       array({key(result, "termination"), key(result, "workerStatus")})));
 }
 

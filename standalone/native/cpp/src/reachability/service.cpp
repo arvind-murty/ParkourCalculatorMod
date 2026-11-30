@@ -464,7 +464,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
     const Value objective = is_null(given_objective) ? to_value(scene_.objective) : given_objective;
     const auto cut = walk_off_tick(*program);
     const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
-                            (cut ? std::to_string(*cut) : std::string("None"));
+                            (cut ? std::to_string(*cut) : std::string("null"));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     auto relax = [&](const Array& rows) {
         count("relaxationChecks");

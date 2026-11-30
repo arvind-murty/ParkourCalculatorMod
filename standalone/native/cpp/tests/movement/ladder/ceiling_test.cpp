@@ -263,7 +263,7 @@ TEST(LadderCeilingTests, OnlyClimbingSuccessorsAreAcceptedAndStopsStayInsideClim
     const Value first = json(R"({"type": "ladder_climb", "start": 0, "end": 1, "hitInputs": [], "stopInputs": [0]})");
     const std::vector<std::optional<std::string>> kinds{"normal", "stepping", "ceiling", "ladder_fall", std::nullopt};
     for (const auto& kind : kinds) {
-        SCOPED_TRACE(kind ? *kind : "None");
+        SCOPED_TRACE(kind ? *kind : "null");
         Array units{first};
         if (kind)
             units.push_back(object({{"type", text(*kind)}, {"start", integer_value(1)}, {"end", integer_value(2)}}));

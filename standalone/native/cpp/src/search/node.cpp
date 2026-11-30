@@ -170,8 +170,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
         notes.comparison_cache_token = token;
     }
     notes.comparison_decision = decision;
-    std::string frame_text = is_null(f.frame_id) ? "None" : dumps(f.frame_id, false, false);
-    effects.comparison_decisions.push_back(array({text(frame_text + ":" + as_text(at(l, "id"))), decision}));
+    effects.comparison_decisions.push_back(array({text(dumps(f.frame_id, false, false) + ":" + as_text(at(l, "id"))), decision}));
     if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
     const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")}, {"heuristic", boolean(true)},
                                 {"comparison", decision}});

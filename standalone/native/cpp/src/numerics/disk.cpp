@@ -42,15 +42,17 @@ bool is_one(const Value& value, std::string_view expected) {
     return held && *held == expected;
 }
 
-// The text of a row, the sort key of the deduplicated rows.
+// The text of a row value in its sort key.
 std::string row_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
-    if (is_null(value)) return "None";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
+    if (is_null(value)) return "null";
+    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "true" : "false";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
     return float_text(std::get<double>(value.data));
 }
 
+// The sort key of a deduplicated row. Its format orders the solver's rows (a closing ')' sorts 0.5 before 0.55), so
+// changing it changes the Clarabel problem.
 std::string row_key(const Array& row) {
     std::string out = "(";
     for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + row_text(row[i]);

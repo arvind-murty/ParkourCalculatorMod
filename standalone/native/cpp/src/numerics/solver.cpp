@@ -353,9 +353,9 @@ Value solve_numerical(const Problem& request, std::optional<double> seconds, std
                     } else if (kind == "done") {
                         const Value* status = get(m, "status");
                         if (!status) throw std::invalid_argument("'status'");
-                        worker_status = text(is_null(*status) ? "None" : std::holds_alternative<std::string>(status->data)
-                                                                              ? as_text(*status)
-                                                                              : dumps(*status, false, false));
+                        worker_status = is_null(*status) ? kNull
+                                        : text(std::holds_alternative<std::string>(status->data) ? as_text(*status)
+                                                                                                 : dumps(*status, false, false));
                     } else if (kind == "error") {
                         const Value* text_value = get(m, "message");
                         if (!text_value) throw std::invalid_argument("'message'");

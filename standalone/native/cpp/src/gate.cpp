@@ -47,7 +47,7 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
     route = fields(to_value(prepare_route(object(std::move(route)))));
     put(route, "profileDerivation",
         object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
-                {"verticalModel", text("parkour_solver.physics.vertical")}, {"solidSideFaces", boolean(false)}}));
+                {"verticalModel", text("pkc/vertical")}, {"solidSideFaces", boolean(false)}}));
     put(route, "sharedMovement", boolean(true));
     put(route, "ceilingEvents", array({}));
     put(route, "verticalProfiles", array({object(profile)}));

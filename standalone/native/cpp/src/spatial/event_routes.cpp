@@ -137,7 +137,7 @@ Value build_route_domain(const Scene& scene, const Value& task, std::optional<do
     const Value supports = support_components(d);
     const Value graph = build_geometry_graph(scene, d, supports, task);
     const Object& g = fields(graph);
-    // RouteGraph.to_dict(): its regions, transitions and supports as their dataclasses' dicts.
+    // The route graph's JSON: its regions, transitions and supports.
     Array regions, transitions, support_values;
     for (const auto& row : items(at(g, "regions"))) {
         const Array& r = items(row);

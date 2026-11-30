@@ -581,7 +581,7 @@ Value setup_arrival(const Scene& prepared) {
             if (c.terminal_support.value && *c.terminal_support.value == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
                 const std::optional<Program> child = append_choice(parent, c);
-                if (!child) throw std::invalid_argument("append_choice returned None");
+                if (!child) throw std::invalid_argument("append_choice returned no program");
                 return *child;
             }
         throw std::out_of_range("no " + support + " choice");

@@ -135,7 +135,7 @@ Value flight(const Scene& base, std::int64_t runs) {
             if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support.value &&
                 *c.terminal_support.value == support) {
                 const std::optional<Program> child = append_choice(parent, c);
-                if (!child) throw std::invalid_argument("append_choice returned None");
+                if (!child) throw std::invalid_argument("append_choice returned no program");
                 return *child;
             }
         throw std::out_of_range("no " + support + " choice");

@@ -245,7 +245,7 @@ Array gate_timeline(const Array& passages, const Array& events) {
             const Value& block = get_or_null(passage, "blockId");
             const Value block_id = get(passage, "blockId") ? block
                                                            : text("solid:" + (is_null(get_or_null(passage, "solidIndex"))
-                                                                                  ? std::string("None")
+                                                                                  ? std::string("null")
                                                                                   : std::to_string(as_int(at(passage, "solidIndex")))));
             timeline.push_back({{"blockId", block_id}, {"solidIndex", get_or_null(passage, "solidIndex")}, {"leg", at(passage, "leg")},
                                 {"firstState", integer_value(state)},
@@ -287,7 +287,7 @@ Array blockage_usage(const Array& passages) {
     Array out;
     for (const auto& [key, counts] : usage) {
         const Value id = key.first == "block" ? key.second
-                                              : text("solid:" + (is_null(key.second) ? std::string("None") : std::to_string(as_int(key.second))));
+                                              : text("solid:" + (is_null(key.second) ? std::string("null") : std::to_string(as_int(key.second))));
         out.push_back(object({{"blockId", id}, {"horizontal", integer_value(counts[0])},
                               {"vertical", integer_value(counts[1])}, {"total", integer_value(counts[2])}}));
     }
