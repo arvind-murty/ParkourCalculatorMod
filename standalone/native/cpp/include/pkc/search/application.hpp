@@ -60,6 +60,12 @@ Value replay_witness(const Value& scene, const Value& best);
 // problem}, with plan and problem null when the witness's vertical replay fails.
 Value witness_problem(const Value& scene, const Value& best);
 
+// One decision check of `program` (which names its decisionNode and decisionDepth), as the anchor search checks a
+// node: the gate's preparation, the relaxed dispatch with the post-alarm pipeline, and the repair loop over contact
+// and obstacle-side variants, within `seconds`. The check's result {status, program, alternatives, repairState}; a
+// feasible check's repairState.acceptedResult.best is its witness.
+Value solve_program(const Value& scene, const Value& program, const SolveCaseOptions& options, double seconds);
+
 // The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
 // searches compute them.
 Value transfer_bounds(const Value& scene, const Value& guides, const Value& motion, const Value& saved);

@@ -1404,6 +1404,40 @@ Value replay_witness(const Value& scene_value, const Value& best_value) {
     return replay_witness(scene_value, best_value, compiler);
 }
 
+Value solve_program(const Value& scene_value, const Value& program_value, const SolveCaseOptions& options,
+                    double seconds) {
+    Run run{options};
+    run.core = std::make_shared<InteractionGate>(scene_value);
+    Gate gate(run.core, run.gate_cache, run.counted, 1);
+    const auto work = std::make_shared<SearchWork>();
+    Value program = program_value;
+    NodeHooks h;
+    h.prepare = [&gate, &scene_value](const Value& p) { return gate.prepare(p, scene_value, false); };
+    h.begin = [] {};
+    h.begin_solve = [&run, &gate, &work, seconds] {
+        NodeSolve solve = solve_services(run, gate, work, "relaxed_pipeline", seconds);
+        // A node query's candidate check accepts once the prior anchors are audited; a probe has no anchors.
+        const Value verdict = object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(true)},
+                                      {"taskSatisfied", boolean(false)},
+                                      {"validation", text("exact_node_prior_anchors_only")}, {"alternatives", array({})}});
+        solve.hooks.candidate = [verdict](const Value&, const Value&, const Value&, const Value&) { return verdict; };
+        return solve;
+    };
+    h.assign = [&program](const Value& repair) { program = object(with(fields(program), "repairState", repair)); };
+    h.settle = h.assign;
+    h.observe = [](const Value&, const std::string&, double, const Value&) {};
+    h.replay = [](const Value&, const Value&) {};
+    h.store = [](const std::string&, const Value&, const Value&, const Value&) {};
+    NodeOptions o;
+    o.guide_plan = object({{"id", text("probe")}, {"turns", array({})}});
+    o.numerical = "relaxed_pipeline";
+    o.frame = integer_value(0);
+    const NodeEvaluation evaluated = evaluate_node(scene_value, program, h, o);
+    const Value result =
+        evaluated.input_program ? object(with(fields(evaluated.result), "program", program)) : evaluated.result;
+    return object(with(fields(result), "repairState", get_or_null(fields(program), "repairState")));
+}
+
 Value witness_problem(const Value& scene_value, const Value& best_value) {
     Compiler compiler(false);
     const WitnessProblem rebuilt = rebuild_witness_problem(scene_value, best_value, compiler, INFINITY);

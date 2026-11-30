@@ -15,10 +15,13 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/frame/held_strats.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -439,6 +442,35 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
     EXPECT_EQ(nullptr, get(fields(key(key(rerun, "best"), "candidate")), "model"));
     EXPECT_EQ(published, (std::pair<std::size_t, std::size_t>{requests.size(), frame_ends.size()}));
     EXPECT_TRUE(json_eq(key(key(rerun, "best"), "candidate"), key(key(complete, "best"), "candidate")));
+}
+
+// solve_program checks one fixed program as the anchor search checks a node: a jump from the start onto a goal a block
+// away solves, and its witness passes the independent replay.
+TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
+    REQUIRE_WORKER();
+    Object request = flat_request();
+    // A gap of a block: closer than a player's width, the two tops would merge into one face.
+    put(request, "initial", json(R"({"position": [2.5, 1, 0], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                    {"id": "goal", "boxes": [[4, 0, -1, 5, 1, 1]]}])"));
+    const Value scene = prepare_scene(object(request));
+    const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
+    GenerationContext base;
+    base.scene = std::make_shared<const GenerationScene>(scene);
+    base.threshold = Num{0., false};
+    base.max_inputs = 30;
+    std::optional<Program> program;
+    for (const frame::HeldStrat& landing : frame::landings(base, frame::HeldStrat{start, {}, 0, 0, 0}, "goal", "jump"))
+        if (!program) program = landing.program;
+    ASSERT_TRUE(program);
+    SolveCaseOptions options;
+    options.worker = worker();
+    const Value result = solve_program(
+        scene, object(with(with(fields(to_value(*program)), "decisionNode", text("n")), "decisionDepth", integer_value(1))),
+        options, 8);
+    ASSERT_TRUE(json_eq(text("feasible"), key(result, "status"))) << dumps(key(result, "status"), false, true);
+    const Value best = key(key(key(result, "repairState"), "acceptedResult"), "best");
+    EXPECT_TRUE(is_truthy(key(replay_witness(scene, best), "passed")));
 }
 
 }  // namespace
