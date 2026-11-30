@@ -69,7 +69,7 @@ Value AnchorAdapter::initial_cursor(const Array& roots) const {
 
 Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents, const Value& continuation,
                                 const std::function<void()>& check) const {
-    if (!is_null(continuation) && py_truthy(at(fields(continuation), "exhausted")))
+    if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted")))
         return object({{"requests", array({})}, {"continuation", continuation},
                        {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(0)}})}});
     check();
@@ -88,7 +88,7 @@ Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents,
     Array requests;
     for (const auto& event_value : items(at(fields(graph_), "events"))) {
         const Object& event = fields(event_value);
-        if (py_truthy(at(event, "terminal")) != terminal) continue;
+        if (is_truthy(at(event, "terminal")) != terminal) continue;
         const Object& goal = fields(at(event, "goal"));
         if (as_text(at(goal, "kind")) != "landing" || !contains(items(goal_blocks(goal)), text(target))) continue;
         requests.push_back(object(
@@ -191,7 +191,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
     Value surface{nullptr};
     if (const Value* id = get(goal, "surface"); id && observed) {
         for (const auto& s : items(at(data, "surfaces")))
-            if (py_equal(at(fields(s), "id"), *id)) {
+            if (json_equal(at(fields(s), "id"), *id)) {
                 surface = s;
                 break;
             }
@@ -200,7 +200,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
     const Value terminal = at(request, "terminal");
     return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,
                                                                  const Value& scope) {
-        if (py_truthy(scope) && py_equal(at(fields(scope), "purpose"), text("preliminary")))
+        if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary")))
             return object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(false)},
                            {"taskSatisfied", boolean(false)}, {"guideClassification", text("unknown")},
                            {"validation", text("preliminary_required_event_omitted")}, {"alternatives", array({})}});

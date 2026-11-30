@@ -9,7 +9,7 @@
 #include <string>
 #include <tuple>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/validation/numerical.hpp"
 
@@ -123,7 +123,7 @@ private:
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
         const Object& r = fields(result.first);
-        clarabel += 1 + static_cast<int>(py_truthy(get_or_null(r, "retried")));
+        clarabel += 1 + static_cast<int>(is_truthy(get_or_null(r, "retried")));
         const std::string& status = as_text(at(r, "status"));
         if (status == "MaxIterations" || status == "MaxTime") check();  // a limit the deadline cut short is no verdict
         return result;
@@ -181,7 +181,7 @@ private:
     Value accept(const Controls& controls) const {
         if (peak(controls) >= kPostAlarmFull) return kNull;
         Value candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
-        return py_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
+        return is_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
     }
 
     // The penalty push from `start`, or continuing an earlier push's `state`, stopped within G of the node's bound,
@@ -291,8 +291,8 @@ private:
         const Object& p = fields(problem_);
         const std::int64_t ticks = as_int(at(p, "ticks"));
         const Value& vertical = get_or_null(p, "vertical");
-        const Value& jump_value = py_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
-        auto is_jump = [&](std::int64_t t) { return py_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
+        const Value& jump_value = is_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
+        auto is_jump = [&](std::int64_t t) { return is_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
         std::set<std::int64_t> candidates;
         for (const auto& alarm : items(at(fields(relaxed_), "alarmTicks"))) {
             const std::int64_t a = as_int(alarm);
@@ -361,7 +361,7 @@ std::pair<Value, std::string> Pipeline::answer() {
     Controls start = plain.central;
     const Object& p = fields(problem_);
     const Value& warm = get_or_null(p, "warmYaw");
-    if (py_truthy(warm)) {
+    if (is_truthy(warm)) {
         // A child starts its shared prefix from the parent's answer at full strength.
         const Array& magnitude = items(at(p, "magnitude"));
         const Array& base = items(at(p, "base"));

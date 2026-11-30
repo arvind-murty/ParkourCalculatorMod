@@ -19,7 +19,7 @@ extern "C" {
 #include "clarabel.h"
 }
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
@@ -42,17 +42,17 @@ bool is_one(const Value& value, std::string_view expected) {
 }
 
 // The text of a row, the sort key of the deduplicated rows.
-std::string py_repr(const Value& value) {
+std::string row_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
     if (is_null(value)) return "None";
     if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
-    return float_repr(std::get<double>(value.data));
+    return float_text(std::get<double>(value.data));
 }
 
 std::string row_key(const Array& row) {
     std::string out = "(";
-    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + py_repr(row[i]);
+    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + row_text(row[i]);
     return out + ")";
 }
 
@@ -349,10 +349,10 @@ Value DiskProblem::run() {
 Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value* objective_value, bool strict) {
     const Object& problem = fields(problem_value);
     const Value* threshold = get(problem, "threshold");
-    if (threshold && !py_equal(*threshold, integer_value(0))) return {nullptr};
+    if (threshold && !json_equal(*threshold, integer_value(0))) return {nullptr};
     if (const Value* ladder = get(problem, "ladderTicks"))
         for (const auto& flag : items(*ladder))
-            if (py_truthy(flag)) return {nullptr};
+            if (is_truthy(flag)) return {nullptr};
     if (get(problem, "inertiaPattern")) return {nullptr};
     const std::int64_t n = as_int(at(problem, "ticks"));
     auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
@@ -362,7 +362,7 @@ Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value
         std::string out;
         for (const auto& v : row) {
             double number;
-            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_repr(number + 0.0) : py_repr(v);
+            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_text(number + 0.0) : row_text(v);
             out += '\x1f';
         }
         return out;
@@ -453,8 +453,8 @@ Value ipopt_seed(const Value& yaw) {
 Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction) {
     const Object& p = fields(problem);
     const Value* vertical = get(p, "vertical");
-    const Value* jumps = vertical && py_truthy(*vertical) ? get(fields(*vertical), "jumpVelocity") : nullptr;
-    const bool known = jumps && py_truthy(*jumps);
+    const Value* jumps = vertical && is_truthy(*vertical) ? get(fields(*vertical), "jumpVelocity") : nullptr;
+    const bool known = jumps && is_truthy(*jumps);
     Array out;
     const Array& values = items(shortfall);
     for (std::size_t t = 0; t < values.size(); ++t)
@@ -554,7 +554,7 @@ Value disk_stats() {
 Value disk_screen(const Value& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits) {
     const Value content = disk_spec(model, extra_rows, objective, false);
     if (is_null(content) ||
-        (items(at(fields(content), "rows")).empty() && !py_truthy(get_or_null(fields(content), "contacts"))))
+        (items(at(fields(content), "rows")).empty() && !is_truthy(get_or_null(fields(content), "contacts"))))
         return Value{nullptr};
     const Value result = disk_cached_solve(content, limits.retry_cap, "screen", limits);
     const Object& r = fields(result);
@@ -659,7 +659,7 @@ Value full_strength(const Value& problem, const Value& relaxed_candidate, const 
     std::string termination = "disk_finished";
     if (num(items(disk_deficits(problem, at(relaxed_point, "controls")))[0]).value < kPostAlarmFull) {
         Value checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
-        if (py_truthy(at(fields(checked), "feasible"))) answer = checked;
+        if (is_truthy(at(fields(checked), "feasible"))) answer = checked;
     }
     if (is_null(answer)) {
         const Value pushed = post_alarm_run(problem, relaxed_candidate, object(relaxed),
@@ -748,7 +748,7 @@ Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasib
                               object(std::move(relaxed)));
     Object candidate = fields(validate_controls(problem, at(solved, "controls")));
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
-    if (!py_truthy(at(candidate, "feasible")))
+    if (!is_truthy(at(candidate, "feasible")))
         return decided_result(problem, started, "unknown", kNull, "disk_rejected", at(solved, "status"),
                               object(std::move(relaxed)));
     const Value deficit_value = disk_deficits(problem, at(solved, "controls"));

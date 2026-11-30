@@ -19,9 +19,9 @@ namespace {
 // A canonical text of a value inside a tuple key: numbers by value (1 == 1.0).
 void key_text(std::string& out, const Value& value) {
     if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        out += float_repr(static_cast<double>(*integer));
+        out += float_text(static_cast<double>(*integer));
     } else if (const auto* real_value = std::get_if<double>(&value.data)) {
-        out += float_repr(*real_value);
+        out += float_text(*real_value);
     } else if (is_list(value)) {
         out += '[';
         for (const Value& v : items(value)) {
@@ -277,7 +277,7 @@ Value mixed_schedule_pool(const Value& request_value, const Array& solids, const
     for (const Value& s : schedules) {
         const Object& schedule = fields(s);
         const Array& hit = items(at(schedule, "hit"));
-        const bool any_hit = std::any_of(hit.begin(), hit.end(), [](const Value& h) { return py_truthy(h); });
+        const bool any_hit = std::any_of(hit.begin(), hit.end(), [](const Value& h) { return is_truthy(h); });
         ordered.push_back({{as_text(at(schedule, "exitKind")) != "top", !any_hit, as_int(at(schedule, "ticks"))}, s});
     }
     std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -286,7 +286,7 @@ Value mixed_schedule_pool(const Value& request_value, const Array& solids, const
     Array seeds = interleave_families(sorted, [](const Value& s) { return dumps(at(fields(s), "entryState"), true, true); });
     seeds.resize(std::min<std::size_t>(seeds.size(), static_cast<std::size_t>(std::max<std::int64_t>(1, max_variants))));
     const std::int64_t n = as_int(at(request, "maxInputs"));
-    Array jump{py_truthy(get_or_null(request, "jumpAtStart")) ? real(f32(.42)) : kNull};
+    Array jump{is_truthy(get_or_null(request, "jumpAtStart")) ? real(f32(.42)) : kNull};
     for (std::int64_t t = 1; t < n; ++t) jump.push_back(kNull);
     const Array no_ladder(static_cast<std::size_t>(n + 1), boolean(false)), none(static_cast<std::size_t>(n), boolean(false));
     const Value raw = trace_ladder_schedule(at(request, "initial"), array(no_ladder), array(none), array(none), array(jump),

@@ -20,7 +20,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
@@ -29,7 +29,7 @@ using test::check_budget;
 using test::compile;
 using test::scene_check;
 
-bool feasible(const Value& checked) { return py_truthy(key(checked, "feasible")); }
+bool feasible(const Value& checked) { return is_truthy(key(checked, "feasible")); }
 
 Value r(double v) { return real(v); }
 Value i(std::int64_t v) { return integer_value(v); }
@@ -53,15 +53,15 @@ TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
                                   "sceneContacts": [{"state": 1, "axis": 0}]})"));
     const Value compiled = compile(route, object(plan), 5);
     const Value movement = key(compiled, "movement");
-    EXPECT_TRUE(py_eq(json("[true, false, true, true, true]"), key(movement, "sprinting")));
-    EXPECT_TRUE(py_eq(json("[true, true, false, true, true]"), key(movement, "airSprinting")));
+    EXPECT_TRUE(json_eq(json("[true, false, true, true, true]"), key(movement, "sprinting")));
+    EXPECT_TRUE(json_eq(json("[true, true, false, true, true]"), key(movement, "airSprinting")));
     const Value magnitude = key(compiled, "magnitude");
     EXPECT_LT(num(items(magnitude).at(2)).value, num(items(magnitude).at(1)).value);
     put(plan, "sceneContacts", array({}));
     const Value avoided = compile(route, object(plan), 5);
     const Value avoided_movement = key(avoided, "movement");
     bool all = true;
-    for (const Value& s : items(key(avoided_movement, "sprinting"))) all = all && py_truthy(s);
+    for (const Value& s : items(key(avoided_movement, "sprinting"))) all = all && is_truthy(s);
     EXPECT_TRUE(all);
 }
 
@@ -139,8 +139,8 @@ TEST(LadderBridgeTests, SharedCompilerRealizesSneakAndRepeatedWallSprintLoss) {
     const Value result = compile(route, plan);
     const Value movement = key(result, "movement");
     EXPECT_TRUE(almost_equal(num(items(key(movement, "moveForward")).at(1)).value, .3 * .98));
-    EXPECT_TRUE(py_eq(json("[true, false, false, false]"), key(movement, "sprinting")));
-    EXPECT_TRUE(py_eq(json("[true, true, false, false]"), key(movement, "airSprinting")));
+    EXPECT_TRUE(json_eq(json("[true, false, false, false]"), key(movement, "sprinting")));
+    EXPECT_TRUE(json_eq(json("[true, true, false, false]"), key(movement, "airSprinting")));
 }
 
 TEST(LadderBridgeTests, SceneChecksOccupancySneakAndActualClimbVelocity) {

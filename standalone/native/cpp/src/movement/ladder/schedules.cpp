@@ -28,11 +28,11 @@ bool is_text(const Value& value, const char* expected) {
 }
 
 std::int64_t setdefault_integer(Object& config, const char* key, std::int64_t fallback, std::int64_t lo, std::int64_t hi) {
-    return integer(setdefault(config, key, integer_value(fallback)), key, lo, hi);
+    return integer(get_or_insert(config, key, integer_value(fallback)), key, lo, hi);
 }
 
 bool setdefault_boolean(Object& config, const char* key, bool fallback, const char* message) {
-    const Value& value = setdefault(config, key, boolean(fallback));
+    const Value& value = get_or_insert(config, key, boolean(fallback));
     if (!std::holds_alternative<bool>(value.data)) fail(message);
     return std::get<bool>(value.data);
 }
@@ -40,7 +40,7 @@ bool setdefault_boolean(Object& config, const char* key, bool fallback, const ch
 bool unique(const Array& values) {
     for (std::size_t i = 0; i < values.size(); ++i)
         for (std::size_t j = i + 1; j < values.size(); ++j)
-            if (py_equal(values[i], values[j])) return false;
+            if (json_equal(values[i], values[j])) return false;
     return true;
 }
 
@@ -79,7 +79,7 @@ public:
             const Object& variant = fields(*variant_value);
             ++stats_.skeleton_origins;
             const Value& hit = at(variant, "hit");
-            if (std::any_of(seen_.begin(), seen_.end(), [&](const Value& h) { return py_equal(h, hit); })) {
+            if (std::any_of(seen_.begin(), seen_.end(), [&](const Value& h) { return json_equal(h, hit); })) {
                 ++stats_.duplicate_skeletons;
                 continue;
             }
@@ -153,7 +153,7 @@ private:
         const Array& hit = items(at(skeleton, "hit"));
         std::vector<std::int64_t> primary;
         for (std::size_t t = 0; t < hit.size(); ++t) {
-            bool actual = py_truthy(hit[t]);
+            bool actual = is_truthy(hit[t]);
             if (actual) primary.push_back(static_cast<std::int64_t>(t));
             for (const Value& e : extra) {
                 const Object& event = fields(e);
@@ -180,11 +180,11 @@ private:
         const Object& region = fields(at(config_, "region"));
         min_y_ = as_int(at(region, "minY"));
         max_y_ = as_int(at(region, "maxY"));
-        finish_ = py_truthy(at(config_, "finishAtExit"));
+        finish_ = is_truthy(at(config_, "finishAtExit"));
     }
 
     MaskItem trace_item(const std::vector<bool>& sneak) {
-        Array jump{py_truthy(at(config_, "jumpAtStart")) ? real(f32(.42)) : kNull};
+        Array jump{is_truthy(at(config_, "jumpAtStart")) ? real(f32(.42)) : kNull};
         for (std::int64_t t = 1; t < n_; ++t) jump.push_back(kNull);
         const Value trace_value = trace_ladder_schedule(
             at(config_, "initial"), array(flag_values(ladder_)), array(flag_values(sneak)), array(actual_hits_),
@@ -241,7 +241,7 @@ private:
         const Array& traced = items(at(trace, "sneak"));
         Array sneak;
         for (std::size_t t = 0; t < std::min(traced.size(), suffix.size()); ++t)
-            sneak.push_back(boolean(py_truthy(traced[t]) || suffix[t]));
+            sneak.push_back(boolean(is_truthy(traced[t]) || suffix[t]));
         put(out, "sneak", array(sneak));
         put(out, "ladderTicks", at(trace, "ladderTicks"));
         put(trace, "sneak", array(sneak));
@@ -324,7 +324,7 @@ Value prepare_ladder_request(const Value& request) {
                           array({boolean(false)}), kNull, kNull, integer_value(0), kNull, kNull, true, real(.005));
     setdefault_boolean(config, "allowPrimaryClimb", true, "allowPrimaryClimb must be boolean");
     if (setdefault_boolean(config, "jumpAtStart", false, "jumpAtStart must be boolean") &&
-        !py_truthy(get_or_null(fields(initial), "onGround")))
+        !is_truthy(get_or_null(fields(initial), "onGround")))
         fail("A launch jump requires initial ground");
     const Value entries_value = get_or_null(config, "entries");
     if (!is_list(entries_value) || items(entries_value).empty() || items(entries_value).size() > 64)
@@ -341,7 +341,7 @@ Value prepare_ladder_request(const Value& request) {
         Object entry = fields(entry_value);
         const Value family = get_or_null(entry, "family");  // copies: the defaults filled below grow `entry`
         if (!is_text(family, "front") && !is_text(family, "side")) fail("Entry family must be front or side");
-        const Value channel = setdefault(entry, "channel", family);
+        const Value channel = get_or_insert(entry, "channel", family);
         if (!std::holds_alternative<std::string>(channel.data) || as_text(channel).empty() ||
             seen.count({as_text(family), as_text(channel)}))
             fail("Entry channels must be unique and nonempty");
@@ -350,7 +350,7 @@ Value prepare_ladder_request(const Value& request) {
             fail("Supply one validated or unprobed candidate entry state");
         const Value* first = get(entry, "firstValidatedState");
         const std::int64_t state = integer(first ? *first : at(entry, "firstCandidateState"), "first entry state", 0, n - 1);
-        const Value unresolved = setdefault(entry, "unresolvedStates", array({}));
+        const Value unresolved = get_or_insert(entry, "unresolvedStates", array({}));
         if (!is_list(unresolved) || !unique(items(unresolved))) fail("Invalid unresolved entry states");
         for (const Value& earlier : items(unresolved)) integer(earlier, "unresolved earlier entry", 0, state - 1);
         const Value* bounds = get(entry, "firstHitLowerBounds");
@@ -365,7 +365,7 @@ Value prepare_ladder_request(const Value& request) {
             }
         entries.push_back(object(std::move(entry)));
     }
-    const Value variants_value = setdefault(config, "contactVariants", array({array({})}));
+    const Value variants_value = get_or_insert(config, "contactVariants", array({array({})}));
     if (!is_list(variants_value) || items(variants_value).empty() || items(variants_value).size() > 256)
         fail("Supply 1 through 256 contact variants");
     Array variants;
@@ -381,7 +381,7 @@ Value prepare_ladder_request(const Value& request) {
     }
     put(config, "entries", array(entries));
     put(config, "contactVariants", array(variants));
-    const Value kinds = setdefault(config, "exitKinds", array({text("side"), text("top"), text("bottom")}));
+    const Value kinds = get_or_insert(config, "exitKinds", array({text("side"), text("top"), text("bottom")}));
     if (!is_list(kinds) || items(kinds).empty() || !unique(items(kinds)) ||
         std::any_of(items(kinds).begin(), items(kinds).end(), [](const Value& k) {
             return !is_text(k, "side") && !is_text(k, "top") && !is_text(k, "bottom");
@@ -389,7 +389,7 @@ Value prepare_ladder_request(const Value& request) {
         fail("Exit kinds must be unique side/top/bottom choices");
     Array all_states;
     for (std::int64_t s = 1; s <= n; ++s) all_states.push_back(integer_value(s));
-    const Value& states = setdefault(config, "exitStates", array(all_states));
+    const Value& states = get_or_insert(config, "exitStates", array(all_states));
     if (!is_list(states) || items(states).empty() || !unique(items(states))) fail("Supply unique exit states");
     for (const Value& state : items(states)) integer(state, "exit state", 1, n);
     return object(std::move(config));
@@ -399,7 +399,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
     const Value config_value = prepare_ladder_request(request);
     const Object& config = fields(config_value);
     const std::int64_t max_inputs = as_int(at(config, "maxInputs")), delay = as_int(at(config, "entryDelay"));
-    const bool finish = py_truthy(at(config, "finishAtExit"));
+    const bool finish = is_truthy(at(config, "finishAtExit"));
     Stats stats;
     std::vector<Object> contexts;
     Array windows;

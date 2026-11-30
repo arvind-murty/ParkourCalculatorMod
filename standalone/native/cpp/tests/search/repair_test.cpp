@@ -31,7 +31,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::repair_resume::route;
 using test::repair_resume::best;
@@ -298,18 +298,18 @@ TEST(RepairResumeTests, ExhaustedCallBudgetKeepsUnstartedBranchPendingWithoutUnk
     work->before_solve();
     const Value first = invoke(route(), fail("Dispatched beyond the run budget"), filter_candidate,
                                resuming(round_trip(key(seeded, "repairState")), work));
-    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(first, "termination")));
+    EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first, "termination")));
     EXPECT_EQ(2u, length(key(key(first, "repairState"), "pending")));
-    EXPECT_TRUE(py_eq(json("[]"), key(key(first, "repairState"), "unresolved")));
-    EXPECT_TRUE(py_eq(key(key(seeded, "repairState"), "completed"), key(key(first, "repairState"), "completed")));
+    EXPECT_TRUE(json_eq(json("[]"), key(key(first, "repairState"), "unresolved")));
+    EXPECT_TRUE(json_eq(key(key(seeded, "repairState"), "completed"), key(key(first, "repairState"), "completed")));
     Array requests;
     const Find solve = [&](const Value& request, const RouteSearch&) {
         requests.push_back(key(request, "constraints"));
         return outcome();
     };
     const Value resumed = invoke(route(), solve, accepts(true), resuming(round_trip(key(first, "repairState"))));
-    EXPECT_TRUE(py_eq(array({array({items(rows)[0]})}), array(requests)));
-    EXPECT_TRUE(py_eq(text("feasible"), key(resumed, "status")));
+    EXPECT_TRUE(json_eq(array({array({items(rows)[0]})}), array(requests)));
+    EXPECT_TRUE(json_eq(text("feasible"), key(resumed, "status")));
 }
 
 // option_source(4)'s own check() is the generator advancing the clock; SolveHooks::work_check raises the deadline once
@@ -328,27 +328,27 @@ TEST(RepairResumeTests, GenerationExpiryPreservesNewBranchBeforeDispatch) {
         ADD_FAILURE() << "Dispatched after generation expired";
         throw std::logic_error("Dispatched after generation expired");
     });
-    EXPECT_TRUE(py_eq(text("deadline"), key(first, "termination")));
+    EXPECT_TRUE(json_eq(text("deadline"), key(first, "termination")));
     const Value& pending = key(key(first, "repairState"), "pending");
     EXPECT_TRUE(std::any_of(items(pending).begin(), items(pending).end(),
-                            [&](const Value& b) { return py_equal(key(b, "rows"), twin.rows(0)); }));
-    EXPECT_TRUE(py_eq(json("[]"), key(key(first, "repairState"), "unresolved")));
+                            [&](const Value& b) { return json_equal(key(b, "rows"), twin.rows(0)); }));
+    EXPECT_TRUE(json_eq(json("[]"), key(key(first, "repairState"), "unresolved")));
     Array requests;
     const Find solve = [&](const Value& request, const RouteSearch&) {
         requests.push_back(key(request, "constraints"));
         return outcome();
     };
     const Value resumed = invoke(route(), solve, accepts(true), resuming(round_trip(key(first, "repairState"))));
-    EXPECT_TRUE(py_eq(array({twin.rows(0)}), array(requests)));
-    EXPECT_TRUE(py_eq(text("feasible"), key(resumed, "status")));
+    EXPECT_TRUE(json_eq(array({twin.rows(0)}), array(requests)));
+    EXPECT_TRUE(json_eq(text("feasible"), key(resumed, "status")));
 }
 
 TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
     const Value first = invoke(route(), returns(outcome()), accepts(true));
     const Value second = invoke(route(), fail("Completed request restarted"), accepts(true),
                                 resuming(round_trip(key(first, "repairState"))));
-    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
-    EXPECT_TRUE(py_eq(json("[]"), key(second, "attempts")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(second, "attempts")));
 }
 
 // vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
@@ -386,23 +386,23 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     const Value saved = round_trip(key(first, "repairState"));
     EXPECT_EQ(1u, length(key(saved, "repairSources")));
     EXPECT_EQ(1u, length(key(saved, "completed")));
-    EXPECT_TRUE(py_eq(text("suspended"), key(outcome(first, "model", json(R"({"oracleRejection": true})")), "status")));
+    EXPECT_TRUE(json_eq(text("suspended"), key(outcome(first, "model", json(R"({"oracleRejection": true})")), "status")));
     Sourced resumed = o;
     resumed.work = std::make_shared<SearchWork>(1);
     resumed.resume_state = saved;
     const Value second = invoke_source(resumed, nullptr, solve);
     ASSERT_EQ(2u, requests.size());
-    EXPECT_TRUE(py_eq(json("[]"), requests[0]));
+    EXPECT_TRUE(json_eq(json("[]"), requests[0]));
     EXPECT_FALSE(items(requests[1]).empty());
-    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
-    EXPECT_TRUE(py_truthy(key(key(second, "repairResume"), "exact")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(is_truthy(key(key(second, "repairResume"), "exact")));
     Sourced again = o;
     again.work = std::make_shared<SearchWork>(1);
     again.resume_state = round_trip(key(second, "repairState"));
     invoke_source(again, nullptr, solve);
     ASSERT_EQ(3u, requests.size());
     EXPECT_FALSE(items(requests[2]).empty());
-    EXPECT_FALSE(py_equal(requests[1], requests[2]));
+    EXPECT_FALSE(json_equal(requests[1], requests[2]));
 }
 
 // RepairResumeTests.conflict_driven(repeat_hit) on two real thin walls: the first generator is conflict-driven on wall 0
@@ -439,7 +439,7 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
 // first (one row set clears both walls), which the loop skips as seen.
 std::size_t first_new(const Twin& restarted, const Value& solved) {
     for (std::size_t i = 0; i < restarted.variants.size(); ++i)
-        if (!py_equal(restarted.rows(i), solved)) return i;
+        if (!json_equal(restarted.rows(i), solved)) return i;
     throw std::out_of_range("the restarted generator emits nothing new");
 }
 
@@ -449,7 +449,7 @@ std::size_t first_new(const Twin& restarted, const Value& solved) {
 std::vector<Value> after_restart(const Twin& restarted, const Value& solved) {
     std::vector<Value> out{solved};
     for (std::size_t i = first_new(restarted, solved); i < restarted.variants.size(); ++i)
-        if (!py_equal(restarted.rows(i), solved)) out.push_back(restarted.rows(i));
+        if (!json_equal(restarted.rows(i), solved)) out.push_back(restarted.rows(i));
     return out;
 }
 
@@ -459,15 +459,15 @@ TEST(RepairResumeTests, AHitObstacleRestartsGenerationWithItAndTheOldBranchesAre
     const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
     ASSERT_GE(old_twin.variants.size(), 2u);
     const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
-    ASSERT_FALSE(std::any_of(expected.begin(), expected.end(), [&](const Value& r) { return py_equal(r, old_twin.rows(1)); }));
+    ASSERT_FALSE(std::any_of(expected.begin(), expected.end(), [&](const Value& r) { return json_equal(r, old_twin.rows(1)); }));
     const Conflict c = conflict_driven(false, 1000);
-    EXPECT_TRUE(py_eq(text("contact_search_exhausted"), key(c.result, "termination")));
-    EXPECT_TRUE(py_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
+    EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(c.result, "termination")));
+    EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
     ASSERT_GE(c.requests.size(), 2u);
     std::size_t fewest = items(c.requests[1]).size();
     for (std::size_t i = 1; i < c.requests.size(); ++i) fewest = std::min(fewest, items(c.requests[i]).size());
     EXPECT_EQ(10. - static_cast<double>(fewest), objective_of(c.result));
-    EXPECT_TRUE(py_eq(array({array({integer_value(wall0[0]), integer_value(wall0[1])}),
+    EXPECT_TRUE(json_eq(array({array({integer_value(wall0[0]), integer_value(wall0[1])}),
                              array({integer_value(wall1[0]), integer_value(wall1[1])})}),
                       key(key(key(c.result, "repairState"), "constraintGeneration"), "obstacles")));
     EXPECT_EQ("obstacle_added", as_text(key(first_of(key(c.result, "contactAttempts")), "termination")));
@@ -481,13 +481,13 @@ TEST(RepairResumeTests, AHitOnAnEnumeratedObstacleHasNoRepair) {
     const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
     const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
     const Conflict c = conflict_driven(true, 1000);
-    EXPECT_TRUE(py_eq(text("contact_search_exhausted"), key(c.result, "termination")));
-    EXPECT_TRUE(py_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
+    EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(c.result, "termination")));
+    EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
     EXPECT_TRUE(is_null(key(c.result, "best")));
     Array terminations, enumerated{text("obstacle_added")};
     for (const Value& a : items(key(c.result, "contactAttempts"))) terminations.push_back(key(a, "termination"));
     for (std::size_t i = 1; i < expected.size(); ++i) enumerated.push_back(text("enumerated_obstacle_hit"));
-    EXPECT_TRUE(py_eq(array(enumerated), array(terminations)));
+    EXPECT_TRUE(json_eq(array(enumerated), array(terminations)));
 }
 
 TEST(RepairResumeTests, WorkerInterruptionRestoresTheInflightBranch) {
@@ -507,7 +507,7 @@ TEST(RepairResumeTests, WorkerInterruptionRestoresTheInflightBranch) {
     };
     const Value second = invoke(route(), resumed, accepts(true), resuming(checkpoints.back()));
     EXPECT_EQ(std::vector<bool>{true}, called);
-    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
     EXPECT_TRUE(is_null(key(key(second, "repairState"), "inFlight")));
 }
 
@@ -517,21 +517,21 @@ TEST(RepairResumeTests, PendingGuardsAndFacingGuessesResumeWithoutRepeatingRoot)
     const Value first = invoke(route(), returns(outcome(integer_value(7))), filter_candidate);
     const Value state = round_trip(key(first, "repairState"));
     EXPECT_EQ(2u, length(key(state, "pending")));
-    EXPECT_TRUE(py_eq(json("[7, 7]"), key(first_of(key(state, "pending")), "warmYaw")));
+    EXPECT_TRUE(json_eq(json("[7, 7]"), key(first_of(key(state, "pending")), "warmYaw")));
     std::vector<Value> requests;
     const Find resumed = [&](const Value& request, const RouteSearch&) {
         requests.push_back(request);
         return json(kUnknown);
     };
     const Value second = invoke(route(), resumed, filter_candidate, resuming(state));
-    EXPECT_TRUE(py_truthy(key(key(second, "repairResume"), "exact")));
+    EXPECT_TRUE(is_truthy(key(key(second, "repairResume"), "exact")));
     ASSERT_FALSE(requests.empty());
-    EXPECT_TRUE(py_eq(array({items(rows)[0]}), key(requests[0], "constraints")));
-    EXPECT_TRUE(py_eq(json("[7, 7]"), key(requests[0], "warmYaw")));
+    EXPECT_TRUE(json_eq(array({items(rows)[0]}), key(requests[0], "constraints")));
+    EXPECT_TRUE(json_eq(json("[7, 7]"), key(requests[0], "warmYaw")));
     const Value& repair = key(second, "repairState");
-    EXPECT_TRUE(py_eq(array({items(rows)[1]}), key(first_of(key(repair, "pending")), "rows")));
-    EXPECT_TRUE(py_eq(array({items(rows)[0]}), key(first_of(key(repair, "unresolved")), "rows")));
-    EXPECT_TRUE(py_eq(key(route(), "initial"), key(requests[0], "initial")));
+    EXPECT_TRUE(json_eq(array({items(rows)[1]}), key(first_of(key(repair, "pending")), "rows")));
+    EXPECT_TRUE(json_eq(array({items(rows)[0]}), key(first_of(key(repair, "unresolved")), "rows")));
+    EXPECT_TRUE(json_eq(key(route(), "initial"), key(requests[0], "initial")));
 }
 
 TEST(RepairResumeTests, AnUnknownBranchIsLoggedWithItsCauseAndNeverRetried) {
@@ -540,10 +540,10 @@ TEST(RepairResumeTests, AnUnknownBranchIsLoggedWithItsCauseAndNeverRetried) {
     const Value& unresolved_list = key(key(first, "repairState"), "unresolved");
     ASSERT_EQ(1u, length(unresolved_list));  // (unresolved,) = ...
     const Value& unresolved = items(unresolved_list)[0];
-    EXPECT_TRUE(py_eq(json(R"([[8, 8], "done"])"), array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
+    EXPECT_TRUE(json_eq(json(R"([[8, 8], "done"])"), array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
     const Value second =
         invoke(request, fail("Unknown branch retried"), accepts(true), resuming(key(first, "repairState")));
-    EXPECT_TRUE(py_eq(array({unresolved_list, kNull}), array({key(key(second, "repairState"), "unresolved"), key(second, "best")})));
+    EXPECT_TRUE(json_eq(array({unresolved_list, kNull}), array({key(key(second, "repairState"), "unresolved"), key(second, "best")})));
 }
 
 TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
@@ -551,7 +551,7 @@ TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
         route(), returns(json(R"({"status": "cancelled", "termination": "cancelled", "best": null, "attempts": []})")),
         accepts(true));
     const Value& state = key(first, "repairState");
-    EXPECT_TRUE(py_eq(json(R"(["cancelled", [], []])"),
+    EXPECT_TRUE(json_eq(json(R"(["cancelled", [], []])"),
                       array({key(first, "status"), key(state, "unresolved"), key(state, "completed")})));
     EXPECT_FALSE(is_null(key(state, "inFlight")));
     std::vector<bool> called;
@@ -560,7 +560,7 @@ TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
         return outcome();
     };
     const Value second = invoke(route(), resumed, accepts(true), resuming(round_trip(state)));
-    EXPECT_TRUE(py_eq(json(R"([[true], "feasible"])"),
+    EXPECT_TRUE(json_eq(json(R"([[true], "feasible"])"),
                       array({array(Array(called.size(), boolean(true))), key(second, "status")})));
 }
 
@@ -581,18 +581,18 @@ TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
             return outcome();
         };
         const Value result = invoke(request, find, accepts(true), resuming(key(first, "repairState"), nullptr, scope));
-        EXPECT_FALSE(py_truthy(key(key(result, "repairResume"), "compatible")));
+        EXPECT_FALSE(is_truthy(key(key(result, "repairResume"), "compatible")));
         ASSERT_FALSE(seen.empty());
-        EXPECT_TRUE(py_eq(json("[]"), key(seen[0], "constraints")));
+        EXPECT_TRUE(json_eq(json("[]"), key(seen[0], "constraints")));
     }
 }
 
 TEST(RepairResumeTests, ChangedConstraintsCannotReusePriorAcceptance) {
     const Value first = invoke(route(), returns(outcome()), accepts(true));
-    EXPECT_TRUE(py_eq(text("feasible"), key(first, "status")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(first, "status")));
     const Value second = invoke(route(), returns(outcome()), accepts(false), resuming(key(first, "repairState")));
     EXPECT_TRUE(is_null(key(second, "best")));
-    EXPECT_TRUE(py_eq(text("unknown"), key(second, "status")));
+    EXPECT_TRUE(json_eq(text("unknown"), key(second, "status")));
 }
 
 TEST(RepairResumeTests, CancellationKeepsQueueSerializableForResume) {
@@ -653,7 +653,7 @@ TEST(RepairResumeTests, SwitchTickFamilyClimbsFromItsFirstPointToThePeak) {
     const Climb c = climb(twin, source.get(), peak_at_first(twin, family), kClimbSolves);
     EXPECT_EQ((std::vector<std::size_t>{family.front(), point_at(twin, family, t0 - 1)}), only(c.requests, family));
     EXPECT_EQ(0., objective_of(c.result));
-    EXPECT_TRUE(py_eq(integer_value(static_cast<std::int64_t>(family.size()) - 2),
+    EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(family.size()) - 2),
                       key(key(c.result, "avoidanceMetrics"), "heldUnsolved")));
 }
 
@@ -674,8 +674,8 @@ TEST(RepairResumeTests, UnknownPointCountsAsInfeasibleAndTheClimbMovesOn) {
     Array unresolved;
     for (const Value& b : items(key(key(c.result, "repairState"), "unresolved")))
         for (std::size_t i : family)
-            if (py_equal(key(b, "rows"), twin.rows(i))) unresolved.push_back(key(b, "rows"));
-    EXPECT_TRUE(py_eq(array({twin.rows(family.front())}), array(unresolved)));
+            if (json_equal(key(b, "rows"), twin.rows(i))) unresolved.push_back(key(b, "rows"));
+    EXPECT_TRUE(json_eq(array({twin.rows(family.front())}), array(unresolved)));
 }
 
 // A two-switch family: its first point p = [5, 5], then a non-neighbour [4, 4], then p's only neighbour q = [4, 5]. Values
@@ -771,7 +771,7 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
     std::sort(requests.begin(), requests.end());
     EXPECT_EQ((std::vector<int>{0, 1, 2, 3, 4, 5}), requests);
     EXPECT_EQ(10., objective_of(result));
-    EXPECT_TRUE(py_eq(json("[9.9, 9.8]"), objectives(key(key(result, "repairState"), "fallbackVariants"))));
+    EXPECT_TRUE(json_eq(json("[9.9, 9.8]"), objectives(key(key(result, "repairState"), "fallbackVariants"))));
 }
 
 TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) {
@@ -787,7 +787,7 @@ TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) 
     // Choice a: the incumbent's two close timings; b: its best plus its one timing within 0.3; c: its best.
     Array branches;
     for (const Value& v : held) branches.push_back(key(v, "branch"));
-    EXPECT_TRUE(py_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
+    EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
 }
 
 // The SwitchTickFamilyClimbs... scenario on option_source(6) cut at two solves; the resume takes
@@ -801,7 +801,7 @@ TEST(RepairResumeTests, ResumedClimbSolvesNothingTwice) {
     const Climb reference = climb(twin, whole.get(), value, kClimbSolves);
     const std::unique_ptr<ConstraintVariants> source = test::option_source(kClimbTicks);
     const Climb first = climb(twin, source.get(), value, 2);
-    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(first.result, "termination")));
+    EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first.result, "termination")));
     const Value saved = round_trip(key(first.result, "repairState"));
     const std::unique_ptr<ConstraintVariants> resumed = test::option_source(kClimbTicks, key(saved, "constraintGeneration"));
     const Climb second = climb(twin, resumed.get(), value, kClimbSolves, true, saved);
@@ -833,7 +833,7 @@ TEST(RepairResumeTests, WalkStopsWhenTheConfirmedPointBeatsTheNextRelaxedOne) {
     const Walk w = walk(twin, source.get(), roles, {10, 9, 8}, {{0, 9.5}, {1, 9.4}});
     EXPECT_EQ(std::vector<int>{0}, w.walks);
     EXPECT_EQ(9.5, objective_of(w.result));
-    EXPECT_TRUE(py_eq(twin.rows(roles[0]), key(key(key(w.result, "repairState"), "incumbent"), "rows")));
+    EXPECT_TRUE(json_eq(twin.rows(roles[0]), key(key(key(w.result, "repairState"), "incumbent"), "rows")));
 }
 
 // One to one on roles.
@@ -843,7 +843,7 @@ TEST(RepairResumeTests, WalkMovesPastAnIpoptRejectionAndNeverHoldsIt) {
     const Walk w = walk(twin, source.get(), twin.first_points(3), {10, 9.9, 9.8}, {{0, std::nullopt}});
     EXPECT_EQ(std::vector<int>{0}, w.walks);
     EXPECT_EQ(9.9, objective_of(w.result));
-    EXPECT_TRUE(py_eq(json("[9.8]"), objectives(key(key(w.result, "repairState"), "fallbackVariants"))));
+    EXPECT_TRUE(json_eq(json("[9.8]"), objectives(key(key(w.result, "repairState"), "fallbackVariants"))));
 }
 
 // One to one on roles.
@@ -891,7 +891,7 @@ TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
     const Value policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
                                              "oracleRejection": true, "numerical": "relaxed"})"),
                                      false);
-    EXPECT_TRUE(py_eq(text("oracle_rejected"), key(outcome(w.result, "node", policy), "status")));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(outcome(w.result, "node", policy), "status")));
 }
 
 // The budget is the loop request count L of the uninterrupted run (roles and unknown variants), so the walk's first
@@ -907,7 +907,7 @@ TEST(RepairResumeTests, InterruptedWalkResumesWithoutRepeatingASolve) {
     EXPECT_TRUE(is_null(key(first.result, "best")));
     EXPECT_EQ((std::vector<int>{0, 1}), first.loop);
     EXPECT_EQ(std::vector<int>{}, first.walks);
-    EXPECT_TRUE(py_eq(twin.rows(roles[0]), key(key(key(first.result, "repairState"), "inFlight"), "rows")));
+    EXPECT_TRUE(json_eq(twin.rows(roles[0]), key(key(key(first.result, "repairState"), "inFlight"), "rows")));
     const Value saved = round_trip(key(first.result, "repairState"));
     const std::unique_ptr<ConstraintVariants> resumed = test::option_source(kWalkTicks, key(saved, "constraintGeneration"));
     const Walk second = walk(twin, resumed.get(), roles, {10, 9}, {{0, 9.5}}, 100, saved);
@@ -953,15 +953,15 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     };
     o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
     o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
-        const bool accepted = !py_equal(key(candidate, "objective"), integer_value(2));
+        const bool accepted = !json_equal(key(candidate, "objective"), integer_value(2));
         return object({{"accepted", boolean(accepted)},
                        {"alternatives", repair ? json(R"([[{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
                                                : json("[]")}});
     };
     const Value result = solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr);
     if (valid_seed) {
-        EXPECT_TRUE(py_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
-        EXPECT_TRUE(py_eq(text("feasible"), key(result, "status")));
+        EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
+        EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     }
     EXPECT_EQ(repair ? 2u : 1u, calls.size());
     return result;
@@ -1009,8 +1009,8 @@ TEST(AnchorSearchTests, StopPolicyKeepsNativeValidationAndCannotReusePolishedCon
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
-    EXPECT_TRUE(py_eq(json("[true, false]"), array(requested)));
-    EXPECT_FALSE(py_truthy(key(key(second, "repairResume"), "compatible")));
+    EXPECT_TRUE(json_eq(json("[true, false]"), array(requested)));
+    EXPECT_FALSE(is_truthy(key(key(second, "repairResume"), "compatible")));
 }
 
 TEST(AnchorSearchTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
@@ -1023,10 +1023,10 @@ TEST(AnchorSearchTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
         return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
     };
     const Value relaxed = invoke_with("relaxed");
-    EXPECT_TRUE(py_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
-    EXPECT_FALSE(py_truthy(key(key(invoke_with("ipopt", key(relaxed, "repairState")), "repairResume"), "compatible")));
+    EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
+    EXPECT_FALSE(is_truthy(key(key(invoke_with("ipopt", key(relaxed, "repairState")), "repairResume"), "compatible")));
     EXPECT_FALSE(
-        py_truthy(key(key(invoke_with("relaxed_pipeline", key(relaxed, "repairState")), "repairResume"), "compatible")));
+        is_truthy(key(key(invoke_with("relaxed_pipeline", key(relaxed, "repairState")), "repairResume"), "compatible")));
     EXPECT_THROW(policy_spec(object({{"numerical", text("gurobi")}}), false), std::invalid_argument);
 }
 
@@ -1042,18 +1042,18 @@ TEST(AnchorSearchTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
-    EXPECT_TRUE(py_truthy(key(first_of(key(rejected, "completed")), "oracleRejected")));
-    EXPECT_TRUE(py_eq(json("[]"), key(rejected, "unresolved")));
-    EXPECT_FALSE(py_truthy(key(first_of(key(limited, "completed")), "oracleRejected")));
+    EXPECT_TRUE(is_truthy(key(first_of(key(rejected, "completed")), "oracleRejected")));
+    EXPECT_TRUE(json_eq(json("[]"), key(rejected, "unresolved")));
+    EXPECT_FALSE(is_truthy(key(first_of(key(limited, "completed")), "oracleRejected")));
     EXPECT_EQ(1u, length(key(limited, "unresolved")));
     // Every unsolved relaxed request is an infeasible verdict, a primal-infeasible one or not.
     for (const char* status : {"PrimalInfeasible", "NumericalError", "MaxIterations"}) {
         const Value completed = key(key(invoke_with(status, "disk_finished"), "repairState"), "completed");
-        EXPECT_TRUE(py_truthy(key(first_of(completed), "oracleRejected"))) << status;
+        EXPECT_TRUE(is_truthy(key(first_of(completed), "oracleRejected"))) << status;
     }
     // So is a relaxed point the scalar validator rejects.
     const Value completed = key(key(invoke_with("Solved", "disk_rejected"), "repairState"), "completed");
-    EXPECT_TRUE(py_truthy(key(first_of(completed), "oracleRejected")));
+    EXPECT_TRUE(is_truthy(key(first_of(completed), "oracleRejected")));
 }
 
 TEST(AnchorSearchTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
@@ -1069,13 +1069,13 @@ TEST(AnchorSearchTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     const Value& completed_list = key(key(proven, "repairState"), "completed");
     ASSERT_EQ(1u, length(completed_list));  // completed, = ...
     const Value& completed = items(completed_list)[0];
-    EXPECT_TRUE(py_eq(array({boolean(true), boolean(false), array({certificate})}),
+    EXPECT_TRUE(json_eq(array({boolean(true), boolean(false), array({certificate})}),
                       array({key(completed, "proven"), key(completed, "oracleRejected"), key(completed, "certificates")})));
-    EXPECT_TRUE(py_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
+    EXPECT_TRUE(json_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
     const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
-    EXPECT_TRUE(py_eq(text("oracle_rejected"), key(pkc::outcome(proven, "model", policy), "status")));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(pkc::outcome(proven, "model", policy), "status")));
     const Value interrupted = key(invoke_with("deadline"), "repairState");
-    EXPECT_FALSE(py_truthy(key(first_of(key(interrupted, "completed")), "proven")));
+    EXPECT_FALSE(is_truthy(key(first_of(key(interrupted, "completed")), "proven")));
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));
 }
 

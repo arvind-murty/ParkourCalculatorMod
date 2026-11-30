@@ -41,7 +41,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
@@ -155,7 +155,7 @@ Value transfer(const Value& s, const Program& p, std::int64_t start, const std::
     return AnchorScene(s).transfer_structure(p, start, source, target, complete, until_arrival);
 }
 
-bool valid(const Value& structure) { return py_truthy(key(structure, "valid")); }
+bool valid(const Value& structure) { return is_truthy(key(structure, "valid")); }
 
 Value settings(const Value& value, const Value& s) { return anchor_settings(value, s); }
 
@@ -201,19 +201,19 @@ using Pairs = std::vector<std::pair<std::int64_t, std::int64_t>>;
 TEST(EncounterGroupTests, Real11FourAnchorGroupsB4ThroughTheGoal) {
     auto g = case_groups("physical-anchors.json");
     EXPECT_EQ((Pairs{{0, 0}, {1, 1}, {2, 2}, {3, 4}}), sorted_keys(g));
-    EXPECT_TRUE(py_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "anchors")));
-    EXPECT_TRUE(py_eq(json(R"(["b5", "b6", "b7"])"), key(g[{3, 4}], "members")));
-    EXPECT_TRUE(py_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "landings")));
+    EXPECT_TRUE(json_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "anchors")));
+    EXPECT_TRUE(json_eq(json(R"(["b5", "b6", "b7"])"), key(g[{3, 4}], "members")));
+    EXPECT_TRUE(json_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "landings")));
 }
 
 TEST(EncounterGroupTests, Real11ExtendedGroupRunsB4ToB22) {
     auto g = case_groups("extended-anchors.json");
     EXPECT_EQ((Pairs{{0, 0}, {1, 1}, {2, 2}, {3, 6}}), sorted_keys(g));
-    EXPECT_TRUE(py_eq(json(R"(["b5", "b7", "b20", "b22"])"), key(g[{3, 6}], "anchors")));
-    EXPECT_TRUE(py_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b14", "b15", "b16", "b17", "b18", "b19",
+    EXPECT_TRUE(json_eq(json(R"(["b5", "b7", "b20", "b22"])"), key(g[{3, 6}], "anchors")));
+    EXPECT_TRUE(json_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b14", "b15", "b16", "b17", "b18", "b19",
                                "b20", "b22", "b5", "b6", "b7", "b8", "b9a", "b9b"])"),
                       key(g[{3, 6}], "members")));
-    EXPECT_TRUE(py_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b15", "b16", "b18", "b19", "b20", "b22",
+    EXPECT_TRUE(json_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b15", "b16", "b18", "b19", "b20", "b22",
                                "b5", "b7", "b8", "b9a", "b9b"])"),
                       key(g[{3, 6}], "landings")));
 }
@@ -228,8 +228,8 @@ TEST(EncounterGroupTests, HitOnlyBlockExtendsTheChain) {
                    {"id": "goal", "boxes": [[0, 0, 3, 1, 1, 4]]}],
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
     auto g = groups(request, {"a"});
-    EXPECT_TRUE(py_eq(json(R"(["a", "f", "w"])"), key(g[{0, 0}], "members")));
-    EXPECT_TRUE(py_eq(json(R"(["a", "f"])"), key(g[{0, 0}], "landings")));
+    EXPECT_TRUE(json_eq(json(R"(["a", "f", "w"])"), key(g[{0, 0}], "members")));
+    EXPECT_TRUE(json_eq(json(R"(["a", "f"])"), key(g[{0, 0}], "landings")));
 }
 
 // ---- AnchorPolicyTests
@@ -238,7 +238,7 @@ TEST(AnchorPolicyTests, HardTransferExcludesSteppingButPreservesClosedAndPending
     const Value s = scene();
     Program p = history(s, {"mid"});
     p.profile.case_events = {case_event(0, "stepping", "slab_boost")};
-    EXPECT_TRUE(py_eq(json(R"("stepping_during_hard_transfer")"), key(transfer(s, p, 0, "start", "mid", true), "reason")));
+    EXPECT_TRUE(json_eq(json(R"("stepping_during_hard_transfer")"), key(transfer(s, p, 0, "start", "mid", true), "reason")));
     p.profile.case_events[0].type = "ceiling";
     p.profile.case_events[0].movement_case = "grind";
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true)));
@@ -258,7 +258,7 @@ TEST(AnchorPolicyTests, HardTransferExcludesSteppingButPreservesClosedAndPending
 TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
     const Value s = scene();
     const Program p = history(s, {"mid", "optional"});
-    EXPECT_TRUE(py_eq(json(R"("intermediate_support_between_anchors")"),
+    EXPECT_TRUE(json_eq(json(R"("intermediate_support_between_anchors")"),
                       key(transfer(s, p, 0, "start", "mid", true), "reason")));
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true, true)));
 }
@@ -326,7 +326,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     AdapterView view(s, {"mid"});
     const Program root = history(s, {});
     const Value cursor = view.adapter->initial_cursor({to_value(root)});
-    EXPECT_TRUE(py_eq(json("[0, 1]"), array({key(cursor, "anchorIndex"), key(cursor, "groupEnd")})));
+    EXPECT_TRUE(json_eq(json("[0, 1]"), array({key(cursor, "anchorIndex"), key(cursor, "groupEnd")})));
     const Value goals = view.adapter->next_goals(cursor, {to_value(root)}, kNull, [] {});
     const Value requests = key(goals, "requests");
     EXPECT_EQ((std::set<std::string>{"goal"}), goal_blocks(requests));
@@ -336,7 +336,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_FALSE(view.program_allowed(cursor, skipped));
     EXPECT_TRUE(view.program_allowed(cursor, visited));
     const auto candidate = view.adapter->candidate(to_value(skipped), request, cursor, false);
-    EXPECT_TRUE(py_eq(text("missing_prior_anchor"), key(candidate(json("{}"), kPositions, json("{}"), kNull), "reason")));
+    EXPECT_TRUE(json_eq(text("missing_prior_anchor"), key(candidate(json("{}"), kPositions, json("{}"), kNull), "reason")));
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
 }
 
@@ -347,7 +347,7 @@ TEST(AnchorPolicyTests, OwnerReturnsExcludedButAllSameOwnerJumpsPreserved) {
              {"start", "start", "mid"}, {"start", "optional", "mid"}, {"mid", "mid", "goal"}}) {
         const Program p = history(s, names);
         EXPECT_TRUE(a.visit_state(p).valid);
-        EXPECT_TRUE(py_eq(integer_value(static_cast<std::int64_t>(names.size())), key(local_counts(p), "J")));
+        EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(names.size())), key(local_counts(p), "J")));
     }
     EXPECT_FALSE(a.visit_state(history(s, {"optional", "start"})).valid);
     EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(history(s, {"optional", "start"}), {"mid"}).reason);
@@ -362,13 +362,13 @@ TEST(AnchorPolicyTests, AnchorOrderOptionalContactsAndSpanCounts) {
     EXPECT_TRUE(a.audit(history(s, {"optional"}), {"mid", "optional"}).reason.has_value());  // not accepted
     p.profile.grounded = {true, true, false, true, true};
     p.profile.jump = {true, false, false, true};
-    EXPECT_TRUE(py_eq(json(R"({"T": 4, "J": 1, "R": 1, "A": 1, "start": 1})"), local_counts(p, 1)));
-    EXPECT_TRUE(py_eq(json(R"([4, -1, 1, "id"])"), priority(p, 1, false, "id")));
+    EXPECT_TRUE(json_eq(json(R"({"T": 4, "J": 1, "R": 1, "A": 1, "start": 1})"), local_counts(p, 1)));
+    EXPECT_TRUE(json_eq(json(R"([4, -1, 1, "id"])"), priority(p, 1, false, "id")));
     // A requested grounded impulse counts even when vertical is canceled.
     p.profile.jump[1] = true;
-    EXPECT_TRUE(py_eq(json("2"), key(local_counts(p, 1), "J")));
-    EXPECT_TRUE(py_eq(json("[4, -2, 0]"), head(priority(p, 1, false), 3)));
-    EXPECT_TRUE(py_eq(json("[4, -2, 1]"), head(priority(p, 1, true), 3)));
+    EXPECT_TRUE(json_eq(json("2"), key(local_counts(p, 1), "J")));
+    EXPECT_TRUE(json_eq(json("[4, -2, 0]"), head(priority(p, 1, false), 3)));
+    EXPECT_TRUE(json_eq(json("[4, -2, 1]"), head(priority(p, 1, true), 3)));
 }
 
 TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
@@ -392,10 +392,10 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     const Value policy = settings(json(R"({"anchors": ["mid"]})"), s);
     const Value guides = build_guides(data, policy);
     const Array& points = items(key(guides, "points"));
-    EXPECT_TRUE(py_eq(json("[0.5, 3, 3]"), points.back()));
-    EXPECT_TRUE(py_eq(key(key(s, "initial"), "position"), points.front()));
-    EXPECT_TRUE(py_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
-    EXPECT_TRUE(py_truthy(key(guides, "turns")));
+    EXPECT_TRUE(json_eq(json("[0.5, 3, 3]"), points.back()));
+    EXPECT_TRUE(json_eq(key(key(s, "initial"), "position"), points.front()));
+    EXPECT_TRUE(json_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
+    EXPECT_TRUE(is_truthy(key(guides, "turns")));
     const Value objective = onward_objective(guides, 0, key(s, "objective"));
     ASSERT_EQ(3u, points.size());
     const Array &e = items(points.at(1)), &n = items(points.at(2));
@@ -410,36 +410,36 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     GuideView adapter = guide_view(data, s, {"mid"});
     Array points = items(key(adapter.guide_plan, "points"));
     // The start's guide point is the initial position.
-    EXPECT_TRUE(py_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
+    EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
     // Landing on the group's last anchor aims as the group end does.
     const Program landed = history(s, {"start", "mid"});
-    EXPECT_TRUE(py_eq(onward_objective(adapter.guide_plan, 0, key(s, "objective")), adapter.program_objective(landed)));
+    EXPECT_TRUE(json_eq(onward_objective(adapter.guide_plan, 0, key(s, "objective")), adapter.program_objective(landed)));
     // Ending airborne aims from the block it took off from.
     Program airborne = history(s, {"start", "mid"});
     airborne.terminal_support.value.reset();
     airborne.profile.grounded.back() = false;
-    EXPECT_TRUE(py_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
+    EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
     // Inside the next anchor's turnaround a program aims past it.
-    EXPECT_TRUE(py_truthy(key(classify(adapter.guide_plan, 0, json("[6.5, 0.5]")), "isTurnaround")));
-    EXPECT_TRUE(py_eq(aim(json("[6.5, 2, 0.5]"), points[2]), adapter.program_objective(history(s, {"start", "optional"}))));
+    EXPECT_TRUE(is_truthy(key(classify(adapter.guide_plan, 0, json("[6.5, 0.5]")), "isTurnaround")));
+    EXPECT_TRUE(json_eq(aim(json("[6.5, 2, 0.5]"), points[2]), adapter.program_objective(history(s, {"start", "optional"}))));
     // The finish keeps the scene objective.
-    EXPECT_TRUE(py_eq(key(s, "objective"), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
+    EXPECT_TRUE(json_eq(key(s, "objective"), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
     // A block that is not an anchor aims from its top-face centre.
     adapter = guide_view(data, s, {"optional"});
     points = items(key(adapter.guide_plan, "points"));
-    EXPECT_FALSE(py_truthy(key(classify(adapter.guide_plan, 0, json("[4.5, 0.5]")), "isTurnaround")));
-    EXPECT_TRUE(py_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
+    EXPECT_FALSE(is_truthy(key(classify(adapter.guide_plan, 0, json("[4.5, 0.5]")), "isTurnaround")));
+    EXPECT_TRUE(json_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
     // Turnaround membership reads the end point's X and Z, never its height.
     const Value g = json(R"({"id": "g", "points": [[0, 0, 0], [5, 0, 0], [10, 0, 0], [0, 0, 10]],
         "turns": [{"id": "t", "index": 2, "spans": [1, 2], "normal": [0.0, 1.0], "offset": 0.0, "margin": 0.3}]})");
-    EXPECT_TRUE(py_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")), decision_objective(g, 1, json("[3, 5, -1]"), key(s, "objective"))));
-    EXPECT_TRUE(py_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")), decision_objective(g, 1, json("[3, -5, 1]"), key(s, "objective"))));
+    EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")), decision_objective(g, 1, json("[3, 5, -1]"), key(s, "objective"))));
+    EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")), decision_objective(g, 1, json("[3, -5, 1]"), key(s, "objective"))));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
     const Array boxes = items(json("[[0, 1, 0, 1, 1, 1], [3, 1, 0, 4, 1, 1]]"));
-    EXPECT_TRUE(py_eq(json("[1, 1, 0.5]"), nearest(boxes, json("[2, 1, 0.5]"))));
-    EXPECT_TRUE(py_eq(json("[1, 1, 0.5]"), nearest(Array(boxes.rbegin(), boxes.rend()), json("[2, 1, 0.5]"))));
+    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), nearest(boxes, json("[2, 1, 0.5]"))));
+    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), nearest(Array(boxes.rbegin(), boxes.rend()), json("[2, 1, 0.5]"))));
 }
 
 TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
@@ -456,11 +456,11 @@ TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
             // Diagonal roundoff should not obscure exact axis equality.
             if (distance == -.3 && normal[1] != 0.) point[0] += 1e-15;
             const Value label = classify(g, 0, array({real(point[0]), real(point[1])}));
-            EXPECT_TRUE(py_eq(boolean(expected), key(label, "isTurnaround")));
+            EXPECT_TRUE(json_eq(boolean(expected), key(label, "isTurnaround")));
             EXPECT_TRUE(std::holds_alternative<bool>(key(label, "isTurnaround").data));
         }
-        EXPECT_TRUE(py_eq(boolean(false), key(classify(g, 2, json("[100.0, 100.0]")), "isTurnaround")));
-        EXPECT_TRUE(py_eq(json("[]"), key(classify(g, 2, json("[0.0, 0.0]")), "distances")));
+        EXPECT_TRUE(json_eq(boolean(false), key(classify(g, 2, json("[100.0, 100.0]")), "isTurnaround")));
+        EXPECT_TRUE(json_eq(json("[]"), key(classify(g, 2, json("[0.0, 0.0]")), "distances")));
     }
 }
 
@@ -486,8 +486,8 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
     replay(observations, g, "n", 0, json("[1.0, 0.0]"), text("later"));
-    EXPECT_TRUE(py_eq(json("1"), key(key(turns_summary(observations_value(observations)), "0"), "replayFlips")));
-    EXPECT_TRUE(py_eq(before, to_value(p)));
+    EXPECT_TRUE(json_eq(json("1"), key(key(turns_summary(observations_value(observations)), "0"), "replayFlips")));
+    EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);
     Observations disabled;
     observe(disabled, g, program, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
@@ -507,9 +507,9 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     const Value request = items(requests).at(0);
     const Program p = history(s, {"start"});
     const auto node = view.adapter->candidate(to_value(p), request, cursor, true);
-    EXPECT_TRUE(py_truthy(key(node(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    EXPECT_TRUE(is_truthy(key(node(json("{}"), kPositions, json("{}"), kNull), "accepted")));
     const auto bound = view.adapter->candidate(to_value(p), request, cursor, false);
-    EXPECT_FALSE(py_truthy(key(bound(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    EXPECT_FALSE(is_truthy(key(bound(json("{}"), kPositions, json("{}"), kNull), "accepted")));
     const auto feet_allowed = view.feet_allowed(cursor, p);
     EXPECT_TRUE(feet_allowed("optional"));
     EXPECT_TRUE(feet_allowed("start"));
@@ -522,21 +522,21 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
                             "repairState": {"completed": [{"branch": "b", "oracleRejected": true}]}})");
     Object state{{"parent", json(R"({"status": "untested"})")}};
     put(state, "child", outcome(result, "child-model", policy));
-    EXPECT_TRUE(py_eq(json(R"("oracle_rejected")"), key(at(state, "child"), "status")));
-    EXPECT_TRUE(py_eq(json(R"("untested")"), key(at(state, "parent"), "status")));
+    EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), key(at(state, "child"), "status")));
+    EXPECT_TRUE(json_eq(json(R"("untested")"), key(at(state, "parent"), "status")));
     for (const auto& [field, given] : std::vector<std::pair<std::string, Value>>{
              {"pending", json("[{}]")}, {"inFlight", json("{}")}, {"constraintGeneration", json(R"({"exhausted": false})")}}) {
         Value v = given;
         if (field == "inFlight") v = json(R"({"branch": "future"})");
         const Value other = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
-        EXPECT_TRUE(py_eq(json(R"("suspended")"), key(outcome(other, "m", policy), "status")));
+        EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(other, "m", policy), "status")));
     }
     // An unresolved branch is infeasible, not unfinished work.
     const Value other = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
                                                                      json(R"([{"rows": [], "passages": [], "hits": [], "cause": "done"}])")));
-    EXPECT_TRUE(py_eq(json(R"("oracle_rejected")"), key(outcome(other, "m", policy), "status")));
+    EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), key(outcome(other, "m", policy), "status")));
     result = with_field(result, "status", text("error"));
-    EXPECT_TRUE(py_eq(json(R"("error")"), key(outcome(result, "m", policy), "status")));
+    EXPECT_TRUE(json_eq(json(R"("error")"), key(outcome(result, "m", policy), "status")));
 }
 
 TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDoes) {
@@ -555,23 +555,23 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                         "constraintGeneration": {"exhausted": true, "emitted": 0, "pending": []}}})");
     const Value original = json(dumps(result, false, false));
     const Value verdict = outcome(result, "empty-node", policy);
-    EXPECT_TRUE(py_eq(json(R"("exhausted")"), key(verdict, "status")));
-    EXPECT_TRUE(py_eq(json("[]"), key(verdict, "rejectedAlternatives")));
-    EXPECT_TRUE(py_eq(json(R"("empty-node")"), key(verdict, "model")));
-    EXPECT_TRUE(py_eq(original, result));
+    EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(verdict, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(verdict, "rejectedAlternatives")));
+    EXPECT_TRUE(json_eq(json(R"("empty-node")"), key(verdict, "model")));
+    EXPECT_TRUE(json_eq(original, result));
     const Value restored = json(dumps(result, false, false));
-    EXPECT_TRUE(py_eq(verdict, outcome(restored, "empty-node", policy)));
+    EXPECT_TRUE(json_eq(verdict, outcome(restored, "empty-node", policy)));
     for (const auto& [field, v] : std::vector<std::pair<std::string, Value>>{
              {"pending", json("[{}]")}, {"inFlight", json(R"({"branch": "unfinished"})")},
              {"constraintGeneration", json(R"({"exhausted": false})")}}) {
         const Value unfinished = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
-        EXPECT_TRUE(py_eq(json(R"("suspended")"), key(outcome(unfinished, "empty-node", policy), "status")));
+        EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(unfinished, "empty-node", policy), "status")));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
         json(R"([{"rows": [], "passages": [], "hits": [], "cause": "uncertain_interactions"}])")));
-    EXPECT_TRUE(py_eq(json(R"("oracle_rejected")"), key(outcome(unresolved, "empty-node", policy), "status")));
+    EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), key(outcome(unresolved, "empty-node", policy), "status")));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");
-    EXPECT_TRUE(py_eq(json(R"("suspended")"), key(outcome(no_evidence, "unqueried", policy), "status")));
+    EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(no_evidence, "unqueried", policy), "status")));
 }
 
 TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportVisits) {
@@ -585,7 +585,7 @@ TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportV
     const VisitState state = AnchorScene(s).visit_state(p);
     EXPECT_EQ(std::optional<std::string>("start"), state.current);
     EXPECT_EQ(std::vector<std::string>{}, state.departed);
-    EXPECT_TRUE(py_eq(json("1"), key(local_counts(p), "J")));
+    EXPECT_TRUE(json_eq(json("1"), key(local_counts(p), "J")));
 }
 
 TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
@@ -637,7 +637,7 @@ TEST(AnchorPolicyTests, RunTicksAcrossAFlushSeamStayOnOneFace) {
 
 TEST(AnchorPolicyTests, AnchorsStartAndGoalMustBeWholeFaces) {
     const Value s = flush_scene();
-    EXPECT_TRUE(py_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
+    EXPECT_TRUE(json_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
     expect_invalid([&] { settings(json(R"({"anchors": ["A"]})"), s); },
                    "^A shares its top face with B; declare them as one block$");
     for (const auto& entry : std::vector<std::pair<std::string, std::string>>{{"start", "[1, 0, 0, 1.5, 1, 1]"},
@@ -660,7 +660,7 @@ TEST(AnchorPolicyTests, TopsLessThanTheFreeWidthApartAreOneFace) {
         if (shared)
             expect_invalid([&] { settings(json("{}"), s); }, "^goal shares its top face with pad");
         else
-            EXPECT_TRUE(py_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
+            EXPECT_TRUE(json_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
     }
 }
 
@@ -693,7 +693,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
         const std::string target = as_text(items(k).at(1));
         if (target != "A+B" && target != "goal") keys.push_back(k);
     }
-    EXPECT_TRUE(py_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
+    EXPECT_TRUE(json_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
                       array(keys)));
     const Program base = history(s, {"start"});
     Program child = history(s, {"start", "start"});
@@ -766,7 +766,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     // ledge, flush with start past slab's Z- edge, lets a corner jump cancel land.
     auto course = [](const Value& ledge_top) {  // null, integer 2 or real 1.5
         std::string ledge;
-        if (py_truthy(ledge_top))
+        if (is_truthy(ledge_top))
             ledge = R"(, {"id": "ledge", "boxes": [[-2, 1, -2, 0, )" + dumps(ledge_top, false, false) + ", 0]]}";
         return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
             "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
@@ -841,14 +841,14 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         // A run-off's walk-off input and a step-up's step input are run ticks, not airtime.
         if (kind == "landing") {
             // A run-off competes with the jump-now landing on the same block, whatever follows either.
-            EXPECT_TRUE(py_eq(array({integer_value(fastest(target, false) - 1), integer_value(fastest(target, true)), text(target)}),
+            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), integer_value(fastest(target, true)), text(target)}),
                               array({key(e, "A"), key(e, "limit"), key(e, "via")})));
         } else if (kind == "step") {
-            EXPECT_TRUE(py_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
+            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
                               array({key(e, "A"), boolean(get(fields(e), "limit") != nullptr), key(e, "via")})));
         } else {
             EXPECT_TRUE(is_null(key(e, "via")));
-            EXPECT_TRUE(py_eq(integer_value(kind == "slab_boost" ? 2 : built(root, {kind, target})), key(e, "A")));
+            EXPECT_TRUE(json_eq(integer_value(kind == "slab_boost" ? 2 : built(root, {kind, target})), key(e, "A")));
         }
     }
     std::set<std::string> keys;
@@ -858,7 +858,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
                                      R"(["step", "slab"])"}),
               keys);
     const std::string cancel = R"(["corner_jump_cancel", "slab"])";
-    EXPECT_TRUE(py_eq(json("2"), key(entries.at(cancel), "A")));
+    EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
     s = course(real(1.5));
     entries = entries_of(types);
@@ -874,7 +874,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         }
     }
     ASSERT_TRUE(on_ledge.has_value());
-    EXPECT_TRUE(py_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
+    EXPECT_TRUE(json_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
     EXPECT_GT(*on_ledge, 2);
     // With no ledge there is no corner jump cancel.
     s = course(kNull);
@@ -915,9 +915,9 @@ TEST(AnchorPolicyTests, HardTransferKeepsArbitrarySourceSetupJumpsAndCountsThem)
         EXPECT_TRUE(valid(result)) << dumps(result, true, false);
         Array prep;
         for (int i = 0; i < hops; ++i) prep.push_back(integer_value(i));
-        EXPECT_TRUE(py_eq(array(prep), key(result, "preparationJumps")));
-        EXPECT_TRUE(py_eq(array({integer_value(hops)}), key(result, "transferJumps")));
-        EXPECT_TRUE(py_eq(integer_value(hops + 1), key(local_counts(p), "J")));
+        EXPECT_TRUE(json_eq(array(prep), key(result, "preparationJumps")));
+        EXPECT_TRUE(json_eq(array({integer_value(hops)}), key(result, "transferJumps")));
+        EXPECT_TRUE(json_eq(integer_value(hops + 1), key(local_counts(p), "J")));
         EXPECT_TRUE(valid(transfer(s, history(s, std::vector<std::string>(hops, "start")), 0, "start", "mid")));
         EXPECT_FALSE(a.within_caps(fields(object({{"maxJumps", integer_value(hops)}})), p));
     }
@@ -930,7 +930,7 @@ TEST(AnchorPolicyTests, SetupDoesNotAdmitAnIntermediateBlockOrTwoTransferImpulse
     p.profile.contact_events.erase(p.profile.contact_events.begin() + 1);
     const Value result = transfer(s, p, 0, "start", "mid", true);
     EXPECT_FALSE(valid(result));
-    EXPECT_TRUE(py_eq(json(R"("multiple_transfer_impulses")"), key(result, "reason")));
+    EXPECT_TRUE(json_eq(json(R"("multiple_transfer_impulses")"), key(result, "reason")));
     EXPECT_FALSE(valid(transfer(s, history(s, {"mid", "start"}), 0, "start", "mid")));
     EXPECT_FALSE(valid(transfer(s, history(s, {"mid", "mid"}), 0, "start", "mid", true)));
 }
@@ -940,8 +940,8 @@ TEST(AnchorPolicyTests, TransferUsesCurrentAnchorBoundaryAndPhysicalOwnerAliases
     const Program p = history(s, {"mid", "mid", "goal"});
     const Value result = transfer(s, p, 1, "mid", "goal", true);
     EXPECT_TRUE(valid(result));
-    EXPECT_TRUE(py_eq(json("[1]"), key(result, "preparationJumps")));
-    EXPECT_TRUE(py_eq(json("[2]"), key(result, "transferJumps")));
+    EXPECT_TRUE(json_eq(json("[1]"), key(result, "preparationJumps")));
+    EXPECT_TRUE(json_eq(json("[2]"), key(result, "transferJumps")));
     Array blocks = items(key(s, "blocks"));
     for (Value& b : blocks)
         if (as_text(key(b, "id")) == "optional") {
@@ -961,7 +961,7 @@ TEST(AnchorPolicyTests, SourceContactAtTargetArrivalIsPartOfTheSameTransfer) {
     p.profile.jump = {true, false};
     const Value result = transfer(s, p, 0, "start", "mid", true);
     EXPECT_TRUE(valid(result)) << dumps(result, true, false);
-    EXPECT_TRUE(py_eq(json("[0]"), key(result, "transferJumps")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(result, "transferJumps")));
 }
 
 TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
@@ -974,9 +974,9 @@ TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
     const Program landing = truncate_program(program, 21);
     const Value result = transfer(s, landing, 0, "b1", "b2", true);
     EXPECT_TRUE(valid(result));
-    EXPECT_TRUE(py_eq(json("[0]"), key(result, "preparationJumps")));
-    EXPECT_TRUE(py_eq(json("[12]"), key(result, "transferJumps")));
-    EXPECT_TRUE(py_eq(json("2"), key(local_counts(landing), "J")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(result, "preparationJumps")));
+    EXPECT_TRUE(json_eq(json("[12]"), key(result, "transferJumps")));
+    EXPECT_TRUE(json_eq(json("2"), key(local_counts(landing), "J")));
 }
 
 TEST(AnchorPolicyTests, DeclaredCapsAreNotWidenedDuringRecovery) {
@@ -1039,40 +1039,40 @@ TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfIts
     // An 11 degree leg is along +X: the room runs to the face's +X edge from the player's position.
     std::array<double, 2> leg{std::cos(11 * deg), std::sin(11 * deg)};
     const Value back = fit(json("[0.3, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint);
-    EXPECT_TRUE(py_eq(array({real(long_x1 - .3), real(radius(0, sprint))}), array({key(back, "room"), key(back, "jump")})));
-    EXPECT_TRUE(py_truthy(key(back, "fits")));
+    EXPECT_TRUE(json_eq(array({real(long_x1 - .3), real(radius(0, sprint))}), array({key(back, "room"), key(back, "jump")})));
+    EXPECT_TRUE(is_truthy(key(back, "fits")));
     // The same face from near its forward edge: the natural jump overshoots it.
-    EXPECT_TRUE(py_eq(real(long_x1 - 4.), key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "room")));
-    EXPECT_FALSE(py_truthy(key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "fits")));
+    EXPECT_TRUE(json_eq(real(long_x1 - 4.), key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "room")));
+    EXPECT_FALSE(is_truthy(key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "fits")));
     // A merged face of two rectangles: the room reaches the farther one.
     const Value merged = json("[[-0.3, -0.3, 1.3, 1.3], [1.3, 0.2, 4.3, 0.8]]");
-    EXPECT_TRUE(py_eq(real(4.3 - .5), key(fit(json("[0.5, 0.5]"), json("[0, 0]"), {1, 0}, merged, sprint), "room")));
+    EXPECT_TRUE(json_eq(real(4.3 - .5), key(fit(json("[0.5, 0.5]"), json("[0, 0]"), {1, 0}, merged, sprint), "room")));
     // A 40 degree leg is diagonal: the room is the projection onto the quadrant's diagonal.
     leg = {std::cos(40 * deg), std::sin(40 * deg)};
     const Value cube = json("[-0.3, -0.3, 1.3, 1.3]");
     const double cube_x1 = 1.3;
     const Value diagonal = fit(json("[0.5, 0.5]"), array({real(.25 * leg[0]), real(.25 * leg[1])}), leg, array({cube}), sprint);
-    EXPECT_TRUE(py_eq(real(2 * (cube_x1 - .5) * std::sqrt(.5)), key(diagonal, "room")));
-    EXPECT_TRUE(py_eq(real(radius(.25 * std::pow(leg[0], 2) + .25 * std::pow(leg[1], 2), sprint)), key(diagonal, "jump")));
-    EXPECT_FALSE(py_truthy(key(diagonal, "fits")));
+    EXPECT_TRUE(json_eq(real(2 * (cube_x1 - .5) * std::sqrt(.5)), key(diagonal, "room")));
+    EXPECT_TRUE(json_eq(real(radius(.25 * std::pow(leg[0], 2) + .25 * std::pow(leg[1], 2), sprint)), key(diagonal, "jump")));
+    EXPECT_FALSE(is_truthy(key(diagonal, "fits")));
     // Fitting is strict: room equal to the factor times the jump is held.
     const Schedule exact{items(json("[0.5, 0.25]")), items(json("[0.5, 0.5]"))};
     const double edge = cube_x1 - kSameFaceFitFactor * radius(0, exact);
     const Value at_edge = array({real(edge), real(.5)});
-    EXPECT_TRUE(py_eq(real(kSameFaceFitFactor * radius(0, exact)), key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "room")));
-    EXPECT_FALSE(py_truthy(key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
-    EXPECT_TRUE(py_truthy(key(fit(array({real(edge - .01), real(.5)}), json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
+    EXPECT_TRUE(json_eq(real(kSameFaceFitFactor * radius(0, exact)), key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "room")));
+    EXPECT_FALSE(is_truthy(key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
+    EXPECT_TRUE(is_truthy(key(fit(array({real(edge - .01), real(.5)}), json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
     // A two-tick jump (a grind's jump tick and one air tick) fits a 2-block face.
     const Schedule two{items(json("[0.3274, 0.026]")), items(json("[0.546, 0.91]"))};
     const Value grind = fit(json("[0.5, 0.5]"), json("[0.28, 0]"), {1, 0}, json("[[-0.3, -0.3, 2.3, 1.3]]"), two);
-    EXPECT_TRUE(py_eq(real(radius(.28, two)), key(grind, "jump")));
-    EXPECT_TRUE(py_truthy(key(grind, "fits")));
+    EXPECT_TRUE(json_eq(real(radius(.28, two)), key(grind, "jump")));
+    EXPECT_TRUE(is_truthy(key(grind, "fits")));
 }
 
 TEST(AnchorPolicyTests, RepairExhaustionBacktracksWithoutOracleOrAncestorRejection) {
     const Value result = json(R"({"status": "unknown", "best": null, "repairState": {"completed": [
         {"branch": "native-invalid", "status": "feasible", "validationStatus": "rejected"}]}})");
-    EXPECT_TRUE(py_eq(json(R"("exhausted")"), key(outcome(result, "model", policy_spec(kNull, false)), "status")));
+    EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(outcome(result, "model", policy_spec(kNull, false)), "status")));
 }
 
 }  // namespace

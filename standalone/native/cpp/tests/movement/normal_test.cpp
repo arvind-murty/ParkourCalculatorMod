@@ -50,7 +50,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -140,9 +140,9 @@ TEST(GenericCompositionTests, RepeatedSupportedUnitsDoNotStopReplayAtFirstLandin
         program = *child;
         EXPECT_EQ(t + 1, program.profile.duration);
     }
-    EXPECT_TRUE(py_eq(json("[1, 1, 1, 1, 1, 1, 1, 1]"), profile_field(program, "position")));
-    EXPECT_TRUE(py_eq(json("[true, true, true, true, true, true, true, true]"), profile_field(program, "grounded")));
-    EXPECT_TRUE(py_eq(array(Array(8, real(kRestCarry))), profile_field(program, "velocity")));
+    EXPECT_TRUE(json_eq(json("[1, 1, 1, 1, 1, 1, 1, 1]"), profile_field(program, "position")));
+    EXPECT_TRUE(json_eq(json("[true, true, true, true, true, true, true, true]"), profile_field(program, "grounded")));
+    EXPECT_TRUE(json_eq(array(Array(8, real(kRestCarry))), profile_field(program, "velocity")));
 }
 
 TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContract) {
@@ -162,9 +162,9 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         ASSERT_TRUE(child.has_value());
         program = *child;
     }
-    EXPECT_TRUE(py_eq(json("[1, 1.5, 2, 2.5, 3, 3.5]"), profile_field(program, "position")));
+    EXPECT_TRUE(json_eq(json("[1, 1.5, 2, 2.5, 3, 3.5]"), profile_field(program, "position")));
     const Value p = to_value(program);
-    EXPECT_TRUE(py_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"), types(key(p, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["stepping", "stepping", "stepping", "stepping", "stepping"])"), types(key(p, "movementUnits"))));
     Array hits, states;
     const Value case_events = profile_field(program, "caseEvents"), contacts = profile_field(program, "contacts");
     for (const Value& e : items(case_events)) {
@@ -172,8 +172,8 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         hits.push_back(key(anchors, "hit"));
     }
     for (const Value& c : items(contacts)) states.push_back(key(c, "state"));
-    EXPECT_TRUE(py_eq(json("[1, 2, 3, 4, 5]"), array(hits)));
-    EXPECT_TRUE(py_eq(json("[1, 2, 3, 4, 5]"), array(states)));
+    EXPECT_TRUE(json_eq(json("[1, 2, 3, 4, 5]"), array(hits)));
+    EXPECT_TRUE(json_eq(json("[1, 2, 3, 4, 5]"), array(states)));
 }
 
 TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
@@ -207,9 +207,9 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     program = *child;
     // equal to 7 decimal places
     EXPECT_LT(std::abs(program.profile.position.back().value - (1 + f32(.42))), 0.5e-7);
-    EXPECT_TRUE(py_eq(json("[true, false, true]"), profile_field(program, "jump")));
+    EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
     const Value p = to_value(program);
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
 }
 
 TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingPrefix) {
@@ -224,7 +224,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     EXPECT_THROW(append_choice(program, bad), std::invalid_argument);
     EXPECT_FALSE(append_choice(program, *choice, 0).has_value());
     // append_choice takes the program by const reference, so this mutation check passes by construction.
-    EXPECT_TRUE(py_eq(saved, to_value(program)));
+    EXPECT_TRUE(json_eq(saved, to_value(program)));
 }
 
 using test::stepping_fixture;
@@ -284,7 +284,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     ASSERT_TRUE(program.has_value());
     const Value original = to_value(*program);
     const Value state = scalar_value(boundary_state(*program, true));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), key(state, "velocity")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), key(state, "velocity")));
     const Value trace = trace_ladder_schedule(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
                                               kNull, integer_value(0), json("[]"), kNull, false, real(.005));
     Object event = fields(json(R"({"column": {"id": "ladder", "x": 0, "z": 0, "minY": 1, "maxY": 2},
@@ -300,15 +300,15 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     ASSERT_FALSE(is_null(child));
     const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
     ASSERT_TRUE(combined.has_value());
-    EXPECT_TRUE(py_eq(json("[false, true, false]"), profile_field(*combined, "ladderTicks")));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), items(profile_field(*combined, "velocity")).at(1)));
-    EXPECT_TRUE(py_eq(real(1 + f32(.42)), items(profile_field(*combined, "position")).at(1)));
+    EXPECT_TRUE(json_eq(json("[false, true, false]"), profile_field(*combined, "ladderTicks")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), items(profile_field(*combined, "velocity")).at(1)));
+    EXPECT_TRUE(json_eq(real(1 + f32(.42)), items(profile_field(*combined, "position")).at(1)));
     const Value combined_value = to_value(*combined);
     const Value unit = items(key(combined_value, "movementUnits")).at(0);
-    EXPECT_TRUE(py_eq(json(R"("ladder_climb")"), key(unit, "type")));
-    EXPECT_TRUE(py_eq(json("[0]"), key(unit, "hitInputs")));
+    EXPECT_TRUE(json_eq(json(R"("ladder_climb")"), key(unit, "type")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(unit, "hitInputs")));
     // append_choice takes the program by const reference, so this mutation check passes by construction.
-    EXPECT_TRUE(py_eq(original, to_value(*program)));
+    EXPECT_TRUE(json_eq(original, to_value(*program)));
 }
 
 TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer) {
@@ -329,7 +329,7 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     const Value candidate = key(evidence, "candidate");
     const Array& y = items(key(candidate, "y"));
     ASSERT_LE(static_cast<std::size_t>(cut + 1), y.size());
-    EXPECT_TRUE(py_eq(array(Array(y.begin(), y.begin() + cut + 1)), profile_field(program, "position")));
+    EXPECT_TRUE(json_eq(array(Array(y.begin(), y.begin() + cut + 1)), profile_field(program, "position")));
     EXPECT_FALSE(program.profile.grounded.back());
 }
 
@@ -456,7 +456,7 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
 
 using test::worker;
 using test::coefficient_request;
-using test::python_compiler;
+using test::route_compiler;
 
 // The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
 // choice's JSON.
@@ -488,24 +488,24 @@ Value numerical_solve(const Value& scene, const Program& program) {
     options.geometry = key(scene, "collisionScene");
     const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
                                       items(profiles), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), python_compiler(), options, nullptr);
-    if (!py_equal(text("feasible"), key(result, "status"))) {
+    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr);
+    if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");
     }
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
     const Value initial = key(scene, "initial");
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
-    EXPECT_TRUE(py_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
-    EXPECT_TRUE(py_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(json_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
+    EXPECT_TRUE(json_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
     return best;
 }
 
 bool none_between(const Value& list) {  // no truthy item but the first and last
     const Array& all = items(list);
     for (std::size_t i = 1; i + 1 < all.size(); ++i)
-        if (py_truthy(all[i])) return false;
+        if (is_truthy(all[i])) return false;
     return true;
 }
 
@@ -516,19 +516,19 @@ TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     Program program = select(default_program(scene), scene, "ceiling", [](const Value& c) {
         for (const Value& e : items(case_events(c)))
-            if (py_equal(key(e, "case"), text("grind"))) return true;
+            if (json_equal(key(e, "case"), text("grind"))) return true;
         return false;
     });
     program = select(program, scene, "stepping", [&](const Value& c) {
-        return py_equal(get_or_null(fields(c), "terminalSupport"), key(scene, "goalBlock")) &&
-               py_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+        return json_equal(get_or_null(fields(c), "terminalSupport"), key(scene, "goalBlock")) &&
+               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
-    EXPECT_TRUE(py_eq(json("5"), key(plan, "ticks")));
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "normal", "stepping"])"), types(key(plan, "movementUnits"))));
+    EXPECT_TRUE(json_eq(json("5"), key(plan, "ticks")));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "stepping"])"), types(key(plan, "movementUnits"))));
     EXPECT_TRUE(none_between(key(key(best, "candidate"), "onGround")));
-    EXPECT_TRUE(py_eq(json("[true, false, false, false, false]"), key(plan, "jump")));
+    EXPECT_TRUE(json_eq(json("[true, false, false, false, false]"), key(plan, "jump")));
 }
 
 TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor) {
@@ -540,22 +540,22 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     Settings settings;
     settings.seconds = 60;
     const Value result = find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
-    EXPECT_TRUE(py_eq(json(R"("exhausted")"), key(result, "termination")));
+    EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...
     const Value records = key(items(frames)[0], "records");
     const Value* grind_blip = nullptr;
     for (const Value& r : items(records))
-        if (py_truthy(get_or_null(fields(r), "witness")) && py_equal(key(r, "ticks"), integer_value(5))) {
+        if (is_truthy(get_or_null(fields(r), "witness")) && json_equal(key(r, "ticks"), integer_value(5))) {
             grind_blip = &r;
             break;
         }
     ASSERT_NE(nullptr, grind_blip);
-    EXPECT_TRUE(py_eq(json("[true, false, false, false, false]"), key(key(key(*grind_blip, "witness"), "plan"), "jump")));
+    EXPECT_TRUE(json_eq(json("[true, false, false, false, false]"), key(key(key(*grind_blip, "witness"), "plan"), "jump")));
     // The grind-then-blip finish is the final frame's first: it bounds the frame (frame-best reserves) before a
     // single-jump finish can latch the span as a hard transfer and exclude it, so it is confirmed and wins.
-    EXPECT_TRUE(py_eq(json(R"("confirmed")"), key(key(*grind_blip, "frameEnd"), "status")));
-    EXPECT_TRUE(py_eq(json("5"), key(key(key(result, "best"), "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(json(R"("confirmed")"), key(key(*grind_blip, "frameEnd"), "status")));
+    EXPECT_TRUE(json_eq(json("5"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
 TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween) {
@@ -565,45 +565,45 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     program = select(program, scene, "ceiling", [](const Value& c) {
         for (const Value& e : items(case_events(c))) {
             const Value boxes = key(e, "boxes");
-            if (py_equal(key(e, "case"), text("grind")) && py_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
+            if (json_equal(key(e, "case"), text("grind")) && json_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
         }
         return false;
     });
     program = select(program, scene, "stepping", [](const Value& c) {
-        return py_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
-               py_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
+        return json_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
+               json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     for (int i = 0; i < 3; ++i)
         program = select(program, scene, "normal", [](const Value& c) {
             const Value profile = key(c, "profile");
-            return py_equal(key(profile, "duration"), integer_value(1)) && !py_truthy(items(key(profile, "jump")).at(0)) &&
-                   py_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
+            return json_equal(key(profile, "duration"), integer_value(1)) && !is_truthy(items(key(profile, "jump")).at(0)) &&
+                   json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
     program = select(program, scene, "ceiling", [](const Value& c) {
         for (const Value& e : items(key(key(c, "profile"), "contactEvents"))) {
             const Value boxes = key(e, "boxes");
-            if (py_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
+            if (json_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
         }
         return false;
     });
     program = select(program, scene, "normal", [&](const Value& c) {
-        return !py_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
-               py_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
+        return !is_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
+               json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
     });
     const Value best = numerical_solve(scene, program);
     const Value plan = key(best, "plan");
-    EXPECT_TRUE(py_eq(json("12"), key(plan, "ticks")));
+    EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
     std::int64_t ceilings = 0;
-    for (const Value& u : items(key(plan, "movementUnits"))) ceilings += py_equal(key(u, "type"), text("ceiling"));
+    for (const Value& u : items(key(plan, "movementUnits"))) ceilings += json_equal(key(u, "type"), text("ceiling"));
     EXPECT_EQ(2, ceilings);
     const Array& y = items(key(key(best, "candidate"), "y"));
     ASSERT_GE(y.size(), 9u);  // y holds items 5 to 8
-    EXPECT_TRUE(py_eq(json("[0.75, 0.75, 0.75, 0.75]"), array(Array(y.begin() + 5, y.begin() + 9))));
+    EXPECT_TRUE(json_eq(json("[0.75, 0.75, 0.75, 0.75]"), array(Array(y.begin() + 5, y.begin() + 9))));
     Array jumps;
     const Array& jump = items(key(plan, "jump"));
     for (std::size_t t = 0; t < jump.size(); ++t)
-        if (py_truthy(jump[t])) jumps.push_back(integer_value(static_cast<std::int64_t>(t)));
-    EXPECT_TRUE(py_eq(json("[0, 8]"), array(jumps)));
+        if (is_truthy(jump[t])) jumps.push_back(integer_value(static_cast<std::int64_t>(t)));
+    EXPECT_TRUE(json_eq(json("[0, 8]"), array(jumps)));
 }
 
 // test_two_airborne_ladders_continue_into_blip_without_a_support_reset and

@@ -113,7 +113,7 @@ public:
         if (!started_) {
             started_ = true;
             const Value* allow = get(context_, "allowPrimaryClimb");
-            if (!options_.contact_only && allow && !py_truthy(*allow)) done_ = true;
+            if (!options_.contact_only && allow && !is_truthy(*allow)) done_ = true;
             if (options_.contact_only) {
                 done_ = true;
                 Value choice = climb_choice(context_, {}, kNull, false, false);
@@ -136,10 +136,10 @@ public:
                 std::vector<std::int64_t> primary;
                 const Array& hit = items(at(variant, "hit"));
                 for (std::size_t t = 0; t < hit.size(); ++t)
-                    if (py_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));
+                    if (is_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));
                 if (primary.empty()) continue;
                 Value choice = climb_choice(context_, primary, at(variant, "climbWindow"),
-                                            py_truthy(at(variant, "beginningStop")), py_truthy(at(variant, "endStop")));
+                                            is_truthy(at(variant, "beginningStop")), is_truthy(at(variant, "endStop")));
                 if (!is_null(choice)) return choice;
             } else if (limit_ < limits_.size()) {
                 variants_ = climb_variants(first_, as_int(limits_[limit_++]), field(context_, "ticks"));
@@ -303,7 +303,7 @@ std::optional<Value> UnitPrograms::next() {
         for (std::int64_t t = 0; t < s.n; ++t) hit.push_back(boolean(primary.count(t) > 0));
         const Value& window = at(choice, "climbWindow");
         Array stops;
-        if (py_truthy(window))
+        if (is_truthy(window))
             for (std::int64_t t = as_int(items(window)[0]); t < as_int(items(window)[1]); ++t)
                 if (!primary.count(t)) stops.push_back(integer_value(t));
         const Array middle{at(choice, "unit")};
@@ -333,7 +333,7 @@ Array materialize_generated_units(const Array& units, std::int64_t ticks, const 
         put(unit, "end", integer_value(end));
         Array inputs;
         for (std::int64_t t = start; t < end; ++t)
-            if (py_truthy(sneak.at(static_cast<std::size_t>(t)))) inputs.push_back(integer_value(t));
+            if (is_truthy(sneak.at(static_cast<std::size_t>(t)))) inputs.push_back(integer_value(t));
         put(unit, "sneakInputs", array(inputs));
         selected.push_back(object(std::move(unit)));
     }

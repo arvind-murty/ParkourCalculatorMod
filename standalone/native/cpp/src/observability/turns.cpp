@@ -15,7 +15,7 @@ template <class T>
 bool listed(const std::vector<T>& rows, const T& item) {
     const Value encoded = to_value(item);
     for (const T& row : rows)
-        if (py_equal(to_value(row), encoded)) return true;
+        if (json_equal(to_value(row), encoded)) return true;
     return false;
 }
 
@@ -28,11 +28,11 @@ void observe(Observations& state, const Value& guides, const Value& program_valu
     const Object& program = fields(program_value);
     const Value& node = get_or_null(program, "decisionNode");
     const std::string ident =
-        py_truthy(node) ? as_text(node) : digest(array({model, integer_value(span), text(kind)}));
+        is_truthy(node) ? as_text(node) : digest(array({model, integer_value(span), text(kind)}));
     if (!state.decisions.contains(ident)) {
         const Value& saved_point = get_or_null(program, "decisionPoint");
         Value point = saved_point;
-        if (!py_truthy(saved_point)) {
+        if (!is_truthy(saved_point)) {
             const Array& first = items(items(at(fields(guides), "points")).at(0));
             Array every_other;
             for (std::size_t i = 0; i < first.size(); i += 2) every_other.push_back(first[i]);
@@ -41,7 +41,7 @@ void observe(Observations& state, const Value& guides, const Value& program_valu
         const Value label_value = classify(guides, span, point);
         const Object& label = fields(label_value);
         const Value* turnaround = get(program, "priorityTurnaround");
-        const bool mode = py_truthy(turnaround ? *turnaround : at(label, "isTurnaround"));
+        const bool mode = is_truthy(turnaround ? *turnaround : at(label, "isTurnaround"));
         const Value counts_value = comparison_label(program_from_value(program_value), start, std::nullopt, ident,
                                                     mode ? "turnaround" : "ordinary", {}, {});
         const Object& counts = fields(counts_value);
@@ -72,7 +72,7 @@ void observe(Observations& state, const Value& guides, const Value& program_valu
         state.decisions.items.emplace_back(ident, std::move(event));
     }
     ObservationDecision& event = *state.decisions.find(ident);
-    ObservationQuery query{model, status, elapsed, py_truthy(metrics) ? metrics : object({}), service};
+    ObservationQuery query{model, status, elapsed, is_truthy(metrics) ? metrics : object({}), service};
     if (!listed(event.queries, query)) event.queries.push_back(std::move(query));
 }
 

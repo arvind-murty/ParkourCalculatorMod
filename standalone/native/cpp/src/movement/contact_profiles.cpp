@@ -38,9 +38,9 @@ bool is_text(const Value& value, const char* expected) {
 // A canonical text of a tuple key, numbers compared by value (1 == 1.0).
 void key_text(std::string& out, const Value& value) {
     if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        out += float_repr(static_cast<double>(*integer));
+        out += float_text(static_cast<double>(*integer));
     } else if (const auto* real_value = std::get_if<double>(&value.data)) {
-        out += float_repr(*real_value);
+        out += float_text(*real_value);
     } else if (is_list(value)) {
         out += '[';
         for (const Value& v : items(value)) {
@@ -103,24 +103,24 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
     Array contacts;
     for (const Value& c : items(at(config, "contacts"))) {
         const Object& contact = fields(c);
-        if (num(at(contact, "direction")).value > 0 || py_truthy(get_or_null(contact, "step")) ||
-            py_truthy(get_or_null(contact, "case")))
+        if (num(at(contact, "direction")).value > 0 || is_truthy(get_or_null(contact, "step")) ||
+            is_truthy(get_or_null(contact, "case")))
             contacts.push_back(c);
     }
     put(config, "contacts", array(contacts));
     std::vector<std::optional<Num>> jumps;
     for (const Value& j : items(at(config, "jumpVelocity"))) jumps.push_back(is_null(j) ? std::nullopt : std::optional<Num>(num(j)));
     std::vector<bool> sneak;
-    for (const Value& s : items(at(config, "sneak"))) sneak.push_back(py_truthy(s));
+    for (const Value& s : items(at(config, "sneak"))) sneak.push_back(is_truthy(s));
     const Num threshold = num(at(config, "threshold"));
     const Array& ladder = items(at(schedule, "ladderTicks"));
     const Array& hit = items(at(trace, "hit"));
     Num y = num(items(at(trace, "position"))[0]), vy = num(items(at(trace, "velocity"))[0]);
-    bool ground = py_truthy(items(at(trace, "onGround"))[0]);
+    bool ground = is_truthy(items(at(trace, "onGround"))[0]);
     const double plane = num(option.plane).value;
     Array selected;
     for (std::int64_t tick = 0; tick < n; ++tick) {
-        const bool on_ladder = py_truthy(ladder.at(static_cast<std::size_t>(tick)));
+        const bool on_ladder = is_truthy(ladder.at(static_cast<std::size_t>(tick)));
         const double move = num(vertical_move(config, tick, value(vy), on_ladder)).value;
         if (tick >= start && move > 0 && y.value <= plane && plane < y.value + move) {
             const Value* existing = nullptr;
@@ -129,8 +129,8 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
                     existing = &c;
                     break;
                 }
-            if (existing && (!py_equal(at(fields(*existing), "plane"), option.plane) ||
-                             !py_equal(at(fields(*existing), "direction"), integer_value(1))))
+            if (existing && (!json_equal(at(fields(*existing), "plane"), option.plane) ||
+                             !json_equal(at(fields(*existing), "direction"), integer_value(1))))
                 return {};
             if (!existing) {
                 contacts.push_back(object({{"state", integer_value(tick + 1)}, {"plane", option.plane},
@@ -144,8 +144,8 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
         if (step.failed) return {};
         y = step.proposed;
         ground = step.ground;
-        vy = vertical_carry(step.carry, py_truthy(ladder.at(static_cast<std::size_t>(tick + 1))),
-                            py_truthy(hit.at(static_cast<std::size_t>(tick))));
+        vy = vertical_carry(step.carry, is_truthy(ladder.at(static_cast<std::size_t>(tick + 1))),
+                            is_truthy(hit.at(static_cast<std::size_t>(tick))));
     }
     return selected;
 }

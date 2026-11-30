@@ -8,7 +8,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/numerics.hpp"
 #include "support/values.hpp"
 
@@ -18,7 +18,7 @@ namespace {
 using test::json;
 using test::key;
 using test::problem;
-using test::py_eq;
+using test::json_eq;
 using test::repeated;
 
 using test::wall;
@@ -47,10 +47,10 @@ TEST(NumericalConstraintTests, StrongestBoundsPreserveAllSourceIndicesWithoutMut
     const Value reduced = reduce_walls(array(walls));
     Array rhs;
     for (const Value& r : items(key(reduced, "walls"))) rhs.push_back(key(r, "rhs"));
-    EXPECT_TRUE(py_eq(json("[3.0, 7.0]"), array(rhs)));
-    EXPECT_TRUE(py_eq(json("[1, 5]"), key(key(reduced, "audit"), "representatives")));
-    EXPECT_TRUE(py_eq(json("[[0, 1, 2, 3], [4, 5, 6]]"), key(key(reduced, "audit"), "sourceIndices")));
-    EXPECT_TRUE(py_eq(original, array(walls)));
+    EXPECT_TRUE(json_eq(json("[3.0, 7.0]"), array(rhs)));
+    EXPECT_TRUE(json_eq(json("[1, 5]"), key(key(reduced, "audit"), "representatives")));
+    EXPECT_TRUE(json_eq(json("[[0, 1, 2, 3], [4, 5, 6]]"), key(key(reduced, "audit"), "sourceIndices")));
+    EXPECT_TRUE(json_eq(original, array(walls)));
 }
 
 TEST(NumericalConstraintTests, OnlyExactFacingRelativeAndCrossAxisDuplicatesMerge) {
@@ -61,10 +61,10 @@ TEST(NumericalConstraintTests, OnlyExactFacingRelativeAndCrossAxisDuplicatesMerg
     Array all = walls;
     for (const Value& row : walls) all.push_back(object(with(fields(row), "name", text("different provenance"))));
     const Value reduced = reduce_walls(array(all));
-    EXPECT_TRUE(py_eq(array(walls), key(reduced, "walls")));
+    EXPECT_TRUE(json_eq(array(walls), key(reduced, "walls")));
     Array indices;
     for (std::int64_t i = 0; i < 6; ++i) indices.push_back(array({integer_value(i), integer_value(i + 6)}));
-    EXPECT_TRUE(py_eq(array(indices), key(key(reduced, "audit"), "sourceIndices")));
+    EXPECT_TRUE(json_eq(array(indices), key(key(reduced, "audit"), "sourceIndices")));
 }
 
 TEST(NumericalConstraintTests, ContradictionsEqualitiesDistinctTicksAndAxesSurvive) {
@@ -73,7 +73,7 @@ TEST(NumericalConstraintTests, ContradictionsEqualitiesDistinctTicksAndAxesSurvi
         walls.push_back(wall("X", 2, cmp, v));
     walls.push_back(wall("Z", 2, "GE", 3.));
     walls.push_back(wall("X", 1, "GE", 3.));
-    EXPECT_TRUE(py_eq(array(walls), key(reduce_walls(array(walls)), "walls")));
+    EXPECT_TRUE(json_eq(array(walls), key(reduce_walls(array(walls)), "walls")));
 }
 
 TEST(NumericalConstraintTests, OperatorDefaultsAndFloatPrecision) {
@@ -85,7 +85,7 @@ TEST(NumericalConstraintTests, OperatorDefaultsAndFloatPrecision) {
 }
 
 TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTrajectories) {
-    test::PyRandom rng(12661);
+    test::Random rng(12661);
     auto uniform = [&](double lo, double hi) { return rng.uniform(lo, hi); };
     auto random_yaw = [&](std::size_t n) {
         Array yaw;
@@ -122,11 +122,11 @@ TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTra
         const std::string digest = fingerprint(original);
         const Value reduced = prepare_problem(
             object(with(fields(original), "walls", key(reduce_walls(key(original, "walls")), "walls"))));
-        EXPECT_TRUE(py_truthy(key(validate(original, key(known, "yaw")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(validate(original, key(known, "yaw")), "feasible")));
         std::vector<Value> yaws = {key(known, "yaw")};
         for (int i = 0; i < 10; ++i) yaws.push_back(array(random_yaw(5)));
         for (const Value& yaw : yaws)
-            EXPECT_TRUE(py_eq(key(validate(original, yaw), "feasible"), key(validate(reduced, yaw), "feasible")));
+            EXPECT_TRUE(json_eq(key(validate(original, yaw), "feasible"), key(validate(reduced, yaw), "feasible")));
         EXPECT_EQ(digest, fingerprint(original));
     }
 }

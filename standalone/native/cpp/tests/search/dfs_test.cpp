@@ -52,7 +52,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 // The anchor policy scene's request.
 Value anchor_policy_request() {
@@ -156,7 +156,7 @@ std::int64_t duration_of(const Value& program) { return as_int(key(key(program, 
 
 std::int64_t sneaks(const Value& program) {
     std::int64_t n = 0;
-    for (const Value& s : items(key(key(program, "profile"), "sneak"))) n += py_truthy(s);
+    for (const Value& s : items(key(key(program, "profile"), "sneak"))) n += is_truthy(s);
     return n;
 }
 
@@ -327,18 +327,18 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                        {"session", integer_value(0)},     {"expanded", integer_value(0)},
                        {"nextFrame", integer_value(0)}};
     }
-    setdefault(state, "goalQueue", array({}));
-    setdefault(state, "goalOwners", object({}));
-    setdefault(state, "discovery", object({}));
-    setdefault(state, "hardLatches", object({}));
-    setdefault(state, "latchRevision", integer_value(0));
-    setdefault(state, "nodeResults", object({}));
+    get_or_insert(state, "goalQueue", array({}));
+    get_or_insert(state, "goalOwners", object({}));
+    get_or_insert(state, "discovery", object({}));
+    get_or_insert(state, "hardLatches", object({}));
+    get_or_insert(state, "latchRevision", integer_value(0));
+    get_or_insert(state, "nodeResults", object({}));
     const Value observability = key(session.policy, "observability");
-    setdefault(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
+    get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
-    setdefault(state, "timeBoundExclusions", array({}));
-    setdefault(state, "minimumRunExclusions", array({}));
+    get_or_insert(state, "timeBoundExclusions", array({}));
+    get_or_insert(state, "minimumRunExclusions", array({}));
     const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls")), initial_expanded = as_int(at(state, "expanded"));
 
     std::shared_ptr<double> clock = t.clock;
@@ -439,7 +439,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     const Value dfs = search.state();
     const Value& best = key(dfs, "best");
     std::int64_t restorations = 0;
-    for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += py_truthy(get_or_null(fields(r), "restored"));
+    for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += is_truthy(get_or_null(fields(r), "restored"));
     const std::string status = !is_null(best)                ? "feasible"
                                : termination == "cancelled" ? "cancelled"
                                : termination == "error"     ? "error"
@@ -536,7 +536,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
 std::vector<Value> frame_best_reserves(const TreeRun& r) {
     std::vector<Value> out;
     for (const Value& e : items(key(r.dfs(), "minimumRunExclusions")))
-        if (py_equal(get_or_null(fields(key(e, "proof")), "reason"), text("frame_best_reached"))) out.push_back(e);
+        if (json_equal(get_or_null(fields(key(e, "proof")), "reason"), text("frame_best_reached"))) out.push_back(e);
     return out;
 }
 
@@ -545,7 +545,7 @@ std::vector<Value> frame_best_reserves(const TreeRun& r) {
 bool equally_timed_reserve(const TreeRun& r) {
     for (const Value& e : frame_best_reserves(r)) {
         const Value& proof = key(e, "proof");
-        if (py_equal(key(proof, "elapsedInputs"), key(proof, "frameBestTick")))
+        if (json_equal(key(proof, "elapsedInputs"), key(proof, "frameBestTick")))
             return true;
     }
     return false;
@@ -613,7 +613,7 @@ Tree recovery_tree(const Recovery& rule) {
         if (finish && !*first_frame) *first_frame = frame;
         bool fallback_row = false;
         for (const Value& row : items(key(key(p, "profile"), "positionConstraints")))
-            fallback_row = fallback_row || py_equal(get_or_null(fields(row), "name"), text("fallback"));
+            fallback_row = fallback_row || json_equal(get_or_null(fields(row), "name"), text("fallback"));
         const bool rejected = rule.reject_first && finish && (rule.reject_all ? !fallback_row : frame == **first_frame);
         Value best = kNull;
         Object plan{{"ticks", integer_value(n)}, {"walls", key(key(p, "profile"), "positionConstraints")}};
@@ -707,7 +707,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
         } else {
             bool restored = false;
             for (const Value& row : items(key(key(parents.at(0), "profile"), "positionConstraints")))
-                restored = restored || py_equal(get_or_null(fields(row), "name"), text("fallback"));
+                restored = restored || json_equal(get_or_null(fields(row), "name"), text("fallback"));
             choices.push_back(extend(s, parents.at(0), kFinish, rule.finish_tick + restored));
         }
         return cursor_source(generation, std::move(choices));
@@ -721,7 +721,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         }
         const bool rejected = rule.reject_first && support_of(p) == kFinish && n == rule.finish_tick &&
-                              (rule.reject_all || py_truthy(items(key(key(p, "profile"), "jump")).at(12)));
+                              (rule.reject_all || is_truthy(items(key(key(p, "profile"), "jump")).at(12)));
         const Value walls = key(key(p, "profile"), "positionConstraints");
         const Value best =
             rejected ? kNull
@@ -861,7 +861,7 @@ Value rows_of(const Value& program) {  // [{mode, t1, cmp, rhs}] of the program'
 
 bool contains_value(const Value& list, const Value& item) {
     for (const Value& v : items(list))
-        if (py_equal(v, item)) return true;
+        if (json_equal(v, item)) return true;
     return false;
 }
 
@@ -903,7 +903,7 @@ TEST(AnchorDFSTests, TouchingGoalMakesOneGroupWithoutAnAnchorSolve) {
     Array groups;
     for (const Value& g : items(key(key(key(r.result, "adapter"), "guidePlan"), "groups")))
         groups.push_back(array({key(g, "first"), key(g, "last")}));
-    EXPECT_TRUE(py_eq(json("[[0, 1]]"), array(groups)));
+    EXPECT_TRUE(json_eq(json("[[0, 1]]"), array(groups)));
     for (const Leg& l : r.legs) EXPECT_NE("anchor", as_text(key(l.policy(), "purpose")));
     const AnchorScene anchors(prepare_scene(t.request));
     const auto through_anchor = [&](const Value& p) {
@@ -978,7 +978,7 @@ std::vector<Value> entries_keyed(const std::vector<Value>& entries, const std::s
 }
 
 bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
-    return std::any_of(entries.begin(), entries.end(), [&](const Value& e) { return py_equal(key(e, "node"), node); });
+    return std::any_of(entries.begin(), entries.end(), [&](const Value& e) { return json_equal(key(e, "node"), node); });
 }
 
 // The largest x_hi of the regions of the one merged top face named `name`.
@@ -1010,21 +1010,21 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     t.anchor_search = mid_anchor_search();
     const TreeRun a = run_tree(t);
     const Value root = frame_root(a, 0);
-    EXPECT_TRUE(py_eq(boolean(false), key(root, "decisionTurnaround")));
+    EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
     // ordinary(root): the minimum-run search ran for the root's decision.
     const std::vector<Value> frame0 = minimum_run_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
     // gets no minimum-run search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
-    ASSERT_TRUE(py_eq(boolean(false), key(a_child, "decisionTurnaround")));
+    ASSERT_TRUE(json_eq(boolean(false), key(a_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(a_child)).on_ground);
     EXPECT_TRUE(has_entry_for_node(minimum_run_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
     Tree turning = t;
     turning.leg_best = best_at("[4.5, 0.5]");
     const TreeRun b = run_tree(turning);
     const Value b_child = frame_root(b, 1);
-    ASSERT_TRUE(py_eq(boolean(true), key(b_child, "decisionTurnaround")));
+    ASSERT_TRUE(json_eq(boolean(true), key(b_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(b_child)).on_ground);
     // Precondition: run B expanded that root (its frame logged entries for the root's children).
     const std::vector<Value> b_frame1 = minimum_run_entries(b, 1);
@@ -1053,7 +1053,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), R"(["anchor", "mid"])"));
 
     const Value initial_velocity = key(key(s, "initial"), "velocity");
-    EXPECT_TRUE(py_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));
+    EXPECT_TRUE(json_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));
     // back(root, hop) and fits(root, hop): the jump back onto start is held, measured against start's top face.
     GenerationContext context;
     context.program = std::make_shared<const Program>(rp);
@@ -1074,7 +1074,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const std::vector<Value> held = entries_keyed(frame0, R"(["same_face", "start"])");
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
-    EXPECT_TRUE(py_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
+    EXPECT_TRUE(json_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
     EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)).value, num(key(held[0], "room")).value);
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with no terminalSupport on either: the face comes from the visited owner.
@@ -1108,7 +1108,7 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     const std::vector<Value> held = entries_keyed(minimum_run_entries(r), R"(["same_face", "pad+rest"])");
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
-    EXPECT_TRUE(py_eq(decision_node, key(held[0], "node")));
+    EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));
     const double room = num(key(held[0], "room")).value;
     ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")).value);
     InteractionGate gate(prepare_scene(t.request));
@@ -1138,7 +1138,7 @@ TEST(AnchorDFSTests, AnchorSearchUsesRunBudgetAcrossRoutesAndConstraintRequests)
                                        {"settings", json(R"({"seconds": 30, "max_solver_calls": 100})")}}));
     const Array& allocations = items(key(key(result, "searchState"), "allocations"));
     ASSERT_EQ(1u, allocations.size());
-    EXPECT_TRUE(py_eq(key(key(result, "work"), "solverCalls"), key(allocations[0], "calls")));
+    EXPECT_TRUE(json_eq(key(key(result, "work"), "solverCalls"), key(allocations[0], "calls")));
 }
 
 // The first run's and the resumed runs' dispatches are compared with an uninterrupted run (the exact-resume oracle)
@@ -1153,10 +1153,10 @@ TEST(AnchorDFSTests, GlobalDeadlineStillStopsAnchorSearchAndKeepsContinuation) {
     const TreeRun first = run_tree(t);
     EXPECT_EQ("deadline", as_text(key(first.result, "termination")));
     ASSERT_FALSE(reference.legs.empty());
-    EXPECT_TRUE(py_eq(dispatch_list({reference.legs.front()}), dispatch_list(first.legs)));
+    EXPECT_TRUE(json_eq(dispatch_list({reference.legs.front()}), dispatch_list(first.legs)));
     const TreeRun second = resume_tree(Tree{}, first);
-    EXPECT_TRUE(py_eq(dispatch_list(reference.legs), dispatch_list(concat(first.legs, second.legs))));
-    EXPECT_TRUE(py_eq(key(key(key(reference.result, "best"), "plan"), "ticks"), key(key(key(second.result, "best"), "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(dispatch_list(reference.legs), dispatch_list(concat(first.legs, second.legs))));
+    EXPECT_TRUE(json_eq(key(key(key(reference.result, "best"), "plan"), "ticks"), key(key(key(second.result, "best"), "plan"), "ticks")));
 }
 
 // On Scene R; the literal dispatch order becomes "anchors first, each once" (at least two anchor arrivals asserted);
@@ -1189,19 +1189,19 @@ TEST(AnchorDFSTests, LoggingDoesNotChangeSolverAllocationAndAnchorsForceQueries)
         for (const Leg& l : r.legs) out.push_back(array({text(l.support), integer_value(l.ticks), l.policy()}));
         return array(std::move(out));
     };
-    EXPECT_TRUE(py_eq(calls(a), calls(b)));
+    EXPECT_TRUE(json_eq(calls(a), calls(b)));
     EXPECT_EQ(a.counts("solverCalls"), b.counts("solverCalls"));
-    EXPECT_TRUE(py_eq(key(a.dfs(), "hardLatches"), key(b.dfs(), "hardLatches")));
-    EXPECT_TRUE(py_truthy(key(key(a.dfs(), "observations"), "decisions")));
-    EXPECT_TRUE(py_eq(json("{}"), key(key(b.dfs(), "observations"), "decisions")));
+    EXPECT_TRUE(json_eq(key(a.dfs(), "hardLatches"), key(b.dfs(), "hardLatches")));
+    EXPECT_TRUE(is_truthy(key(key(a.dfs(), "observations"), "decisions")));
+    EXPECT_TRUE(json_eq(json("{}"), key(key(b.dfs(), "observations"), "decisions")));
     EXPECT_TRUE(std::all_of(a.legs.begin(), a.legs.end(), [](const Leg& l) {
         const Value p = l.policy();
-        return l.support != kAnchor || (as_text(key(p, "purpose")) == "anchor" && !py_truthy(key(p, "stopOnFeasible")) &&
-                                        py_truthy(key(p, "rankEqualCost")));
+        return l.support != kAnchor || (as_text(key(p, "purpose")) == "anchor" && !is_truthy(key(p, "stopOnFeasible")) &&
+                                        is_truthy(key(p, "rankEqualCost")));
     }));
     EXPECT_TRUE(std::all_of(a.legs.begin(), a.legs.end(), [](const Leg& l) {
         const Value p = l.policy();
-        return l.support != kFinish || (as_text(key(p, "purpose")) == "terminal" && !py_truthy(key(p, "stopOnFeasible")));
+        return l.support != kFinish || (as_text(key(p, "purpose")) == "terminal" && !is_truthy(key(p, "stopOnFeasible")));
     }));
 }
 
@@ -1212,8 +1212,8 @@ TEST(AnchorDFSTests, LatchResumeKeepsExactParentAndDoesNotRepeatScoredNodes) {
     t.calls = static_cast<std::int64_t>(reference.legs.size() + reference.nodes.size());
     const TreeRun first = run_tree(t);
     const TreeRun second = resume_tree(Tree{}, first);
-    EXPECT_TRUE(py_eq(dispatch_list(reference.legs), dispatch_list(concat(first.legs, second.legs))));
-    EXPECT_TRUE(py_eq(key(first.dfs(), "hardLatches"), key(second.dfs(), "hardLatches")));
+    EXPECT_TRUE(json_eq(dispatch_list(reference.legs), dispatch_list(concat(first.legs, second.legs))));
+    EXPECT_TRUE(json_eq(key(first.dfs(), "hardLatches"), key(second.dfs(), "hardLatches")));
 }
 
 // The event search's resume (solve_case with real relaxed solves) on the ColdFiniteLanding fixture: no dispatch
@@ -1229,7 +1229,7 @@ TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) 
     const Value saved = object(with(fields(round_trip(key(first, "searchState"))), "best", kNull));
     const Value result = solve(fixture, 1e-6, saved);
     ASSERT_FALSE(is_null(key(result, "best")));
-    EXPECT_TRUE(py_eq(key(key(key(first, "best"), "plan"), "ticks"), key(key(key(result, "best"), "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(key(key(key(first, "best"), "plan"), "ticks"), key(key(key(result, "best"), "plan"), "ticks")));
     std::int64_t session = 0;
     for (const Value& t : items(key(key(key(first, "searchState"), "dfs"), "transitions")))
         session = std::max(session, as_int(key(t, "session")));
@@ -1311,9 +1311,9 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
     for (const Value& r : items(key(root_after, "records"))) {
         const std::string id = as_text(key(r, "id"));
         if (id != "queued-" + std::to_string(out.q + 1) && id != "queued-" + std::to_string(out.q + 2)) continue;
-        EXPECT_FALSE(py_truthy(key(r, "tried")));
-        EXPECT_FALSE(py_truthy(get_or_null(fields(r), "timeBoundExclusion")));
-        EXPECT_FALSE(py_truthy(get_or_null(fields(r), "refinementTimeExclusion")));
+        EXPECT_FALSE(is_truthy(key(r, "tried")));
+        EXPECT_FALSE(is_truthy(get_or_null(fields(r), "timeBoundExclusion")));
+        EXPECT_FALSE(is_truthy(get_or_null(fields(r), "refinementTimeExclusion")));
     }
     return out;
 }
@@ -1333,7 +1333,7 @@ TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedRefinementNotOtherPendingRecords
     bool held = false;
     for (const Value& record : items(key(items(key(r.result.dfs(), "stack")).at(0), "records")))
         if (as_text(key(record, "id")) == "queued-" + std::to_string(r.q))
-            held = py_truthy(get_or_null(fields(record), "refinementTimeExclusion"));
+            held = is_truthy(get_or_null(fields(record), "refinementTimeExclusion"));
     EXPECT_TRUE(held);
 }
 
@@ -1352,19 +1352,19 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
     std::int64_t transfer = -1;
     const Array &jump = items(key(key(setup, "profile"), "jump")), &grounded = items(key(key(setup, "profile"), "grounded"));
     for (std::size_t t = 0; t < jump.size(); ++t)
-        if (py_truthy(jump[t]) && py_truthy(grounded.at(t))) transfer = static_cast<std::int64_t>(t);
+        if (is_truthy(jump[t]) && is_truthy(grounded.at(t))) transfer = static_cast<std::int64_t>(t);
     const auto [stopped, result] = with_injected(Tree{}, setup);
     std::vector<Value> prepared;
     for (const Value& f : items(key(result.dfs(), "frames")))
         if (as_int(key(f, "index")) == 0)
             for (const Value& r : items(key(f, "records"))) {
                 const Value& structure = get_or_null(fields(r), "transferStructure");
-                if (is_object(structure) && py_truthy(get_or_null(fields(structure), "preparationJumps"))) prepared.push_back(r);
+                if (is_object(structure) && is_truthy(get_or_null(fields(structure), "preparationJumps"))) prepared.push_back(r);
             }
     ASSERT_EQ(1u, prepared.size());
     EXPECT_EQ("feasible", as_text(key(prepared[0], "status")));
-    EXPECT_TRUE(py_eq(array({integer_value(transfer)}), key(key(prepared[0], "transferStructure"), "transferJumps")));
-    EXPECT_TRUE(py_eq(integer_value(kHardJumpPolicyVersion), key(key(key(result.dfs(), "hardLatches"), "start→goal"), "version")));
+    EXPECT_TRUE(json_eq(array({integer_value(transfer)}), key(key(prepared[0], "transferStructure"), "transferJumps")));
+    EXPECT_TRUE(json_eq(integer_value(kHardJumpPolicyVersion), key(key(key(result.dfs(), "hardLatches"), "start→goal"), "version")));
     EXPECT_EQ("hard_transfer_without_stepping", as_text(key(key(prepared[0], "transferStructure"), "assumption")));
 }
 
@@ -1373,7 +1373,7 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
     const Value scene = prepare_scene(key(fixture, "request"));
     const Value* search = get(fields(fixture), "anchorSearch");
-    const Value policy = anchor_settings(search && py_truthy(*search) ? *search : object({}), scene);
+    const Value policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
     for (const Value& type : items(at(cfg, "types")))
@@ -1395,7 +1395,7 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull},
                                              {"searchHorizon", key(movement_settings(scene), "maxInputs")}})},
-                          {"minimumRuns", boolean(minimum ? py_truthy(*minimum) : true)},
+                          {"minimumRuns", boolean(minimum ? is_truthy(*minimum) : true)},
                           {"domain", object(std::move(cfg))},
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
@@ -1457,11 +1457,11 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
-    EXPECT_TRUE(py_eq(integer_value(5), key(key(result, "program"), "settledThrough")));
+    EXPECT_TRUE(json_eq(integer_value(5), key(key(result, "program"), "settledThrough")));
     Array offsets;
     for (const Value& c : items(key(key(key(result, "program"), "profile"), "regionChoices"))) offsets.push_back(key(c, "offset"));
-    EXPECT_TRUE(py_eq(json("[7]"), array(offsets)));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "alternatives")));
+    EXPECT_TRUE(json_eq(json("[7]"), array(offsets)));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
@@ -1506,7 +1506,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     EXPECT_EQ("node:10", as_text(key(held, "alternativeOf")));
     const std::string node = as_text(key(held, "decisionNode"));
     EXPECT_TRUE(node != "node:10" && node != as_text(key(key(result, "program"), "decisionNode")));
-    EXPECT_TRUE(py_eq(get_or_null(fields(key(result, "program")), "decisionParent"), get_or_null(fields(held), "decisionParent")));
+    EXPECT_TRUE(json_eq(get_or_null(fields(key(result, "program")), "decisionParent"), get_or_null(fields(held), "decisionParent")));
     EXPECT_EQ(nullptr, get(fields(held), "needsNodeSolve"));
 }
 
@@ -1522,9 +1522,9 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     const Value s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "alternatives")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     EXPECT_EQ(nullptr, get(fields(key(result, "program")), "settledThrough"));
-    EXPECT_TRUE(py_eq(json(R"([{"rows": [], "passages": [], "hits": [], "score": 0.0}])"),
+    EXPECT_TRUE(json_eq(json(R"([{"rows": [], "passages": [], "hits": [], "score": 0.0}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }
 
@@ -1558,7 +1558,7 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     }
     outcomes.emplace_back("again", key(check(q), "sideOutcome"));
     const Value held = check(variant("node:held", false, 4, "LE", 1.));
-    EXPECT_TRUE(py_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
+    EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
                       object(outcomes)));
     const Value* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
@@ -1578,7 +1578,7 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     const NodeEvaluation checked =
         evaluate_node(object(with(fields(s), "goalBlock", text("mid"))), object(q), NodeHooks{}, options);
-    EXPECT_TRUE(py_eq(json(R"(["untested", "tight"])"),
+    EXPECT_TRUE(json_eq(json(R"(["untested", "tight"])"),
                       array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
 }
 
@@ -1599,17 +1599,17 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) 
     EXPECT_TRUE(contains_value(key(key(program, "profile"), "positionConstraints"),
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                        {"rhs", real(.25)}, {"name", text("avoidance")}})));
-    EXPECT_TRUE(py_eq(integer_value(n), key(program, "settledThrough")));
+    EXPECT_TRUE(json_eq(integer_value(n), key(program, "settledThrough")));
 }
 
 TEST(AnchorDFSTests, FailedFinishRestoresDeferredRunsOnActualParentWithoutRedeferring) {
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(RecoveryRun{}, calls));
     const Value& dfs = r.dfs();
-    EXPECT_TRUE(py_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"),
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"),
                       call_list(Calls(calls->begin(), calls->begin() + std::min<std::size_t>(4, calls->size())))));
-    EXPECT_TRUE(py_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
-    EXPECT_TRUE(py_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_TRUE(json_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
+    EXPECT_TRUE(json_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
     EXPECT_EQ(1, count_of(*calls, "goal", 13));
     EXPECT_EQ(0, count_of(*calls, "goal", 14));
     EXPECT_FALSE(is_null(key(r.result, "best")));
@@ -1628,10 +1628,10 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_EQ("anchor", as_text(key(r.frame_ends[0].policy(), "purpose")));
     EXPECT_EQ(kFinish, r.frame_ends[1].support);
     EXPECT_EQ("terminal", as_text(key(r.frame_ends[1].policy(), "purpose")));
-    EXPECT_TRUE(py_eq(json(R"({"purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
+    EXPECT_TRUE(json_eq(json(R"({"purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
-    EXPECT_TRUE(py_eq(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})"),
+    EXPECT_TRUE(json_eq(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})"),
                       key(r.frame_ends[1].options, "finalRoute")));
     const Value kinds = frame_end_kinds(r);
     ASSERT_EQ(items(kinds).size(), r.frame_ends.size());
@@ -1659,7 +1659,7 @@ TEST(AnchorDFSTests, ARelaxedFinishBecomesTheIncumbentOnlyThroughItsFrameEndAnsw
     EXPECT_EQ(nullptr, get(fields(key(key(r.result, "best"), "candidate")), "model"));
     Array incumbents;
     for (const Value& tr : r.transitions("incumbent")) incumbents.push_back(key(tr, "objective"));
-    EXPECT_TRUE(py_eq(json("[-0.5]"), array(incumbents)));
+    EXPECT_TRUE(json_eq(json("[-0.5]"), array(incumbents)));
 }
 
 // The generator's recorded initial programs become the parents of the state's frames.
@@ -1678,8 +1678,8 @@ TEST(AnchorDFSTests, AnAnchorChildFrameStartsFromTheFrameEndAnswer) {
     const std::vector<Value> frames = frames_from(r, kAnchor);
     ASSERT_FALSE(frames.empty());
     const Value goal = items(key(frames.front(), "parents")).at(0);
-    EXPECT_TRUE(py_eq(json("[0.5, 0.7]"), key(goal, "decisionPoint")));
-    EXPECT_TRUE(py_eq(filled_value(real(1.), duration_of(goal)), key(goal, "guideSeedYaw")));
+    EXPECT_TRUE(json_eq(json("[0.5, 0.7]"), key(goal, "decisionPoint")));
+    EXPECT_TRUE(json_eq(filled_value(real(1.), duration_of(goal)), key(goal, "guideSeedYaw")));
 }
 
 // The parent extended by a `ticks`-tick program onto `block`, sneaking on the `sneaks` ticks.
@@ -1719,7 +1719,7 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     ASSERT_TRUE(r.nodes.empty());
     Calls calls;
     for (const Leg& l : r.legs) calls.emplace_back(l.support, l.ticks);
-    EXPECT_TRUE(py_eq(json(R"([["mid", 10], ["mid", 10]])"),
+    EXPECT_TRUE(json_eq(json(R"([["mid", 10], ["mid", 10]])"),
                       call_list(Calls(calls.begin(), calls.begin() + std::min<std::size_t>(2, calls.size())))));
     const auto first = std::find_if(generated->begin(), generated->end(),
                                     [](const std::vector<Value>& programs) { return support_of(programs.at(0)) == "mid"; });
@@ -1746,8 +1746,8 @@ TEST(AnchorDFSTests, AConfirmedFinalFinishNeverRestoresAnEquallyTimedReserve) {
     EXPECT_FALSE(reserves.empty());
     const std::int64_t best_tick = min_ticks(legs_to(r.legs, kFinish));
     for (const Value& e : reserves) {
-        EXPECT_TRUE(py_eq(integer_value(best_tick), key(key(e, "proof"), "frameBestTick")));
-        EXPECT_FALSE(py_truthy(get_or_null(fields(e), "restored")));
+        EXPECT_TRUE(json_eq(integer_value(best_tick), key(key(e, "proof"), "frameBestTick")));
+        EXPECT_FALSE(is_truthy(get_or_null(fields(e), "restored")));
     }
 }
 
@@ -1769,7 +1769,7 @@ TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
     const Value kind_list = frame_end_kinds(r);
     const Array& kinds = items(kind_list);
     ASSERT_FALSE(kinds.empty());
-    EXPECT_TRUE(py_eq(json(R"(["frame_end_confirmed", 1])"), kinds.back()));
+    EXPECT_TRUE(json_eq(json(R"(["frame_end_confirmed", 1])"), kinds.back()));
 }
 
 // The two finishes are the scored finish and its equally timed reserve; the frame-end sequence is
@@ -1787,16 +1787,16 @@ TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     const Value kind_list = frame_end_kinds(r);
     const Array& kinds = items(kind_list);
     ASSERT_GE(kinds.size(), 3u);
-    EXPECT_TRUE(py_eq(json(R"(["frame_end_confirmed", 0])"), kinds[0]));
-    EXPECT_TRUE(py_eq(json(R"(["frame_end_rejected", 1])"), kinds[1]));
-    EXPECT_TRUE(py_eq(json(R"(["frame_end_confirmed", 1])"), kinds[2]));
+    EXPECT_TRUE(json_eq(json(R"(["frame_end_confirmed", 0])"), kinds[0]));
+    EXPECT_TRUE(json_eq(json(R"(["frame_end_rejected", 1])"), kinds[1]));
+    EXPECT_TRUE(json_eq(json(R"(["frame_end_confirmed", 1])"), kinds[2]));
     for (std::size_t i = 3; i < kinds.size(); ++i) EXPECT_EQ("frame_end_confirmed", as_text(items(kinds[i])[0]));
     ASSERT_FALSE(is_null(key(r.result, "best")));
     EXPECT_EQ(-1.5, objective_of(key(r.result, "best")));
     EXPECT_EQ(1, r.counts("frameEndRejections"));
     Array restored;
     for (const Value& tr : r.transitions("restore_run")) restored.push_back(key(tr, "recovery"));
-    EXPECT_TRUE(py_eq(json(R"([{"reason": "frame_best_failed", "frameBestTick": null}])"), array(restored)));
+    EXPECT_TRUE(json_eq(json(R"([{"reason": "frame_best_failed", "frameBestTick": null}])"), array(restored)));
 }
 
 // frameEndRejections == 2 becomes the number of finish frame ends (the scored finish and its reserve, at least two).
@@ -1847,7 +1847,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     const TreeRun again = resume_tree(t, resumed);
     EXPECT_EQ(calls, log->size());
     ASSERT_FALSE(is_null(key(again.result, "best")));
-    EXPECT_TRUE(py_eq(key(key(resumed.result, "best"), "candidate"), key(key(again.result, "best"), "candidate")));
+    EXPECT_TRUE(json_eq(key(key(resumed.result, "best"), "candidate"), key(key(again.result, "best"), "candidate")));
 }
 
 TEST(AnchorDFSTests, MoreJumpHistoryRemainsFirstClassAfterAnEarlierFinishSucceeds) {
@@ -1860,7 +1860,7 @@ TEST(AnchorDFSTests, MoreJumpHistoryRemainsFirstClassAfterAnEarlierFinishSucceed
     EXPECT_GE(count_of(*calls, "goal", 24), 1);
     EXPECT_EQ(2, count_of(*calls, "finish", 50));
     EXPECT_EQ(0, count_of(*calls, "goal", 13));
-    EXPECT_TRUE(py_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
     bool protected_more_jumps = false;
     for (const auto& [_, d] : fields(key(r.dfs(), "comparisonDecisions"))) {
         const Value reasons = key(d, "protectionReasons");
@@ -1875,9 +1875,9 @@ TEST(AnchorDFSTests, SuccessfulFinishNeverRestoresExtraHardJumpRuns) {
     rule.reject_first = false;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(py_eq(json(R"([["goal", 12], ["finish", 30]])"), call_list(*calls)));
-    EXPECT_TRUE(py_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_TRUE(py_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30]])"), call_list(*calls)));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_TRUE(json_eq(integer_value(2), key(key(r.result, "anchorSearch"), "runDeferrals")));
 }
 
 TEST(AnchorDFSTests, ADescendantFailingWithoutAnOracleRejectionRestoresDeferredRuns) {
@@ -1885,8 +1885,8 @@ TEST(AnchorDFSTests, ADescendantFailingWithoutAnOracleRejectionRestoresDeferredR
     rule.oracle = false;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(py_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"), call_list(*calls)));
-    EXPECT_TRUE(py_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 13], ["finish", 30]])"), call_list(*calls)));
+    EXPECT_TRUE(json_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
 }
 
 // One finish frame's finishes, and no reserved program dispatched.
@@ -1906,7 +1906,7 @@ TEST(AnchorDFSTests, AnchorLegKeepsFallbacksWithoutSiblingRecords) {
     expect_one_finish_frame(r);
     for (const char* group : {"frames", "stack"})
         for (const Value& f : items(key(r.dfs(), group)))
-            for (const Value& record : items(key(f, "records"))) EXPECT_FALSE(py_truthy(get_or_null(fields(record), "variantOf")));
+            for (const Value& record : items(key(f, "records"))) EXPECT_FALSE(is_truthy(get_or_null(fields(record), "variantOf")));
 }
 
 TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
@@ -1914,10 +1914,10 @@ TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
     rule.fallbacks = true;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(py_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31]])"), call_list(*calls)));
-    EXPECT_TRUE(py_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31]])"), call_list(*calls)));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
     EXPECT_EQ(1u, r.transitions("restore_alternative").size());
-    EXPECT_TRUE(py_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
 // The setup arrival joins frame 0's saved queue (with_injected); best ticks are the accepted finish's duration instead of
@@ -1935,18 +1935,18 @@ TEST(AnchorDFSTests, EveryFailedRecordKeepsItsFallbacks) {
     ASSERT_FALSE(is_null(frame));
     Array chosen, restored;
     for (const Value& tr : items(key(dfs, "transitions"))) {
-        if (as_text(key(tr, "kind")) == "choose" && py_equal(key(tr, "frame"), key(frame, "id"))) chosen.push_back(key(tr, "candidate"));
+        if (as_text(key(tr, "kind")) == "choose" && json_equal(key(tr, "frame"), key(frame, "id"))) chosen.push_back(key(tr, "candidate"));
         if (as_text(key(tr, "kind")) == "restore_alternative") restored.push_back(key(tr, "candidate"));
     }
     ASSERT_GE(chosen.size(), 2u);
     const Array& failed = items(key(frame, "failedCandidates"));
     ASSERT_GE(failed.size(), 2u);
-    EXPECT_TRUE(py_eq(array(Array(chosen.begin(), chosen.begin() + 2)), array(Array(failed.begin(), failed.begin() + 2))));
+    EXPECT_TRUE(json_eq(array(Array(chosen.begin(), chosen.begin() + 2)), array(Array(failed.begin(), failed.begin() + 2))));
     ASSERT_FALSE(restored.empty());
     Value variant_of = kNull;
     for (const Value& record : items(key(frame, "records")))
-        if (py_equal(key(record, "id"), restored[0])) variant_of = key(record, "variantOf");
-    EXPECT_TRUE(py_eq(chosen[0], variant_of));
+        if (json_equal(key(record, "id"), restored[0])) variant_of = key(record, "variantOf");
+    EXPECT_TRUE(json_eq(chosen[0], variant_of));
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const std::vector<Leg> accepted = legs_to(concat(stopped.legs, r.legs), kFinish);
     ASSERT_FALSE(accepted.empty());
@@ -1994,7 +1994,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         std::vector<MovementChoice> boosts;
         for (const MovementChoice& c : generate_choices("stepping", context(p, get_or_null(root.annotations, "decisionPoint"))))
             if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" && c.side_variant &&
-                py_truthy(get_or_null(fields(*c.side_variant), "forward")))
+                is_truthy(get_or_null(fields(*c.side_variant), "forward")))
                 boosts.push_back(c);
         if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");
         const auto appended = append_choice(p, boosts[0], 40);
@@ -2030,8 +2030,8 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     solve_case(object({{"request", s}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
     // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
     ASSERT_EQ(2u, found.size());
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "slack"])"), found.at(3)));
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "tight"])"), found.at(5)));
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "tight"])"), found.at(5)));
 }
 
 
@@ -2082,7 +2082,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         if (is_null(chosen)) return;
         for (const auto& [_, d] : fields(key(state, "discovery"))) {
             const Value& parent = key(d, "parent");
-            if (!is_null(parent) && py_equal(key(parent, "candidate"), key(chosen, "candidate"))) {
+            if (!is_null(parent) && json_equal(key(parent, "candidate"), key(chosen, "candidate"))) {
                 published->push_back(as_text(key(d, "owner")));
                 *cancel = true;
                 return;
@@ -2099,12 +2099,12 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
     for (const Value& tr : r.transitions("dispatch")) EXPECT_NE(1, as_int(key(tr, "depth")));
     ASSERT_FALSE(published->empty());
     const Value& dfs = r.dfs();
-    EXPECT_TRUE(py_eq(integer_value(8), key(dfs, "version")));
+    EXPECT_TRUE(json_eq(integer_value(8), key(dfs, "version")));
     const Value child_owner = key(key(dfs, "discovery"), published->front());
-    EXPECT_TRUE(py_eq(integer_value(1), key(child_owner, "index")));
+    EXPECT_TRUE(json_eq(integer_value(1), key(child_owner, "index")));
     const std::vector<Value> chosen = r.transitions("choose");
     ASSERT_FALSE(chosen.empty());
-    EXPECT_TRUE(py_eq(key(chosen.front(), "arrival"), key(key(items(key(child_owner, "parents")).at(0), "profile"), "duration")));
+    EXPECT_TRUE(json_eq(key(chosen.front(), "arrival"), key(key(items(key(child_owner, "parents")).at(0), "profile"), "duration")));
     Value root = kNull;
     for (const auto& [_, d] : fields(key(dfs, "discovery")))
         if (is_null(root) && is_null(key(d, "parent"))) root = d;
@@ -2112,7 +2112,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
     std::size_t mid = 0;
     for (const char* group : {"stack", "goalQueue"})
         for (const Value& f : items(key(dfs, group)))
-            mid += py_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "block")) == "mid";
+            mid += json_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "block")) == "mid";
     EXPECT_EQ(1u, mid);
     EXPECT_NO_THROW(dumps(dfs, false, false));
 }

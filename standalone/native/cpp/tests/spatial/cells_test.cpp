@@ -12,7 +12,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -21,7 +21,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kBodyHeight = f32(1.8);     // the player's height
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
@@ -64,7 +64,7 @@ TEST(CellGeometryTests, RandomPointsAndDisjointInteriorsMatchObstacleUnion) {
     const NumBox bounds = box_of(key(d, "bounds"));
     std::vector<NumBox> expanded;
     for (const Value& s : items(solids)) expanded.push_back(expanded_box(box_of(s)));
-    test::PyRandom rng(42);
+    test::Random rng(42);
     for (int i = 0; i < 1500; ++i) {
         std::array<double, 3> point;
         for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a].value, bounds[a + 3].value);
@@ -109,10 +109,10 @@ TEST(CellGeometryTests, PartialPortalsAndPhysicalContactProvenance) {
                    &b = all.at(std::get<std::int64_t>(items(row.at(0)).at(1).data));
         const auto overlap = intersection(a.bounds, b.bounds);
         ASSERT_TRUE(overlap.has_value());
-        EXPECT_TRUE(py_eq(value_of(*overlap), row.at(1)));
+        EXPECT_TRUE(json_eq(value_of(*overlap), row.at(1)));
         const int portal_dimension = static_cast<int>(std::get<std::int64_t>(row.at(2).data));
         EXPECT_GE(portal_dimension, std::min(a.dimension, b.dimension) - 1);
-        partial = partial || (portal_dimension == 2 && !py_eq(row.at(1), value_of(a.bounds)));
+        partial = partial || (portal_dimension == 2 && !json_eq(row.at(1), value_of(a.bounds)));
     }
     EXPECT_TRUE(partial);
     for (const Value& p : items(key(d, "contacts"))) {
@@ -145,7 +145,7 @@ TEST(CellGeometryTests, SplitAndReorderedSolidsPreserveFreeSpaceOnFacesAndVolume
     Array b_bounds, c_bounds;
     for (const Cell& v : cells(b)) b_bounds.push_back(value_of(v.bounds));
     for (const Cell& v : cells(c)) c_bounds.push_back(value_of(v.bounds));
-    EXPECT_TRUE(py_eq(array(b_bounds), array(c_bounds)));
+    EXPECT_TRUE(json_eq(array(b_bounds), array(c_bounds)));
 }
 
 TEST(CellGeometryTests, CornerOnlyFreeConnectionHasAnIncidenceRoute) {

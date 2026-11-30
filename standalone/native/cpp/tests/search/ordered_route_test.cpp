@@ -37,7 +37,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
@@ -68,11 +68,11 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     RouteSearch search;
     search.retries = 0;
     const Value result = find_route(route, hooks, search);
-    EXPECT_TRUE(py_eq(json(R"("unknown")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json(R"("unknown")"), key(result, "status")));
     EXPECT_TRUE(is_null(key(result, "best")));
     const Value attempts = key(result, "attempts");
     const Value diagnostics = key(items(attempts).at(0), "diagnostics");
-    EXPECT_TRUE(py_truthy(key(items(diagnostics).at(0), "supportFailures")));
+    EXPECT_TRUE(is_truthy(key(items(diagnostics).at(0), "supportFailures")));
 }
 
 TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
@@ -82,7 +82,7 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
     SolveHooks hooks;
     hooks.compile = [](const Value&, const Value&, double) -> Value { throw std::runtime_error("test compiler failed"); };
     const Value result = find_route(route, hooks, RouteSearch{});
-    EXPECT_TRUE(py_eq(json(R"("error")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json(R"("error")"), key(result, "status")));
     const Value attempts = key(result, "attempts");
     EXPECT_EQ(1u, items(attempts).size());
     ASSERT_FALSE(items(attempts).empty());
@@ -106,7 +106,7 @@ Value footprints(const Value& route, double seconds, bool standing) {
 }
 
 using test::scene_check;
-using test::python_compiler;
+using test::route_compiler;
 
 Value movement_fixture(const std::string& name) { return test::fixture("movement/" + name); }
 
@@ -130,13 +130,13 @@ TEST(IntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBott
                                       json("[false, false]"), 2);
     const Value clear = scene_check(geometry, json("[[0.5, -2, 0.5], [3.5, -2, 0.5]]"), json("[[3, 0, 0]]"),
                                     json("[false, false]"), 2);
-    EXPECT_FALSE(py_truthy(key(blocked, "feasible")));
+    EXPECT_FALSE(is_truthy(key(blocked, "feasible")));
     const Value clips = key(blocked, "clips");
     ASSERT_FALSE(items(clips).empty());
-    EXPECT_TRUE(py_eq(json("0"), key(items(clips).at(0), "axis")));
+    EXPECT_TRUE(json_eq(json("0"), key(items(clips).at(0), "axis")));
     const Value solids = key(geometry, "solids");
-    EXPECT_TRUE(py_eq(items(solids).at(0), key(items(clips).at(0), "box")));
-    EXPECT_TRUE(py_truthy(key(clear, "feasible"))) << canonical_json(clear);
+    EXPECT_TRUE(json_eq(items(solids).at(0), key(items(clips).at(0), "box")));
+    EXPECT_TRUE(is_truthy(key(clear, "feasible"))) << canonical_json(clear);
 }
 
 TEST(IntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
@@ -165,7 +165,7 @@ TEST(IntegrationTests, JavaReusesTheModFootprintDeriver) {
     EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(lo, -inf), .5));
     EXPECT_TRUE(supported(route_blocks, 0, hi, .5));
     EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(hi, inf), .5));
-    EXPECT_TRUE(py_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
+    EXPECT_TRUE(json_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
 }
 
 TEST(IntegrationTests, KnownRoutesZeroOneAndBacktracking) {
@@ -180,12 +180,12 @@ TEST(IntegrationTests, KnownRoutesZeroOneAndBacktracking) {
         search.seconds = 25;
         search.candidate_seconds = 3;
         search.retries = 0;
-        const Value result = find_route(request, python_compiler(), search);
-        EXPECT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+        const Value result = find_route(request, route_compiler(), search);
+        EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
         const Value best = key(result, "best");
-        EXPECT_TRUE(py_eq(json(expected), key(best, "allocation")));
+        EXPECT_TRUE(json_eq(json(expected), key(best, "allocation")));
         // find_route takes the request by const reference, so this mutation check passes by construction.
-        EXPECT_TRUE(py_eq(original, request));
+        EXPECT_TRUE(json_eq(original, request));
         const Value plan = key(best, "plan"), candidate = key(best, "candidate");
         const Value positions = key(candidate, "positions"), blocks = key(request, "blocks");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -211,29 +211,29 @@ TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings
     REQUIRE_WORKER();
     const Value request = movement_fixture("linkcraft11-j5-j9.json");
     const Value source = key(request, "source"), initial = key(request, "initial");
-    EXPECT_FALSE(py_truthy(key(source, "recordedFacingsUsed")));
-    EXPECT_TRUE(py_eq(json("0"), key(initial, "yaw")));
-    EXPECT_TRUE(py_eq(json("[]"), key(request, "constraints")));
-    EXPECT_FALSE(py_truthy(key(source, "authoredScalarRulesUsed")));
-    EXPECT_TRUE(py_eq(json("[0, 0, 0, 0, 0, 1]"), key(source, "recordedAllocation")));
+    EXPECT_FALSE(is_truthy(key(source, "recordedFacingsUsed")));
+    EXPECT_TRUE(json_eq(json("0"), key(initial, "yaw")));
+    EXPECT_TRUE(json_eq(json("[]"), key(request, "constraints")));
+    EXPECT_FALSE(is_truthy(key(source, "authoredScalarRulesUsed")));
+    EXPECT_TRUE(json_eq(json("[0, 0, 0, 0, 0, 1]"), key(source, "recordedAllocation")));
     RouteSearch search;
     search.seconds = 30;
     search.candidate_seconds = 3;
     search.retries = 1;
-    const Value result = find_route(request, python_compiler(), search);
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value result = find_route(request, route_compiler(), search);
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
-    EXPECT_TRUE(py_eq(json("[0, 0, 0, 0, 0, 0]"), key(best, "allocation")));
+    EXPECT_TRUE(json_eq(json("[0, 0, 0, 0, 0, 0]"), key(best, "allocation")));
     const Value plan = key(best, "plan");
-    EXPECT_TRUE(py_eq(json("24"), key(plan, "ticks")));
+    EXPECT_TRUE(json_eq(json("24"), key(plan, "ticks")));
     const Value events = key(plan, "events");
     const Value event = items(events).at(1);
-    EXPECT_TRUE(py_eq(json(R"("walk_off")"), key(event, "kind")));
+    EXPECT_TRUE(json_eq(json(R"("walk_off")"), key(event, "kind")));
     const std::size_t departure = static_cast<std::size_t>(as_int(key(event, "jump")));
-    EXPECT_TRUE(py_eq(json("[true, false, false, false]"), slice(key(plan, "grounded"), departure, departure + 4)));
+    EXPECT_TRUE(json_eq(json("[true, false, false, false]"), slice(key(plan, "grounded"), departure, departure + 4)));
     const Value jumps = slice(key(plan, "jump"), departure, departure + 4);
     bool any_jump = false;
-    for (const Value& j : items(jumps)) any_jump = any_jump || py_truthy(j);
+    for (const Value& j : items(jumps)) any_jump = any_jump || is_truthy(j);
     EXPECT_FALSE(any_jump);
     const Value candidate = key(best, "candidate");
     const Value position = items(key(candidate, "positions")).at(departure);
@@ -242,14 +242,14 @@ TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings
     const Value magnitude = key(coefficients, "magnitude");
     EXPECT_LT(at_number(magnitude, departure), .14);
     EXPECT_GT(at_number(magnitude, 0), .32);
-    EXPECT_TRUE(py_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
+    EXPECT_TRUE(json_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
                       key(result, "validationLevel")));
-    EXPECT_TRUE(py_eq(json(R"("not_run")"), key(result, "gameReplay")));
+    EXPECT_TRUE(json_eq(json(R"("not_run")"), key(result, "gameReplay")));
 }
 
 // The compiler with check_scene taking the scene contract, as check_geometry calls it.
 SolveHooks geometry_compiler() {
-    SolveHooks hooks = python_compiler();
+    SolveHooks hooks = route_compiler();
     hooks.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                            double seconds, const Value& contacts, const Object& contract) {
         for (const auto& [name, _] : contract)
@@ -258,7 +258,7 @@ SolveHooks geometry_compiler() {
         const auto deadline = deadline_after(seconds);
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
         for (const auto& [name, v] : contract) put(message, name, v);
         const Value result = check_scene(object(message), seconds);
         check_budget(deadline);
@@ -286,10 +286,10 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
 TEST(IntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
     REQUIRE_WORKER();
     const Value result = anchor_route("obstacle-interleaved.json");
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(key(result, "termination"));
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(key(result, "termination"));
     const Value best = key(result, "best");
-    EXPECT_TRUE(py_eq(json("12"), key(key(best, "plan"), "ticks")));
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(json_eq(json("12"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
 }
 
 TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothModels) {
@@ -300,7 +300,7 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
         Array blocks = items(at(request, "blocks"));
         bool found = false;
         for (Value& b : blocks) {
-            if (!py_equal(key(b, "id"), at(request, "goalBlock"))) continue;
+            if (!json_equal(key(b, "id"), at(request, "goalBlock"))) continue;
             Object target = fields(b);
             Array boxes = items(at(target, "boxes"));
             Array box = items(boxes.at(0));
@@ -328,15 +328,15 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
         SCOPED_TRACE(fixture);
         const Value result = anchor_route(fixture, change);
         // the next fixture still runs
-        if (!py_equal(text("feasible"), key(result, "status"))) {
+        if (!json_equal(text("feasible"), key(result, "status"))) {
             ADD_FAILURE() << "status " << canonical_json(key(result, "status")) << ": "
                           << canonical_json(key(result, "termination"));
             continue;
         }
         const Value best = key(result, "best");
         const Value plan = key(best, "plan");
-        EXPECT_TRUE(py_eq(json("12"), key(plan, "ticks")));
-        EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+        EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
+        EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
         const Value scene = prepare_scene(key(result, "effectiveRequest"));
         const Value coefficients = compile(key(best, "route"), plan, 2);
         const Value candidate = key(best, "candidate");
@@ -351,13 +351,13 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
         put(request, "vertical", key(best, "vertical"));
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Value problem = prepare_problem(object(request));
-        EXPECT_TRUE(py_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
         const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profiles"), plan);
-        EXPECT_TRUE(py_truthy(key(check_geometry(key(scene, "collisionScene"), fields(plan), fields(candidate),
+        EXPECT_TRUE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
         bool f_wall = false;
-        for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || py_equal(key(w, "mode"), text("F"));
+        for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
         EXPECT_FALSE(f_wall);
     }
 }
@@ -366,11 +366,11 @@ TEST(IntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
     REQUIRE_WORKER();
     const Value under = anchor_route("obstacle-under-ceiling.json");
     const Value blocked = anchor_route("obstacle-blocked.json");
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(under, "status"))) << canonical_json(key(under, "termination"));
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(under, "status"))) << canonical_json(key(under, "termination"));
     const Value best = key(under, "best");
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
-    EXPECT_TRUE(py_eq(json("12"), key(key(best, "plan"), "ticks")));
-    EXPECT_TRUE(py_eq(json(R"("unknown")"), key(blocked, "status")));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(json_eq(json("12"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(json_eq(json(R"("unknown")"), key(blocked, "status")));
     EXPECT_TRUE(is_null(key(blocked, "best")));
 }
 
@@ -404,9 +404,9 @@ TEST(SearchTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
                        {"plan", object({{"ticks", integer_value(24 + sum)}})}});
     };
     const Value result = allocations(route(), evaluate, true, true);
-    EXPECT_TRUE(py_eq(json("1"), key(key(result, "best"), "cost")));
-    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
-    EXPECT_TRUE(py_eq(json("10"), key(key(key(result, "best"), "candidate"), "objective")));
+    EXPECT_TRUE(json_eq(json("1"), key(key(result, "best"), "cost")));
+    EXPECT_TRUE(json_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
+    EXPECT_TRUE(json_eq(json("10"), key(key(key(result, "best"), "candidate"), "objective")));
 }
 
 TEST(SearchTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
@@ -419,14 +419,14 @@ TEST(SearchTests, IncrementsTheFirstFailingJumpAndBacktracksAtSupportLimit) {
         return outcome("unknown");
     };
     const Value result = allocations(route(), evaluate);
-    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
+    EXPECT_TRUE(json_eq(json("[1, 0]"), key(key(result, "best"), "allocation")));
     const std::vector<std::pair<Allocation, std::string>> expected{
         {{0}, "jump"}, {{0, 0}, "jump"}, {{0, 1}, "run"}, {{0, 1}, "jump"},
         {{0, 2}, "run"}, {{1}, "run"}, {{1}, "jump"}, {{1, 0}, "jump"}};
     EXPECT_EQ(expected, calls);
-    EXPECT_TRUE(py_eq(json("1"), key(result, "backtracks")));
-    EXPECT_FALSE(py_truthy(key(result, "minimumProven")));
-    EXPECT_TRUE(py_truthy(key(result, "unresolved")));
+    EXPECT_TRUE(json_eq(json("1"), key(result, "backtracks")));
+    EXPECT_FALSE(is_truthy(key(result, "minimumProven")));
+    EXPECT_TRUE(is_truthy(key(result, "unresolved")));
 }
 
 TEST(SearchTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
@@ -435,12 +435,12 @@ TEST(SearchTests, UnknownRunBacktracksWithoutClaimingPhysicalInfeasibility) {
         return outcome(stage == "run" ? "unknown" : "feasible");
     };
     const Value result = allocations(route(1), evaluate);
-    EXPECT_TRUE(py_eq(json(R"("unknown")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json(R"("unknown")"), key(result, "status")));
     Array tried;
     for (const Value& a : items(key(result, "attempts"))) tried.push_back(key(a, "allocation"));
-    EXPECT_TRUE(py_eq(json("[[0], [1]]"), array(tried)));
+    EXPECT_TRUE(json_eq(json("[[0], [1]]"), array(tried)));
     EXPECT_EQ(2u, items(key(result, "unresolved")).size());
-    EXPECT_FALSE(py_truthy(key(result, "minimumProven")));
+    EXPECT_FALSE(is_truthy(key(result, "minimumProven")));
 }
 
 TEST(SearchTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
@@ -454,16 +454,16 @@ TEST(SearchTests, ImproveCanTradeAPriorTickForFewerLaterTicks) {
     };
     const Value first = allocations(r, evaluate);
     const Value better = allocations(r, evaluate, true);
-    EXPECT_TRUE(py_eq(json("[0, 3]"), key(key(first, "best"), "allocation")));
-    EXPECT_TRUE(py_eq(json("[1, 0]"), key(key(better, "best"), "allocation")));
+    EXPECT_TRUE(json_eq(json("[0, 3]"), key(key(first, "best"), "allocation")));
+    EXPECT_TRUE(json_eq(json("[1, 0]"), key(key(better, "best"), "allocation")));
 }
 
 TEST(SearchTests, ZeroRunWitnessAttainsNonnegativeLowerBound) {
     const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
         return outcome("feasible");
     });
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(key(result, "best"), "allocation")));
-    EXPECT_TRUE(py_truthy(key(result, "minimumProven")));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(key(result, "best"), "allocation")));
+    EXPECT_TRUE(is_truthy(key(result, "minimumProven")));
 }
 
 TEST(SearchTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
@@ -478,15 +478,15 @@ TEST(SearchTests, LimitsAndCancelDoNotLeaveAPartialRoute) {
             return outcome("unknown");
         },
         false, false, true);
-    EXPECT_TRUE(py_eq(json(R"("cancelled")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json(R"("cancelled")"), key(result, "status")));
 }
 
 TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
     const Value result = allocations(route(), [](const Allocation&, const std::string&, const Value&, double) {
         return json(R"({"status": "error", "error": "missing runtime"})");
     });
-    EXPECT_TRUE(py_eq(json(R"("error")"), key(result, "status")));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "unresolved")));
+    EXPECT_TRUE(json_eq(json(R"("error")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "unresolved")));
 }
 
 // ---- find_route publishes only complete plans
@@ -508,21 +508,21 @@ TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
     RouteSearch search;
     search.on_candidate = [&](const Value& best) { seen.push_back(best); };
     const Value result = find_route(request, hooks, search);
-    EXPECT_TRUE(py_eq(text("feasible"), key(result, "status")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     Array ticks;
     for (const Value& p : seen) ticks.push_back(key(key(p, "plan"), "ticks"));
-    EXPECT_TRUE(py_eq(json("[26]"), array(ticks)));
+    EXPECT_TRUE(json_eq(json("[26]"), array(ticks)));
     ASSERT_FALSE(seen.empty());
-    EXPECT_TRUE(py_eq(json("[1, 1]"), key(seen[0], "allocation")));
-    EXPECT_TRUE(py_eq(json("[0.5, 0.5]"), items(key(key(seen[0], "candidate"), "positions")).at(0)));  // position[::2]
+    EXPECT_TRUE(json_eq(json("[1, 1]"), key(seen[0], "allocation")));
+    EXPECT_TRUE(json_eq(json("[0.5, 0.5]"), items(key(key(seen[0], "candidate"), "positions")).at(0)));  // position[::2]
 }
 
 
 TEST(SearchFixTests, CustomProjectionControlsFallbackDirection) {
     Object problem = fields(json(R"({"yaw": [0], "base": [0], "objective": {"axis": "X", "sense": "MAX", "customYaw": 0}})"));
-    EXPECT_TRUE(py_eq(json("[10.0]"), objective_seed(problem)));
+    EXPECT_TRUE(json_eq(json("[10.0]"), objective_seed(problem)));
     put(problem, "objective", json(R"({"axis": "X", "sense": "MAX", "customYaw": -180})"));
-    EXPECT_TRUE(py_eq(json("[-10.0]"), objective_seed(problem)));
+    EXPECT_TRUE(json_eq(json("[-10.0]"), objective_seed(problem)));
 }
 
 }  // namespace

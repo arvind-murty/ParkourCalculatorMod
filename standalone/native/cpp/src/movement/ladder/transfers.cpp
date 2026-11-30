@@ -29,7 +29,7 @@ Array padded(const Array& values, std::size_t size) {  // `values` padded with f
 }
 
 std::int64_t truthy_count(const Array& values) {
-    return std::count_if(values.begin(), values.end(), [](const Value& v) { return py_truthy(v); });
+    return std::count_if(values.begin(), values.end(), [](const Value& v) { return is_truthy(v); });
 }
 
 const Value& last(const Array& values) { return values.at(values.size() - 1); }
@@ -45,7 +45,7 @@ Value signature_value(const Array& events) {
                                at(event, "boxes"), get_or_null(event, "surface"), at(event, "regions"),
                                role ? *role : text("contact"), step ? *step : boolean(false)}));
     }
-    std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return py_compare(a, b) < 0; });
+    std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
     return array(parts);
 }
 
@@ -75,7 +75,7 @@ Value episode_from_event(const Value& event_value, std::int64_t offset) {
     Array hits;
     const Array& hit = items(at(s, "hit"));
     for (std::size_t t = 0; t < hit.size(); ++t)
-        if (py_truthy(hit[t])) hits.push_back(integer_value(offset + static_cast<std::int64_t>(t)));
+        if (is_truthy(hit[t])) hits.push_back(integer_value(offset + static_cast<std::int64_t>(t)));
     Object episode{{"column", at(event, "column")},
                    {"wall", at(event, "wall")},
                    {"entryState", integer_value(offset + as_int(at(s, "entryState")))},
@@ -114,7 +114,7 @@ Value open_program(const Value& event_value) {
     for (const Value& e : events_of(s))
         if (as_int(at(fields(e), "offset")) < exit_state) options.contacts.push_back(e);
     options.initial_velocity = items(at(trace, "velocity"))[0];
-    options.initial_ground = py_truthy(items(at(trace, "onGround"))[0]);
+    options.initial_ground = is_truthy(items(at(trace, "onGround"))[0]);
     options.jump_at_start = !is_null(items(at(fields(at(trace, "vertical")), "jumpVelocity"))[0]);
     return compose_ladder_episodes(items(at(trace, "position"))[0], kNull, array({episode_from_event(event_value)}), options);
 }
@@ -129,7 +129,7 @@ Value recompose(const Value& prefix_value, const Value& episodes, const Value& t
     options.sneak = is_null(sneak) ? at(profile, "sneak") : sneak;
     options.contacts = items(is_null(contacts) ? at(profile, "contactEvents") : contacts);
     options.initial_velocity = items(at(trace, "velocity"))[0];
-    options.initial_ground = py_truthy(items(at(trace, "onGround"))[0]);
+    options.initial_ground = is_truthy(items(at(trace, "onGround"))[0]);
     options.jump_at_start = !is_null(items(at(fields(at(trace, "vertical")), "jumpVelocity"))[0]);
     return compose_ladder_episodes(items(at(trace, "position"))[0], target_top, episodes, options);
 }
@@ -143,7 +143,7 @@ Value program_seed(const Value& program_value, std::int64_t horizon) {
     const Array hits = padded(items(at(initial, "hit")), static_cast<std::size_t>(horizon));
     Array jump;
     for (const Value& yes : padded(items(at(profile, "jump")), static_cast<std::size_t>(horizon)))
-        jump.push_back(py_truthy(yes) ? real(f32(.42)) : kNull);
+        jump.push_back(is_truthy(yes) ? real(f32(.42)) : kNull);
     const Value start = object({{"position", items(at(initial, "position"))[0]},
                                 {"velocity", items(at(initial, "velocity"))[0]},
                                 {"onGround", items(at(initial, "onGround"))[0]},
@@ -169,7 +169,7 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     const std::int64_t cut = as_int(at(fields(at(prefix, "profile")), "duration"));
     const Array& prefix_episodes = items(at(prefix, "episodes"));
     const bool used = std::any_of(prefix_episodes.begin(), prefix_episodes.end(), [&](const Value& e) {
-        return py_equal(at(fields(at(fields(e), "column")), "id"), at(column, "id"));
+        return json_equal(at(fields(at(fields(e), "column")), "id"), at(column, "id"));
     });
     if (cut + 2 >= options.max_inputs || used) return object({{"programs", array({})}, {"generated", integer_value(0)}});
     const Object& previous = fields(last(prefix_episodes));
@@ -184,8 +184,8 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     std::stable_sort(faces.begin(), faces.end(), [&](const Value& a, const Value& b) {
         const auto key = [&](const Value& f) {
             const Object& face = fields(f);
-            return std::pair<bool, bool>{!py_equal(at(face, "axis"), at(preferred_face, "axis")),
-                                         py_equal(at(face, "direction"), at(preferred_face, "direction"))};
+            return std::pair<bool, bool>{!json_equal(at(face, "axis"), at(preferred_face, "axis")),
+                                         json_equal(at(face, "direction"), at(preferred_face, "direction"))};
         };
         return key(a) < key(b);
     });
@@ -250,7 +250,7 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
         const Object& s = fields(s_value);
         const Value key = array({at(s, "entryState"), at(s, "exitKind"), boolean(truthy_count(items(at(s, "hit"))) > 0),
                                  signature_value(events_of(s))});
-        auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return py_equal(g.key, key); });
+        auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return json_equal(g.key, key); });
         if (found == groups.end()) groups.push_back({key, Array{s_value}});
         else found->members.push_back(s_value);
     }
@@ -262,11 +262,11 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     std::stable_sort(by_rank.begin(), by_rank.end(), [](const Group* a, const Group* b) {
         const Array &x = items(a->key), &y = items(b->key);
         const auto rank = [](const Array& k) {
-            return std::tuple<std::int64_t, bool, bool>{as_int(k[0]), !is_text(k[1], "top"), !py_truthy(k[2])};
+            return std::tuple<std::int64_t, bool, bool>{as_int(k[0]), !is_text(k[1], "top"), !is_truthy(k[2])};
         };
         return rank(x) < rank(y);
     });
-    std::stable_sort(by_key.begin(), by_key.end(), [](const Group* a, const Group* b) { return py_compare(a->key, b->key) < 0; });
+    std::stable_sort(by_key.begin(), by_key.end(), [](const Group* a, const Group* b) { return json_compare(a->key, b->key) < 0; });
     Array ordered;
     for (const Group* g : by_rank) ordered.push_back(g->members.at(0));
     for (const Group* g : by_key) ordered.insert(ordered.end(), g->members.begin() + 1, g->members.end());
@@ -415,7 +415,7 @@ Value iter_chain_programs(const Value& first, const Array& regions, const Array&
         for (const Value& region : regions) {
             const Value& id = at(fields(region), "id");
             if (std::any_of(episodes.begin(), episodes.end(),
-                            [&](const Value& e) { return py_equal(at(fields(at(fields(e), "column")), "id"), id); }))
+                            [&](const Value& e) { return json_equal(at(fields(at(fields(e), "column")), "id"), id); }))
                 continue;
             const Value walls = movement_contexts(region, array(solids), options.min_climb_inputs == 0);
             for (const Value& wall : items(walls)) {

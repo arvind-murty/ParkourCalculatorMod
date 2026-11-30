@@ -338,7 +338,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     std::vector<MovementChoice> out;
     const Value& scene = context_scene(context);
     const Object& s = fields(scene);
-    if (const Value* hits = get(s, "ceilingHits"); hits && !py_truthy(*hits)) return out;
+    if (const Value* hits = get(s, "ceilingHits"); hits && !is_truthy(*hits)) return out;
     std::map<std::int64_t, std::string> names;  // {solidIndex: id}: the last block on a solid names it
     std::map<std::int64_t, const Object*> blocks;
     for (const auto& b : items(at(s, "blocks"))) {

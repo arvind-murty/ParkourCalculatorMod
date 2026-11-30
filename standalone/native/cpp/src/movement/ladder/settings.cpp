@@ -30,14 +30,14 @@ Value ladder_settings(const Object& scene) {
     for (const auto& [key, fallback] : kDefaults) {
         const std::string name = key;
         if (name == "requireLadder") {
-            if (!std::holds_alternative<bool>(setdefault(settings, key, boolean(false)).data))
+            if (!std::holds_alternative<bool>(get_or_insert(settings, key, boolean(false)).data))
                 fail("requireLadder must be boolean");
             continue;
         }
         const bool zero = name == "entryDelay" || name == "minClimbInputs" || name == "maxContactVariants" ||
                           name == "maxTransferPrograms" || name == "maxTransferWindows";
         const std::int64_t upper = name == "maxInteractions" ? 200 : name == "entryDelay" ? 5 : 200000;
-        integer(setdefault(settings, key, integer_value(fallback)), key, zero ? 0 : 1, upper);
+        integer(get_or_insert(settings, key, integer_value(fallback)), key, zero ? 0 : 1, upper);
     }
     if (as_int(at(settings, "maxInputs")) > 200 || as_int(at(settings, "maxEntryInputs")) > 199)
         fail("Ladder input horizons exceed 200");

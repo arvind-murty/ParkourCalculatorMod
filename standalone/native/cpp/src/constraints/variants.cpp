@@ -66,7 +66,7 @@ Array listed(const Object& object, const char* key) {
     return value ? items(*value) : Array{};
 }
 
-bool ruled_out(const Value& proof) { return py_truthy(at(fields(proof), "ruledOut")); }
+bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
 
 // Adds the elapsed seconds to a timing on scope exit, also when the scope throws.
 class Timed {
@@ -211,8 +211,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     context_ = digest(object(std::move(context)));
     if (!is_null(state)) {
         const Object& saved = fields(state);
-        if (!py_equal(get_or_null(saved, "version"), integer_value(kVariantStateVersion)) ||
-            !py_equal(get_or_null(saved, "context"), text(context_)))
+        if (!json_equal(get_or_null(saved, "version"), integer_value(kVariantStateVersion)) ||
+            !json_equal(get_or_null(saved, "context"), text(context_)))
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
@@ -229,7 +229,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
         s.seen = string_list(at(saved, "seen"));
         s.partial_seen = string_list(at(saved, "partialSeen"));
         s.emitted = i64(at(saved, "emitted"));
-        s.exhausted = py_truthy(at(saved, "exhausted"));
+        s.exhausted = is_truthy(at(saved, "exhausted"));
         s.reference = at(saved, "reference");
         s.preparation_steps = i64(at(saved, "preparationSteps"));
         s.duplicate_variants = i64(at(saved, "duplicateVariants"));
@@ -532,7 +532,7 @@ void ConstraintVariants::choose_item(VariantNode& node) {
             rank = {phases.empty() ? -1 : i64(at(fields(phases[0]), "at")), options, index};
         }
         if (!best || rank < std::get<0>(*best)) best.emplace(rank, index, item_value);
-        if (py_equal(get_or_null(item, "role"), text("contact_region"))) break;
+        if (json_equal(get_or_null(item, "role"), text("contact_region"))) break;
     }
     node.chosen_item = std::get<1>(*best);
     node.prepared = std::get<2>(*best);
@@ -544,7 +544,7 @@ Value ConstraintVariants::branch_choice(const Object& item, const Object& option
     if (get(item, "clusterId")) {
         const Array ground = listed(profile(), "grounded");
         if (i64(at(item, "end")) < through_ ||
-            (through_ < static_cast<std::int64_t>(ground.size()) && py_truthy(ground[through_]))) {
+            (through_ < static_cast<std::int64_t>(ground.size()) && is_truthy(ground[through_]))) {
             const Value* sides = get(choice, "sides");
             return object({{"kind", text("cluster")}, {"clusterId", at(item, "clusterId")}, {"begin", at(item, "begin")},
                            {"end", at(item, "end")}, {"sides", sides ? *sides : array({})}});
@@ -553,10 +553,10 @@ Value ConstraintVariants::branch_choice(const Object& item, const Object& option
     }
     const Value rows = text(digest(array(canonical_rows(items(at(option, "rows"))))));
     const Value& role = get_or_null(item, "role");
-    if (py_equal(role, text("contact_region")))
+    if (json_equal(role, text("contact_region")))
         return object({{"kind", text("region")}, {"surface", at(item, "surface")}, {"offset", at(item, "offset")},
                        {"rows", rows}});
-    if (py_equal(role, text("walk_off")))
+    if (json_equal(role, text("walk_off")))
         return object({{"kind", text("walk_off")}, {"solids", at(item, "solids")}, {"offset", at(item, "offset")},
                        {"rows", rows}});
     if (const Value* identity = get(item, "identity")) {

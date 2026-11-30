@@ -108,8 +108,8 @@ namespace {
 
 ScalarState scalar_state(const Value& program) {
     const Object& initial = fields(at(fields(program), "initial"));
-    return ScalarState{py_truthy(at(initial, "onGround")), num(at(initial, "position")),
-                       py_truthy(at(initial, "previousHorizontalCollision")), num(at(initial, "velocity"))};
+    return ScalarState{is_truthy(at(initial, "onGround")), num(at(initial, "position")),
+                       is_truthy(at(initial, "previousHorizontalCollision")), num(at(initial, "velocity"))};
 }
 
 // The scene's motion bound, from a sampled coefficient compile.
@@ -231,7 +231,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
                                            {"request", request_value}}));
     const Value& envelope = get_or_null(fields(context), "envelopes");
     const Value* interior_value = get(request, "interior");
-    const bool interior = interior_value ? py_truthy(*interior_value) : role == "unwanted_contact";
+    const bool interior = interior_value ? is_truthy(*interior_value) : role == "unwanted_contact";
     Array phases;
     std::string status = "unknown", reason = "unknown_motion_family";
     if (!is_null(envelope) && !windows.empty()) {
@@ -257,7 +257,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
             const Value interaction = object({{"alternatives", array({object({{"regions", array({region})}})})}});
             Object checked = fields(interaction_reachability(envelope, interaction));
             for (const auto& [k, v] : window) put(checked, k, v);
-            all = all && py_truthy(at(checked, "ruledOut"));
+            all = all && is_truthy(at(checked, "ruledOut"));
             phases.push_back(object(std::move(checked)));
         }
         status = all ? "absent" : "not_ruled_out";
@@ -356,7 +356,7 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
         }
     }
     const Value* hits = get(scene, "ceilingHits");
-    if (!ceilings || (hits && !py_truthy(*hits))) {
+    if (!ceilings || (hits && !is_truthy(*hits))) {
         possible.clear();
         put(record, "ceilingDomain", text("disabled"));
     }
@@ -491,7 +491,7 @@ Value turns_summary(const Value& observations) {
             g.worker_launches = add(g.worker_launches, metric(q, "workerLaunches"));
             g.feasible_seed_returns = add(g.feasible_seed_returns, metric(q, "feasibleSeedReturns"));
         }
-        for (const Value& r : items(at(e, "replays"))) g.replay_flips += py_truthy(at(fields(r), "wouldFlip"));
+        for (const Value& r : items(at(e, "replays"))) g.replay_flips += is_truthy(at(fields(r), "wouldFlip"));
     }
     for (auto& [key, g] : groups)
         result.emplace_back(key, object({{"ordinary", integer_value(g.ordinary)},
@@ -526,9 +526,9 @@ Value replay_witness(const Value& scene, const Value& best, Compiler& compiler);
 // RouteDomain.from_dict(value)'s checks on a saved domain.
 void check_route_domain(const Value& domain) {
     const Object& d = fields(domain);
-    if (!py_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
+    if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
     const Value& identity = get_or_null(d, "domainId");
-    if (!py_equal(identity, text(geometry_key(without_key(domain, "domainId")))))
+    if (!json_equal(identity, text(geometry_key(without_key(domain, "domainId")))))
         throw std::invalid_argument("Event domain content does not match domainId");
 }
 
@@ -643,7 +643,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     for (const Value& p : roots) {
         const Value* threshold = get(fields(p), "threshold");
-        if (!py_equal(at(fields(p), "initial"), seed_initial) || (threshold ? num(*threshold).value : .005) != 0.)
+        if (!json_equal(at(fields(p), "initial"), seed_initial) || (threshold ? num(*threshold).value : .005) != 0.)
             throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     }
     auto anchors = std::make_shared<AnchorScene>(s.scene);
@@ -665,7 +665,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
             const Array &jump = items(at(profile, "jump")), &grounded = items(at(profile, "grounded"));
             std::optional<std::int64_t> first;
             for (std::size_t t = 0; t < jump.size(); ++t)
-                if (py_truthy(jump[t]) && py_truthy(grounded[t])) {
+                if (is_truthy(jump[t]) && is_truthy(grounded[t])) {
                     first = static_cast<std::int64_t>(t);
                     break;
                 }
@@ -720,8 +720,8 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     if (!is_null(resume_state)) {
         state = fields(resume_state);
         const Value* version = get(state, "version");
-        if (!version || !py_equal(*version, integer_value(8)) || !py_equal(get_or_null(state, "kind"), text("ordered_goal_dfs")) ||
-            !py_equal(get_or_null(state, "context"), text(context)))
+        if (!version || !json_equal(*version, integer_value(8)) || !json_equal(get_or_null(state, "kind"), text("ordered_goal_dfs")) ||
+            !json_equal(get_or_null(state, "context"), text(context)))
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
         state = Object{{"version", integer_value(8)},     {"kind", text("ordered_goal_dfs")},
@@ -733,22 +733,22 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                        {"session", integer_value(0)},     {"expanded", integer_value(0)},
                        {"nextFrame", integer_value(0)}};
     }
-    setdefault(state, "goalQueue", array({}));
-    setdefault(state, "goalOwners", object({}));
-    setdefault(state, "discovery", object({}));
-    setdefault(state, "hardLatches", object({}));
-    setdefault(state, "latchRevision", integer_value(0));
-    setdefault(state, "nodeResults", object({}));
+    get_or_insert(state, "goalQueue", array({}));
+    get_or_insert(state, "goalOwners", object({}));
+    get_or_insert(state, "discovery", object({}));
+    get_or_insert(state, "hardLatches", object({}));
+    get_or_insert(state, "latchRevision", integer_value(0));
+    get_or_insert(state, "nodeResults", object({}));
     const Value observability = at(fields(s.anchor_policy), "observability");
-    setdefault(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
+    get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
     const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls")),
                        initial_expanded = as_int(at(state, "expanded"));
     if (!run.core) run.core = std::make_shared<InteractionGate>(s.scene);
     Gate gate(run.core, run.gate_cache, run.counted, s.candidate_seconds);
-    setdefault(state, "timeBoundExclusions", array({}));
-    setdefault(state, "minimumRunExclusions", array({}));
+    get_or_insert(state, "timeBoundExclusions", array({}));
+    get_or_insert(state, "minimumRunExclusions", array({}));
 
     auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, policy_settings, anchors);
     const Value scene_value = s.scene;
@@ -934,7 +934,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     if (as_text(at(fields(task), "kind")) != "landing")
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const Value anchor_policy =
-        anchor_settings(is_null(anchor_search) || !py_truthy(anchor_search) ? object({}) : anchor_search, scene);
+        anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
     for (const Value& t : items(at(cfg, "types")))
@@ -960,9 +960,9 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const Value& saved = run.options.resume_state;
     if (!is_null(saved)) {
         const Object& s = fields(saved);
-        if (!py_equal(get_or_null(s, "schema"), integer_value(2)) ||
-            !py_equal(get_or_null(s, "kind"), text("event_route_search")) ||
-            !py_equal(get_or_null(s, "context"), text(context)))
+        if (!json_equal(get_or_null(s, "schema"), integer_value(2)) ||
+            !json_equal(get_or_null(s, "kind"), text("event_route_search")) ||
+            !json_equal(get_or_null(s, "context"), text(context)))
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
@@ -992,9 +992,9 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     if (!is_null(saved)) {
         const Value& dfs = at(state, "dfs");
         const Value& dfs_best = is_null(dfs) ? kNull : get_or_null(fields(dfs), "best");
-        const Value saved_best = py_truthy(dfs_best) ? dfs_best : get_or_null(state, "best");
-        if (py_truthy(saved_best)) {
-            if (!py_truthy(at(fields(replay_witness(scene, saved_best, run.counted)), "passed")))
+        const Value saved_best = is_truthy(dfs_best) ? dfs_best : get_or_null(state, "best");
+        if (is_truthy(saved_best)) {
+            if (!is_truthy(at(fields(replay_witness(scene, saved_best, run.counted)), "passed")))
                 throw std::invalid_argument("Saved automatic incumbent no longer passes independent replay");
             put(state, "best", saved_best);
         }
@@ -1097,7 +1097,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const Object& now_dfs = fields(at(state, "dfs"));
         const bool active = !items(at(now_dfs, "stack")).empty() || !items(at(now_dfs, "goalQueue")).empty();
         bool open = false;
-        for (const auto& [_, d] : fields(at(now_dfs, "discovery"))) open = open || !py_truthy(at(fields(d), "exhausted"));
+        for (const auto& [_, d] : fields(at(now_dfs, "discovery"))) open = open || !is_truthy(at(fields(d), "exhausted"));
         const bool discoverable = open && used_expansions < as_int(at(limits, "maxGraphExpansions")) &&
                                   used_materializations < as_int(at(limits, "maxGuideMaterializations"));
         if (!active && !discoverable) break;
@@ -1146,7 +1146,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const Object& dfs = fields(dfs_value);
         std::int64_t restorations = 0;
         for (const Value& r : items(at(dfs, "minimumRunExclusions")))
-            restorations += py_truthy(get_or_null(fields(r), "restored"));
+            restorations += is_truthy(get_or_null(fields(r), "restored"));
         std::int64_t unresolved = 0;
         for (const char* group : {"frames", "stack", "suspended", "goalQueue"}) {
             const Value* frames = get(dfs, group);
@@ -1161,7 +1161,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                         for (const auto& [_, n] : fields(*nodes)) programs.push_back(&at(fields(n), "program"));
                 for (const Value* p : programs) {
                     const Value& repair = get_or_null(fields(*p), "repairState");
-                    if (!py_truthy(repair)) continue;
+                    if (!is_truthy(repair)) continue;
                     if (const Value* u = get(fields(repair), "unresolved"))
                         unresolved += static_cast<std::int64_t>(items(*u).size());
                 }
@@ -1235,12 +1235,12 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
                             const Value& initial_jump_inputs, const Value& checkpoint_identity) {
     const double started = seconds_now();
     const Object& request = fields(request_value);
-    if (const Value* hits = get(request, "maxWallHits"); hits && py_truthy(*hits))
+    if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
         throw std::invalid_argument("Intentional wall-hit experiments are excluded");
     const Value scene = prepare_scene(object(with(request, "maxWallHits", integer_value(0))));
     const Object& s = fields(scene);
-    if (as_text(at(s, "sceneModel")) != "collision_boxes" || py_truthy(get_or_null(s, "climbableCells")) ||
-        py_truthy(get_or_null(s, "maxWallHits")))
+    if (as_text(at(s, "sceneModel")) != "collision_boxes" || is_truthy(get_or_null(s, "climbableCells")) ||
+        is_truthy(get_or_null(s, "maxWallHits")))
         throw std::invalid_argument("Checkpoint search requires non-ladder collision geometry with maxWallHits=0");
     if (const Value* search = get(request, "movementSearch"))
         if (const Value* types = get(fields(*search), "types"))
@@ -1290,12 +1290,12 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
     const Object &scene = fields(scene_value), &best = fields(best_value);
     const Value route_value = prepare_route(at(best, "route"));
     const Object& route = fields(route_value);
-    if (!py_equal(at(route, "initial"), at(scene, "initial")))
+    if (!json_equal(at(route, "initial"), at(scene, "initial")))
         throw std::invalid_argument("Replay changed the original initial state");
     Object plan = fields(schedule(route_value, {0}));
     const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profiles"), object(plan));
     const Object& vertical = fields(vertical_value);
-    if (!py_truthy(at(vertical, "feasible")))
+    if (!is_truthy(at(vertical, "feasible")))
         return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
     put(plan, "vertical", at(vertical, "vertical"));
     const Value plan_value = object(plan);
@@ -1362,10 +1362,10 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
     }
     put(candidate, "friction", at(problem, "friction"));
     const Value checked = check_geometry(at(scene, "collisionScene"), plan, candidate, vertical, hooks, seconds);
-    const bool same = py_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
-                      py_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
-    const bool feasible = py_truthy(at(candidate, "feasible"));
-    return object({{"passed", boolean(feasible && support && py_truthy(at(fields(checked), "feasible")) && same)},
+    const bool same = json_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
+                      json_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
+    const bool feasible = is_truthy(at(candidate, "feasible"));
+    return object({{"passed", boolean(feasible && support && is_truthy(at(fields(checked), "feasible")) && same)},
                    {"scalarFeasible", at(candidate, "feasible")},
                    {"supports", boolean(support)},
                    {"geometry", checked},
@@ -1416,7 +1416,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
         const Value checked = replay_witness(prepare_scene(at(r, "effectiveRequest")), at(r, "best"));
         validation.push_back(checked);
-        if (!py_truthy(at(fields(checked), "passed")))
+        if (!is_truthy(at(fields(checked), "passed")))
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
     const Value validation_value = array(std::move(validation));

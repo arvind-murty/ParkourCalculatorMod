@@ -26,7 +26,7 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
     for (const std::string* id : {&start_id, &goal}) {
         const Object* found = nullptr;  // the last block with the id
         for (const auto& block : items(at(scene, "blocks")))
-            if (py_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
+            if (json_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
         if (!found) fail("Unknown block '" + *id + "'");
         blocks.push_back(object({{"id", text(*id + "@" + std::to_string(index++))},
                                  {"bounds", at(*found, "bounds")},

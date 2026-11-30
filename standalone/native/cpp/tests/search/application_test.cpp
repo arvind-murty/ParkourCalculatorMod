@@ -44,7 +44,7 @@ TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
 // incumbent.
 
 using test::json;
-using test::py_eq;
+using test::json_eq;
 
 using test::worker;
 
@@ -66,7 +66,7 @@ Value run_case(const Value& fixture, const Value& resume_state = kNull, const Va
 }
 
 bool replays(const Value& result) {
-    return py_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
+    return is_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
 }
 
 using test::number;
@@ -80,21 +80,21 @@ TEST(AnchorNativeTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value result = key(run, "result"), validation = key(run, "validation");
     ASSERT_FALSE(is_null(key(result, "best")));
     ASSERT_FALSE(items(validation).empty());
-    EXPECT_TRUE(py_truthy(key(items(validation)[0], "passed")));
+    EXPECT_TRUE(is_truthy(key(items(validation)[0], "passed")));
     const Value best = key(result, "best");
     const Value on_ground = key(key(best, "candidate"), "onGround");
     ASSERT_FALSE(items(on_ground).empty());
-    EXPECT_TRUE(py_truthy(items(on_ground).back()));
-    EXPECT_TRUE(py_eq(integer_value(8), key(key(key(result, "searchState"), "dfs"), "version")));
-    EXPECT_TRUE(py_truthy(key(key(result, "anchorSearch"), "hardLatches")));
+    EXPECT_TRUE(is_truthy(items(on_ground).back()));
+    EXPECT_TRUE(json_eq(integer_value(8), key(key(key(result, "searchState"), "dfs"), "version")));
+    EXPECT_TRUE(is_truthy(key(key(result, "anchorSearch"), "hardLatches")));
     // Interim queries are relaxed; IPOPT runs only for alarm confirmations and frame-end re-solves (counted apart).
     const Value work = key(result, "work");
-    EXPECT_TRUE(py_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
+    EXPECT_TRUE(json_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GE(number(key(work, "solverCalls")), number(key(work, "conicCandidates")));
     EXPECT_EQ(nullptr, get(fields(key(best, "candidate")), "model"));
-    EXPECT_TRUE(py_truthy(key(key(result, "anchorSearch"), "nodes")));
-    EXPECT_TRUE(py_eq(json(R"({"axis": "X", "sense": "MAX"})"), key(key(best, "route"), "objective")));
+    EXPECT_TRUE(is_truthy(key(key(result, "anchorSearch"), "nodes")));
+    EXPECT_TRUE(json_eq(json(R"({"axis": "X", "sense": "MAX"})"), key(key(best, "route"), "objective")));
 }
 
 // RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
@@ -119,7 +119,7 @@ TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRou
     REQUIRE_WORKER();
     const Value result = search({{"post_alarm", text("ipopt")}});
     const Value work = key(result, "work");
-    EXPECT_TRUE(py_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
+    EXPECT_TRUE(json_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_EQ(nullptr, get(fields(key(key(result, "best"), "candidate")), "model"));
     EXPECT_TRUE(replays(result));
@@ -131,7 +131,7 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
     const Value work = key(result, "work");
     EXPECT_GT(number(key(work, "confirmations")), 0);
     EXPECT_GT(number(key(work, "confirmationClarabelSolves")), 0);
-    EXPECT_TRUE(py_eq(json("[0, 0]"), array({key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")})));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), array({key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")})));
     EXPECT_EQ(nullptr, get(fields(key(key(result, "best"), "candidate")), "model"));
     EXPECT_TRUE(replays(result));
     // The answer to alarms is part of the run's identity: a run never resumes under the other one.
@@ -148,7 +148,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyRunDoesNotReadTheClockIntoItsOutcome)
     const Value timed = search({{"seconds", real(1e-9)}});
     EXPECT_NE(std::string::npos, as_text(key(timed, "termination")).find("deadline"));
     EXPECT_FALSE(is_null(key(reference, "best")));
-    EXPECT_TRUE(py_eq(test::timeless(reference), test::timeless(raced)));
+    EXPECT_TRUE(json_eq(test::timeless(reference), test::timeless(raced)));
     EXPECT_THROW(search({{"work_only", integer_value(1)}}), std::invalid_argument);
 }
 
@@ -165,7 +165,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     ASSERT_FALSE(is_null(key(result, "best")));
     const Value scene = prepare_scene(key(result, "effectiveRequest"));
     WorkOnly mode;
-    EXPECT_TRUE(py_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
+    EXPECT_TRUE(is_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
 }
 
 // SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the alarm fraction.
@@ -188,43 +188,43 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
-        const bool full_strength = py_equal(key(r.policy, "numerical"), text("full_strength"));
+        const bool full_strength = json_equal(key(r.policy, "numerical"), text("full_strength"));
         if (full_strength)
             frame_ends.push_back(&r);
-        else if (py_equal(key(r.policy, "purpose"), text("terminal")) && !is_null(r.best))
+        else if (json_equal(key(r.policy, "purpose"), text("terminal")) && !is_null(r.best))
             finishes.push_back(r.best);
     }
     const Value work = key(result, "work");
     // A frame-end re-solve repairs its relaxed witness's own branch route.
-    EXPECT_TRUE(py_eq(key(work, "frameEnds"), integer_value(static_cast<std::int64_t>(frame_ends.size()))));
+    EXPECT_TRUE(json_eq(key(work, "frameEnds"), integer_value(static_cast<std::int64_t>(frame_ends.size()))));
     ASSERT_FALSE(frame_ends.empty());
     std::size_t terminal = 0;
     for (const Repair* f : frame_ends) {
         EXPECT_FALSE(f->variants);
-        EXPECT_FALSE(py_truthy(key(f->policy, "rankEqualCost")));
-        if (!py_equal(key(f->policy, "purpose"), text("terminal"))) continue;
+        EXPECT_FALSE(is_truthy(key(f->policy, "rankEqualCost")));
+        if (!json_equal(key(f->policy, "purpose"), text("terminal"))) continue;
         ++terminal;
         EXPECT_TRUE(std::any_of(finishes.begin(), finishes.end(),
-                                [f](const Value& best) { return py_equal(f->route, key(best, "route")); }));
+                                [f](const Value& best) { return json_equal(f->route, key(best, "route")); }));
     }
     EXPECT_GT(terminal, 0u);
     ASSERT_FALSE(finishes.empty());
     const Value relaxed = finishes[0];
-    EXPECT_TRUE(py_eq(text("relaxed_disk"), key(key(relaxed, "candidate"), "model")));
+    EXPECT_TRUE(json_eq(text("relaxed_disk"), key(key(relaxed, "candidate"), "model")));
     const Value best = key(result, "best");
     ASSERT_FALSE(is_null(best));
     EXPECT_EQ(nullptr, get(fields(key(best, "candidate")), "model"));
-    EXPECT_TRUE(py_eq(key(best, "candidate"), key(key(key(key(result, "searchState"), "dfs"), "best"), "candidate")));
-    EXPECT_TRUE(py_eq(integer_value(0), key(work, "workerLaunches")));
+    EXPECT_TRUE(json_eq(key(best, "candidate"), key(key(key(key(result, "searchState"), "dfs"), "best"), "candidate")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
     const Value scene = prepare_scene(key(result, "effectiveRequest"));
     const Value physical = replay_witness(scene, best);
-    EXPECT_TRUE(py_truthy(key(physical, "passed")));
+    EXPECT_TRUE(is_truthy(key(physical, "passed")));
     EXPECT_TRUE(is_null(key(physical, "model")));
     const Value checked = replay_witness(scene, relaxed);
-    EXPECT_TRUE(py_truthy(key(checked, "passed")));
-    EXPECT_TRUE(py_eq(text("relaxed_disk"), key(checked, "model")));
+    EXPECT_TRUE(is_truthy(key(checked, "passed")));
+    EXPECT_TRUE(json_eq(text("relaxed_disk"), key(checked, "model")));
     const Value candidate = key(relaxed, "candidate");
     Array controls = items(key(candidate, "controls"));
     Array row = items(controls.at(3));
@@ -232,7 +232,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     controls.at(3) = array(std::move(row));
     const Value perturbed = object(with(fields(relaxed), "candidate", object(with(fields(candidate), "controls",
                                                                                    array(std::move(controls))))));
-    EXPECT_FALSE(py_truthy(key(replay_witness(scene, perturbed), "passed")));
+    EXPECT_FALSE(is_truthy(key(replay_witness(scene, perturbed), "passed")));
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
@@ -246,7 +246,7 @@ Value solve_relaxed(const Value& request, const VariantObserver& observe_variant
     if (is_null(best)) return best;
     const Value work = key(result, "work");
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
-    EXPECT_TRUE(py_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
+    EXPECT_TRUE(json_eq(key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "frameEnds")), 0);
     EXPECT_EQ(nullptr, get(fields(key(best, "candidate")), "model"));
     EXPECT_TRUE(replays(result));
@@ -260,8 +260,8 @@ Value solve_relaxed(const Value& request, const VariantObserver& observe_variant
             const Value* nodes = get(fields(*continuation), "nodes");
             if (!nodes) continue;
             for (const auto& [id, n] : fields(*nodes))
-                if (py_equal(key(n, "status"), text("feasible")))
-                    EXPECT_TRUE(py_truthy(key(key(n, "repairState"), "completed"))) << id;
+                if (json_equal(key(n, "status"), text("feasible")))
+                    EXPECT_TRUE(is_truthy(key(key(n, "repairState"), "completed"))) << id;
         }
     return best;
 }
@@ -286,9 +286,9 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteSlabBoostsOntoAStepAndJumpsOn) {
     ASSERT_FALSE(is_null(best));
     const Value contacts = key(key(best, "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
-    EXPECT_TRUE(py_eq(text("slab_boost"), key(items(contacts)[0], "case")));
+    EXPECT_TRUE(json_eq(text("slab_boost"), key(items(contacts)[0], "case")));
     std::int64_t jumps = 0;
-    for (const Value& j : items(key(key(best, "plan"), "jump"))) jumps += py_truthy(j);
+    for (const Value& j : items(key(key(best, "plan"), "jump"))) jumps += is_truthy(j);
     EXPECT_EQ(2, jumps);
     const Value positions = key(key(best, "candidate"), "positions");
     ASSERT_FALSE(items(positions).empty());
@@ -320,7 +320,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRoutesHitACeilingAndGrindUnderOne) {
     ASSERT_FALSE(is_null(best));
     const Value contacts = key(key(best, "vertical"), "contacts");
     ASSERT_FALSE(items(contacts).empty());
-    EXPECT_TRUE(py_eq(text("grind"), key(items(contacts)[0], "case")));
+    EXPECT_TRUE(json_eq(text("grind"), key(items(contacts)[0], "case")));
 }
 
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeading) {
@@ -355,13 +355,13 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     const Value plan = key(best, "plan");
     const Array& grounded = items(key(plan, "grounded"));
     const Array& jump = items(key(plan, "jump"));
-    const auto airborne = std::find_if(grounded.begin(), grounded.end(), [](const Value& g) { return !py_truthy(g); });
+    const auto airborne = std::find_if(grounded.begin(), grounded.end(), [](const Value& g) { return !is_truthy(g); });
     ASSERT_NE(grounded.end(), airborne);  // the first airborne tick
     const std::int64_t left = airborne - grounded.begin();
     const auto before = jump.begin() + std::min<std::int64_t>(left, static_cast<std::int64_t>(jump.size()));
-    EXPECT_FALSE(std::any_of(jump.begin(), before, [](const Value& j) { return py_truthy(j); }));
+    EXPECT_FALSE(std::any_of(jump.begin(), before, [](const Value& j) { return is_truthy(j); }));
     std::int64_t jumps = 0;
-    for (const Value& j : jump) jumps += py_truthy(j);
+    for (const Value& j : jump) jumps += is_truthy(j);
     EXPECT_EQ(1, jumps);
     // The run-off's node solve leaves start by the face its screen carried, not by start's floor checks.
     const std::int64_t walk = left - 1;
@@ -370,7 +370,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
         bool walked = false;
         for (const Value& i : items(variant_items)) {
             const Value* role = get(fields(i), "role");
-            walked = walked || (role && py_equal(*role, text("walk_off")) && py_equal(key(i, "offset"), integer_value(walk)) &&
+            walked = walked || (role && json_equal(*role, text("walk_off")) && json_equal(key(i, "offset"), integer_value(walk)) &&
                                 items(key(i, "rows")).size() == 1);
         }
         if (walked) solves.push_back(&checks);
@@ -379,9 +379,9 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     Array start_checks;
     for (const Array* checks : solves)
         for (const Value& c : *checks)
-            if (py_equal(key(c, "offset"), integer_value(walk)) && py_equal(key(key(c, "block"), "id"), text("start")))
+            if (json_equal(key(c, "offset"), integer_value(walk)) && json_equal(key(key(c, "block"), "id"), text("start")))
                 start_checks.push_back(c);
-    EXPECT_TRUE(py_eq(json("[]"), array(start_checks)));
+    EXPECT_TRUE(json_eq(json("[]"), array(start_checks)));
 }
 
 // SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.
@@ -426,19 +426,19 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
     const Value rerun = key(rerun_run, "result"), validation = key(rerun_run, "validation");
     const std::pair<std::size_t, std::size_t> published{requests.size(), frame_ends.size()};
     const Value complete = key(session(key(rerun, "searchState")), "result");
-    EXPECT_TRUE(py_eq(json(R"(["cancelled", "cancelled", null])"),
+    EXPECT_TRUE(json_eq(json(R"(["cancelled", "cancelled", null])"),
                       array({key(interrupted, "status"), key(interrupted, "termination"), key(interrupted, "best")})));
-    EXPECT_TRUE(py_eq(integer_value(0), key(key(interrupted, "work"), "frameEnds")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(interrupted, "work"), "frameEnds")));
     // The cancelled frame-end solve runs again exactly; no other request repeats.
     ASSERT_GE(frame_ends.size(), 2u);
     EXPECT_EQ(frame_ends[0], frame_ends[1]);
     EXPECT_EQ(frame_ends.size() - 1, std::set<std::string>(frame_ends.begin(), frame_ends.end()).size());
     EXPECT_EQ(requests.size(), std::set<std::string>(requests.begin(), requests.end()).size());
     ASSERT_FALSE(items(validation).empty());
-    EXPECT_TRUE(py_truthy(key(items(validation)[0], "passed")));
+    EXPECT_TRUE(is_truthy(key(items(validation)[0], "passed")));
     EXPECT_EQ(nullptr, get(fields(key(key(rerun, "best"), "candidate")), "model"));
     EXPECT_EQ(published, (std::pair<std::size_t, std::size_t>{requests.size(), frame_ends.size()}));
-    EXPECT_TRUE(py_eq(key(key(rerun, "best"), "candidate"), key(key(complete, "best"), "candidate")));
+    EXPECT_TRUE(json_eq(key(key(rerun, "best"), "candidate"), key(key(complete, "best"), "candidate")));
 }
 
 }  // namespace

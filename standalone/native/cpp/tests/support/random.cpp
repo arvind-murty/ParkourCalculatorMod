@@ -1,4 +1,4 @@
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 
 #include <cmath>
 #include <set>
@@ -11,13 +11,13 @@ constexpr int kN = 624, kM = 397;
 
 }  // namespace
 
-PyRandom::PyRandom(std::uint64_t seed) {
+Random::Random(std::uint64_t seed) {
     std::vector<std::uint32_t> key;
     do {
         key.push_back(static_cast<std::uint32_t>(seed));
         seed >>= 32;
     } while (seed);
-    // init_genrand(19650218), then init_by_array(key), as CPython's random_seed does for an int.
+    // init_genrand(19650218), then init_by_array(key) over the seed's 32-bit words.
     state_[0] = 19650218U;
     for (int i = 1; i < kN; ++i) state_[i] = 1812433253U * (state_[i - 1] ^ (state_[i - 1] >> 30)) + static_cast<std::uint32_t>(i);
     int i = 1;
@@ -42,7 +42,7 @@ PyRandom::PyRandom(std::uint64_t seed) {
     state_[0] = 0x80000000U;
 }
 
-std::uint32_t PyRandom::next() {
+std::uint32_t Random::next() {
     if (index_ >= kN) {
         for (int k = 0; k < kN; ++k) {
             const std::uint32_t y = (state_[k] & 0x80000000U) | (state_[(k + 1) % kN] & 0x7fffffffU);
@@ -57,14 +57,14 @@ std::uint32_t PyRandom::next() {
     return y ^ (y >> 18);
 }
 
-double PyRandom::random() {
+double Random::random() {
     const std::uint32_t a = next() >> 5, b = next() >> 6;
     return (a * 67108864.0 + b) * (1.0 / 9007199254740992.0);
 }
 
-double PyRandom::uniform(double a, double b) { return a + (b - a) * random(); }
+double Random::uniform(double a, double b) { return a + (b - a) * random(); }
 
-std::uint64_t PyRandom::getrandbits(int k) {
+std::uint64_t Random::getrandbits(int k) {
     if (k <= 0) return 0;
     if (k <= 32) return next() >> (32 - k);
     if (k > 64) throw std::invalid_argument("getrandbits above 64 bits");
@@ -72,7 +72,7 @@ std::uint64_t PyRandom::getrandbits(int k) {
     return low | (high << 32);
 }
 
-std::int64_t PyRandom::randbelow(std::int64_t n) {
+std::int64_t Random::randbelow(std::int64_t n) {
     if (n <= 0) throw std::invalid_argument("randbelow needs n >= 1");
     int k = 0;
     for (std::uint64_t m = static_cast<std::uint64_t>(n); m; m >>= 1) ++k;
@@ -81,7 +81,7 @@ std::int64_t PyRandom::randbelow(std::int64_t n) {
     return static_cast<std::int64_t>(r);
 }
 
-std::vector<std::size_t> PyRandom::sample(std::size_t n, std::size_t k) {
+std::vector<std::size_t> Random::sample(std::size_t n, std::size_t k) {
     if (k > n) throw std::invalid_argument("sample larger than population");
     std::size_t setsize = 21;
     if (k > 5) setsize += static_cast<std::size_t>(std::pow(4.0, std::ceil(std::log(static_cast<double>(k * 3)) / std::log(4.0))));

@@ -35,7 +35,7 @@ Num num(const Value& value) {  // an integer or real operand
     fail("expected a number");
 }
 
-Num clamp(const Num& value) { return py_max(flt(-kCap), py_min(flt(kCap), value)); }  // the vertical clamp
+Num clamp(const Num& value) { return num_max(flt(-kCap), num_min(flt(kCap), value)); }  // the vertical clamp
 
 Value interval(const Interval& range) { return array({value(range[0]), value(range[1])}); }
 
@@ -73,8 +73,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
                               .first->second;
             const std::string& cmp = as_text(at(row, "cmp"));
             Num rhs = num(at(row, "rhs"));
-            if (cmp == "GE" || cmp == "EQ") range[0] = py_max(range[0], sub(rhs, flt(1e-7)));
-            if (cmp == "LE" || cmp == "EQ") range[1] = py_min(range[1], add(rhs, flt(1e-7)));
+            if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
+            if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
         }
     }
     const Array& position = items(at(problem, "position"));
@@ -99,7 +99,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
     if (const Value* listed = get(problem, "ladderTicks")) {
         const Array& flags = items(*listed);
         ladder.assign(flags.size(), false);
-        for (std::size_t t = 0; t < flags.size(); ++t) ladder[t] = py_truthy(flags[t]);
+        for (std::size_t t = 0; t < flags.size(); ++t) ladder[t] = is_truthy(flags[t]);
     }
     const Array& magnitudes = items(at(problem, "magnitude"));
     const Array& frictions = items(at(problem, "friction"));
@@ -112,8 +112,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         for (int axis = 0; axis < 2; ++axis) {
             auto found = bounds.find({tick, axis});
             Interval range = found == bounds.end() ? Interval{flt(-kInf), flt(kInf)} : found->second;
-            p_lo[axis] = py_max(p_lo[axis], range[0]);
-            p_hi[axis] = py_min(p_hi[axis], range[1]);
+            p_lo[axis] = num_max(p_lo[axis], range[0]);
+            p_hi[axis] = num_min(p_hi[axis], range[1]);
             if (p_lo[axis].value > p_hi[axis].value + 1e-9 * (1 + std::fabs(p_lo[axis].value) + std::fabs(p_hi[axis].value)))
                 contradiction = reason(tick, axis, "interval_reach_contradiction");
         }
@@ -125,8 +125,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         Num magnitude = num(magnitudes.at(tick)), friction = num(frictions.at(tick));
         std::array<Interval, 2> move;
         for (int axis = 0; axis < 2; ++axis) {
-            Num movement_lo = sub(py_min(v_lo[axis], flt(0.)), magnitude);
-            Num movement_hi = add(py_max(v_hi[axis], flt(0.)), magnitude);
+            Num movement_lo = sub(num_min(v_lo[axis], flt(0.)), magnitude);
+            Num movement_hi = add(num_max(v_hi[axis], flt(0.)), magnitude);
             if (ladder.at(tick)) {
                 movement_lo = clamp(movement_lo);
                 movement_hi = clamp(movement_hi);
@@ -159,14 +159,14 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
             for (std::size_t t = count - 1; t-- > 0;)
                 for (int i = 0; i < 2; ++i) {
                     const auto& [lo, hi] = movements[t][i];
-                    states[t][i][0] = py_max(states[t][i][0], sub(states[t + 1][i][0], hi));
-                    states[t][i][1] = py_min(states[t][i][1], sub(states[t + 1][i][1], lo));
+                    states[t][i][0] = num_max(states[t][i][0], sub(states[t + 1][i][0], hi));
+                    states[t][i][1] = num_min(states[t][i][1], sub(states[t + 1][i][1], lo));
                 }
             for (std::size_t t = 0; t + 1 < count; ++t)
                 for (int i = 0; i < 2; ++i) {
                     const auto& [lo, hi] = movements[t][i];
-                    states[t + 1][i][0] = py_max(states[t + 1][i][0], add(states[t][i][0], lo));
-                    states[t + 1][i][1] = py_min(states[t + 1][i][1], add(states[t][i][1], hi));
+                    states[t + 1][i][0] = num_max(states[t + 1][i][0], add(states[t][i][0], lo));
+                    states[t + 1][i][1] = num_min(states[t + 1][i][1], add(states[t][i][1], hi));
                 }
             for (std::size_t t = 0; t < count; ++t)
                 for (int i = 0; i < 2; ++i)
@@ -179,7 +179,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
     for (std::size_t t = 0; t + 1 < count; ++t) {
         const StateBox &a = states[t], &b = states[t + 1];
         auto sweep = [&](int axis) {
-            return Interval{py_min(a[axis][0], b[axis][0]), py_max(a[axis][1], b[axis][1])};
+            return Interval{num_min(a[axis][0], b[axis][0]), num_max(a[axis][1], b[axis][1])};
         };
         phases.push_back({StateBox{a[0], a[1], sweep(2)}, StateBox{sweep(0), a[1], b[2]}, StateBox{b[0], sweep(1), b[2]}});
     }
@@ -191,7 +191,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         for (const auto& contact_value : items(*vertical_contacts)) {
             const Object& contact = fields(contact_value);
             std::int64_t tick = std::get<std::int64_t>(at(contact, "state").data) - 1;
-            if (!py_truthy(get_or_null(contact, "case")) || tick < 0 || tick >= static_cast<std::int64_t>(phases.size()))
+            if (!is_truthy(get_or_null(contact, "case")) || tick < 0 || tick >= static_cast<std::int64_t>(phases.size()))
                 continue;
             for (auto& phase : phases[tick]) phase[2] = {flt(-kInf), flt(kInf)};
             for (int p : {1, 2}) {  // phases X and Z
@@ -199,8 +199,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
                     const Interval& range = states[tick][i];
                     const Interval& move = movements[tick][i];
                     const Interval& realized = states[tick + 1][i];
-                    phases[tick][p][i] = {py_min(py_min(range[0], add(range[0], move[0])), realized[0]),
-                                          py_max(py_max(range[1], add(range[1], move[1])), realized[1])};
+                    phases[tick][p][i] = {num_min(num_min(range[0], add(range[0], move[0])), realized[0]),
+                                          num_max(num_max(range[1], add(range[1], move[1])), realized[1])};
                 }
             }
         }
@@ -210,7 +210,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         const Array &lo = items(items(*initial).at(2)), &hi = items(items(*initial).at(3));
         auto widest = [&](int k) {
             Num a = num(lo.at(k)), b = num(hi.at(k));
-            return py_max(flt(std::fabs(a.value)), flt(std::fabs(b.value))).value;
+            return num_max(flt(std::fabs(a.value)), flt(std::fabs(b.value))).value;
         };
         speed = std::hypot(widest(0), widest(1));
     } else {
@@ -272,14 +272,14 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
         return object(std::move(out));
     };
     const Value not_ruled_out = object({{"ruledOut", boolean(false)}, {"reason", text("not_ruled_out")}});
-    if (const Value* contradiction = get(envelopes, "contradiction"); contradiction && py_truthy(*contradiction))
+    if (const Value* contradiction = get(envelopes, "contradiction"); contradiction && is_truthy(*contradiction))
         return ruled_out(fields(*contradiction));
     if (const Value* alternatives = get(interaction, "alternatives")) {
         Array results;
         for (const auto& item : items(*alternatives))
             results.push_back(interaction_reachability(envelopes_value, item, refine, objective));
         const bool all = std::all_of(results.begin(), results.end(),
-                                     [](const Value& r) { return py_truthy(at(fields(r), "ruledOut")); });
+                                     [](const Value& r) { return is_truthy(at(fields(r), "ruledOut")); });
         if (!results.empty() && all)
             return ruled_out({{"reason", text("all_interaction_alternatives_excluded")}, {"alternatives", array(results)}});
         return not_ruled_out;
@@ -331,8 +331,8 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
                                   {"reachable", array({value(lo), value(hi)})},
                                   {"required", object({{"cmp", at(row, "cmp")}, {"rhs", at(row, "rhs")}})}});
             if (is_null(t2))
-                tightened[{t, axis}] = {lower ? py_max(lo, flt(rhs.value - 1e-7)) : lo,
-                                        upper ? py_min(hi, flt(rhs.value + 1e-7)) : hi};
+                tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
+                                        upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
         }
     }
     if (const Value* regions = get(interaction, "regions")) {
@@ -354,7 +354,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
                 for (int k = 0; k < 2; ++k) {
                     const int i = k * 2;
                     const Num c = num(items(origin)[k]);
-                    gaps[k] = py_max(py_max(sub(num(box[i]), c), flt(0.)), sub(c, num(box[i + 3]))).value;
+                    gaps[k] = num_max(num_max(sub(num(box[i]), c), flt(0.)), sub(c, num(box[i + 3]))).value;
                 }
                 const double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > num(radius).value + 1e-7)
@@ -362,7 +362,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
                                       {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", radius}});
             }
             const Value* interior = get(region, "interior");
-            const bool inside = interior && py_truthy(*interior);
+            const bool inside = interior && is_truthy(*interior);
             for (int i = 0; i < 3; ++i) {
                 const char* axis = i == 0 ? "X" : i == 1 ? "Y" : "Z";
                 const Array& range = items(at(domain, axis));

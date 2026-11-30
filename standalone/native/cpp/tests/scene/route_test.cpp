@@ -19,7 +19,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 std::int64_t count(const Value& list, const std::string& wanted) {
     std::int64_t n = 0;
@@ -61,7 +61,7 @@ Value t1_list(const Array& walls) {
 int index_of(const Value& list, std::int64_t wanted) {
     const Array& all = items(list);
     for (std::size_t i = 0; i < all.size(); ++i)
-        if (py_equal(all[i], integer_value(wanted))) return static_cast<int>(i);
+        if (json_equal(all[i], integer_value(wanted))) return static_cast<int>(i);
     throw std::invalid_argument("not in list");
 }
 
@@ -76,18 +76,18 @@ TEST(ContactScheduleTests, FullRouteKeepsAllJumpsRunoffStepAndRunCost) {
     EXPECT_EQ(17, count(key(r, "kinds"), "jump"));
     EXPECT_EQ(1, count(key(r, "kinds"), "walk_off"));
     EXPECT_EQ(1, count(key(r, "kinds"), "step"));
-    EXPECT_FALSE(py_truthy(key(key(r, "source"), "recordedFacingsUsed")));
-    EXPECT_FALSE(py_truthy(key(key(r, "source"), "authoredScalarRulesUsed")));
-    EXPECT_TRUE(py_eq(json("[]"), key(r, "constraints")));
+    EXPECT_FALSE(is_truthy(key(key(r, "source"), "recordedFacingsUsed")));
+    EXPECT_FALSE(is_truthy(key(key(r, "source"), "authoredScalarRulesUsed")));
+    EXPECT_TRUE(json_eq(json("[]"), key(r, "constraints")));
     const Value p = recorded(r);
-    EXPECT_TRUE(py_eq(json("130"), key(p, "ticks")));
-    EXPECT_TRUE(py_eq(key(key(r, "source"), "departures"), column(key(p, "events"), "jump")));
-    EXPECT_TRUE(py_eq(key(key(r, "source"), "landings"), column(key(p, "events"), "landing")));
+    EXPECT_TRUE(json_eq(json("130"), key(p, "ticks")));
+    EXPECT_TRUE(json_eq(key(key(r, "source"), "departures"), column(key(p, "events"), "jump")));
+    EXPECT_TRUE(json_eq(key(key(r, "source"), "landings"), column(key(p, "events"), "landing")));
     std::int64_t total = 0;
     for (std::int64_t a : allocation(key(key(r, "source"), "recordedAllocation"))) total += a;
     EXPECT_EQ(12, total + count(key(r, "kinds"), "step"));
-    EXPECT_FALSE(py_truthy(items(key(p, "jump")).at(118)));
-    EXPECT_TRUE(py_truthy(items(key(p, "grounded")).at(118)));
+    EXPECT_FALSE(is_truthy(items(key(p, "jump")).at(118)));
+    EXPECT_TRUE(is_truthy(items(key(p, "grounded")).at(118)));
     EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([119, 17, "landing"])")));
 }
 
@@ -99,7 +99,7 @@ TEST(ContactScheduleTests, ReducedJumpMustEnterTargetOnFirstMovement) {
     const Array inside = walls_named(p, "contact_enter:" + std::to_string(leg));
     Array described;
     for (const Value& w : outside) described.push_back(array({key(w, "t1"), key(w, "mode"), key(w, "cmp")}));
-    EXPECT_TRUE(py_eq(json(R"([[83, "Z", "GE"]])"), array(described)));
+    EXPECT_TRUE(json_eq(json(R"([[83, "Z", "GE"]])"), array(described)));
     EXPECT_EQ((std::set<std::int64_t>{84}), t1_set(inside));
     std::set<std::string> modes;
     for (const Value& w : inside) modes.insert(as_text(key(w, "mode")));
@@ -114,7 +114,7 @@ TEST(ContactScheduleTests, StepLandingIsAfterHorizontalMovementWithNoEarlyLandin
     const int leg = index_of(key(key(r, "source"), "jumpIndices"), 13);
     EXPECT_TRUE(contains(items(key(p, "supportChecks")),
                          array({integer_value(113), integer_value(leg + 1), text("landing")})));
-    EXPECT_TRUE(py_eq(json("[111, 112]"), t1_list(walls_named(p, "contact_outside:" + std::to_string(leg)))));
+    EXPECT_TRUE(json_eq(json("[111, 112]"), t1_list(walls_named(p, "contact_outside:" + std::to_string(leg)))));
     EXPECT_FALSE(contains(items(key(p, "supportChecks")),
                           array({integer_value(112), integer_value(leg + 1), text("landing")})));
 }
@@ -151,20 +151,20 @@ Value runoff_route() {
 
 bool any_truthy(const Value& list) {
     for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
+        if (is_truthy(v)) return true;
     return false;
 }
 
 TEST(RunOffTests, DepartureIsGroundedWithoutJumpBoostThenAir) {
     const Value r = runoff_route();
     const Value p = schedule(r, {1});
-    EXPECT_TRUE(py_eq(json("[true, true, false, false, false]"), key(p, "grounded")));
+    EXPECT_TRUE(json_eq(json("[true, true, false, false, false]"), key(p, "grounded")));
     EXPECT_FALSE(any_truthy(key(p, "jump")));
     EXPECT_TRUE(contains(items(key(p, "exitChecks")), json("[1, 0]")));
     EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([0, 0, "run"])")));
     EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([4, 1, "landing"])")));
     const Value exit_row = walls_starting(p, "walk_off:").at(0);
-    EXPECT_TRUE(py_eq(json(R"([1, "X", "GE"])"), array({key(exit_row, "t1"), key(exit_row, "mode"), key(exit_row, "cmp")})));
+    EXPECT_TRUE(json_eq(json(R"([1, "X", "GE"])"), array({key(exit_row, "t1"), key(exit_row, "mode"), key(exit_row, "cmp")})));
     EXPECT_GT(rhs(exit_row), 1.3);
 }
 
@@ -179,7 +179,7 @@ TEST(RunOffTests, ZeroDelayAfterAJumpChecksSourceSupportAtThePrecedingState) {
     EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([11, 1, "run"])")));
     EXPECT_TRUE(contains(items(key(p, "exitChecks")), json("[12, 1]")));
     EXPECT_FALSE(contains(items(key(p, "supportChecks")), json(R"([12, 1, "run"])")));
-    EXPECT_TRUE(py_eq(json("[12]"), t1_list(walls_starting(p, "walk_off:"))));
+    EXPECT_TRUE(json_eq(json("[12]"), t1_list(walls_starting(p, "walk_off:"))));
     EXPECT_EQ((std::set<std::int64_t>{11}), t1_set(walls_starting(p, "run:1:")));
 }
 
@@ -190,7 +190,7 @@ TEST(RunOffTests, AddedRunsRetimePrecedingSupportAndCurrentExitTogether) {
         EXPECT_TRUE(contains(items(key(p, "supportChecks")),
                              array({integer_value(delay - 1), integer_value(0), text("run")})));
         EXPECT_TRUE(contains(items(key(p, "exitChecks")), array({integer_value(delay), integer_value(0)})));
-        EXPECT_TRUE(py_eq(array({integer_value(delay)}), t1_list(walls_starting(p, "walk_off:"))));
+        EXPECT_TRUE(json_eq(array({integer_value(delay)}), t1_list(walls_starting(p, "walk_off:"))));
     }
 }
 
@@ -207,11 +207,11 @@ TEST(RunOffTests, AuthoredRegionsAreNotExpandedTwice) {
 TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
     const Value r = runoff_route();
     const Value p = schedule(r, {1});
-    EXPECT_TRUE(py_eq(json("[-45, -45, -45, -45, -45]"), initial_guess(r, p, nullptr)));
+    EXPECT_TRUE(json_eq(json("[-45, -45, -45, -45, -45]"), initial_guess(r, p, nullptr)));
     bool facing = false;
     for (const Value& w : items(key(p, "walls"))) facing = facing || as_text(key(w, "mode")) == "F";
     EXPECT_FALSE(facing);
-    EXPECT_TRUE(py_eq(json("2"), key(walls_named(p, "route:0").at(0), "t1")));
+    EXPECT_TRUE(json_eq(json("2"), key(walls_named(p, "route:0").at(0), "t1")));
 }
 
 using test::route;
@@ -222,7 +222,7 @@ Value true_indices(const Value& flags) {
     Array out;
     const Array& all = items(flags);
     for (std::size_t i = 0; i < all.size(); ++i)
-        if (py_truthy(all[i])) out.push_back(integer_value(static_cast<std::int64_t>(i)));
+        if (is_truthy(all[i])) out.push_back(integer_value(static_cast<std::int64_t>(i)));
     return array(out);
 }
 
@@ -231,11 +231,11 @@ bool has_check(const Value& plan, const char* literal) { return contains(items(k
 TEST(ScheduleTests, ImmediateContinuationAndLandingCollisionPhase) {
     const Value r = prepare_route(route());
     const Value plan = schedule(r, {0, 0});
-    EXPECT_TRUE(py_eq(json("[0, 12]"), column(key(plan, "events"), "jump")));
-    EXPECT_TRUE(py_eq(json("[12, 24]"), column(key(plan, "events"), "landing")));
+    EXPECT_TRUE(json_eq(json("[0, 12]"), column(key(plan, "events"), "jump")));
+    EXPECT_TRUE(json_eq(json("[12, 24]"), column(key(plan, "events"), "landing")));
     EXPECT_TRUE(has_check(plan, R"([11, 1, "landing"])"));
     EXPECT_FALSE(has_check(plan, R"([12, 1, "run"])"));
-    EXPECT_TRUE(py_eq(json("[0, 12]"), true_indices(key(plan, "grounded"))));
+    EXPECT_TRUE(json_eq(json("[0, 12]"), true_indices(key(plan, "grounded"))));
     bool any_f = false;
     for (const Value& w : items(key(plan, "walls"))) any_f = any_f || as_text(key(w, "mode")) == "F";
     EXPECT_FALSE(any_f);
@@ -244,13 +244,13 @@ TEST(ScheduleTests, ImmediateContinuationAndLandingCollisionPhase) {
 TEST(ScheduleTests, RunTicksShiftAllLaterEventsAndRequireGroundSupport) {
     const Value r = prepare_route(route());
     const Value plan = schedule(r, {1, 2});
-    EXPECT_TRUE(py_eq(json("[1, 15]"), column(key(plan, "events"), "jump")));
-    EXPECT_TRUE(py_eq(json("[13, 27]"), column(key(plan, "events"), "landing")));
+    EXPECT_TRUE(json_eq(json("[1, 15]"), column(key(plan, "events"), "jump")));
+    EXPECT_TRUE(json_eq(json("[13, 27]"), column(key(plan, "events"), "landing")));
     EXPECT_TRUE(has_check(plan, R"([13, 1, "run"])"));
     EXPECT_TRUE(has_check(plan, R"([14, 1, "run"])"));
     const Value probe = schedule(r, {1, 2}, "run");
-    EXPECT_TRUE(py_eq(json("15"), key(probe, "ticks")));
-    EXPECT_TRUE(py_eq(json("[1]"), true_indices(key(probe, "jump"))));
+    EXPECT_TRUE(json_eq(json("15"), key(probe, "ticks")));
+    EXPECT_TRUE(json_eq(json("[1]"), true_indices(key(probe, "jump"))));
 }
 
 TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
@@ -263,9 +263,9 @@ TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
     grounded[0] = boolean(false);
     Array walls = items(key(first, "walls"));
     walls[0] = with_field(walls[0], "rhs", integer_value(999));
-    EXPECT_TRUE(py_truthy(items(key(second, "grounded"))[0]));
-    EXPECT_FALSE(py_equal(key(items(key(second, "walls"))[0], "rhs"), integer_value(999)));
-    EXPECT_TRUE(py_eq(original, source));
+    EXPECT_TRUE(is_truthy(items(key(second, "grounded"))[0]));
+    EXPECT_FALSE(json_equal(key(items(key(second, "walls"))[0], "rhs"), integer_value(999)));
+    EXPECT_TRUE(json_eq(original, source));
 }
 
 TEST(ScheduleTests, InitialOverlapAndInvalidAirtimesAreRejected) {

@@ -39,7 +39,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -89,7 +89,7 @@ using test::landing_programs;
 bool has_ceiling_event(const Program& p) {  // a contact event with role ceiling
     const Value events = key(to_value(p.profile), "contactEvents");
     for (const Value& e : items(events))
-        if (py_equal(get_or_null(fields(e), "role"), text("ceiling"))) return true;
+        if (json_equal(get_or_null(fields(e), "role"), text("ceiling"))) return true;
     return false;
 }
 
@@ -120,7 +120,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         const Value profile = to_value(hits[0].profile);
         std::optional<std::int64_t> found;
         for (const Value& e : items(key(profile, "contactEvents")))
-            if (py_equal(get_or_null(fields(e), "role"), text("ceiling"))) {
+            if (json_equal(get_or_null(fields(e), "role"), text("ceiling"))) {
                 found = as_int(key(e, "offset"));
                 break;
             }
@@ -131,7 +131,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         EXPECT_LT(as_int(key(profile, "duration")), ordinary->first);
         const Array& velocity = items(key(profile, "velocity"));
         const Array& position = items(key(profile, "position"));
-        EXPECT_TRUE(py_eq(real(kRestCarry), velocity.at(hit + 1)));
+        EXPECT_TRUE(json_eq(real(kRestCarry), velocity.at(hit + 1)));
         EXPECT_LT(num(position.at(hit + 2)).value, num(position.at(hit + 1)).value);
         std::int64_t upward = 0;
         for (const Value& c : items(key(profile, "contacts"))) upward += num(key(c, "direction")).value > 0;
@@ -150,7 +150,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
 
 using test::worker;
 using test::coefficient_request;
-using test::python_compiler;
+using test::route_compiler;
 
 TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) {
     REQUIRE_WORKER();
@@ -163,7 +163,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
     const Value compiled = compile_program(scene, *bonk, true);
-    const SolveHooks compiler = python_compiler();
+    const SolveHooks compiler = route_compiler();
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 1;
@@ -172,14 +172,14 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const Value profiles = key(compiled, "profiles");
     const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
-    EXPECT_TRUE(py_eq(json("3"), key(key(best, "plan"), "ticks")));
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(json_eq(json("3"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
     bool sprinting = true, collided = false;
-    for (const Value& s : items(key(key(candidate, "movement"), "sprinting"))) sprinting = sprinting && py_truthy(s);
-    for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || py_truthy(c);
+    for (const Value& s : items(key(key(candidate, "movement"), "sprinting"))) sprinting = sprinting && is_truthy(s);
+    for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
     EXPECT_TRUE(sprinting);
     EXPECT_FALSE(collided);
     Object route_request = fields(key(compiled, "route"));
@@ -195,13 +195,13 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
         }
     ASSERT_TRUE(first_up.has_value());
     EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_FALSE(py_truthy(key(check_geometry(key(scene, "collisionScene"), fields(missing), fields(candidate), vertical,
+    EXPECT_FALSE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(missing), fields(candidate), vertical,
                                               compiler, 5),
                                "feasible")));
 }
@@ -243,21 +243,21 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
 Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, Num{.3, false}}; }
 
 TEST(OpenCeilingTests, AnOrdinaryDecisionOffersNothingBehindItAndNoGrindEnteredAgainstItsLeg) {
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])"), offered()));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])"), offered()));
     // The leg runs +Z: a grind entered from Z+ moves backwards; X entries move sideways.
     const Forward ahead = forward(.5, .5, leg(90));
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(ahead)));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(ahead)));
     // The ceiling's player-centre region ends at z 1.3, 0.7 behind a decision point at z 2.
-    EXPECT_TRUE(py_eq(json("[]"), offered(forward(.5, 2., ahead.allowed))));
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, 1.5, ahead.allowed))));
+    EXPECT_TRUE(json_eq(json("[]"), offered(forward(.5, 2., ahead.allowed))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, 1.5, ahead.allowed))));
     // 10 degrees off +Z is still the +Z class.
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, .5, leg(80)))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, .5, leg(80)))));
     // 20 degrees off +X: only -X is back, so a ceiling 1.7 blocks -Z of the decision point is sideways and stays.
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X-", "grind Z+", "grind Z-"])"), offered(forward(.5, 3., leg(20)))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X-", "grind Z+", "grind Z-"])"), offered(forward(.5, 3., leg(20)))));
     // A +X+Z diagonal allows only +X and +Z: both facing entries go, and 0.5 back on Z is behind, 0.2 is not.
     const Forward diagonal = forward(.5, 1.5, leg(45));
-    EXPECT_TRUE(py_eq(json(R"(["ceiling", "grind X-", "grind Z-"])"), offered(diagonal)));
-    EXPECT_TRUE(py_eq(json("[]"), offered(forward(.5, 1.8, diagonal.allowed))));
+    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X-", "grind Z-"])"), offered(diagonal)));
+    EXPECT_TRUE(json_eq(json("[]"), offered(forward(.5, 1.8, diagonal.allowed))));
 }
 
 TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
@@ -267,10 +267,10 @@ TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
     const Value profile = to_value(found[0].profile);
     const Array& events = items(key(profile, "contactEvents"));
     ASSERT_EQ(1u, events.size());
-    EXPECT_TRUE(py_eq(array({boxes, integer_value(1)}),
+    EXPECT_TRUE(json_eq(array({boxes, integer_value(1)}),
                       array({key(events[0], "boxes"),
                              integer_value(static_cast<std::int64_t>(items(key(events[0], "regions")).size()))})));
-    EXPECT_TRUE(py_eq(text("c0+c1"), key(events[0], "blockId")));
+    EXPECT_TRUE(json_eq(text("c0+c1"), key(events[0], "blockId")));
 }
 
 TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
@@ -281,25 +281,25 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     const Array& events = items(key(walk, "contactEvents"));
     ASSERT_EQ(1u, events.size());
     const Value& event = events[0];
-    EXPECT_TRUE(py_eq(array({array({ceiling}), integer_value(2)}),
+    EXPECT_TRUE(json_eq(array({array({ceiling}), integer_value(2)}),
                       array({key(event, "boxes"),
                              integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
     const Array& entries = items(key(walk, "regionChoices"));
     ASSERT_EQ(1u, entries.size());
     const Value& entry = entries[0];
-    EXPECT_TRUE(py_eq(array({key(event, "offset"), text("c0"), key(event, "surface")}),
+    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0"), key(event, "surface")}),
                       array({key(entry, "offset"), key(entry, "owner"), key(entry, "surface")})));
     EXPECT_EQ(2u, items(key(entry, "options")).size());
     bool all = true;
     for (const Value& rows : items(key(entry, "options")))
         for (const Value& r : items(rows))
-            all = all && py_equal(key(r, "offset"), key(event, "offset")) && py_equal(key(r, "leg"), integer_value(0));
+            all = all && json_equal(key(r, "offset"), key(event, "offset")) && json_equal(key(r, "leg"), integer_value(0));
     EXPECT_TRUE(all);
     const std::vector<MovementChoice> legacies = choices(array({ceiling, pillar}));
     ASSERT_EQ(1u, legacies.size());
     const Value legacy = to_value(legacies[0].profile);
     EXPECT_FALSE(get(fields(legacy), "regionChoices"));
-    EXPECT_TRUE(py_eq(key(walk, "contactEvents"), key(legacy, "contactEvents")));
+    EXPECT_TRUE(json_eq(key(walk, "contactEvents"), key(legacy, "contactEvents")));
 }
 
 }  // namespace

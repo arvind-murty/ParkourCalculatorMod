@@ -150,7 +150,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     if (stop_on_feasible) put(overrides, "stopOnFeasible", boolean(*stop_on_feasible));
     const Value problem = prepare_problem(object(std::move(overrides)));
     const Object& p = fields(problem);
-    const bool stop = py_truthy(at(p, "stopOnFeasible"));
+    const bool stop = is_truthy(at(p, "stopOnFeasible"));
     const bool maximize = as_text(at(fields(at(p, "objective")), "sense")) == "MAX";
     const double started = seconds_now();
     const double deadline = started + (is_null(at(p, "seconds")) ? INFINITY : num(at(p, "seconds")).value);
@@ -165,7 +165,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     bool cancelled = false, launched = false;
 
     auto accept = [&](const Value& candidate) {
-        if (!py_truthy(at(fields(candidate), "feasible"))) return;
+        if (!is_truthy(at(fields(candidate), "feasible"))) return;
         const double direction = maximize ? 1 : -1;
         if (is_null(best) || direction * num(at(fields(candidate), "objective")).value >
                                  direction * num(at(fields(best), "objective")).value) {
@@ -333,7 +333,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                             last_rejection = text(failure.what());
                             continue;
                         }
-                        if (!py_truthy(at(fields(candidate), "feasible"))) {
+                        if (!is_truthy(at(fields(candidate), "feasible"))) {
                             ++rejected;
                             Object kept;
                             for (const auto& [key, value] : fields(candidate))

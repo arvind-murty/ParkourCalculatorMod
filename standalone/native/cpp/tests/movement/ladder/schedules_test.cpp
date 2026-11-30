@@ -22,7 +22,7 @@
 #include "movement/ladder/schedules_internal.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -30,7 +30,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -75,11 +75,11 @@ Value slice(const Value& list, std::size_t from, std::optional<std::size_t> to =
     const std::size_t end = std::min(to.value_or(all.size()), all.size());
     return from >= end ? array({}) : array(Array(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(end)));
 }
-Value py_slice_from(const Value& list, std::int64_t start) {  // list[start:], negative from the end
+Value slice_from(const Value& list, std::int64_t start) {  // list[start:], negative from the end
     const std::int64_t n = static_cast<std::int64_t>(items(list).size());
     return slice(list, static_cast<std::size_t>(std::clamp<std::int64_t>(start < 0 ? start + n : start, 0, n)));
 }
-const Value& py_index(const Value& list, std::int64_t i) {  // item i, negative from the end; throws when out of range
+const Value& item_at(const Value& list, std::int64_t i) {  // item i, negative from the end; throws when out of range
     const Array& all = items(list);
     const std::int64_t n = static_cast<std::int64_t>(all.size());
     return all.at(static_cast<std::size_t>(i < 0 ? i + n : i));
@@ -171,25 +171,25 @@ TEST(ClimbPatternTests, FourStopChoicesOmitFirstFinalOrBothHits) {
         const std::vector<bool> hit = bools(key(variant, "hit"));
         for (std::size_t t = 0; t < hit.size(); ++t)
             if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
-        EXPECT_EQ(expected.at({py_truthy(key(variant, "beginningStop")), py_truthy(key(variant, "endStop"))}), hits);
+        EXPECT_EQ(expected.at({is_truthy(key(variant, "beginningStop")), is_truthy(key(variant, "endStop"))}), hits);
     }
     std::optional<Value> end;
     for (const Value& v : choices)
-        if (!end && py_truthy(key(v, "endStop")) && !py_truthy(key(v, "beginningStop"))) end = v;
+        if (!end && is_truthy(key(v, "endStop")) && !is_truthy(key(v, "beginningStop"))) end = v;
     ASSERT_TRUE(end) << "not found";
-    EXPECT_FALSE(py_truthy(items(key(*end, "hit")).at(6)));
-    EXPECT_TRUE(py_truthy(items(key(*end, "hit")).at(5)));
+    EXPECT_FALSE(is_truthy(items(key(*end, "hit")).at(6)));
+    EXPECT_TRUE(is_truthy(items(key(*end, "hit")).at(5)));
 }
 
 TEST(ClimbPatternTests, TwoStopsAreNotAdjacentAndShortWindowsRemainValid) {
     for (const std::int64_t length : {1, 2}) {
         bool both = false;
         for (const Value& v : climb_variants(0, length, 3))
-            both = both || (py_truthy(key(v, "beginningStop")) && py_truthy(key(v, "endStop")));
+            both = both || (is_truthy(key(v, "beginningStop")) && is_truthy(key(v, "endStop")));
         EXPECT_FALSE(both) << length;
     }
     const Value both = climb_variants(0, 3, 3).at(3);
-    EXPECT_TRUE(py_eq(json("[false, true, false]"), key(both, "hit")));
+    EXPECT_TRUE(json_eq(json("[false, true, false]"), key(both, "hit")));
 }
 
 TEST(ClimbPatternTests, InvalidClimbWindowsAreRejected) {
@@ -263,37 +263,37 @@ Value height_trace(const std::vector<bool>& hit, std::optional<std::vector<bool>
     return trace_ladder(scalar(y, vy), array(flags(ladder ? *ladder : std::vector<bool>(hit.size() + 1, true))),
                         array(flags(sneak ? *sneak : std::vector<bool>(hit.size(), false))), array(flags(hit)));
 }
-const Value& at_index(const Value& t, const char* field, std::int64_t i) { return py_index(key(t, field), i); }
+const Value& at_index(const Value& t, const char* field, std::int64_t i) { return item_at(key(t, field), i); }
 double at_number(const Value& t, const char* field, std::int64_t i) { return number(at_index(t, field, i)); }
 
 TEST(LadderHeightTests, FinalInsideHitStopLowersExitHeightOnTheFollowingInput) {
     const std::vector<bool> ladder = repeat({{false, 1}, {true, 6}, {false, 4}});
     const Value baseline = height_trace(repeat({{true, 6}, {false, 4}}), std::nullopt, ladder);
     const Value stopped = height_trace(repeat({{true, 5}, {false, 5}}), std::nullopt, ladder);
-    EXPECT_TRUE(py_eq(slice(key(baseline, "position"), 0, 7), slice(key(stopped, "position"), 0, 7)));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(baseline, "velocity", 6)));
+    EXPECT_TRUE(json_eq(slice(key(baseline, "position"), 0, 7), slice(key(stopped, "position"), 0, 7)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(baseline, "velocity", 6)));
     const double decay = (kClimbCarry - .08) * kYDrag;
-    EXPECT_TRUE(py_eq(real(decay), at_index(stopped, "velocity", 6)));
+    EXPECT_TRUE(json_eq(real(decay), at_index(stopped, "velocity", 6)));
     EXPECT_TRUE(almost_equal(at_number(baseline, "position", 7) - at_number(stopped, "position", 7), kClimbCarry - decay));
     EXPECT_GT(at_number(baseline, "position", 8), at_number(stopped, "position", 8));
-    EXPECT_FALSE(py_truthy(at_index(stopped, "hit", 5)));
-    EXPECT_TRUE(py_truthy(at_index(stopped, "hit", 4)));
+    EXPECT_FALSE(is_truthy(at_index(stopped, "hit", 5)));
+    EXPECT_TRUE(is_truthy(at_index(stopped, "hit", 4)));
 }
 
 TEST(LadderHeightTests, HitEndingOutsideDoesNotRefreshOrChangeY) {
     const std::vector<bool> ladder{true, true, false, false, false};
     const Value baseline = height_trace({true, false, false, false}, std::nullopt, ladder);
     const Value ineffective = height_trace({true, true, false, false}, std::nullopt, ladder);
-    EXPECT_TRUE(py_eq(key(baseline, "position"), key(ineffective, "position")));
-    EXPECT_TRUE(py_eq(key(baseline, "velocity"), key(ineffective, "velocity")));
-    EXPECT_FALSE(py_truthy(at_index(ineffective, "climbRefreshed", 1)));
+    EXPECT_TRUE(json_eq(key(baseline, "position"), key(ineffective, "position")));
+    EXPECT_TRUE(json_eq(key(baseline, "velocity"), key(ineffective, "velocity")));
+    EXPECT_FALSE(is_truthy(at_index(ineffective, "climbRefreshed", 1)));
 }
 
 TEST(LadderHeightTests, AStopCanPreserveMoreUpwardVelocityThanAFirstHit) {
     const Value baseline = height_trace({true, false}, std::nullopt, std::nullopt, 2., f32(.42));
     const Value stopped = height_trace({false, false}, std::nullopt, std::nullopt, 2., f32(.42));
-    EXPECT_TRUE(py_eq(at_index(baseline, "position", 1), at_index(stopped, "position", 1)));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(baseline, "velocity", 1)));
+    EXPECT_TRUE(json_eq(at_index(baseline, "position", 1), at_index(stopped, "position", 1)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(baseline, "velocity", 1)));
     EXPECT_GT(at_number(stopped, "velocity", 1), at_number(baseline, "velocity", 1));
     EXPECT_GT(at_number(stopped, "position", 2), at_number(baseline, "position", 2));
 }
@@ -301,29 +301,29 @@ TEST(LadderHeightTests, AStopCanPreserveMoreUpwardVelocityThanAFirstHit) {
 TEST(LadderHeightTests, AHitAtExactPointTwoVerticalMovementHasNoExtraYEffect) {
     const Value baseline = height_trace({true, false}, std::nullopt, std::nullopt, 2., .2);
     const Value stopped = height_trace({false, false}, std::nullopt, std::nullopt, 2., .2);
-    EXPECT_TRUE(py_eq(key(baseline, "position"), key(stopped, "position")));
-    EXPECT_TRUE(py_eq(key(baseline, "velocity"), key(stopped, "velocity")));
+    EXPECT_TRUE(json_eq(key(baseline, "position"), key(stopped, "position")));
+    EXPECT_TRUE(json_eq(key(baseline, "velocity"), key(stopped, "velocity")));
 }
 
 TEST(LadderHeightTests, BeginningStopAllowsACappedFallInsteadOfTheNextClimb) {
     const std::vector<bool> ladder = repeat({{false, 1}, {true, 5}});
     const Value baseline = height_trace(repeat({{true, 4}, {false, 1}}), std::nullopt, ladder);
     const Value stopped = height_trace(repeat({{false, 1}, {true, 3}, {false, 1}}), std::nullopt, ladder);
-    EXPECT_TRUE(py_eq(at_index(baseline, "position", 1), at_index(stopped, "position", 1)));
-    EXPECT_TRUE(py_eq(real(-.15), at_index(stopped, "movement", 1)));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(baseline, "movement", 1)));
+    EXPECT_TRUE(json_eq(at_index(baseline, "position", 1), at_index(stopped, "position", 1)));
+    EXPECT_TRUE(json_eq(real(-.15), at_index(stopped, "movement", 1)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(baseline, "movement", 1)));
     EXPECT_TRUE(almost_equal(at_number(baseline, "position", 2) - at_number(stopped, "position", 2), kClimbCarry + .15));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(stopped, "velocity", 2)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(stopped, "velocity", 2)));
 }
 
 TEST(LadderHeightTests, BeginningStopWithSneakArrestsFallButDoesNotInventAHit) {
     const std::vector<bool> hits{false, true, true};
     const Value falling = height_trace(hits);
     const Value held = height_trace(hits, std::vector<bool>{true, true, false});
-    EXPECT_TRUE(py_eq(json("[0, 0]"), slice(key(held, "movement"), 0, 2)));
-    EXPECT_TRUE(py_eq(real(kRestCarry), at_index(held, "velocity", 1)));
-    EXPECT_FALSE(py_truthy(at_index(held, "climbRefreshed", 0)));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(held, "velocity", 2)));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), slice(key(held, "movement"), 0, 2)));
+    EXPECT_TRUE(json_eq(real(kRestCarry), at_index(held, "velocity", 1)));
+    EXPECT_FALSE(is_truthy(at_index(held, "climbRefreshed", 0)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(held, "velocity", 2)));
     EXPECT_GT(at_number(held, "position", 2), at_number(falling, "position", 2));
 }
 
@@ -331,44 +331,44 @@ TEST(LadderHeightTests, BothStopsPreserveTheMiddleHitsAndBothHeightChanges) {
     const Value baseline = height_trace(repeat({{true, 5}, {false, 1}}));
     const Value begin = height_trace(repeat({{false, 1}, {true, 4}, {false, 1}}));
     const Value both = height_trace(repeat({{false, 1}, {true, 3}, {false, 2}}));
-    EXPECT_TRUE(py_eq(slice(key(begin, "position"), 0, 6), slice(key(both, "position"), 0, 6)));
+    EXPECT_TRUE(json_eq(slice(key(begin, "position"), 0, 6), slice(key(both, "position"), 0, 6)));
     EXPECT_LT(at_number(begin, "position", 2), at_number(baseline, "position", 2));
     EXPECT_LT(at_number(both, "position", 6), at_number(begin, "position", 6));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(both, "velocity", 4)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(both, "velocity", 4)));
 }
 
 TEST(LadderHeightTests, FallCapAppliesAtStartNotOnAnUncappedEnteringInput) {
     const Value t = height_trace({false, false, false}, std::nullopt, std::vector<bool>{false, true, true, true}, 2., -.8);
-    EXPECT_TRUE(py_eq(json("[-0.8, -0.15, -0.15]"), key(t, "movement")));
-    EXPECT_TRUE(py_eq(real((-.15 - .08) * kYDrag), at_index(t, "velocity", 2)));
+    EXPECT_TRUE(json_eq(json("[-0.8, -0.15, -0.15]"), key(t, "movement")));
+    EXPECT_TRUE(json_eq(real((-.15 - .08) * kYDrag), at_index(t, "velocity", 2)));
 }
 
 TEST(LadderHeightTests, EnterAndHitEstablishesCarryForTheFollowingInput) {
     const Value t = height_trace({true, true}, std::nullopt, std::vector<bool>{false, true, true}, 2., -.8);
-    EXPECT_TRUE(py_eq(array({real(-.8), real(kClimbCarry)}), key(t, "movement")));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), at_index(t, "velocity", 1)));
+    EXPECT_TRUE(json_eq(array({real(-.8), real(kClimbCarry)}), key(t, "movement")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), at_index(t, "velocity", 1)));
 }
 
 TEST(LadderHeightTests, SneakDuringFallZeroesMovementNotTheStoredCarry) {
     const Value t = height_trace({false, false, false}, std::vector<bool>{true, true, false}, std::nullopt, 2., -.8);
-    EXPECT_TRUE(py_eq(array({integer_value(0), integer_value(0), real(kRestCarry)}), key(t, "movement")));
-    EXPECT_TRUE(py_eq(array({real(kRestCarry), real(kRestCarry)}), slice(key(t, "velocity"), 1, 3)));
-    EXPECT_TRUE(py_eq(json("[2.0, 2.0, 2.0]"), slice(key(t, "position"), 0, 3)));
+    EXPECT_TRUE(json_eq(array({integer_value(0), integer_value(0), real(kRestCarry)}), key(t, "movement")));
+    EXPECT_TRUE(json_eq(array({real(kRestCarry), real(kRestCarry)}), slice(key(t, "velocity"), 1, 3)));
+    EXPECT_TRUE(json_eq(json("[2.0, 2.0, 2.0]"), slice(key(t, "position"), 0, 3)));
 }
 
 TEST(LadderHeightTests, SneakOutsideDoesNotArrestDescent) {
     const Value t = height_trace({false, false}, std::vector<bool>{true, true}, std::vector<bool>{false, false, false}, 2., -.8);
-    EXPECT_TRUE(py_eq(real(-.8), at_index(t, "movement", 0)));
-    EXPECT_TRUE(py_eq(real((-.8 - .08) * kYDrag), at_index(t, "movement", 1)));
+    EXPECT_TRUE(json_eq(real(-.8), at_index(t, "movement", 0)));
+    EXPECT_TRUE(json_eq(real((-.8 - .08) * kYDrag), at_index(t, "movement", 1)));
 }
 
 TEST(LadderHeightTests, SneakDoesNotStopPositiveClimbCarryOrContinuedHits) {
     const std::vector<bool> four(4, true);
     const Value continued = height_trace(four, four, std::nullopt, 2., kClimbCarry);
-    EXPECT_TRUE(py_eq(array(Array(4, real(kClimbCarry))), key(continued, "movement")));
+    EXPECT_TRUE(json_eq(array(Array(4, real(kClimbCarry))), key(continued, "movement")));
     const Value stopped = height_trace(std::vector<bool>(4, false), four, std::nullopt, 2., kClimbCarry);
-    EXPECT_TRUE(py_eq(array({real(kClimbCarry), real((kClimbCarry - .08) * kYDrag)}), slice(key(stopped, "movement"), 0, 2)));
-    EXPECT_TRUE(py_eq(json("[0, 0]"), slice(key(stopped, "movement"), 2)));
+    EXPECT_TRUE(json_eq(array({real(kClimbCarry), real((kClimbCarry - .08) * kYDrag)}), slice(key(stopped, "movement"), 0, 2)));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), slice(key(stopped, "movement"), 2)));
     const Value falling = height_trace(std::vector<bool>(4, false), std::nullopt, std::nullopt, 2., kClimbCarry);
     EXPECT_LT(at_number(falling, "movement", 2), 0);
 }
@@ -388,28 +388,28 @@ TEST(LadderHeightTests, InterspersedSneaksChangeHeightEvenWithEqualSneakCounts) 
 
 TEST(LadderHeightTests, IncomingYThresholdIsStrictAndPrecedesLadderRules) {
     for (const double vy : {-.0049999, .0049999})
-        EXPECT_TRUE(py_eq(json("[0]"), key(height_trace({false}, std::nullopt, std::nullopt, 2., vy), "movement"))) << vy;
+        EXPECT_TRUE(json_eq(json("[0]"), key(height_trace({false}, std::nullopt, std::nullopt, 2., vy), "movement"))) << vy;
     for (const double vy : {-.005, .005})
-        EXPECT_TRUE(py_eq(array({real(vy)}), key(height_trace({false}, std::nullopt, std::nullopt, 2., vy), "movement"))) << vy;
+        EXPECT_TRUE(json_eq(array({real(vy)}), key(height_trace({false}, std::nullopt, std::nullopt, 2., vy), "movement"))) << vy;
 }
 
 TEST(LadderHeightTests, FloorArrivalWithoutClippingIsNotALandingYet) {
     const Value t = trace_ladder(scalar(.15, -.15), array(flags({true, true, true, true})), array(flags({false, false, false})),
                                  array(flags({false, false, false})), kNull, real(0.));
-    EXPECT_TRUE(py_eq(integer_value(2), key(t, "ticks")));
-    EXPECT_TRUE(py_eq(json("[0.15, 0, 0]"), key(t, "position")));
-    EXPECT_TRUE(py_eq(json("[false, false, true]"), key(t, "onGround")));
-    EXPECT_TRUE(py_eq(real(kRestCarry), at_index(t, "velocity", -1)));
+    EXPECT_TRUE(json_eq(integer_value(2), key(t, "ticks")));
+    EXPECT_TRUE(json_eq(json("[0.15, 0, 0]"), key(t, "position")));
+    EXPECT_TRUE(json_eq(json("[false, false, true]"), key(t, "onGround")));
+    EXPECT_TRUE(json_eq(real(kRestCarry), at_index(t, "velocity", -1)));
 }
 
 TEST(LadderHeightTests, GroundJumpOrderAndInvalidAirJumpArePreserved) {
     const Value t = trace_ladder(object({{"position", real(0.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)}}),
                                  json("[true, true]"), json("[true]"), json("[false]"), array({real(f32(.42))}));
-    EXPECT_TRUE(py_eq(array({real(f32(.42))}), key(t, "movement")));
+    EXPECT_TRUE(json_eq(array({real(f32(.42))}), key(t, "movement")));
     const Value invalid = trace_ladder(scalar(0., 0.), json("[true, true]"), json("[false]"), json("[false]"),
                                        array({real(f32(.42))}));
-    EXPECT_TRUE(py_eq(text("invalid"), key(invalid, "status")));
-    EXPECT_TRUE(py_eq(text("jump_requires_ground"), key(at_index(invalid, "failures", 0), "reason")));
+    EXPECT_TRUE(json_eq(text("invalid"), key(invalid, "status")));
+    EXPECT_TRUE(json_eq(text("jump_requires_ground"), key(at_index(invalid, "failures", 0), "reason")));
 }
 
 TEST(LadderHeightTests, StateSeamsPreserveLadderCarrySneakAndPreviousHit) {
@@ -424,13 +424,13 @@ TEST(LadderHeightTests, StateSeamsPreserveLadderCarrySneakAndPreviousHit) {
         for (const char* k : {"position", "velocity", "onGround", "previousHorizontalCollision"}) initial.emplace_back(k, key(resume, k));
         const Value t = trace_ladder(object(initial), array(flags(tail(ladder, seam))), array(flags(tail(sneak, seam))),
                                      array(flags(tail(hit, seam))));
-        EXPECT_TRUE(py_eq(slice(key(full, "position"), seam), key(t, "position")));
-        EXPECT_TRUE(py_eq(slice(key(full, "velocity"), seam), key(t, "velocity")));
+        EXPECT_TRUE(json_eq(slice(key(full, "position"), seam), key(t, "position")));
+        EXPECT_TRUE(json_eq(slice(key(full, "velocity"), seam), key(t, "velocity")));
     }
 }
 
 TEST(LadderHeightTests, RandomTracesMatchIndependentMinecraftOrderEquations) {
-    test::PyRandom rng(154483);
+    test::Random rng(154483);
     const std::vector<double> choices{-.8, -.15, -.005, -.004, 0., .004, .005, kClimbCarry, .2, .42};
     for (int c = 0; c < 500; ++c) {
         const std::int64_t n = rng.randrange(1, 17);
@@ -441,7 +441,7 @@ TEST(LadderHeightTests, RandomTracesMatchIndependentMinecraftOrderEquations) {
         const double vy = rng.choice(choices);
         const Value result = height_trace(hit, sneak, ladder, 2., vy);
         const Reference expected = reference_y(2., vy, ladder, sneak, hit);
-        EXPECT_TRUE(py_eq(array({array(reals(expected.positions)), array(reals(expected.velocities)),
+        EXPECT_TRUE(json_eq(array({array(reals(expected.positions)), array(reals(expected.velocities)),
                                  array(flags(expected.grounded)), array(reals(expected.moves))}),
                           array({key(result, "position"), key(result, "velocity"), key(result, "onGround"),
                                  key(result, "movement")})))
@@ -450,7 +450,7 @@ TEST(LadderHeightTests, RandomTracesMatchIndependentMinecraftOrderEquations) {
 }
 
 TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
-    test::PyRandom rng(9183);
+    test::Random rng(9183);
     for (int round = 0; round < 100; ++round) {
         SCOPED_TRACE(round);
         const std::int64_t n = rng.randrange(1, 13);
@@ -486,9 +486,9 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
                                                       {"objective", object({{"axis", text("X")}, {"sense", text("MAX")},
                                                                             {"tick", integer_value(n)}})}}));
         const Value checked = validate(problem, key(problem, "yaw"));
-        EXPECT_TRUE(py_truthy(key(checked, "feasible")));
-        EXPECT_TRUE(py_eq(key(t, "position"), key(checked, "y")));
-        EXPECT_TRUE(py_eq(key(t, "velocity"), key(checked, "vy")));
+        EXPECT_TRUE(is_truthy(key(checked, "feasible")));
+        EXPECT_TRUE(json_eq(key(t, "position"), key(checked, "y")));
+        EXPECT_TRUE(json_eq(key(t, "velocity"), key(checked, "vy")));
     }
 }
 
@@ -514,8 +514,8 @@ TEST(LadderGeneratorTests, FirstHitReachBoundPreservesEveryRemainingSmallFamilyW
     for (const Value& s : items(key(original, "schedules")))
         if (!any_of(slice(key(s, "hit"), 0, 2))) expected.insert(hit_sneak_y(s));
     for (const Value& s : items(key(bounded, "schedules"))) actual.insert(hit_sneak_y(s));
-    EXPECT_TRUE(py_truthy(key(original, "generationComplete")));
-    EXPECT_TRUE(py_truthy(key(bounded, "generationComplete")));
+    EXPECT_TRUE(is_truthy(key(original, "generationComplete")));
+    EXPECT_TRUE(is_truthy(key(bounded, "generationComplete")));
     EXPECT_EQ(expected, actual);
     bool some_hit = false, some_free = false;
     for (const Value& s : items(key(bounded, "schedules"))) {
@@ -539,18 +539,18 @@ TEST(LadderGeneratorTests, GeneratedEndStopLowersExitHeightAndLandsOneInputEarli
     const Value result = generate_ladder_schedules(request());
     std::optional<Value> baseline, stopped;
     for (const Value& s : items(key(result, "schedules"))) {
-        if (!py_equal(key(s, "climbWindow"), json("[0, 6]")) || py_truthy(key(s, "beginningStop")) || any_of(key(s, "sneak")))
+        if (!json_equal(key(s, "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) || any_of(key(s, "sneak")))
             continue;
-        if (!baseline && !py_truthy(key(s, "endStop"))) baseline = s;
-        if (!stopped && py_truthy(key(s, "endStop"))) stopped = s;
+        if (!baseline && !is_truthy(key(s, "endStop"))) baseline = s;
+        if (!stopped && is_truthy(key(s, "endStop"))) stopped = s;
     }
     ASSERT_TRUE(baseline && stopped) << "not found";
-    EXPECT_TRUE(py_eq(json("[17, 16]"), array({key(*baseline, "ticks"), key(*stopped, "ticks")})));
-    EXPECT_TRUE(py_eq(json("[6, 5]"), array({key(*stopped, "exitInput"), key(*stopped, "lastClimbEligibleInput")})));
-    EXPECT_FALSE(py_truthy(items(key(*stopped, "hit")).at(5)));
-    EXPECT_FALSE(py_truthy(items(key(*stopped, "hit")).at(6)));
-    EXPECT_TRUE(py_truthy(items(key(*stopped, "hit")).at(4)));
-    EXPECT_TRUE(py_eq(items(key(key(*baseline, "trace"), "position")).at(6), items(key(key(*stopped, "trace"), "position")).at(6)));
+    EXPECT_TRUE(json_eq(json("[17, 16]"), array({key(*baseline, "ticks"), key(*stopped, "ticks")})));
+    EXPECT_TRUE(json_eq(json("[6, 5]"), array({key(*stopped, "exitInput"), key(*stopped, "lastClimbEligibleInput")})));
+    EXPECT_FALSE(is_truthy(items(key(*stopped, "hit")).at(5)));
+    EXPECT_FALSE(is_truthy(items(key(*stopped, "hit")).at(6)));
+    EXPECT_TRUE(is_truthy(items(key(*stopped, "hit")).at(4)));
+    EXPECT_TRUE(json_eq(items(key(key(*baseline, "trace"), "position")).at(6), items(key(key(*stopped, "trace"), "position")).at(6)));
     EXPECT_LT(number(items(key(key(*stopped, "trace"), "position")).at(7)),
               number(items(key(key(*baseline, "trace"), "position")).at(7)));
 }
@@ -571,10 +571,10 @@ TEST(LadderGeneratorTests, FrontSideAndAllSixEntryTimesArePreserved) {
     for (const char* family : {"front", "side"})
         for (std::int64_t state = 1; state < 7; ++state) expected.emplace(family, state);
     EXPECT_EQ(expected, actual);
-    EXPECT_TRUE(py_eq(json("[0]"), key(items(key(result, "entryWindows")).at(0), "unresolvedStates")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(items(key(result, "entryWindows")).at(0), "unresolvedStates")));
     config = updated(config, {{"entryDelay", integer_value(3)}});
     const Value shorter = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_eq(json("[1, 2, 3, 4]"), key(items(key(shorter, "entryWindows")).at(0), "entryStates")));
+    EXPECT_TRUE(json_eq(json("[1, 2, 3, 4]"), key(items(key(shorter, "entryWindows")).at(0), "entryStates")));
 }
 
 TEST(LadderGeneratorTests, ExitStepCannotBeAClimbHitAndFirstCapUsesEntryState) {
@@ -583,12 +583,12 @@ TEST(LadderGeneratorTests, ExitStepCannotBeAClimbHitAndFirstCapUsesEntryState) {
         const std::int64_t entry = as_int(key(schedule, "entryState")), exit = as_int(key(schedule, "exitState"));
         const Value& ladder = key(schedule, "ladderTicks");
         const Value& hit = key(schedule, "hit");
-        EXPECT_FALSE(any_of(py_slice_from(hit, exit - 1)));
-        EXPECT_TRUE(py_eq(key(schedule, "entryState"), key(schedule, "firstClampedInput")));
-        EXPECT_FALSE(py_truthy(py_index(ladder, entry - 1)));
-        EXPECT_TRUE(py_truthy(py_index(ladder, entry)));
-        EXPECT_TRUE(py_truthy(py_index(ladder, exit - 1)));
-        EXPECT_FALSE(py_truthy(py_index(ladder, exit)));
+        EXPECT_FALSE(any_of(slice_from(hit, exit - 1)));
+        EXPECT_TRUE(json_eq(key(schedule, "entryState"), key(schedule, "firstClampedInput")));
+        EXPECT_FALSE(is_truthy(item_at(ladder, entry - 1)));
+        EXPECT_TRUE(is_truthy(item_at(ladder, entry)));
+        EXPECT_TRUE(is_truthy(item_at(ladder, exit - 1)));
+        EXPECT_FALSE(is_truthy(item_at(ladder, exit)));
     }
 }
 
@@ -601,7 +601,7 @@ TEST(LadderGeneratorTests, SmallFamilyMatchesExhaustiveHitAndSneakEnumeration) {
                                              {"maxSchedules", integer_value(10000)},
                                              {"maxMaskWork", integer_value(100000)}});
     const Value result = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_truthy(key(result, "generationComplete"))) << canonical_json(key(result, "stats"));
+    EXPECT_TRUE(is_truthy(key(result, "generationComplete"))) << canonical_json(key(result, "stats"));
     using Row = std::tuple<std::vector<bool>, std::vector<bool>, std::vector<double>, std::vector<double>>;
     std::set<Row> actual, expected;
     for (const Value& s : items(key(result, "schedules")))
@@ -632,7 +632,7 @@ TEST(LadderGeneratorTests, LargerContactFamilyMatchesExhaustiveWindowsAndSneaks)
                                              {"maxSchedules", integer_value(10000)},
                                              {"maxMaskWork", integer_value(100000)}});
     const Value result = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_truthy(key(result, "generationComplete")));
+    EXPECT_TRUE(is_truthy(key(result, "generationComplete")));
     std::set<HitSneakY> actual, expected;
     for (const Value& s : items(key(result, "schedules"))) actual.insert(hit_sneak_y(s));
     std::vector<std::optional<std::pair<std::int64_t, std::int64_t>>> windows{std::nullopt};
@@ -691,12 +691,12 @@ TEST(LadderGeneratorTests, TopExitRequiresActualYCrossingAndRecordsTheStopConseq
                                              {"maxInputs", integer_value(9)},
                                              {"maxSchedules", integer_value(1000)}});
     const Value result = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_truthy(key(result, "schedules")));
+    EXPECT_TRUE(is_truthy(key(result, "schedules")));
     bool crossed = true, first_hit = true, climbing = true;
     for (const Value& s : items(key(result, "schedules"))) {
         crossed = crossed && number(items(key(key(s, "trace"), "position")).at(2)) >= 1;
-        first_hit = first_hit && py_truthy(items(key(s, "hit")).at(0));
-        climbing = climbing && py_equal(key(items(key(s, "movementUnits")).at(0), "type"), text("ladder_climb"));
+        first_hit = first_hit && is_truthy(items(key(s, "hit")).at(0));
+        climbing = climbing && json_equal(key(items(key(s, "movementUnits")).at(0), "type"), text("ladder_climb"));
     }
     EXPECT_TRUE(crossed);
     EXPECT_TRUE(first_hit);
@@ -712,7 +712,7 @@ TEST(LadderGeneratorTests, TimingBucketsKeepPostExitTimeAndCoverEveryScheduleOnc
         for (const Value& index : items(key(group, "scheduleIndices"))) {
             const Value& schedule = schedules.at(as_int(index));
             const std::int64_t ticks = as_int(key(schedule, "ticks"));
-            EXPECT_TRUE(py_eq(array({integer_value(ticks), integer_value(ticks - as_int(key(schedule, "exitState")))}),
+            EXPECT_TRUE(json_eq(array({integer_value(ticks), integer_value(ticks - as_int(key(schedule, "exitState")))}),
                               array({key(group, "airtime"), key(group, "postExitTicks")})));
             indices.push_back(as_int(index));
         }
@@ -742,9 +742,9 @@ TEST(LadderGeneratorTests, CapsAreExplicitAndDoNotClaimCompleteGeneration) {
                                       {"maxMaskWork", integer_value(10000)},
                                       {"maxSchedules", integer_value(10000)}});
         const Value result = generate_ladder_schedules(config);
-        EXPECT_TRUE(py_eq(text(reason), key(result, "termination")));
-        EXPECT_FALSE(py_truthy(key(result, "generationComplete")));
-        EXPECT_TRUE(py_truthy(key(result, "heuristicDrops")));
+        EXPECT_TRUE(json_eq(text(reason), key(result, "termination")));
+        EXPECT_FALSE(is_truthy(key(result, "generationComplete")));
+        EXPECT_TRUE(is_truthy(key(result, "heuristicDrops")));
     }
 }
 
@@ -752,19 +752,19 @@ TEST(LadderGeneratorTests, InputOutputAndSeparateCandidatesDoNotAlias) {
     const Value config = request();
     const Value original = config;
     const Value first = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_eq(original, config));  // passes by construction: Values are immutable
+    EXPECT_TRUE(json_eq(original, config));  // passes by construction: Values are immutable
     const Value second = generate_ladder_schedules(config);
-    EXPECT_TRUE(py_eq(first, second));
+    EXPECT_TRUE(json_eq(first, second));
     const Value original_second = items(key(first, "schedules")).at(1);
     const Value& schedule = items(key(first, "schedules")).at(0);
     Array position = items(key(key(schedule, "trace"), "position"));
     position.at(0) = integer_value(-999);
     Array sneak = items(key(schedule, "sneak"));
-    sneak.at(0) = boolean(!py_truthy(sneak.at(0)));
+    sneak.at(0) = boolean(!is_truthy(sneak.at(0)));
     const Value edited = updated(updated(schedule, {{"trace", updated(key(schedule, "trace"), {{"position", array(position)}})}}),
                                  {{"sneak", array(sneak)}});
-    EXPECT_TRUE(py_eq(original_second, items(key(first, "schedules")).at(1)));  // passes by construction
-    EXPECT_TRUE(py_eq(original, config));                                       // passes by construction
+    EXPECT_TRUE(json_eq(original_second, items(key(first, "schedules")).at(1)));  // passes by construction
+    EXPECT_TRUE(json_eq(original, config));                                       // passes by construction
     (void)edited;
 }
 
@@ -785,9 +785,9 @@ TEST(LadderGeneratorTests, CancelledGenerationRetainsExplicitStatus) {
     ScheduleStops stops;
     stops.cancelled = [] { return true; };  // a set cancel_event
     const Value result = generate_ladder_schedules(request(), stops);
-    EXPECT_TRUE(py_eq(text("cancelled"), key(result, "termination")));
-    EXPECT_FALSE(py_truthy(key(result, "generationComplete")));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "schedules")));
+    EXPECT_TRUE(json_eq(text("cancelled"), key(result, "termination")));
+    EXPECT_FALSE(is_truthy(key(result, "generationComplete")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "schedules")));
 }
 
 }  // namespace

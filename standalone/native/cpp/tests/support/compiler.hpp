@@ -26,7 +26,7 @@ Value compile(const Value& route, const Value& plan, double seconds);  // the co
 Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
                   const Value& contacts = kNull);
 // find_route's services, each reply within its budget, with the solve on the IPOPT worker.
-SolveHooks python_compiler();
+SolveHooks route_compiler();
 // The same services with check_scene as check_geometry calls it.
 SolveHooks compiler();
 

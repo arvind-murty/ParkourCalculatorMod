@@ -31,7 +31,7 @@ Value reduce_walls(const Value& walls_value) {
                   simple ? Value{nullptr} : at(wall, "rhs")};
         Group* group = nullptr;
         for (auto& candidate : groups)
-            if (py_equal(candidate.key, key)) group = &candidate;
+            if (json_equal(candidate.key, key)) group = &candidate;
         if (!group) group = &groups.emplace_back(Group{std::move(key), index, {}});
         group->sources.push_back(integer_value(static_cast<std::int64_t>(index)));
         if (simple) {

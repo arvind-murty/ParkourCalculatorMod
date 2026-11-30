@@ -102,7 +102,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     for (std::int64_t i = span + (vertical_reached ? 1 : 0); i < count - 1; ++i) {
         const std::string key = as_text(names[i]) + "→" + as_text(names[i + 1]);
         const Value* record = get(transfers, key);
-        if (!get(latches, key) || !record || !py_truthy(get_or_null(fields(*record), "ticks"))) continue;
+        if (!get(latches, key) || !record || !is_truthy(get_or_null(fields(*record), "ticks"))) continue;
         const Object& r = fields(*record);
         std::int64_t ticks = as_int(at(r, "ticks"));
         std::string reason = "future_transfer";
@@ -147,7 +147,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     }
     Array proofs;
     for (const auto& t : terms)
-        if (py_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
+        if (is_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
     std::vector<double> legs;
     const Array& points = items(at(guides, "points"));
     for (std::int64_t i = first; i < count - 1; ++i) {

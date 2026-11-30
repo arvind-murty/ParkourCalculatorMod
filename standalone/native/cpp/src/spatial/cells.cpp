@@ -49,7 +49,7 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
-#include "py_order.hpp"
+#include "sorted_set.hpp"
 
 namespace pkc {
 namespace {

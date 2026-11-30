@@ -75,7 +75,7 @@ public:
         const Value result = invoke("check_scene", seconds, [&] {
             return pkc::check_scene(object(std::move(message)), deadline - seconds_now());
         });
-        if (counted_ && !py_truthy(get_or_null(fields(result), "feasible"))) count("sceneValidationFailures");
+        if (counted_ && !is_truthy(get_or_null(fields(result), "feasible"))) count("sceneValidationFailures");
         return result;
     }
 
@@ -104,7 +104,7 @@ private:
     static Value coefficient_message(const Value& route_value, const Value& plan_value) {
         const Object &route = fields(route_value), &plan = fields(plan_value);
         Object message{{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-        if (py_truthy(get_or_null(route, "sharedMovement"))) {
+        if (is_truthy(get_or_null(route, "sharedMovement"))) {
             put(message, "sharedMovement", boolean(true));
             const Value* contacts = get(plan, "sceneContacts");
             put(message, "contacts", contacts ? *contacts : array({}));
@@ -174,7 +174,7 @@ public:
     // warm yaw, or null.
     Value prepare(const Value& program_value, const Value& scene, bool require_complete) {
         const Object& program = fields(program_value);
-        if (py_truthy(get_or_null(program, "ladderEvents")))
+        if (is_truthy(get_or_null(program, "ladderEvents")))
             throw Unsupported("a ladder program is not supported (deprecated; see "
                               "docs/design/ROUTE_EVENT_EVALUATION.md)");
         const Program typed = program_from_value(program_value);

@@ -30,7 +30,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 
 using test::recorded;
@@ -55,7 +55,7 @@ TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreReject
         EXPECT_THROW(prepare_scene(object(with(fields(r), "climbableCells", v))), std::invalid_argument);
     }
     EXPECT_THROW(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 201}})"))), std::invalid_argument);
-    EXPECT_TRUE(py_eq(integer_value(13),
+    EXPECT_TRUE(json_eq(integer_value(13),
                       key(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 13}})"))), "maxInteractions")));
     const Value scene = prepare_scene(r);
     EXPECT_THROW(prepare_scene(replaced(scene, {"collisionScene", "ladders"}, json("[[9, 9, 9]]"))), std::invalid_argument);
@@ -67,7 +67,7 @@ TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules"))) {
         std::int64_t hits = 0;
-        for (const Value& h : items(key(s, "hit"))) hits += py_truthy(h);
+        for (const Value& h : items(key(s, "hit"))) hits += is_truthy(h);
         if (!found && hits >= 3) found = s;
     }
     ASSERT_TRUE(found) << "not found";
@@ -99,12 +99,12 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
         const Value problem = prepare_problem(key(e, "problem"));
         const Value candidate = validate(problem, key(problem, "yaw"));
-        EXPECT_TRUE(py_truthy(key(candidate, "feasible"))) << canonical_json(candidate);
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
-        EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(key(e, "route"), key(e, "profiles"), key(e, "plan")), "feasible")));
-        EXPECT_TRUE(py_truthy(key(check(e), "feasible")));
+        EXPECT_TRUE(is_truthy(key(candidate, "feasible"))) << canonical_json(candidate);
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(key(e, "route"), key(e, "profiles"), key(e, "plan")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(check(e), "feasible")));
     }
 }
 
@@ -132,7 +132,7 @@ TEST(SavedLadderEvidenceTests, SharedAcceptanceRejectsMissingExtraAndMistimedHit
                                  integer_value(0)));
     for (std::size_t index = 0; index < mutations.size(); ++index) {
         SCOPED_TRACE("mutation=" + std::to_string(index));
-        EXPECT_FALSE(py_truthy(key(check(mutations[index]), "feasible")));
+        EXPECT_FALSE(is_truthy(key(check(mutations[index]), "feasible")));
     }
 }
 

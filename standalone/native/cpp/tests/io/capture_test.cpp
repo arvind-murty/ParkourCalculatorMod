@@ -19,7 +19,7 @@ namespace {
 using test::json;
 using test::key;
 using test::problem;
-using test::py_eq;
+using test::json_eq;
 
 using test::read;
 
@@ -28,13 +28,13 @@ TEST(CaptureTests, ClimbSignaturesIncludeEntryAndIdleLadderStates) {
     const Value original = read("real11-400.json.gz");
     const Value snapshot = array({read("real11-400.json.gz"), read("real11-ladder-evidence.json.gz")});
     const Value result = attach_capture(original, source, std::nullopt);
-    EXPECT_TRUE(py_eq(snapshot, array({original, source})));
+    EXPECT_TRUE(json_eq(snapshot, array({original, source})));
     std::set<std::int64_t> expected, ladder;
     for (auto [lo, hi] : {std::pair{136, 153}, {189, 194}, {356, 363}, {395, 401}})
         for (std::int64_t t = lo; t < hi; ++t) expected.insert(t);
     const Array& ticks = items(key(result, "ladderTicks"));
     for (std::size_t t = 0; t < ticks.size(); ++t)
-        if (py_truthy(ticks[t])) ladder.insert(static_cast<std::int64_t>(t));
+        if (is_truthy(ticks[t])) ladder.insert(static_cast<std::int64_t>(t));
     EXPECT_EQ(expected, ladder);
     const Array& climbs = items(key(key(key(result, "source"), "ladderCapture"), "climbStates"));
     EXPECT_FALSE(contains(climbs, integer_value(189)));
@@ -70,10 +70,10 @@ TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
             ground = step.ground;
             vy = vertical_carry(step.carry, std::get<bool>(ladder[i + 1].data),
                                 std::get<bool>(key(source[i + 1], "wallCollision").data));
-            EXPECT_TRUE(py_eq(json("[]"), array(errors)));
-            EXPECT_TRUE(py_eq(items(at(config, "referencePosition"))[i + 1], value(y)));
-            EXPECT_TRUE(py_eq(items(at(config, "referenceVelocity"))[i + 1], value(vy)));
-            EXPECT_TRUE(py_eq(key(source[i + 1], "onGround"), boolean(ground)));
+            EXPECT_TRUE(json_eq(json("[]"), array(errors)));
+            EXPECT_TRUE(json_eq(items(at(config, "referencePosition"))[i + 1], value(y)));
+            EXPECT_TRUE(json_eq(items(at(config, "referenceVelocity"))[i + 1], value(vy)));
+            EXPECT_TRUE(json_eq(key(source[i + 1], "onGround"), boolean(ground)));
         }
     }
 }
@@ -86,9 +86,9 @@ TEST(CaptureTests, MidClimbStartPreservesIncomingVelocityAndPreviousHit) {
     put(request, "position", array({pos[0], pos[2]}));
     put(request, "velocity", array({vel[0], vel[2]}));
     const Value result = attach_capture(object(request), source, 136);
-    EXPECT_TRUE(py_truthy(items(key(result, "ladderTicks"))[0]));
-    EXPECT_TRUE(py_truthy(key(key(result, "vertical"), "previousHorizontalCollision")));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), key(key(result, "vertical"), "velocity")));
+    EXPECT_TRUE(is_truthy(items(key(result, "ladderTicks"))[0]));
+    EXPECT_TRUE(is_truthy(key(key(result, "vertical"), "previousHorizontalCollision")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), key(key(result, "vertical"), "velocity")));
 }
 
 TEST(CaptureTests, ProfileRangeAndInitialStateMismatchesAreRejected) {
@@ -112,8 +112,8 @@ TEST(CaptureTests, VerticalReferenceFailureCannotBeAcceptedAsFeasible) {
                                       "sneak": [false], "jumpVelocity": [null],
                                       "referencePosition": [0, 0.1]})"));
     const Value result = validate(prepare_problem(object(request)), json("[0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(text("Y@1"), key(result, "worstConstraint")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(text("Y@1"), key(result, "worstConstraint")));
 }
 
 }  // namespace

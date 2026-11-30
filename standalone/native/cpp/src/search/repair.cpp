@@ -76,7 +76,7 @@ Value sorted_set(std::vector<Value> tuples) {
     std::vector<Value> unique;
     for (auto& t : tuples)
         if (!contains(unique, t)) unique.push_back(std::move(t));
-    std::stable_sort(unique.begin(), unique.end(), [](const Value& a, const Value& b) { return py_compare(a, b) < 0; });
+    std::stable_sort(unique.begin(), unique.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
     return array(std::move(unique));
 }
 
@@ -148,28 +148,28 @@ bool compatible(const Value& previous_value, const Value& current_value) {
     if (!is_object(previous_value)) return false;
     const Object &previous = fields(previous_value), &current = fields(current_value);
     for (const char* key : {"route", "geometry", "scope"})
-        if (!py_equal(get_or_null(previous, key), at(current, key))) return false;
+        if (!json_equal(get_or_null(previous, key), at(current, key))) return false;
     for (const char* key : {"objective", "probeConstraints", "terminalSupportRequired"})
-        if (!py_equal(get_or_null(previous, key), get_or_null(current, key))) return false;
+        if (!json_equal(get_or_null(previous, key), get_or_null(current, key))) return false;
     if (!subset(row_keys(listed(previous, "constraints")), row_keys(items(at(current, "constraints"))))) return false;
     const Array old_profiles = listed(previous, "profiles");
     const Array& new_profiles = items(at(current, "profiles"));
-    if (py_equal(array(old_profiles), array(new_profiles))) return true;
+    if (json_equal(array(old_profiles), array(new_profiles))) return true;
     if (old_profiles.size() != 1 || new_profiles.size() != 1 ||
-        !py_equal(get_or_null(fields(old_profiles[0]), "composition"), text("movement_program")) ||
-        !py_equal(get_or_null(fields(new_profiles[0]), "composition"), text("movement_program")))
+        !json_equal(get_or_null(fields(old_profiles[0]), "composition"), text("movement_program")) ||
+        !json_equal(get_or_null(fields(new_profiles[0]), "composition"), text("movement_program")))
         return false;
     const Object &old = fields(old_profiles[0]), &now = fields(new_profiles[0]);
     const std::int64_t n = as_int(at(old, "duration"));
     if (n > as_int(at(now, "duration"))) return false;
     for (const char* key : {"position", "velocity", "grounded", "ladderTicks", "jump", "sneak"}) {
         const Array &a = items(at(old, key)), &b = items(at(now, key));
-        if (a.size() > b.size() || !py_equal(a, Array(b.begin(), b.begin() + a.size()))) return false;
+        if (a.size() > b.size() || !json_equal(a, Array(b.begin(), b.begin() + a.size()))) return false;
     }
     const std::tuple<const char*, const char*, bool> events[] = {
         {"contacts", "state", true}, {"contactEvents", "offset", false}, {"caseEvents", "input", false}};
     for (const auto& [key, time_key, inclusive] : events)
-        if (!py_equal(without_anchors(listed(old, key), time_key, n, inclusive, false),
+        if (!json_equal(without_anchors(listed(old, key), time_key, n, inclusive, false),
                       without_anchors(listed(now, key), time_key, n, inclusive, true)))
             return false;
     return subset(row_keys(listed(old, "positionConstraints")), row_keys(listed(now, "positionConstraints")));
@@ -256,7 +256,7 @@ Array gate_timeline(const Array& passages, const Array& events) {
     }
     std::stable_sort(timeline.begin(), timeline.end(), [](const Object& a, const Object& b) {
         for (const char* key : {"firstState", "secondState", "blockId", "leg"})
-            if (int c = py_compare(at(a, key), at(b, key))) return c < 0;
+            if (int c = json_compare(at(a, key), at(b, key))) return c < 0;
         return false;
     });
     Array out;
@@ -274,7 +274,7 @@ Array blockage_usage(const Array& passages) {
         const std::pair<std::string, Value> key{block ? "block" : "solid",
                                                 block ? at(passage, "blockId") : get_or_null(passage, "solidIndex")};
         auto found = std::find_if(usage.begin(), usage.end(),
-                                  [&](const auto& u) { return u.first.first == key.first && py_equal(u.first.second, key.second); });
+                                  [&](const auto& u) { return u.first.first == key.first && json_equal(u.first.second, key.second); });
         if (found == usage.end()) {
             usage.push_back({key, {0, 0, 0}});
             found = usage.end() - 1;
@@ -295,7 +295,7 @@ Array blockage_usage(const Array& passages) {
 }
 
 // The vertical clamp.
-Value clamp(const Value& v) { return pkc::value(py_max(flt(-kCap), py_min(flt(kCap), any_num(v)))); }
+Value clamp(const Value& v) { return pkc::value(num_max(flt(-kCap), num_min(flt(kCap), any_num(v)))); }
 
 }  // namespace
 
@@ -321,14 +321,14 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
             x = value(sub(any_num(items(positions[t + 1])[0]), any_num(items(positions[t])[0])));
             z = value(sub(any_num(items(positions[t + 1])[2]), any_num(items(positions[t])[2])));
         }
-        const bool on_ladder = py_truthy(ladder.at(t));
+        const bool on_ladder = is_truthy(ladder.at(t));
         movement.push_back(array({on_ladder ? clamp(x) : x, vertical_move(config, t, vy.at(t), on_ladder),
                                   on_ladder ? clamp(z) : z}));
     }
     const Value positions_value = array(positions), movement_value = array(movement);
-    bool full = py_truthy(get_or_null(plan, "movementComposition")) || py_truthy(get_or_null(geometry, "ladders")) ||
-                std::any_of(ladder.begin(), ladder.end(), [](const Value& v) { return py_truthy(v); });
-    for (const auto& c : listed(plan, "sceneContacts")) full = full || py_truthy(get_or_null(fields(c), "movementCase"));
+    bool full = is_truthy(get_or_null(plan, "movementComposition")) || is_truthy(get_or_null(geometry, "ladders")) ||
+                std::any_of(ladder.begin(), ladder.end(), [](const Value& v) { return is_truthy(v); });
+    for (const auto& c : listed(plan, "sceneContacts")) full = full || is_truthy(get_or_null(fields(c), "movementCase"));
     Value checked_value;
     if (full) {
         const Array& velocity = items(at(candidate, "velocity"));
@@ -342,7 +342,7 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
                               {"friction", at(candidate, "friction")}};
         checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
                                           array(listed(plan, "sceneContacts")), contract);
-    } else if (py_truthy(get_or_null(plan, "sceneContacts"))) {
+    } else if (is_truthy(get_or_null(plan, "sceneContacts"))) {
         checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
                                           at(plan, "sceneContacts"), {});
     } else {
@@ -350,10 +350,10 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
                                           Value{nullptr}, {});
     }
     Object checked = fields(checked_value);
-    if (!py_truthy(get_or_null(checked, "feasible")) && py_truthy(get_or_null(checked, "clips"))) {
+    if (!is_truthy(get_or_null(checked, "feasible")) && is_truthy(get_or_null(checked, "clips"))) {
         const Object& clip = fields(items(at(checked, "clips"))[0]);
         const Array& solids = items(at(geometry, "solids"));
-        const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return py_equal(s, at(clip, "box")); });
+        const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return json_equal(s, at(clip, "box")); });
         if (found == solids.end()) fail("The clip box is not in the scene");
         put(checked, "solidIndex", integer_value(found - solids.begin()));
         put(checked, "axis", at(clip, "axis"));
@@ -382,7 +382,7 @@ struct Entry {
 };
 
 bool entry_less(const Entry& a, const Entry& b) {
-    if (int c = py_compare(a.score, b.score)) return c < 0;
+    if (int c = json_compare(a.score, b.score)) return c < 0;
     return a.serial < b.serial;
 }
 
@@ -489,7 +489,7 @@ std::unique_ptr<Family> family_of(const Value& value) {
     }
     for (const auto& k : items(at(f, "order"))) family->order.push_back(as_text(k));
     family->source = at(f, "source");
-    family->done = py_truthy(at(f, "done"));
+    family->done = is_truthy(at(f, "done"));
     return family;
 }
 
@@ -500,7 +500,7 @@ std::vector<Value> usable(const std::vector<Object>& accepted) {
     std::vector<Value> out;
     for (const auto& v : accepted) {
         const Value& confirmation = get_or_null(v, "confirmation");
-        if (py_equal(confirmation, text("rejected"))) continue;
+        if (json_equal(confirmation, text("rejected"))) continue;
         out.push_back(is_object(confirmation) ? object(with(v, "best", confirmation)) : object(v));
     }
     return out;
@@ -509,15 +509,15 @@ std::vector<Value> usable(const std::vector<Object>& accepted) {
 // The alarm ticks of the result's relaxed-disk best answer (empty for any other best).
 Value alarmed(const Object& result) {
     const Object& best = fields(at(result, "best"));
-    if (!py_equal(get_or_null(fields(at(best, "candidate")), "model"), text("relaxed_disk"))) return array({});
+    if (!json_equal(get_or_null(fields(at(best, "candidate")), "model"), text("relaxed_disk"))) return array({});
     const Array attempts = listed(result, "attempts");
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
         for (const auto& d_value : listed(fields(*a), "diagnostics")) {
             const Object& diagnostic = fields(d_value);
-            if (py_equal(get_or_null(diagnostic, "problemHash"), get_or_null(best, "problemHash")) &&
-                py_equal(get_or_null(diagnostic, "status"), text("feasible"))) {
+            if (json_equal(get_or_null(diagnostic, "problemHash"), get_or_null(best, "problemHash")) &&
+                json_equal(get_or_null(diagnostic, "status"), text("feasible"))) {
                 const Value& disk = get_or_null(diagnostic, "disk");
-                return py_truthy(disk) ? array(listed(fields(disk), "alarmTicks")) : array({});
+                return is_truthy(disk) ? array(listed(fields(disk), "alarmTicks")) : array({});
             }
         }
     return array({});
@@ -803,7 +803,7 @@ Value RepairLoop::fallbacks() const {
     Array out;
     for (const auto& [rank, v] : close) {
         if (out.size() >= kFallbackLimit) break;
-        if (py_equal(items(rank)[0], items(top)[0]) && d(items(rank)[1]) - d(items(top)[1]) <= kFallbackGap) out.push_back(v);
+        if (json_equal(items(rank)[0], items(top)[0]) && d(items(rank)[1]) - d(items(top)[1]) <= kFallbackGap) out.push_back(v);
     }
     return array(std::move(out));
 }
@@ -878,7 +878,7 @@ void RepairLoop::publish(const Value* state) {
 Value RepairLoop::finish(Object result) {
     // An unfinished walk's next candidate stays in flight: the check is unfinished and a resume re-walks. A branch a
     // cancellation or geometry deadline cut stays in flight too, so a resume repeats it.
-    in_flight_ = py_truthy(walking_) ? walking_ : interrupted_;
+    in_flight_ = is_truthy(walking_) ? walking_ : interrupted_;
     const Value state = snapshot();
     put(result, "repairState", state);
     std::vector<std::pair<std::string, std::int64_t>> metrics = completed_source_metrics_;
@@ -918,7 +918,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
     if (!conflicts.empty()) return checked;
     const Value vertical = vertical_check(branch, at(best, "plan"));
     put(checked, "vertical", vertical);
-    if (!py_truthy(at(fields(vertical), "feasible"))) {
+    if (!is_truthy(at(fields(vertical), "feasible"))) {
         put(checked, "reason", text("vertical_schedule_mismatch"));
         return checked;
     }
@@ -929,7 +929,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
                                               : object({{"accepted", boolean(true)}});
     put(checked, "verdict", verdict);
     const Object& v = fields(verdict);
-    if (!py_truthy(at(v, "accepted"))) {
+    if (!is_truthy(at(v, "accepted"))) {
         const Value* reason = get(v, "reason");
         put(checked, "reason", reason ? *reason : text("candidate_filter"));
         return checked;
@@ -956,7 +956,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
         geometry_check = object(std::move(g));
     }
     put(checked, "geometryCheck", geometry_check);
-    put(checked, "accepted", boolean(py_truthy(at(fields(geometry_check), "feasible"))));
+    put(checked, "accepted", boolean(is_truthy(at(fields(geometry_check), "feasible"))));
     return checked;
 }
 
@@ -1007,8 +1007,8 @@ std::vector<std::size_t> RepairLoop::walk_order() const {
     for (std::size_t i = 0; i < accepted_variants_.size(); ++i) {
         const Object& v = accepted_variants_[i];
         const Value& family = get_or_null(v, "family");
-        const Value key = py_truthy(family) ? family : at(v, "branch");
-        auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return py_equal(g.first, key); });
+        const Value key = is_truthy(family) ? family : at(v, "branch");
+        auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return json_equal(g.first, key); });
         if (found == groups.end()) {
             groups.push_back({key, {}});
             found = groups.end() - 1;
@@ -1020,7 +1020,7 @@ std::vector<std::size_t> RepairLoop::walk_order() const {
         std::stable_sort(members.begin(), members.end(), [](const auto& a, const auto& b) { return rank_less(a.first, b.first); });
         const Value& top = members[0].first;
         kept.push_back(members[0]);
-        if (members.size() > 1 && py_equal(items(members[1].first)[0], items(top)[0]) &&
+        if (members.size() > 1 && json_equal(items(members[1].first)[0], items(top)[0]) &&
             d(items(members[1].first)[1]) - d(items(top)[1]) <= kFallbackGap)
             kept.push_back(members[1]);
     }
@@ -1060,7 +1060,7 @@ Value RepairLoop::examine(std::size_t index) {
     if (is_null(at(result, "best"))) {
         const Value& branch_key_value = at(accepted_variants_[index], "branch");
         for (auto& c : completed_)
-            if (py_equal(at(fields(c), "branch"), branch_key_value)) {
+            if (json_equal(at(fields(c), "branch"), branch_key_value)) {
                 c = object(with(fields(c), "oracleRejected", boolean(true)));
                 break;
             }
@@ -1076,7 +1076,7 @@ Value RepairLoop::examine(std::size_t index) {
     } catch (const std::runtime_error&) {  // Timeout included
         return Value{nullptr};
     }
-    if (!py_truthy(at(checked, "accepted"))) return text("rejected");
+    if (!is_truthy(at(checked, "accepted"))) return text("rejected");
     return enrich_point(fields(at(result, "best")), checked, branch, rows, passages, hits, get_or_null(saved, "meta"));
 }
 
@@ -1092,7 +1092,7 @@ void RepairLoop::walk() {
                           !rank_less(candidate_rank(at(variant, "best"), objective()), candidate_rank(incumbent->first, objective()))))
             break;
         Value point = at(variant, "best");
-        if (py_truthy(at(variant, "alarmTicks"))) {
+        if (is_truthy(at(variant, "alarmTicks"))) {
             if (is_null(get_or_null(variant, "confirmation"))) {
                 const Value outcome = examine(index);
                 if (is_null(outcome)) {
@@ -1104,7 +1104,7 @@ void RepairLoop::walk() {
             point = at(accepted_variants_[index], "confirmation");
         }
         ++examined;
-        if (!py_equal(point, text("rejected")) &&
+        if (!json_equal(point, text("rejected")) &&
             (!incumbent || rank_less(candidate_rank(point, objective()), candidate_rank(incumbent->first, objective()))))
             incumbent.emplace(point, index);
     }
@@ -1213,7 +1213,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const Object& record, d
     Object envelopes = fields(reachable_envelopes(model_value, at(vertical, "y"), std::nullopt));
     envelopes.emplace_back("model", model_value);
     inputs.envelopes = object(std::move(envelopes));
-    if (py_truthy(o_.validation_scope)) {
+    if (is_truthy(o_.validation_scope)) {
         inputs.scope = o_.validation_scope;
     } else {
         Array all;
@@ -1247,9 +1247,9 @@ Value RepairLoop::run() {
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
     const Value& resume = o_.resume_state;
-    resuming_ = is_object(resume) && py_equal(get_or_null(fields(resume), "version"), integer_value(3)) &&
+    resuming_ = is_object(resume) && json_equal(get_or_null(fields(resume), "version"), integer_value(3)) &&
                 compatible(get_or_null(fields(resume), "context"), current_context_);
-    exact_resume_ = resuming_ && py_equal(at(fields(resume), "context"), current_context_);
+    exact_resume_ = resuming_ && json_equal(at(fields(resume), "context"), current_context_);
     if (exact_resume_) {
         const Object& r = fields(resume);
         metrics_update(completed_source_metrics_, get_or_null(r, "sourcesCompletedMetrics"));
@@ -1277,13 +1277,13 @@ Value RepairLoop::run() {
         }
         const Array pending = listed(r, "pending");
         Array deferred;
-        if (py_truthy(get_or_null(r, "inFlight"))) deferred.push_back(at(r, "inFlight"));
+        if (is_truthy(get_or_null(r, "inFlight"))) deferred.push_back(at(r, "inFlight"));
         // Unresolved branches are infeasible: a log, never retried (user, 2026-11-23).
         for (const auto& u : listed(r, "unresolved")) unresolved_.push_back(u);
         // max(scores, 0.) + 1, keeping the first maximal value.
         Num floor = pending.empty() ? flt(0.) : any_num(at(fields(pending[0]), "score"));
-        for (const auto& b : pending) floor = py_max(floor, any_num(at(fields(b), "score")));
-        if (!pending.empty()) floor = py_max(floor, flt(0.));
+        for (const auto& b : pending) floor = num_max(floor, any_num(at(fields(b), "score")));
+        if (!pending.empty()) floor = num_max(floor, flt(0.));
         floor = add(floor, whole(1));
         // An accepted branch left in flight is an unfinished walk's candidate: keep its result, re-walk.
         std::vector<std::string> restored;
@@ -1307,10 +1307,10 @@ Value RepairLoop::run() {
         Num m = flt(0.);
         bool first = true;
         for (const auto& e : queue_) {
-            m = first ? any_num(e.score) : py_min(m, any_num(e.score));
+            m = first ? any_num(e.score) : num_min(m, any_num(e.score));
             first = false;
         }
-        m = first ? flt(0.) : py_min(m, flt(0.));
+        m = first ? flt(0.) : num_min(m, flt(0.));
         return value(sub(m, whole(1)));
     };
     const Array route_passages = listed(route_, "passages"), route_hits = listed(route_, "hitEvents");
@@ -1319,7 +1319,7 @@ Value RepairLoop::run() {
 
     if (exact_resume_) {
         const Object& r = fields(resume);
-        if (py_truthy(get_or_null(r, "acceptedResult"))) best_result_ = fields(at(r, "acceptedResult"));
+        if (is_truthy(get_or_null(r, "acceptedResult"))) best_result_ = fields(at(r, "acceptedResult"));
         best_branch_ = get_or_null(r, "incumbent");
         completed_ = listed(r, "completed");
         for (const auto& v : listed(r, "acceptedVariants")) accepted_variants_.push_back(fields(v));
@@ -1327,12 +1327,12 @@ Value RepairLoop::run() {
     if (best_result_) {
         const Object& saved = fields(at(*best_result_, "best"));
         const Value valid = vertical_check(object(route_), at(saved, "plan"));
-        bool accepted = py_truthy(at(fields(valid), "feasible"));
+        bool accepted = is_truthy(at(fields(valid), "feasible"));
         if (accepted && o_.candidate_filter)
-            accepted = py_truthy(at(fields(o_.candidate_filter(at(saved, "plan"), at(saved, "candidate"), valid)), "accepted"));
+            accepted = is_truthy(at(fields(o_.candidate_filter(at(saved, "plan"), at(saved, "candidate"), valid)), "accepted"));
         if (accepted && !is_null(o_.geometry)) {
             if (is_null(o_.validation_scope)) {
-                accepted = py_truthy(at(fields(check_geometry(o_.geometry, fields(at(saved, "plan")), fields(at(saved, "candidate")),
+                accepted = is_truthy(at(fields(check_geometry(o_.geometry, fields(at(saved, "plan")), fields(at(saved, "candidate")),
                                                              fields(valid), hooks_, o_.seconds)), "feasible"));
             } else {
                 const Object& scope = fields(o_.validation_scope);
@@ -1342,7 +1342,7 @@ Value RepairLoop::run() {
                     solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
                 put(selected, "solids", array(std::move(solids)));
                 const auto [p, c, v] = validation_prefix(at(saved, "plan"), at(saved, "candidate"), valid, as_int(at(scope, "through")));
-                accepted = py_truthy(at(fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(v), hooks_,
+                accepted = is_truthy(at(fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(v), hooks_,
                                                              o_.seconds)), "feasible"));
             }
         }
@@ -1396,7 +1396,7 @@ Value RepairLoop::run() {
             if (!variant) {
                 const Value& state = get_or_null(record.record, "state");
                 if (is_object(state)) metrics_update(completed_source_metrics_, get_or_null(fields(state), "metrics"));
-                if (is_object(state) && py_truthy(get_or_null(fields(state), "uncertainInteractions"))) {
+                if (is_object(state) && is_truthy(get_or_null(fields(state), "uncertainInteractions"))) {
                     const Value unknown = save_branch(at(record.record, "score"), items(at(record.record, "rows")),
                                                       items(at(record.record, "passages")), items(at(record.record, "hits")),
                                                       at(fields(at(record.record, "candidate")), "yaw"), get_or_null(record.record, "meta"),
@@ -1476,7 +1476,7 @@ Value RepairLoop::run() {
                                    {"branchChoices", at(v, "branchChoices")}, {"branchKey", at(v, "branchKey")}});
                 const Array rows = items(at(v, "rows")), passages = listed(v, "passages");
                 arrive(min_score_less_one(), rows, passages, route_hits,
-                       py_truthy(reference_yaw_) ? reference_yaw_ : get_or_null(route_, "warmYaw"),
+                       is_truthy(reference_yaw_) ? reference_yaw_ : get_or_null(route_, "warmYaw"),
                        array(listed(v, "selectedPassages")), meta, Value{nullptr});
                 generated_.insert(branch_key(rows, passages, route_hits));
             }
@@ -1543,7 +1543,7 @@ Value RepairLoop::run() {
                 audit_errors.push_back(text(error.what()));
                 return;
             }
-            if (!py_truthy(at(*checked, "accepted"))) return;
+            if (!is_truthy(at(*checked, "accepted"))) return;
             const Value accepted = enrich_point(best, *checked, branch, rows, passages, hits, meta);
             const Value& yaw = at(fields(at(fields(accepted), "candidate")), "yaw");
             reference_yaw_ = yaw;
@@ -1570,10 +1570,10 @@ Value RepairLoop::run() {
         Object result = fields(route_search(branch, search, false));
         const Array tried = listed(result, "attempts");
         for (const auto& a : tried) inner_attempts_.push_back(a);
-        const bool has_best = py_truthy(get_or_null(result, "best"));
+        const bool has_best = is_truthy(get_or_null(result, "best"));
         Array hashes;
         for (const auto& a : tried)
-            if (py_truthy(get_or_null(fields(a), "problemHash"))) hashes.push_back(at(fields(a), "problemHash"));
+            if (is_truthy(get_or_null(fields(a), "problemHash"))) hashes.push_back(at(fields(a), "problemHash"));
         Object completion{{"branch", text(key)}, {"status", at(result, "status")},
                           {"validationStatus", text(has_best ? "not_run" : "no_candidate")}, {"problemHashes", array(std::move(hashes))}};
         completed_.push_back(object(completion));
@@ -1585,7 +1585,7 @@ Value RepairLoop::run() {
                 checked = audit(fields(at(result, "best")));
                 const Value& accepted_flag = get_or_null(*checked, "accepted");
                 const Value* reason = get(*checked, "reason");
-                put(completion, "validationStatus", py_truthy(accepted_flag) ? text("accepted") : reason ? *reason : text("rejected"));
+                put(completion, "validationStatus", is_truthy(accepted_flag) ? text("accepted") : reason ? *reason : text("rejected"));
                 update_completion(completion);
             }
         } catch (const Timeout&) {
@@ -1640,10 +1640,10 @@ Value RepairLoop::run() {
             Array certificates, diagnostics;
             for (const auto& a : tried) {
                 const Object& attempt = fields(a);
-                if (py_equal(get_or_null(attempt, "status"), text("blocked"))) certificates.push_back(at(attempt, "certificate"));
+                if (json_equal(get_or_null(attempt, "status"), text("blocked"))) certificates.push_back(at(attempt, "certificate"));
                 for (const auto& dg : listed(attempt, "diagnostics")) diagnostics.push_back(dg);
             }
-            const bool proven = py_equal(get_or_null(result, "termination"), text("search_exhausted")) && !tried.empty() &&
+            const bool proven = json_equal(get_or_null(result, "termination"), text("search_exhausted")) && !tried.empty() &&
                                 certificates.size() == tried.size();
             bool oracle_completed = o_.oracle_rejection && !diagnostics.empty();
             for (const auto& dg : diagnostics) {
@@ -1652,15 +1652,15 @@ Value RepairLoop::run() {
                 const Value& t = get_or_null(g, "termination");
                 const Value& w = get_or_null(g, "workerStatus");
                 auto in = [&](std::initializer_list<const char*> names) {
-                    return std::any_of(names.begin(), names.end(), [&](const char* n) { return py_equal(w, text(n)); });
+                    return std::any_of(names.begin(), names.end(), [&](const char* n) { return json_equal(w, text(n)); });
                 };
                 oracle_completed =
-                    py_equal(get_or_null(g, "status"), text("unknown")) &&
-                    ((py_equal(t, text("worker_finished")) &&
+                    json_equal(get_or_null(g, "status"), text("unknown")) &&
+                    ((json_equal(t, text("worker_finished")) &&
                       in({"Infeasible_Problem_Detected", "Search_Direction_Becomes_Too_Small", "Restoration_Failed",
                           "Solve_Succeeded", "Solved_To_Acceptable_Level"})) ||
                      // Every unsolved or validator-rejected disk result is an infeasible verdict (numerics/disk).
-                     py_equal(t, text("disk_finished")) || py_equal(t, text("disk_rejected")));
+                     json_equal(t, text("disk_finished")) || json_equal(t, text("disk_rejected")));
             }
             put(completion, "oracleRejected", boolean(oracle_completed));
             put(completion, "proven", boolean(proven));
@@ -1727,7 +1727,7 @@ Value RepairLoop::run() {
                 Object a = last_attempt();
                 put(a, "geometryCheck", object(geometry_check));
                 set_last(std::move(a));
-                if (!py_truthy(at(geometry_check, "feasible"))) {
+                if (!is_truthy(at(geometry_check, "feasible"))) {
                     Object b = last_attempt();
                     put(b, "status", text("unknown"));
                     if (!get(geometry_check, "solidIndex")) {
@@ -1766,7 +1766,7 @@ Value RepairLoop::run() {
             }
             const Value& yaw = at(fields(at(fields(enriched), "candidate")), "yaw");
             if (is_null(reference_yaw_)) reference_yaw_ = yaw;
-            if (hooks_.work_accepted && !py_truthy(get_or_null(*audit_result, "reportedAcceptance"))) hooks_.work_accepted(enriched);
+            if (hooks_.work_accepted && !is_truthy(get_or_null(*audit_result, "reportedAcceptance"))) hooks_.work_accepted(enriched);
             put(result, "attempts", array(inner_attempts_));
             put(result, "contactAttempts", array(attempts_));
             if (settling_) {
@@ -1824,7 +1824,7 @@ std::string branch_key(const Array& rows, const Array& passages, const Array& hi
         hit_tuples.push_back(array({at(hit, "leg"), at(hit, "offset"), at(hit, "axis"), at(hit, "direction"), at(hit, "solidIndex")}));
     }
     std::vector<Value> sorted_hits = hit_tuples;
-    std::stable_sort(sorted_hits.begin(), sorted_hits.end(), [](const Value& a, const Value& b) { return py_compare(a, b) < 0; });
+    std::stable_sort(sorted_hits.begin(), sorted_hits.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
     return dumps(array({sorted_set(std::move(row_tuples)), array({}), array(Array(sorted_hits.begin(), sorted_hits.end()))}),
                  true, false);
 }
@@ -1837,7 +1837,7 @@ Value solve_contact_branches(const Value& route, const Value& profiles, const Va
 
 Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective) {
     std::optional<std::string> chosen;
-    if (py_truthy(incumbent)) {
+    if (is_truthy(incumbent)) {
         const Object& i = fields(incumbent);
         chosen = branch_key(items(at(i, "rows")), items(at(i, "passages")), items(at(i, "hits")));
     }
@@ -1848,7 +1848,7 @@ Array node_alternatives(const Array& accepted, const Value& incumbent, const Val
     for (const auto& variant : usable(variants)) {
         const Value& best = at(fields(variant), "best");
         const Value& key = get_or_null(fields(best), "alternativeBranchKey");
-        auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return py_equal(c.first, key); });
+        auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return json_equal(c.first, key); });
         if (found == classes.end()) found = classes.insert(classes.end(), {key, {}});
         found->second.emplace_back(candidate_rank(best, objective), variant);
     }
@@ -1860,7 +1860,7 @@ Array node_alternatives(const Array& accepted, const Value& incumbent, const Val
         kept.push_back(members[0]);
         std::size_t close = 0;
         for (std::size_t k = 1; k < members.size() && close < kFallbackLimit; ++k)
-            if (py_equal(items(members[k].first)[0], items(top)[0]) &&
+            if (json_equal(items(members[k].first)[0], items(top)[0]) &&
                 d(items(members[k].first)[1]) - d(items(top)[1]) <= kFallbackGap) {
                 kept.push_back(members[k]);
                 ++close;

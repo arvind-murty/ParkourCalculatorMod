@@ -30,7 +30,7 @@ using test::envelopes;
 using test::json;
 using test::key;
 using test::option_source;
-using test::py_eq;
+using test::json_eq;
 using test::reals;
 
 using test::drain;
@@ -82,7 +82,7 @@ TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
     ASSERT_FALSE(items(key(state, "pending")).empty());
     EXPECT_NE(nullptr, get(fields(items(key(state, "pending")).back()), "selected"));
     const Value saved = round_trip(state);
-    EXPECT_TRUE(py_eq(list_of(drain(*option_source(4, saved))), list_of(drain(*option_source()))));
+    EXPECT_TRUE(json_eq(list_of(drain(*option_source(4, saved))), list_of(drain(*option_source()))));
 }
 
 TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives) {
@@ -99,7 +99,7 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
         } catch (const Timeout&) {
         }
         for (const Value& v : drain(*option_source(4, round_trip(owner->state())))) actual.push_back(v);
-        EXPECT_TRUE(py_eq(list_of(expected), list_of(actual)));
+        EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 
@@ -135,13 +135,13 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
-    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(first, "termination")));
+    EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first, "termination")));
     const Value state = round_trip(key(first, "repairState"));
     std::unique_ptr<ConstraintVariants> resumed = option_source(8, key(state, "constraintGeneration"));
     const Value second = invoke(resumed.get(), 5, state);
     EXPECT_EQ(145u, requests.size());
     EXPECT_EQ(145u, std::set<std::string>(requests.begin(), requests.end()).size());
-    EXPECT_TRUE(py_eq(text("numerical_call_limit"), key(second, "termination")));
+    EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(second, "termination")));
     EXPECT_EQ(145u, items(key(key(second, "repairState"), "completed")).size());
 }
 
@@ -191,7 +191,7 @@ Value ge_row(const char* axis, std::int64_t offset, double value) {
 // The same items, ignoring order and repeats, under value equality.
 bool same_set(const Array& expected, const Array& actual) {
     const auto within = [](const Value& v, const Array& among) {
-        return std::any_of(among.begin(), among.end(), [&](const Value& o) { return py_equal(v, o); });
+        return std::any_of(among.begin(), among.end(), [&](const Value& o) { return json_equal(v, o); });
     };
     return std::all_of(expected.begin(), expected.end(), [&](const Value& v) { return within(v, actual); }) &&
            std::all_of(actual.begin(), actual.end(), [&](const Value& v) { return within(v, expected); });
@@ -205,9 +205,9 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     int downstream = 0;
     auto owner = staged(array({bad, good}), suffix, [&](const Value& item) {
         const Value* rows = get(fields(item), "rows");
-        if (rows && py_equal(*rows, downstream_rows)) ++downstream;
+        if (rows && json_equal(*rows, downstream_rows)) ++downstream;
     });
-    ASSERT_TRUE(py_eq(downstream_rows, key(owner->mutable_state().items.at(1), "rows")));
+    ASSERT_TRUE(json_eq(downstream_rows, key(owner->mutable_state().items.at(1), "rows")));
     const std::vector<Value> result = drain(*owner);
     ASSERT_EQ(1u, result.size());
     EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
@@ -218,7 +218,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     const Value state = owner->state();
     const Value exclusions = key(state, "screenExclusions");
     EXPECT_TRUE(std::any_of(items(exclusions).begin(), items(exclusions).end(), [](const Value& x) {
-        return py_equal(key(key(x, "proof"), "reason"), text("norm_reach_contradiction"));
+        return json_equal(key(key(x, "proof"), "reason"), text("norm_reach_contradiction"));
     }));
 }
 
@@ -230,7 +230,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     const Value suffix = array({ge_row("Z", 2, .1)});
     int expanded = 0;
     auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
-    ASSERT_TRUE(py_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
+    ASSERT_TRUE(json_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
                       array(restored->mutable_state().items)));
     VariantNode legacy;
     legacy.item = 1;
@@ -238,7 +238,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     legacy.cursor.emplace();
     legacy.cursor->index = 0;
     restored->mutable_state().pending = {legacy};
-    EXPECT_TRUE(py_eq(json("[]"), list_of(drain(*restored))));
+    EXPECT_TRUE(json_eq(json("[]"), list_of(drain(*restored))));
     EXPECT_EQ(0, expanded) << "Expanded rejected legacy prefix";
     // Derived from ConstraintVariants::excluded: one call for the ruled-out pending node (screened, not skipped).
     EXPECT_EQ(1u, restored->mutable_state().screen_exclusions.size());
@@ -248,9 +248,9 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
     const Value context = object({{"envelopes", context_envelopes()}});
     const Value request = json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
                                    "windows": [{"tick": 0, "phase": "Y"}]})");
-    EXPECT_TRUE(py_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
+    EXPECT_TRUE(json_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
     const Value contact = query_interaction(object(with(fields(request), "role", text("required_contact"))), context);
-    EXPECT_TRUE(py_eq(json(R"("not_ruled_out")"), key(contact, "status")));
+    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(contact, "status")));
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
@@ -264,9 +264,9 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
         return array(out);
     };
     const Value first = interaction_reachability_many(envelope, queries);
-    EXPECT_TRUE(py_eq(singly(envelope), first));
-    EXPECT_TRUE(py_eq(json("[true, true, false]"), ruled_out_flags(first)));
-    EXPECT_TRUE(py_eq(before, array({envelope, queries})));
+    EXPECT_TRUE(json_eq(singly(envelope), first));
+    EXPECT_TRUE(json_eq(json("[true, true, false]"), ruled_out_flags(first)));
+    EXPECT_TRUE(json_eq(before, array({envelope, queries})));
     // Phase 0's X window: X [-1000., 1000.] and Y [-inf, inf], on a copy.
     Array phases = items(key(envelope, "phases"));
     const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
@@ -274,9 +274,9 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     phases[0] = object(with(fields(phases[0]), "X", x));
     envelope = object(with(fields(envelope), "phases", array(phases)));
     const Value second = interaction_reachability_many(envelope, queries);
-    EXPECT_TRUE(py_eq(singly(envelope), second));
-    EXPECT_TRUE(py_eq(json("[false, true, false]"), ruled_out_flags(second)));
-    EXPECT_TRUE(py_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
+    EXPECT_TRUE(json_eq(singly(envelope), second));
+    EXPECT_TRUE(json_eq(json("[false, true, false]"), ruled_out_flags(second)));
+    EXPECT_TRUE(json_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
 }
 
 // The context envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf], on a copy.
@@ -293,8 +293,8 @@ TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) 
                                    "windows": [{"tick": 0, "phase": "X"}]})");
     const Value a = query_interaction(request, object({{"envelopes", context_envelopes()}}));
     const Value b = query_interaction(request, object({{"envelopes", widened(context_envelopes())}}));
-    EXPECT_FALSE(py_equal(key(a, "context"), key(b, "context")));
-    EXPECT_TRUE(py_eq(json(R"("not_ruled_out")"), key(b, "status")));
+    EXPECT_FALSE(json_equal(key(a, "context"), key(b, "context")));
+    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(b, "status")));
 }
 
 TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {
@@ -317,7 +317,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         }
         auto restored = normalization_source(round_trip(current->state()));
         for (const Value& v : drain(*restored, 12 - actual.size())) actual.push_back(v);
-        EXPECT_TRUE(py_eq(list_of(expected), list_of(actual)));
+        EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 

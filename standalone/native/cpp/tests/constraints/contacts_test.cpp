@@ -33,7 +33,7 @@
 #include "search/repair_internal.hpp"
 #include "support/block_table.hpp"
 #include "support/movement.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -41,7 +41,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 using test::current_events;
 using test::empty_program;
 using test::generated;
@@ -105,8 +105,8 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     const Value original = scene;
     const Value profile = ordinary_jump_profile(2, 2);
     ASSERT_FALSE(is_null(profile));
-    EXPECT_TRUE(py_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
-    EXPECT_TRUE(py_eq(original, scene));  // floor_checks takes the scene by const reference
+    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
+    EXPECT_TRUE(json_eq(original, scene));  // floor_checks takes the scene by const reference
 }
 
 // ---- floor contacts
@@ -144,7 +144,7 @@ TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     bool found = false;
     for (const Value& c : floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr))
         if (as_text(key(c, "reason")) == "earlier_floor" && as_text(key(key(c, "block"), "id")) == "start" &&
-            py_equal(key(c, "offset"), integer_value(0)))
+            json_equal(key(c, "offset"), integer_value(0)))
             found = true;
     EXPECT_TRUE(found);
 }
@@ -166,12 +166,12 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
     const Array checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
     Array described;
     for (const Value& c : checks) described.push_back(array({key(c, "reason"), key(c, "offset")}));
-    EXPECT_TRUE(py_eq(json(R"([["unplanned_stair", 1]])"), array(described)));
+    EXPECT_TRUE(json_eq(json(R"([["unplanned_stair", 1]])"), array(described)));
     scene = object(with(fields(scene), "stairBoost", boolean(false)));
-    EXPECT_TRUE(py_eq(array(checks), array(floor_checks(scene, {"start", "goal"}, ordinary, nullptr))));
+    EXPECT_TRUE(json_eq(array(checks), array(floor_checks(scene, {"start", "goal"}, ordinary, nullptr))));
     const std::vector<Program> stairs = test::landing_programs(scene, "stepping", "goal", std::set<std::string>{"slab_boost"});
     ASSERT_FALSE(stairs.empty());
-    EXPECT_TRUE(py_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr))));
+    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr))));
 }
 
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
@@ -180,7 +180,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     const Array checks = floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr);
     Array described;
     for (const Value& c : checks) described.push_back(array({key(key(c, "block"), "id"), key(c, "offset")}));
-    EXPECT_TRUE(py_eq(json(R"([["start", 11]])"), array(described)));
+    EXPECT_TRUE(json_eq(json(R"([["start", 11]])"), array(described)));
     Object request = fields(key(compiled, "route"));
     put(request, "maxTotalRunTicks", integer_value(2));
     put(request, "runBounds", json("[[0, 2]]"));
@@ -191,7 +191,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     const Array conflicts = contact_conflicts(checks, fields(plan), {{"positions", array(positions)}});
     ASSERT_EQ(1u, conflicts.size());
     const Value& conflict = conflicts[0];
-    EXPECT_TRUE(py_eq(json("13"), key(conflict, "state")));
+    EXPECT_TRUE(json_eq(json("13"), key(conflict, "state")));
     const Value region = key(conflict, "region");
     const Array& position = items(key(conflict, "position"));
     const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
@@ -201,7 +201,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     bool placed = true;
     for (const Value& r : rows) {
         kinds.insert({as_text(key(r, "mode")), as_text(key(r, "cmp"))});
-        placed = placed && py_equal(key(r, "leg"), integer_value(0)) && py_equal(key(r, "offset"), integer_value(11));
+        placed = placed && json_equal(key(r, "leg"), integer_value(0)) && json_equal(key(r, "offset"), integer_value(11));
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
     EXPECT_TRUE(placed);
@@ -253,12 +253,12 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     const std::vector<MovementChoice> choices = generate_choices("normal", landing_context(scene));
     Array supports;
     for (const MovementChoice& c : choices) supports.push_back(c.terminal_support.value ? text(*c.terminal_support.value) : kNull);
-    EXPECT_TRUE(py_eq(json(R"(["floor+pad", "floor+pad"])"), array(supports)));
+    EXPECT_TRUE(json_eq(json(R"(["floor+pad", "floor+pad"])"), array(supports)));
     bool all = true;
     for (const MovementChoice& c : choices) {
         const Value profile = to_value(c.profile);
         for (const Value& e : items(key(profile, "contactEvents")))
-            all = all && py_equal(key(e, "boxes"), key(key(scene, "collisionScene"), "solids"));
+            all = all && json_equal(key(e, "boxes"), key(key(scene, "collisionScene"), "solids"));
     }
     EXPECT_TRUE(all);
 }
@@ -273,14 +273,14 @@ TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "contactEvents"));
         ASSERT_EQ(1u, events.size());
-        EXPECT_TRUE(py_eq(json(R"([[[0, 0, 0, 2, 1, 2]], "landing"])"), array({key(events[0], "boxes"), key(events[0], "role")})));
+        EXPECT_TRUE(json_eq(json(R"([[[0, 0, 0, 2, 1, 2]], "landing"])"), array({key(events[0], "boxes"), key(events[0], "role")})));
         EXPECT_EQ(2u, items(key(events[0], "regions")).size());
         const Array& entries = items(key(profile, "regionChoices"));
         ASSERT_EQ(1u, entries.size());
-        EXPECT_TRUE(py_eq(json(R"(["floor", 2])"),
+        EXPECT_TRUE(json_eq(json(R"(["floor", 2])"),
                           array({key(entries[0], "owner"),
                                  integer_value(static_cast<std::int64_t>(items(key(entries[0], "options")).size()))})));
-        EXPECT_TRUE(py_eq(json("[]"), key(profile, "positionConstraints")));
+        EXPECT_TRUE(json_eq(json("[]"), key(profile, "positionConstraints")));
     }
     bool none = true;
     for (const MovementChoice& choice : landings(scene)) none = none && !choice.profile.region_choices.has_value();
@@ -311,7 +311,7 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
         no_items = no_items && !w.profile.region_choices.has_value();
     }
     for (const Value& r : regions) firsts.push_back(array({items(r).at(0)}));
-    EXPECT_TRUE(py_eq(array(firsts), array(walked)));
+    EXPECT_TRUE(json_eq(array(firsts), array(walked)));
     EXPECT_TRUE(no_items);
     // At z 3 the whole face is more than 0.3 behind.
     GenerationContext far = landing_context(scene);
@@ -359,11 +359,11 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
         return std::make_pair(key(events[0], "regions"), given ? *given : array({}));
     };
     const auto [regions, first_items] = b1(nullptr);
-    EXPECT_TRUE(py_eq(json("[2, 1]"), array({integer_value(static_cast<std::int64_t>(items(regions).size())),
+    EXPECT_TRUE(json_eq(json("[2, 1]"), array({integer_value(static_cast<std::int64_t>(items(regions).size())),
                                              integer_value(static_cast<std::int64_t>(items(first_items).size()))})));
     InteractionGate gate(scene);
     const auto [reached, reached_items] = b1(&gate);
-    EXPECT_TRUE(py_eq(json("[]"), reached_items));
+    EXPECT_TRUE(json_eq(json("[]"), reached_items));
     EXPECT_EQ(1u, items(reached).size());
     EXPECT_TRUE(contains(items(regions), items(reached).at(0)));
     EXPECT_GE(num(items(items(reached).at(0)).at(0)).value, 742.3);
@@ -404,9 +404,9 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
             for (const std::int64_t inputs : std::vector<std::int64_t>{1, 5, 12, horizon - 1}) {
                 const Value short_envelope = envelope(inputs);
                 const std::int64_t end = start + inputs;
-                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "states"), end + 1), key(short_envelope, "states")));
-                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "phases"), end), key(short_envelope, "phases")));
-                EXPECT_TRUE(py_eq(prefix_of(key(long_envelope, "radii"), end + 1), key(short_envelope, "radii")));
+                EXPECT_TRUE(json_eq(prefix_of(key(long_envelope, "states"), end + 1), key(short_envelope, "states")));
+                EXPECT_TRUE(json_eq(prefix_of(key(long_envelope, "phases"), end), key(short_envelope, "phases")));
+                EXPECT_TRUE(json_eq(prefix_of(key(long_envelope, "radii"), end + 1), key(short_envelope, "radii")));
             }
         }
     }
@@ -414,20 +414,20 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const Object label = fields(json(R"({"owner": "far", "role": "test"})"));
     const std::vector<std::string> phases{"Y", "X", "Z"};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
-    EXPECT_TRUE(py_truthy(key(gate.query_many(ctx, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(is_truthy(key(gate.query_many(ctx, {far}, 3, label, true, phases).at(0), "ruledOut")));
     EXPECT_EQ(nullptr, get(gate.metrics(), "approachFallbacks"));
     const Value builds = at(gate.metrics(), "approachBuilds");
     const GenerationContext other = program_context(root, &gate, scene, horizon);
-    EXPECT_TRUE(py_truthy(key(gate.query_many(other, {far}, 5, label, true, phases).at(0), "ruledOut")));
-    EXPECT_TRUE(py_eq(builds, at(gate.metrics(), "approachBuilds")));
+    EXPECT_TRUE(is_truthy(key(gate.query_many(other, {far}, 5, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(json_eq(builds, at(gate.metrics(), "approachBuilds")));
     // The gate's approach-choice seam refuses long approaches.
     InteractionGate fresh_gate(scene);
     fresh_gate.approach_choice = [](const GenerationContext& context, std::int64_t inputs, bool jumping) {
         return inputs == 4 ? event_choice(context, "normal", context.state, inputs, jumping, {}) : std::nullopt;
     };
     const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
-    EXPECT_TRUE(py_truthy(key(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0), "ruledOut")));
-    EXPECT_TRUE(py_eq(integer_value(1), at(fresh_gate.metrics(), "approachFallbacks")));
+    EXPECT_TRUE(is_truthy(key(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(json_eq(integer_value(1), at(fresh_gate.metrics(), "approachFallbacks")));
 }
 
 TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
@@ -456,7 +456,7 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const Object inside = fields(json("{\"positions\": [[0, 0], [1, 1.5], [0, 0]]}"));
     const Object notch = fields(json("{\"positions\": [[0, 0], [2.0, 1.5], [0, 0]]}"));
     EXPECT_EQ(1u, contact_conflicts(checks, plan, inside).size());
-    EXPECT_TRUE(py_eq(json("[]"), array(contact_conflicts(checks, plan, notch))));
+    EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(checks, plan, notch))));
     const Array conflicts = contact_conflicts(checks, plan, inside);
     ASSERT_EQ(1u, conflicts.size());  // conflict, = ...
     const Value& conflict = conflicts[0];
@@ -551,11 +551,11 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     EXPECT_EQ(Rows{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().faces);
     const Named diagonal{{"low", json("[3, -1, 3, 5, 0, 5]")}};
     Faces f = faces("low", diagonal).value();
-    EXPECT_TRUE(py_eq(json(R"([[["X", "GE"], ["Z", "GE"]], true])"), array({rows_value(f.faces), key(f.result, "diagonal")})));
+    EXPECT_TRUE(json_eq(json(R"([[["X", "GE"], ["Z", "GE"]], true])"), array({rows_value(f.faces), key(f.result, "diagonal")})));
     EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "LE"}}),
               faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().faces);
     f = faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value();
-    EXPECT_TRUE(py_eq(json(R"([[["Z", "LE"], ["X", "GE"], ["X", "LE"], ["Z", "GE"]], false])"),
+    EXPECT_TRUE(json_eq(json(R"([[["Z", "LE"], ["X", "GE"], ["X", "LE"], ["Z", "GE"]], false])"),
                       array({rows_value(f.faces), key(f.result, "diagonal")})));
     EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
 }
@@ -566,7 +566,7 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
     const Faces f = faces("low", {{"ext", json("[2, 0, 0, 3, 1, 2]")}, {"low", north}}).value();
     Array ids;
     for (const std::string& id : f.ids) ids.push_back(text(id));
-    EXPECT_TRUE(py_eq(array({json(R"(["ext", "start"])"), real(3 + kHalfWidth)}),
+    EXPECT_TRUE(json_eq(array({json(R"(["ext", "start"])"), real(3 + kHalfWidth)}),
                       array({array(ids), items(key(f.result, "region")).at(2)})));
     EXPECT_FALSE(faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).has_value());
 }
@@ -588,8 +588,8 @@ Value check_program(InteractionGate& gate, Program& program) {
 std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std::optional<std::string>& owner = std::nullopt) {
     std::vector<std::int64_t> out;
     for (const Value& e : gate.exclusions)
-        if (py_equal(key(key(e, "proof"), "reason"), text("launch_support_not_left")) &&
-            (!owner || py_equal(key(e, "owner"), text(*owner))))
+        if (json_equal(key(key(e, "proof"), "reason"), text("launch_support_not_left")) &&
+            (!owner || json_equal(key(e, "owner"), text(*owner))))
             out.push_back(as_int(key(e, "input")));
     return out;
 }
@@ -632,7 +632,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     std::vector<std::int64_t> inputs = excluded_inputs(gate);
     std::sort(inputs.begin(), inputs.end());
     EXPECT_EQ((std::vector<std::int64_t>{0, 1, 2}), inputs);
-    EXPECT_TRUE(py_eq(text("launch_support_not_left"), key(check_program(gate, ungated_runoff.value()), "reason")));
+    EXPECT_TRUE(json_eq(text("launch_support_not_left"), key(check_program(gate, ungated_runoff.value()), "reason")));
     ASSERT_EQ(1u, generated[3].size());
     Program runoff = generated[3][0].value();
     EXPECT_TRUE(is_null(check_program(gate, runoff)));
@@ -641,7 +641,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     ASSERT_EQ(1u, selections.size());
     const Array& rows = items(key(selections[0], "options"));
     ASSERT_EQ(1u, rows.size());
-    EXPECT_TRUE(py_eq(array({integer_value(3), array({integer_value(*start)}), text("X"), text("GE"), integer_value(3)}),
+    EXPECT_TRUE(json_eq(array({integer_value(3), array({integer_value(*start)}), text("X"), text("GE"), integer_value(3)}),
                       array({key(selections[0], "offset"), key(selections[0], "solids"), key(rows[0], "mode"),
                              key(rows[0], "cmp"), key(rows[0], "offset")})));
 }
@@ -671,7 +671,7 @@ TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     const Value proof = check_program(gate, ungated_runoff);
     Array solids;
     for (std::int64_t s : standing) solids.push_back(integer_value(s));
-    EXPECT_TRUE(py_eq(array({text("launch_support_not_left"), integer_value(0), array(solids)}),
+    EXPECT_TRUE(json_eq(array({text("launch_support_not_left"), integer_value(0), array(solids)}),
                       array({key(proof, "reason"), key(proof, "input"), key(proof, "solids")})));
 }
 
@@ -727,13 +727,13 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     ASSERT_EQ(1u, selections.size());
     Array rows;
     for (const Value& r : items(key(selections[0], "options"))) rows.push_back(array({key(r, "mode"), key(r, "cmp")}));
-    EXPECT_TRUE(py_eq(json(R"([["X", "GE"], ["Z", "GE"]])"), array(rows)));
+    EXPECT_TRUE(json_eq(json(R"([["X", "GE"], ["Z", "GE"]])"), array(rows)));
     const auto shared = std::make_shared<const Program>(runoff);
     const auto analysis = gate.analysis(shared);
     ASSERT_TRUE(analysis);
     for (const Value& row : items(key(selections[0], "options"))) {
         const Value verdict = gate.relaxation(shared, *analysis, key(scene, "objective"), {row});
-        EXPECT_FALSE(py_equal(key(verdict, "outcome"), text("infeasible")));
+        EXPECT_FALSE(json_equal(key(verdict, "outcome"), text("infeasible")));
     }
 }
 
@@ -800,7 +800,7 @@ std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vect
         const std::string& owner = launched->second;
         const Value plain = described(generated(node, gate, std::nullopt));
         const Value tabled = described(generated(node, gate, owner));
-        EXPECT_TRUE(py_eq(plain, tabled)) << owner << " " << node.profile.duration;
+        EXPECT_TRUE(json_eq(plain, tabled)) << owner << " " << node.profile.duration;
         removed += static_cast<std::int64_t>(items(key(scene, "blocks")).size()) -
                    static_cast<std::int64_t>(gate.reachable_faces(owner).blocks.size());
     }
@@ -832,7 +832,7 @@ TEST(BlockTableTests, TableKeepsEverySteppingFixtureChoice) {
 }
 
 TEST(BlockTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {
-    test::PyRandom rng(20261118);
+    test::Random rng(20261118);
     std::int64_t removed = 0;
     for (int index = 0; index < 20; ++index) {
         SCOPED_TRACE(index);
@@ -871,7 +871,7 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
                     if (!contains(kept, every_values[i])) dropped.push_back(&every[i]);
                 Array withheld_choices;
                 for (const MovementChoice& c : choices(false)) withheld_choices.push_back(array({to_value(c.profile), support_value(c)}));
-                EXPECT_TRUE(py_eq(array(kept), array(withheld_choices))) << kind << " " << node.profile.duration;
+                EXPECT_TRUE(json_eq(array(kept), array(withheld_choices))) << kind << " " << node.profile.duration;
                 for (const MovementChoice* c : dropped) {
                     for (const CaseEvent& e : c->profile.case_events) withheld.insert({kind, e.movement_case});
                     withheld.insert({kind, std::nullopt});

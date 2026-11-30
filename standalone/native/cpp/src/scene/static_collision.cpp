@@ -103,8 +103,8 @@ StaticScene::StaticScene(const Value* value) {
         if (std::none_of(std::begin(kSceneFields), std::end(kSceneFields),
                          [&](const char* k) { return entry.first == k; }))
             fail("Unsupported scene field: " + entry.first);
-    if (!py_equal(get_or_null(scene, "version"), integer_value(1)) ||
-        !py_equal(get_or_null(scene, "profile"), text("minecraft-1.8.9")))
+    if (!json_equal(get_or_null(scene, "version"), integer_value(1)) ||
+        !json_equal(get_or_null(scene, "profile"), text("minecraft-1.8.9")))
         fail("Expected scene version 1, minecraft-1.8.9");
     bounds_ = box_of(get(scene, "bounds"));
     step_height_ = kStepHeight;
@@ -118,9 +118,9 @@ StaticScene::StaticScene(const Value* value) {
         solids_.push_back(box);
     }
     solid_set_.insert(solids_.begin(), solids_.end());
-    if (const Value* ladders = get(scene, "ladders"); ladders && py_truthy(*ladders))
+    if (const Value* ladders = get(scene, "ladders"); ladders && is_truthy(*ladders))
         for (const auto& cell : items(*ladders)) ladders_.insert(cell_of(&cell));
-    if (const Value* surfaces = get(scene, "surfaces"); surfaces && py_truthy(*surfaces))
+    if (const Value* surfaces = get(scene, "surfaces"); surfaces && is_truthy(*surfaces))
         for (const auto& surface : items(*surfaces)) {
             double slip = scene_number(is_object(surface) ? get_or_null(fields(surface), "slipperiness") : kNull);
             if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
@@ -268,7 +268,7 @@ bool same_face(const Aabb& box, const Object& contact, const Aabb& expected, con
 std::vector<const Aabb*> members(const StaticScene& scene, const Object& event) {
     std::vector<const Aabb*> found;
     const Value* boxes = get(event, "boxes");
-    if (boxes && py_truthy(*boxes))
+    if (boxes && is_truthy(*boxes))
         for (const auto& values : items(*boxes)) found.push_back(scene.member(values));
     return found;
 }
@@ -291,7 +291,7 @@ bool has(const Object& event, const char* key) {  // present and not null
 
 bool truthy(const Object& event, const char* key) {  // false when absent
     const Value* value = get(event, key);
-    return value && py_truthy(*value);
+    return value && is_truthy(*value);
 }
 
 bool contact_mismatch(const StaticScene& scene, const std::vector<const Object*>& events, double move_y,
@@ -373,18 +373,18 @@ Value check_scene(const Value& request_value, std::optional<double> seconds) {
     const Array *sneak = optional_list("sneak"), *ladder = optional_list("ladderTicks");
     const Array *velocities = optional_list("velocities"), *friction = optional_list("friction");
     std::map<double, std::vector<const Object*>> contacts;
-    if (const Value* events = get(request, "contacts"); events && py_truthy(*events))
+    if (const Value* events = get(request, "contacts"); events && is_truthy(*events))
         for (const auto& event : items(*events)) contacts[field(fields(event), "state", 0)].push_back(&fields(event));
     const Array& expected_ground = items(*ground);
     Aabb body = scene.start_box(vector_of(items(*positions)[0]));
     if (ladder && (ladder->size() != n + 1 ||
-                   !py_equal(boolean(scene.ladder(vector_of(items(*positions)[0]))), (*ladder)[0])))
+                   !json_equal(boolean(scene.ladder(vector_of(items(*positions)[0]))), (*ladder)[0])))
         return object({{"feasible", boolean(false)}, {"reason", text("initial_ladder_membership")}});
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
             throw Timeout("Scene check exceeded the budget");
         const Value& move = items(*movement)[t];
-        bool sneaking = sneak && py_truthy((*sneak)[t]);
+        bool sneaking = sneak && is_truthy((*sneak)[t]);
         const auto tick = integer_value(static_cast<std::int64_t>(t));
         if (scene.ladder(center(body))) {
             const Array& m = items(move);
@@ -394,7 +394,7 @@ Value check_scene(const Value& request_value, std::optional<double> seconds) {
         }
         Motion hit;
         try {
-            hit = scene.move(body, vector_of(move), py_truthy(expected_ground[t]), sneaking);
+            hit = scene.move(body, vector_of(move), is_truthy(expected_ground[t]), sneaking);
         } catch (const std::invalid_argument& error) {
             return object({{"feasible", boolean(false)}, {"tick", tick}, {"reason", text("scene_query")},
                            {"message", text(error.what())}});
@@ -403,7 +403,7 @@ Value check_scene(const Value& request_value, std::optional<double> seconds) {
         const Vector& position = hit.position;
         double error = std::max({std::abs(position[0] - expected[0]), std::abs(position[1] - expected[1]),
                                  std::abs(position[2] - expected[2])});
-        bool occupancy = ladder && !py_equal(boolean(scene.ladder(position)), (*ladder)[t + 1]);
+        bool occupancy = ladder && !json_equal(boolean(scene.ladder(position)), (*ladder)[t + 1]);
         double velocity_error = 0.;
         if (velocities) {
             Vector target = vector_of((*velocities)[t + 1]);
@@ -412,11 +412,11 @@ Value check_scene(const Value& request_value, std::optional<double> seconds) {
                                        std::abs((hit.velocity[1] - kGravity) * kYDrag - target[1]),
                                        std::abs(hit.velocity[2] * f - target[2])});
         }
-        static const std::vector<const Object*> kNone;
+        static const std::vector<const Object*> kEmpty;
         auto found = contacts.find(static_cast<double>(t + 1));
-        bool mismatch = contact_mismatch(scene, found == contacts.end() ? kNone : found->second,
+        bool mismatch = contact_mismatch(scene, found == contacts.end() ? kEmpty : found->second,
                                          num(items(move)[1]), body, hit);
-        bool ground_differs = !py_equal(boolean(hit.on_ground), expected_ground[t + 1]);
+        bool ground_differs = !json_equal(boolean(hit.on_ground), expected_ground[t + 1]);
         if (mismatch || occupancy || velocity_error > kReplayTolerance || error > kReplayTolerance || ground_differs) {
             const std::vector<Clip>& diagnostics = hit.stepped ? hit.step_triggers : hit.clips;
             std::map<int, std::size_t> last;

@@ -33,7 +33,7 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     const std::set<std::string> kinds(given.begin(), given.end());
     const bool other = std::any_of(kinds.begin(), kinds.end(),
                                    [](const std::string& k) { return k != "normal" && k != "stepping" && k != "ceiling"; });
-    if (other || py_truthy(get_or_null(scene, "climbableCells")) || py_truthy(get_or_null(scene, "maxWallHits")))
+    if (other || is_truthy(get_or_null(scene, "climbableCells")) || is_truthy(get_or_null(scene, "maxWallHits")))
         return object({{"dead", boolean(false)}, {"reason", text("unsupported_first_event_scope")}});
     if (state.on_ground || state.velocity.value >= 0)
         return object({{"dead", boolean(false)}, {"reason", text("grounded_or_rising_continuation")}});
@@ -48,12 +48,12 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     for (std::size_t t = 0; t + 1 < trace.position.size(); ++t) {
         const Num &a = trace.position[t], &b = trace.position[t + 1];
         phases.push_back(object({{"Y", object({{"X", open}, {"Z", open},
-                                              {"Y", array({value(py_min(a, b)), value(py_max(a, b))})}})}}));
+                                              {"Y", array({value(num_min(a, b)), value(num_max(a, b))})}})}}));
     }
     const Value envelopes = object({{"states", array(std::move(states))}, {"phases", array(std::move(phases))},
                                     {"contradiction", Value{nullptr}}});
     Num highest = trace.position.front();
-    for (const auto& y : trace.position) highest = py_max(highest, y);
+    for (const auto& y : trace.position) highest = num_max(highest, y);
     Array excluded;
     for (const auto& bv : items(at(scene, "blocks"))) {
         const Object& block = fields(bv);
@@ -64,7 +64,7 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
             const Value checked = interaction_reachability(
                 envelopes, object({{"regions", array({object({{"tick", integer_value(t)}, {"phase", text("Y")},
                                                               {"bounds", array({bounds[0], top, bounds[2], bounds[1], top, bounds[3]})}})})}}));
-            if (!py_truthy(at(fields(checked), "ruledOut")))
+            if (!is_truthy(at(fields(checked), "ruledOut")))
                 return object({{"dead", boolean(false)}, {"reason", text("possible_first_floor_contact")},
                                {"block", at(block, "id")}, {"input", integer_value(t)}});
             if (t == 0) first = checked;

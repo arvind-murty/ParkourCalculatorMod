@@ -112,7 +112,7 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     Array hits, profile_jump;
     for (std::int64_t t = 0; t < n; ++t)
         hits.push_back(boolean(climbing.at(static_cast<std::size_t>(t)) || horizontal_contact_at(options.contacts, t)));
-    for (const Value& j : items(at(profile, "jump"))) profile_jump.push_back(py_truthy(j) ? real(f32(.42)) : kNull);
+    for (const Value& j : items(at(profile, "jump"))) profile_jump.push_back(is_truthy(j) ? real(f32(.42)) : kNull);
     const Value trace_value = trace_ladder_schedule(initial, at(profile, "ladderTicks"), at(profile, "sneak"), array(hits),
                                                     array(profile_jump), kNull, integer_value(0), at(profile, "contacts"),
                                                     kNull, true, real(.005));
@@ -128,7 +128,7 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
         const double min_y = num(at(column, "minY")).value, max_y = num(at(column, "maxY")).value;
         for (std::size_t t = 0; t < std::min(position.size(), inside.size()); ++t) {
             const double y = num(position[t]).value;
-            if (py_truthy(inside[t]) && !(min_y <= y && y < max_y)) return kNull;
+            if (is_truthy(inside[t]) && !(min_y <= y && y < max_y)) return kNull;
         }
         const Value* kind_value = get(episode, "exitKind");
         const std::string kind = kind_value ? as_text(*kind_value) : "side";

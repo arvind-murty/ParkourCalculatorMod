@@ -21,7 +21,7 @@ namespace {
 using test::json;
 using test::key;
 using test::problem;
-using test::py_eq;
+using test::json_eq;
 
 Object request() {
     Object r = problem();
@@ -59,8 +59,8 @@ TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
             return {json("[180, 180]"), "Maximum_WallTime_Exceeded"};
         }
         if (kind == "incumbent_polish") {
-            EXPECT_TRUE(py_eq(json("[0, 0]"), yaw));
-            EXPECT_TRUE(py_eq(json("[[0, 0], [1, 0]]"), pattern));
+            EXPECT_TRUE(json_eq(json("[0, 0]"), yaw));
+            EXPECT_TRUE(json_eq(json("[[0, 0], [1, 0]]"), pattern));
             return {yaw, "Solve_Succeeded"};
         }
         return {yaw, "Solve_Succeeded"};
@@ -72,7 +72,7 @@ TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
     for (const auto& c : calls) kinds.push_back(std::get<0>(c));
     EXPECT_EQ((std::vector<std::string>{"carry", "zero_events", "incumbent_polish"}), kinds);
     ASSERT_FALSE(events.empty());
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
 TEST(ContinuationTests, FallbackIsExploredAfterSuccessfulIncumbentPolish) {
@@ -95,7 +95,7 @@ TEST(ContinuationTests, FallbackIsExploredAfterSuccessfulIncumbentPolish) {
     ASSERT_FALSE(calls.empty());
     EXPECT_LE(std::get<2>(calls[0]), std::get<double>(at(r, "seconds").data) * 0.4);
     ASSERT_FALSE(events.empty());
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
 TEST(ContinuationTests, IncumbentTracksMinimizationAndRejectsInvalidPaths) {
@@ -111,7 +111,7 @@ TEST(ContinuationTests, IncumbentTracksMinimizationAndRejectsInvalidPaths) {
     EXPECT_TRUE(incumbent.consider(json("[90, 90]")));
     EXPECT_TRUE(incumbent.consider(json("[0, 0]")));
     ASSERT_TRUE(incumbent.best.has_value());
-    EXPECT_TRUE(py_eq(json("[90, 90]"), key(*incumbent.best, "yaw")));
+    EXPECT_TRUE(json_eq(json("[90, 90]"), key(*incumbent.best, "yaw")));
     EXPECT_EQ(2u, events.size());
 }
 
@@ -144,13 +144,13 @@ TEST(ContinuationTests, ZeroThresholdUsesFallbackWithoutInertiaInference) {
     for (const auto& [seed, seconds, pattern] : calls) {
         seeds.push_back(seed);
         total += seconds;
-        free = free && py_equal(json("[[2, 2], [2, 2]]"), pattern);
+        free = free && json_equal(json("[[2, 2], [2, 2]]"), pattern);
     }
     EXPECT_EQ((std::vector<std::string>{"initial", "fallback"}), seeds);
     EXPECT_TRUE(almost_equal(total, 1.)) << total;
     EXPECT_TRUE(free);
     ASSERT_FALSE(events.empty());
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(events.back(), "yaw")));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(events.back(), "yaw")));
 }
 
 TEST(ContinuationTests, ARequestWithoutAWallLimitGivesEveryPhaseAnUnlimitedBudget) {
@@ -196,7 +196,7 @@ TEST(ContinuationTests, ZeroThresholdFailedFallbackPreservesValidIncumbent) {
         },
         [&](const Value& event) { events.push_back(event); }, monotonic);
     EXPECT_EQ(1u, events.size());
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(events[0], "yaw")));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(events[0], "yaw")));
 }
 
 TEST(ContinuationTests, ExplicitPatternIsPreserved) {
@@ -216,7 +216,7 @@ TEST(ContinuationTests, ExplicitPatternIsPreserved) {
             return kNull;
         },
         [](const Value&) {}, monotonic);
-    EXPECT_TRUE(py_eq(array({at(r, "inertiaPattern")}), array(calls)));
+    EXPECT_TRUE(json_eq(array({at(r, "inertiaPattern")}), array(calls)));
 }
 
 }  // namespace

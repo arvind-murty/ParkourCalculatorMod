@@ -12,7 +12,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 Value label(std::int64_t t, std::int64_t j, std::int64_t r, const std::string& mode = "ordinary",
             const std::string& identity = "candidate", const std::string& context = "span") {
@@ -67,14 +67,14 @@ TEST(CandidateComparisonTests, LaterReal11PreparationIsProtectedWithoutFeasibili
     std::set<std::string> reasons;
     for (const Value& r : items(key(verdict, "protectionReasons"))) reasons.insert(as_text(r));
     EXPECT_EQ((std::set<std::string>{"more_jump_inputs", "fewer_run_inputs"}), reasons);
-    EXPECT_TRUE(py_eq(json("[17, -1, 8]"), head(priority_key(fast))));
-    EXPECT_TRUE(py_eq(json("[21, -2, 0]"), head(priority_key(chained))));
+    EXPECT_TRUE(json_eq(json("[17, -1, 8]"), head(priority_key(fast))));
+    EXPECT_TRUE(json_eq(json("[21, -2, 0]"), head(priority_key(chained))));
 }
 
 TEST(CandidateComparisonTests, EachStructuralGuardIsIndependent) {
     const Value peer = label(20, 1, 8);
-    EXPECT_TRUE(py_eq(json(R"(["more_jump_inputs"])"), key(compare(label(21, 2, 9), peer), "protectionReasons")));
-    EXPECT_TRUE(py_eq(json(R"(["fewer_run_inputs"])"), key(compare(label(21, 1, 7), peer), "protectionReasons")));
+    EXPECT_TRUE(json_eq(json(R"(["more_jump_inputs"])"), key(compare(label(21, 2, 9), peer), "protectionReasons")));
+    EXPECT_TRUE(json_eq(json(R"(["fewer_run_inputs"])"), key(compare(label(21, 1, 7), peer), "protectionReasons")));
 }
 
 TEST(CandidateComparisonTests, MoreAirAloneDoesNotProtectAnOrdinaryCandidate) {
@@ -84,9 +84,9 @@ TEST(CandidateComparisonTests, MoreAirAloneDoesNotProtectAnOrdinaryCandidate) {
 TEST(CandidateComparisonTests, TurnaroundProtectsFewerAirNotRawMoreRun) {
     const Value peer = label(20, 1, 10, "turnaround");
     const Value better_air = label(21, 1, 12, "turnaround"), extra_run = label(21, 1, 11, "turnaround");
-    EXPECT_TRUE(py_eq(json(R"(["fewer_air_inputs"])"), key(compare(better_air, peer), "protectionReasons")));
+    EXPECT_TRUE(json_eq(json(R"(["fewer_air_inputs"])"), key(compare(better_air, peer), "protectionReasons")));
     EXPECT_EQ("defer_preparation", action(compare(extra_run, peer)));
-    EXPECT_TRUE(py_eq(json("[21, -1, 8]"), head(priority_key(better_air))));
+    EXPECT_TRUE(json_eq(json("[21, -1, 8]"), head(priority_key(better_air))));
 }
 
 TEST(CandidateComparisonTests, EqualTimeAndIncompatibleModesOrIncomingHistoriesStayLive) {
@@ -101,7 +101,7 @@ TEST(CandidateComparisonTests, UnlatchedAndDisabledContextsSkipPeerWorkButStillC
         const Object c = with(context(), field, boolean(false));
         const Value decision = compare(label(21, 1, 1), label(20, 1, 1), c);
         EXPECT_EQ("keep", action(decision));
-        EXPECT_FALSE(py_truthy(key(decision, "peerLookupAllowed")));
+        EXPECT_FALSE(is_truthy(key(decision, "peerLookupAllowed")));
         EXPECT_EQ("exclude_bound", action(compare(label(21, 1, 1), kNull, c, json(R"({"T": 20})"))));
     }
 }
@@ -129,10 +129,10 @@ TEST(CandidateComparisonTests, IntervalCountsCancelledGroundImpulsesAndIgnoredAi
     const Program program = profile_only(json(R"({"duration": 5, "grounded": [true, true, false, false, true, true],
                                                   "jump": [false, true, true, false, true]})"));
     Value c = comparison_label(program, 1, std::nullopt, "", "turnaround", {}, {});
-    EXPECT_TRUE(py_eq(json(R"({"T": 5, "J": 2, "R": 0, "A": 2, "start": 1})"), counts(c, {"T", "J", "R", "A", "start"})));
-    EXPECT_TRUE(py_eq(json("[5, -2, 2]"), head(priority_key(c))));
+    EXPECT_TRUE(json_eq(json(R"({"T": 5, "J": 2, "R": 0, "A": 2, "start": 1})"), counts(c, {"T", "J", "R", "A", "start"})));
+    EXPECT_TRUE(json_eq(json("[5, -2, 2]"), head(priority_key(c))));
     c = comparison_label(program, 1, 4, "", "ordinary", {}, {});
-    EXPECT_TRUE(py_eq(json(R"({"T": 4, "J": 1, "R": 0, "A": 2})"), counts(c, {"T", "J", "R", "A"})));
+    EXPECT_TRUE(json_eq(json(R"({"T": 4, "J": 1, "R": 0, "A": 2})"), counts(c, {"T", "J", "R", "A"})));
 }
 
 TEST(CandidateComparisonTests, MissingCountMetadataIsNotZeroForPeerPruning) {

@@ -92,7 +92,7 @@ Value NodeSearch::time_bound(const Program& program) const {
     if (is_null(f.incumbent)) return Value{nullptr};
     const std::int64_t T = program.profile.duration;
     Value decision = compare_candidates(object({{"T", integer_value(T)}}), Value{nullptr}, Object{}, f.incumbent);
-    if (py_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
+    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
     const Value proof = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
     const Value* ids = get(fields(proof), "proofIds");
@@ -100,7 +100,7 @@ Value NodeSearch::time_bound(const Program& program) const {
                                 {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},
                                                                  {"proofIds", ids ? *ids : array({})}})}});
     decision = compare_candidates(label, Value{nullptr}, Object{}, f.incumbent);
-    if (py_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
+    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
     return Value{nullptr};
 }
 
@@ -118,7 +118,7 @@ Value NodeSearch::hard_bound(const Program& program) const {
         const std::int64_t start = k == first ? f.span_start : arrivals.ticks.at(k - 1);
         const Value transfer = anchors->transfer_structure(program, start, as_text(names[k]), as_text(names[k + 1]),
                                                            k == last ? completed : k < arrivals.reached, k < last);
-        if (!py_truthy(at(fields(transfer), "valid")))
+        if (!is_truthy(at(fields(transfer), "valid")))
             return object({{"reason", text("global_single_jump_latch")}, {"span", text(pair_key(f, k))},
                            {"revision", integer_value(f.latch_revision)}, {"transfer", transfer}});
     }
@@ -129,7 +129,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     if (!f.minimum_run_pruning) return Value{nullptr};
     if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              py_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
+                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
         return Value{nullptr};
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
@@ -146,7 +146,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Value* noted = note(program, "priorityTurnaround");
     const Value turnaround = noted ? *noted : boolean(false);
     const Value label = comparison_label(
-        program, f.span_start, std::nullopt, identity, py_truthy(turnaround) ? "turnaround" : "ordinary",
+        program, f.span_start, std::nullopt, identity, is_truthy(turnaround) ? "turnaround" : "ordinary",
         {{"comparisonContext", f.comparison_context_id},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", program.solve_scope.value_or(Value{nullptr})},
@@ -157,7 +157,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Value token = array({f.frame_id, integer_value(f.tick_peer_revision), integer_value(f.latch_revision),
                                at(l, "id"), at(l, "mode")});
     Value decision;
-    if (const Value* cached = note(program, "comparisonCacheToken"); cached && py_equal(*cached, token)) {
+    if (const Value* cached = note(program, "comparisonCacheToken"); cached && json_equal(*cached, token)) {
         decision = note_or_null(program, "comparisonDecision");
         ++effects.cache_hits;
     } else {
@@ -169,7 +169,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     annotate(program, "comparisonDecision", decision);
     std::string frame_text = is_null(f.frame_id) ? "None" : dumps(f.frame_id, false, false);
     effects.comparison_decisions.push_back(array({text(frame_text + ":" + as_text(at(l, "id"))), decision}));
-    if (!py_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
+    if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
     const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")}, {"heuristic", boolean(true)},
                                 {"comparison", decision}});
     reserve(program, proof, effects);
@@ -188,7 +188,7 @@ void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects
     const Value* turnaround = note(program, "priorityTurnaround");
     effects.minimum_run_exclusions.push_back(object(
         {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
-         {"span", integer_value(f.anchor_index)}, {"decision", py_truthy(decision) ? decision : text(kFrameStart)},
+         {"span", integer_value(f.anchor_index)}, {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
          {"isTurnaround", turnaround ? *turnaround : boolean(false)}, {"latchRevision", integer_value(f.latch_revision)}}));
 }
 
@@ -197,7 +197,7 @@ Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
     // fails its frame-end re-solve (user, 2026-11-24).
     const NodeFrame& f = frame;
     if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              py_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
+                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
         return Value{nullptr};
     if (!f.frame_best || program.profile.duration < *f.frame_best) return Value{nullptr};
     const Value proof = object({{"reason", text("frame_best_reached")}, {"elapsedInputs", integer_value(program.profile.duration)},
@@ -212,7 +212,7 @@ bool NodeSearch::eligible(Program& program, NodeEffects& effects) const {
         effects.time_bound_exclusions.push_back(object({{"id", text(candidate_key(program))}, {"proof", proof}}));
         return false;
     }
-    if (py_truthy(hard_bound(program)) || !is_null(reserve_slower(program, effects)) || !is_null(run_bound(program, effects)))
+    if (is_truthy(hard_bound(program)) || !is_null(reserve_slower(program, effects)) || !is_null(run_bound(program, effects)))
         return false;
     return admitted(program);
 }
@@ -280,7 +280,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     std::optional<Program> projected;
     const Value* owned = note(program, "ownedEndpoint");
-    if (!(owned && py_equal(*owned, integer_value(program.profile.duration)))) {
+    if (!(owned && json_equal(*owned, integer_value(program.profile.duration)))) {
         for (const auto& block : f.goal_blocks)
             for (auto& prefix : landing_prefixes(f.scene, program, block, false))
                 if (!projected || prefix.program.profile.duration < projected->profile.duration)
@@ -288,15 +288,15 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     }
     Program& bounded = projected ? *projected : program;
     Value bound = time_bound(bounded);
-    if (!py_truthy(bound)) bound = hard_bound(bounded);
-    if (!py_truthy(bound)) bound = reserve_slower(bounded, effects);
-    if (!py_truthy(bound)) bound = run_bound(bounded, effects);
+    if (!is_truthy(bound)) bound = hard_bound(bounded);
+    if (!is_truthy(bound)) bound = reserve_slower(bounded, effects);
+    if (!is_truthy(bound)) bound = run_bound(bounded, effects);
     if (!is_null(bound)) return bound;
     std::vector<std::string> required;
     if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
     const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
-    if (py_truthy(at(fields(viability), "dead"))) {
+    if (is_truthy(at(fields(viability), "dead"))) {
         ++effects.viability_excluded;
         return viability;
     }
@@ -345,7 +345,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
     const Value* turnaround = get(decision.annotations, "decisionTurnaround");
-    if (!(turnaround && py_truthy(*turnaround))) {
+    if (!(turnaround && is_truthy(*turnaround))) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
         const Array& points = items(at(fields(f.guide_plan), "points"));
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
@@ -625,7 +625,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
             record.side_variant = choices[ordinal].side_variant;
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
-            const bool held = !is_null(fit) && !py_truthy(at(fields(fit), "fits"));
+            const bool held = !is_null(fit) && !is_truthy(at(fields(fit), "fits"));
             record.outcome = held ? "held" : "queued";
             if (!held) ready = ready || complete(child);
             if (ordinary) {
@@ -666,7 +666,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         by_box[key] = anchors.owner(as_text(at(fields(b), "id")));
     }
     const Value* hits = get(scene, "ceilingHits");
-    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !py_truthy(*hits))
+    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
     auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
@@ -687,7 +687,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     auto add_jump = [&](std::string kind, Value name, std::optional<std::int64_t> airtime) {
         if (!airtime) return;
         for (auto& [key, a] : found)
-            if (key.first == kind && py_equal(key.second, name)) {
+            if (key.first == kind && json_equal(key.second, name)) {
                 if (*airtime < a) a = *airtime;
                 return;
             }
@@ -739,7 +739,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                     array(Array(201, boolean(false))), array(Array(200, boolean(false))), array(Array(200, boolean(false))),
                     array(std::move(jump)), value(u), integer_value(2), array({contact}), Value{nullptr}, true, value(threshold));
                 const Object& tr = fields(t);
-                if (as_text(at(tr, "status")) == "invalid" || !py_truthy(items(at(tr, "onGround")).back()) ||
+                if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
                     std::fabs(num(items(at(tr, "position")).back()).value - u.value) > 1e-8)
                     continue;
                 const std::int64_t duration = as_int(at(tr, "ticks"));
@@ -779,7 +779,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                             array(Array(200, boolean(false))), array(std::move(jump)), real(u), integer_value(2),
                             array({contact}), Value{nullptr}, true, value(threshold));
                         const Object& tr = fields(t);
-                        if (as_text(at(tr, "status")) == "invalid" || !py_truthy(items(at(tr, "onGround")).back()) ||
+                        if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
                             std::fabs(num(items(at(tr, "position")).back()).value - u) > 1e-8)
                             continue;
                         const std::int64_t duration = as_int(at(tr, "ticks"));
@@ -1075,7 +1075,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                 } else {
                     std::int64_t limit = as_int(at(e, "limit"));
                     for (const auto& l : landings)
-                        if (py_equal(at(fields(l), "owner"), at(e, "via"))) limit = std::min(limit, as_int(at(fields(l), "ticks")));
+                        if (json_equal(at(fields(l), "owner"), at(e, "via"))) limit = std::min(limit, as_int(at(fields(l), "ticks")));
                     entry = object(with(e, "limit", integer_value(limit)));
                     if (!reachable) reachable = jumped();
                     if (reachable->count(std::optional<std::string>(as_text(at(e, "via")))))

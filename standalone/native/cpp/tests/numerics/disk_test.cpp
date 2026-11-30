@@ -16,7 +16,7 @@
 #include "pkc/numerics/solver.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/work.hpp"
-#include "py_math.hpp"
+#include "angles.hpp"
 #include "schema.hpp"
 #include "support/numerics.hpp"
 #include "support/values.hpp"
@@ -30,7 +30,7 @@ using test::alarmed;
 using test::json;
 using test::key;
 using test::problem;
-using test::py_eq;
+using test::json_eq;
 using test::repeated;
 
 const std::set<std::string> kPrimalInfeasible = {"PrimalInfeasible", "AlmostPrimalInfeasible"};
@@ -64,7 +64,7 @@ std::pair<Value, Value> relaxed(const Value& p) {
     const Value content = disk_spec(p, json("[]"), nullptr, true);
     const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
     const Value& controls = key(result, "controls");
-    return {result, py_truthy(controls) ? validate_controls(p, controls) : kNull};
+    return {result, is_truthy(controls) ? validate_controls(p, controls) : kNull};
 }
 
 Value request(std::int64_t ticks, double magnitude, std::initializer_list<std::pair<const char*, Value>> changes = {}) {
@@ -135,7 +135,7 @@ void assert_parity(const Value& p, const Value& yaw) {
     for (const auto& [name, _] : fields(expected)) names.insert(name);
     for (const auto& [name, _] : fields(actual)) names.insert(name);
     for (const std::string& name : names)
-        if (name != "yaw" && name != "controls") EXPECT_TRUE(py_eq(key(expected, name), key(actual, name))) << name;
+        if (name != "yaw" && name != "controls") EXPECT_TRUE(json_eq(key(expected, name), key(actual, name))) << name;
     double worst = 0.;
     const Array &a = items(key(actual, "yaw")), &b = items(key(expected, "yaw"));
     ASSERT_FALSE(a.empty() || b.empty());
@@ -164,7 +164,7 @@ TEST(ValidatorParityTests, FullMagnitudeControlsReplayExactlyLikeTheirFacings) {
         if (!is_null(key(row, "stockYaw"))) {
             const Value q = prepare_problem(key(row, "request"));
             assert_parity(q, key(row, "stockYaw"));
-            EXPECT_TRUE(py_truthy(key(validate_controls(q, full_controls(q, key(row, "stockYaw"))), "feasible")));
+            EXPECT_TRUE(is_truthy(key(validate_controls(q, full_controls(q, key(row, "stockYaw"))), "feasible")));
             checked += 1;
         }
     }
@@ -176,17 +176,17 @@ TEST(ValidatorParityTests, TheSameDirectionWithLessAccelerationIsADifferentTraje
     const Value full = full_controls(p, json("[10.0, 20.0]"));
     Array half;
     for (const Value& c : items(full)) half.push_back(array({real(.5 * number(items(c)[0])), real(.5 * number(items(c)[1]))}));
-    EXPECT_TRUE(py_eq(key(validate_controls(p, full), "yaw"), key(validate_controls(p, array(half)), "yaw")));
-    EXPECT_FALSE(py_eq(key(validate_controls(p, full), "positions"), key(validate_controls(p, array(half)), "positions")));
+    EXPECT_TRUE(json_eq(key(validate_controls(p, full), "yaw"), key(validate_controls(p, array(half)), "yaw")));
+    EXPECT_FALSE(json_eq(key(validate_controls(p, full), "positions"), key(validate_controls(p, array(half)), "positions")));
 }
 
 TEST(ValidatorParityTests, AccelerationOutsideTheDiskIsInfeasible) {
     const Value p = request(2, .1);
     const Value controls = array({array({real(.1 + 2 * kReplayTolerance), real(0.)}), json("[0.0, 0.05]")});
     const Value checked = validate_controls(p, controls);
-    EXPECT_FALSE(py_truthy(key(checked, "feasible")));
-    EXPECT_TRUE(py_eq(text("acceleration_disk@0"), key(checked, "worstConstraint")));
-    EXPECT_TRUE(py_truthy(key(validate_controls(p, json("[[0.1, 0.0], [0.0, 0.05]]")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(checked, "feasible")));
+    EXPECT_TRUE(json_eq(text("acceleration_disk@0"), key(checked, "worstConstraint")));
+    EXPECT_TRUE(is_truthy(key(validate_controls(p, json("[[0.1, 0.0], [0.0, 0.05]]")), "feasible")));
     EXPECT_THROW(validate_controls(p, json("[[0.1, 0.0]]")), std::invalid_argument);
 }
 
@@ -205,7 +205,7 @@ TEST(ArchivedReal11Tests, ArchivedRequestsKeepTheirVerdictsAndBoundTheStockOptim
             EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "status")))) << hash;
             continue;
         }
-        EXPECT_TRUE(py_truthy(key(candidate, "feasible"))) << hash;
+        EXPECT_TRUE(is_truthy(key(candidate, "feasible"))) << hash;
         const double s = sense(p);
         EXPECT_GE(s * number(key(candidate, "objective")), s * number(key(row, "stockObjective")) - 1e-6) << hash;
     }
@@ -237,7 +237,7 @@ TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
 Value compare(const Value& p) {
     const auto [result, candidate] = relaxed(p);
     EXPECT_EQ("feasible", as_text(key(result, "outcome")));
-    EXPECT_TRUE(py_truthy(key(candidate, "feasible")));
+    EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     // Seeded with the disk directions, as a production confirmation is.
     const Value full = ipopt(with_field(p, "yaw", key(candidate, "yaw")), 5, false);
     EXPECT_EQ("feasible", as_text(key(full, "status")));
@@ -304,7 +304,7 @@ TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
 TEST(StartAndStatusTests, UnreachableLandingBoxIsPrimalInfeasible) {
     const auto [result, candidate] =
         relaxed(request(2, .1, {{"walls", json(R"([{"mode": "X", "t1": 2, "cmp": "GE", "rhs": 5.0}])")}}));
-    EXPECT_TRUE(py_eq(json(R"(["infeasible", null])"), array({key(result, "outcome"), candidate})));
+    EXPECT_TRUE(json_eq(json(R"(["infeasible", null])"), array({key(result, "outcome"), candidate})));
     EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "status"))));
 }
 
@@ -313,17 +313,17 @@ TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsIn
     DiskLimits one = kDefaults;
     one.max_iter = 1;
     const Value first = cached_solve(content, kDefaults.cap, one);
-    EXPECT_TRUE(py_eq(json(R"(["feasible", true, false])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", true, false])"),
                       array({key(first, "outcome"), key(first, "retried"), key(first, "cached")})));
-    EXPECT_TRUE(py_truthy(key(cached_solve(content, kDefaults.cap), "cached")));
+    EXPECT_TRUE(is_truthy(key(cached_solve(content, kDefaults.cap), "cached")));
     const Value other =
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.29}])")}}));
     DiskLimits both = one;
     both.retry_max_iter = 1;
     const Value limited = cached_solve(other, kDefaults.cap, both);
-    EXPECT_TRUE(py_eq(json(R"(["infeasible", "MaxIterations", true])"),
+    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", true])"),
                       array({key(limited, "outcome"), key(limited, "status"), key(limited, "retried")})));
-    EXPECT_TRUE(py_truthy(key(cached_solve(other, kDefaults.cap), "cached")));
+    EXPECT_TRUE(is_truthy(key(cached_solve(other, kDefaults.cap), "cached")));
 }
 
 TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) {
@@ -344,10 +344,10 @@ TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) 
     }
     // Leaving the mode empties the decided cache, which held the work-only verdict.
     const Value again = cached_solve(content, tiny.cap, tiny);
-    EXPECT_TRUE(py_eq(json(R"(["infeasible", "MaxTime"])"), array({key(limited, "outcome"), key(limited, "status")})));
-    EXPECT_TRUE(py_eq(json(R"(["feasible", false])"), array({key(lifted, "outcome"), key(lifted, "cached")})));
-    EXPECT_TRUE(py_eq(json(R"(["infeasible", "MaxIterations"])"), array({key(counted, "outcome"), key(counted, "status")})));
-    EXPECT_TRUE(py_eq(json(R"(["MaxTime", false])"), array({key(again, "status"), key(again, "cached")})));
+    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxTime"])"), array({key(limited, "outcome"), key(limited, "status")})));
+    EXPECT_TRUE(json_eq(json(R"(["feasible", false])"), array({key(lifted, "outcome"), key(lifted, "cached")})));
+    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations"])"), array({key(counted, "outcome"), key(counted, "status")})));
+    EXPECT_TRUE(json_eq(json(R"(["MaxTime", false])"), array({key(again, "status"), key(again, "cached")})));
 }
 
 TEST(StartAndStatusTests, CutAndLevelRows) {
@@ -374,7 +374,7 @@ TEST(StartAndStatusTests, UnsupportedRequestsHaveNoSpec) {
     const Value facing = json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90.0}])");
     EXPECT_TRUE(is_null(spec(request(2, .1, {{"walls", facing}}))));
     const Value screened = spec(request(2, .1, {{"walls", facing}}), false);
-    EXPECT_TRUE(py_eq(json("[]"), key(screened, "rows")));
+    EXPECT_TRUE(json_eq(json("[]"), key(screened, "rows")));
 }
 
 // ---- DispatchTests
@@ -412,15 +412,15 @@ Value calls_value(const std::vector<bool>& calls) {
 TEST(DispatchTests, ARelaxedCandidateIsPublishedOnceWithoutAWorker) {
     const Value p = request(3, .2, {{"walls", json(R"([{"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.1}])")}});
     const auto [result, calls, incumbents] = dispatch(p);
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "clarabel", "disk_finished", false])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "clarabel", "disk_finished", false])"),
                       seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                              key(result, "workerLaunched")})));
     EXPECT_TRUE(calls.empty());
     const Value& candidate = key(result, "candidate");
-    EXPECT_TRUE(py_eq(text("relaxed_disk"), key(candidate, "model")));
-    EXPECT_TRUE(py_eq(key(validate_controls(p, key(candidate, "controls")), "positions"), key(candidate, "positions")));
-    EXPECT_TRUE(py_eq(array({candidate}), array(incumbents)));
-    EXPECT_TRUE(py_eq(text(fingerprint(p)), key(result, "problemHash")));
+    EXPECT_TRUE(json_eq(text("relaxed_disk"), key(candidate, "model")));
+    EXPECT_TRUE(json_eq(key(validate_controls(p, key(candidate, "controls")), "positions"), key(candidate, "positions")));
+    EXPECT_TRUE(json_eq(array({candidate}), array(incumbents)));
+    EXPECT_TRUE(json_eq(text(fingerprint(p)), key(result, "problemHash")));
 }
 
 Value analytic(const std::string& name);
@@ -428,17 +428,17 @@ Value analytic(const std::string& name);
 TEST(DispatchTests, TheLoopSolveReturnsAnAlarmedOptimumRelaxed) {
     // The repair loop's confirmation walk, not the dispatch, decides whether to confirm it.
     const auto [result, calls, incumbents] = dispatch(analytic("true-gap"));
-    EXPECT_TRUE(py_eq(json(R"(["clarabel", "relaxed_disk", []])"),
+    EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk", []])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model"), calls_value(calls)})));
-    EXPECT_TRUE(py_eq(json("[0]"), key(key(result, "disk"), "alarmTicks")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(key(result, "disk"), "alarmTicks")));
     EXPECT_FALSE(has(result, "confirmation"));
-    EXPECT_TRUE(py_eq(array({key(result, "candidate")}), array(incumbents)));
+    EXPECT_TRUE(json_eq(array({key(result, "candidate")}), array(incumbents)));
 }
 
 TEST(DispatchTests, RelaxedInfeasibleRequestsAreUnknownWithoutIpopt) {
     const auto [result, calls, incumbents] =
         dispatch(request(2, .1, {{"walls", json(R"([{"mode": "X", "t1": 2, "cmp": "GE", "rhs": 5.0}])")}}));
-    EXPECT_TRUE(py_eq(json(R"(["unknown", "disk_finished", null, []])"),
+    EXPECT_TRUE(json_eq(json(R"(["unknown", "disk_finished", null, []])"),
                       seq({key(result, "status"), key(result, "termination"), key(result, "candidate"),
                              calls_value(calls)})));
     EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "workerStatus"))));
@@ -447,7 +447,7 @@ TEST(DispatchTests, RelaxedInfeasibleRequestsAreUnknownWithoutIpopt) {
 TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
     {
         const auto [result, calls, incumbents] = dispatch(request(2, .1, {{"threshold", real(.005)}}));
-        EXPECT_TRUE(py_eq(json(R"(["ipopt", "unsupported", [false]])"),
+        EXPECT_TRUE(json_eq(json(R"(["ipopt", "unsupported", [false]])"),
                           seq({key(result, "backend"), key(result, "fallback"), calls_value(calls)})));
     }
     {
@@ -456,7 +456,7 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
         const auto [result, calls, incumbents] =
             dispatch(request(4, .17, {{"walls", json(R"([{"mode": "X", "t1": 3, "cmp": "LE", "rhs": 0.6}])")}}),
                      true, one);
-        EXPECT_TRUE(py_eq(json(R"(["unknown", "clarabel", "MaxIterations", []])"),
+        EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "MaxIterations", []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "workerStatus"),
                                  calls_value(calls)})));
     }
@@ -466,7 +466,7 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
                                        "objective": 0.0, "iterations": 1, "cached": false})");
         const auto [result, calls, incumbents] =
             dispatch(request(2, .1), false, kDefaults, [&](const Value&, double) { return outside; });
-        EXPECT_TRUE(py_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
+        EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                                  key(result, "candidate"), calls_value(calls)})));
     }
@@ -519,12 +519,12 @@ Value alarm(const Value& jumps, const Value& shortfall) {
 }
 
 TEST(AlarmTickTests, OnlyJumpTicksMoreThanTheFractionShortAlarm) {
-    EXPECT_TRUE(py_eq(json("[0, 2]"), alarm(json("[0.42, null, 0.42]"), json("[0.5, 0.5, 0.5]"))));
-    EXPECT_TRUE(py_eq(json("[2]"), alarm(json("[0.42, null, 0.42]"), array({real(kAlarmFraction), real(.5), real(.11)}))));
+    EXPECT_TRUE(json_eq(json("[0, 2]"), alarm(json("[0.42, null, 0.42]"), json("[0.5, 0.5, 0.5]"))));
+    EXPECT_TRUE(json_eq(json("[2]"), alarm(json("[0.42, null, 0.42]"), array({real(kAlarmFraction), real(.5), real(.11)}))));
 }
 
 TEST(AlarmTickTests, WithoutAVerticalScheduleNothingAlarms) {
-    EXPECT_TRUE(py_eq(json("[]"), alarm_ticks(json(R"({"ticks": 2})"), json("[1.0, 1.0]"), kAlarmFraction)));
+    EXPECT_TRUE(json_eq(json("[]"), alarm_ticks(json(R"({"ticks": 2})"), json("[1.0, 1.0]"), kAlarmFraction)));
 }
 
 // ---- confirmations: the dispatch without the post-alarm pipeline, with IPOPT counted
@@ -551,18 +551,18 @@ TEST(ConfirmationTests, AGenuineGapIsConfirmedAndLaterRequestsStayRelaxed) {
     std::vector<Value> incumbents;
     Value result = c.confirmed(analytic("true-gap"), false, &incumbents);
     const Value confirmation = key(result, "confirmation");
-    EXPECT_TRUE(py_eq(json(R"(["ipopt", "feasible", [false]])"),
+    EXPECT_TRUE(json_eq(json(R"(["ipopt", "feasible", [false]])"),
                       seq({key(result, "backend"), key(result, "status"), calls_value(c.calls)})));
     EXPECT_FALSE(has(key(result, "candidate"), "model"));
-    EXPECT_TRUE(py_eq(array({key(result, "candidate")}), array(incumbents)));
-    EXPECT_TRUE(py_eq(key(key(result, "candidate"), "objective"), key(confirmation, "ipoptObjective")));
-    EXPECT_TRUE(py_eq(real(number(key(confirmation, "diskObjective")) - number(key(key(result, "candidate"), "objective"))),
+    EXPECT_TRUE(json_eq(array({key(result, "candidate")}), array(incumbents)));
+    EXPECT_TRUE(json_eq(key(key(result, "candidate"), "objective"), key(confirmation, "ipoptObjective")));
+    EXPECT_TRUE(json_eq(real(number(key(confirmation, "diskObjective")) - number(key(key(result, "candidate"), "objective"))),
                       key(confirmation, "gap")));
     EXPECT_GT(number(key(confirmation, "gap")), kMaterialGap);
-    EXPECT_TRUE(py_truthy(key(confirmation, "material")));
+    EXPECT_TRUE(is_truthy(key(confirmation, "material")));
     // A gap only describes its own request: the next one is solved relaxed and alarms on its own.
     result = c.confirmed(analytic("no-alarm"));
-    EXPECT_TRUE(py_eq(json(R"(["clarabel", "relaxed_disk"])"),
+    EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk"])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model")})));
 }
 
@@ -571,10 +571,10 @@ TEST(ConfirmationTests, AFalseAlarmIsConfirmedWithoutAMaterialGap) {
     Confirming c;
     const Value result = c.confirmed(analytic("false-alarm"));
     EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
-    EXPECT_TRUE(py_eq(json(R"(["ipopt", "feasible", [false]])"),
+    EXPECT_TRUE(json_eq(json(R"(["ipopt", "feasible", [false]])"),
                       seq({key(result, "backend"), key(result, "status"), calls_value(c.calls)})));
     EXPECT_LE(number(key(key(result, "confirmation"), "gap")), kMaterialGap);
-    EXPECT_FALSE(py_truthy(key(key(result, "confirmation"), "material")));
+    EXPECT_FALSE(is_truthy(key(key(result, "confirmation"), "material")));
 }
 
 TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) {
@@ -582,7 +582,7 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
     {
         Confirming c;
         const Value result = c.confirmed(analytic("no-alarm"));
-        EXPECT_TRUE(py_eq(json(R"(["clarabel", []])"), seq({key(result, "backend"), calls_value(c.calls)})));
+        EXPECT_TRUE(json_eq(json(R"(["clarabel", []])"), seq({key(result, "backend"), calls_value(c.calls)})));
     }
     {
         // Without a jump the same shortfall is not an alarm.
@@ -591,13 +591,13 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
         Confirming c;
         const Value result = c.confirmed(object(walking));
         EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
-        EXPECT_TRUE(py_eq(json(R"(["clarabel", [], []])"),
+        EXPECT_TRUE(json_eq(json(R"(["clarabel", [], []])"),
                           seq({key(result, "backend"), key(key(result, "disk"), "alarmTicks"), calls_value(c.calls)})));
     }
     {
         Confirming c;
         const Value result = c.confirmed(analytic("true-gap"), true);
-        EXPECT_TRUE(py_eq(json(R"(["clarabel", "relaxed_disk", []])"),
+        EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk", []])"),
                           seq({key(result, "backend"), key(key(result, "candidate"), "model"), calls_value(c.calls)})));
         EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
     }
@@ -614,9 +614,9 @@ TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     Confirming c;
     const Value result = c.confirmed(object(p));
     const Value confirmation = key(result, "confirmation");
-    EXPECT_TRUE(py_eq(real(number(key(key(result, "candidate"), "objective")) - number(key(confirmation, "diskObjective"))),
+    EXPECT_TRUE(json_eq(real(number(key(key(result, "candidate"), "objective")) - number(key(confirmation, "diskObjective"))),
                       key(confirmation, "gap")));
-    EXPECT_TRUE(py_truthy(key(confirmation, "material")));
+    EXPECT_TRUE(is_truthy(key(confirmation, "material")));
 }
 
 TEST(ConfirmationTests, ARepeatedAlarmIsConfirmedOncePerRun) {
@@ -628,12 +628,12 @@ TEST(ConfirmationTests, ARepeatedAlarmIsConfirmedOncePerRun) {
     c.calls.clear();
     std::vector<Value> incumbents;
     const Value second = c.confirmed(analytic("false-alarm"), false, &incumbents);
-    EXPECT_TRUE(py_eq(json("[[false], []]"), seq({calls_value(calls), calls_value(c.calls)})));
-    EXPECT_TRUE(py_eq(json("[false, true]"), seq({key(key(first, "confirmation"), "cached"),
+    EXPECT_TRUE(json_eq(json("[[false], []]"), seq({calls_value(calls), calls_value(c.calls)})));
+    EXPECT_TRUE(json_eq(json("[false, true]"), seq({key(key(first, "confirmation"), "cached"),
                                                     key(key(second, "confirmation"), "cached")})));
-    EXPECT_FALSE(py_truthy(key(second, "workerLaunched")));
-    EXPECT_TRUE(py_eq(key(first, "candidate"), key(second, "candidate")));
-    EXPECT_TRUE(py_eq(array({key(second, "candidate")}), array(incumbents)));
+    EXPECT_FALSE(is_truthy(key(second, "workerLaunched")));
+    EXPECT_TRUE(json_eq(key(first, "candidate"), key(second, "candidate")));
+    EXPECT_TRUE(json_eq(array({key(second, "candidate")}), array(incumbents)));
 }
 
 // ---- frame ends: the dispatch's full-strength entry with the post-alarm pipeline, with IPOPT recorded
@@ -660,9 +660,9 @@ void assert_kept(const Value& p, const Value& result) {
         if (!is_null(v) && (!kept || s * number(v) > s * *kept)) kept = number(v);
     }
     ASSERT_TRUE(kept.has_value());
-    EXPECT_TRUE(py_eq(real(*kept), key(key(result, "candidate"), "objective")));
+    EXPECT_TRUE(json_eq(real(*kept), key(key(result, "candidate"), "objective")));
     EXPECT_FALSE(has(key(result, "candidate"), "model"));
-    EXPECT_TRUE(py_truthy(key(validate(p, key(key(result, "candidate"), "yaw")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate(p, key(key(result, "candidate"), "yaw")), "feasible")));
 }
 
 TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExactFacings) {
@@ -671,7 +671,7 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "direct", 0, 1])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "direct", 0, 1])"),
                       seq({key(result, "status"), key(record, "method"), key(record, "clarabelSolves"),
                              key(record, "ipoptCalls")})));
     const Value point = relaxed(p).second;
@@ -683,9 +683,9 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
     const Value answer = validate(p, array(yaw));
     ASSERT_EQ(1u, f.requests.size());
     const Value& polish = f.requests[0];
-    EXPECT_TRUE(py_eq(key(answer, "yaw"), key(polish, "yaw")));
+    EXPECT_TRUE(json_eq(key(answer, "yaw"), key(polish, "yaw")));
     EXPECT_FALSE(has(polish, "fallbackYaw"));
-    EXPECT_TRUE(py_eq(key(answer, "objective"), key(record, "pushObjective")));
+    EXPECT_TRUE(json_eq(key(answer, "objective"), key(record, "pushObjective")));
     assert_kept(p, result);
 }
 
@@ -695,12 +695,12 @@ TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "push", 1])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "push", 1])"),
                       seq({key(result, "status"), key(record, "method"), key(record, "ipoptCalls")})));
     EXPECT_GT(number(key(record, "clarabelSolves")), 0);
     // The polish did not beat the push, which is kept, and it started from the push answer's facings.
     ASSERT_FALSE(f.requests.empty());
-    EXPECT_TRUE(py_eq(seq({text("clarabel"), key(key(result, "candidate"), "yaw")}),
+    EXPECT_TRUE(json_eq(seq({text("clarabel"), key(key(result, "candidate"), "yaw")}),
                       seq({key(result, "backend"), key(f.requests[0], "yaw")})));
     assert_kept(p, result);
 }
@@ -713,9 +713,9 @@ TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacing
     const Value point = relaxed(p).second;
     ASSERT_EQ(1u, f.requests.size());
     const Value& start = f.requests[0];
-    EXPECT_TRUE(py_eq(seq({ipopt_seed(key(point, "yaw")), json("[0.0, 0.0]")}),
+    EXPECT_TRUE(json_eq(seq({ipopt_seed(key(point, "yaw")), json("[0.0, 0.0]")}),
                       seq({key(start, "yaw"), key(start, "fallbackYaw")})));
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "ipopt", "none", null])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "ipopt", "none", null])"),
                       seq({key(result, "status"), key(result, "backend"), key(key(result, "frameEnd"), "method"),
                              key(key(result, "frameEnd"), "pushObjective")})));
     assert_kept(p, result);
@@ -725,7 +725,7 @@ TEST(FrameEndTests, ASectorCertificateNeedsNoIpopt) {
     REQUIRE_WORKER();
     FrameEnd f;
     const Value result = f.full_strength(alarmed("quadrant"));
-    EXPECT_TRUE(py_eq(json(R"(["unknown", "quadrant_infeasible", "quadrant", []])"),
+    EXPECT_TRUE(json_eq(json(R"(["unknown", "quadrant_infeasible", "quadrant", []])"),
                       seq({key(result, "status"), key(result, "termination"), key(key(result, "frameEnd"), "method"),
                              array(f.requests)})));
     EXPECT_EQ(1u, f.dispatch.cache.size());
@@ -737,9 +737,9 @@ TEST(FrameEndTests, ADecidedAnswerIsCached) {
     const Value first = f.full_strength(analytic("no-alarm"));
     f.requests.clear();
     const Value again = f.full_strength(analytic("no-alarm"));
-    EXPECT_TRUE(py_eq(seq({key(first, "candidate"), json("[]")}), seq({key(again, "candidate"), array(f.requests)})));
+    EXPECT_TRUE(json_eq(seq({key(first, "candidate"), json("[]")}), seq({key(again, "candidate"), array(f.requests)})));
     const Value& record = key(again, "frameEnd");
-    EXPECT_TRUE(py_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
+    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
                       object({{"cached", key(record, "cached")}, {"ipoptCalls", key(record, "ipoptCalls")},
                               {"clarabelSolves", key(record, "clarabelSolves")}})));
 }
@@ -752,10 +752,10 @@ TEST(RejectedConfirmationTests, AnIpoptRejectionGovernsTheAlarmedRequest) {
                                     "workerStatus": "Infeasible_Problem_Detected"})");
     Dispatch d(false, [&](const Value&, double, bool, const std::function<void(const Value&)>&) { return rejected; });
     const Value result = d(analytic("true-gap"), DispatchMode::confirmed, 1., false);
-    EXPECT_TRUE(py_eq(json(R"(["unknown", "worker_finished", "Infeasible_Problem_Detected", null])"),
+    EXPECT_TRUE(json_eq(json(R"(["unknown", "worker_finished", "Infeasible_Problem_Detected", null])"),
                       seq({key(result, "status"), key(result, "termination"), key(result, "workerStatus"),
                              key(result, "candidate")})));
-    EXPECT_TRUE(py_eq(json("[null, false]"), seq({key(key(result, "confirmation"), "gap"),
+    EXPECT_TRUE(json_eq(json("[null, false]"), seq({key(key(result, "confirmation"), "gap"),
                                                      key(key(result, "confirmation"), "material")})));
 }
 

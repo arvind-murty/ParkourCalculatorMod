@@ -73,7 +73,7 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
         put(copy, "states", array(std::move(states)));
         tightened = object(std::move(copy));
     }
-    const Value checked = py_truthy(at(fields(proof), "ruledOut"))
+    const Value checked = is_truthy(at(fields(proof), "ruledOut"))
                               ? proof
                               : interaction_reachability(tightened, object({}), refine, objective);
     return object({{"envelopes", tightened}, {"proof", checked}});

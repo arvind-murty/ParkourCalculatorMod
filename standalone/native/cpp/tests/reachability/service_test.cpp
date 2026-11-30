@@ -36,7 +36,7 @@ using test::expected;
 using test::identical;
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 // A gate analysis as JSON, its envelopes carrying the model.
 Value analysis_value(const GateAnalysis& analysis) {
@@ -153,7 +153,7 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
     for (const Value& program : programs) {
         GateCache fresh_cache;
         Gate fresh(std::make_shared<InteractionGate>(scene), fresh_cache, compiler, 1);
-        EXPECT_TRUE(py_eq(fresh.prepare(program, scene, false), gate.prepare(program, scene, false)));
+        EXPECT_TRUE(json_eq(fresh.prepare(program, scene, false), gate.prepare(program, scene, false)));
     }
     EXPECT_EQ(1, metric(cache.metrics, "preparationMisses"));
 }
@@ -173,9 +173,9 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
     const Value first = gate.check_program(program, kNull).first;
     const Value second = gate.check_program(program, kNull).first;
-    EXPECT_TRUE(py_eq(first, second));
-    EXPECT_TRUE(py_eq(json("1"), key(key(first, "proof"), "state")));
-    EXPECT_TRUE(py_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
+    EXPECT_TRUE(json_eq(first, second));
+    EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
+    EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
     EXPECT_EQ(1, metric(gate.metrics(), "coefficientMisses"));
 }
 
@@ -214,7 +214,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     Object route = fields(key(gate.prepare(p, scene, false), "route"));
     put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
     put(route, "guideObjective", objective);
-    const SolveHooks hooks = test::python_compiler();
+    const SolveHooks hooks = test::route_compiler();
     RelaxedServices relaxed;
     relaxed.full = hooks.solve;
     relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) { return core->answer(kind, fingerprint); };
@@ -231,7 +231,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
         return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
     };
     const Value result = find_route(object(route), hooks, search);
-    EXPECT_TRUE(py_eq(json(R"("feasible")"), key(result, "status")));
+    EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status")));
     // The creation screen and the candidate solve share one content.
     const auto [calls_after, solved_after] = disk_calls();
     EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{2, 1}),
@@ -299,7 +299,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     put(plan, "walls", array(walls));
     const Value other =
         gate.analyze_model(key(prepared->result, "route"), object(plan), key(prepared->result, "vertical"), kNull);
-    EXPECT_TRUE(py_eq(first->coefficient, key(other, "coefficient")));
+    EXPECT_TRUE(json_eq(first->coefficient, key(other, "coefficient")));
     EXPECT_NE(first->key, as_text(key(other, "key")));
     EXPECT_EQ(1, *compiler.calls);
 }
@@ -339,7 +339,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     ASSERT_TRUE(owned.has_value());  // min of nothing raises
     EXPECT_EQ(n, owned->profile.duration);
     EXPECT_EQ("pre", owned->profile.landing_phase);
-    EXPECT_TRUE(py_eq(json("0"), key(comparison_label(*owned, 0, std::nullopt, "", "ordinary", {}, {}), "R")));
+    EXPECT_TRUE(json_eq(json("0"), key(comparison_label(*owned, 0, std::nullopt, "", "ordinary", {}, {}), "R")));
     bool tail_row = false;
     for (const PositionConstraint& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
     EXPECT_FALSE(tail_row);

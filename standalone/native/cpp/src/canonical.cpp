@@ -64,7 +64,7 @@ void append(std::string& out, const Value& value, bool sort_keys, bool compact) 
         } else if constexpr (std::is_same_v<T, std::int64_t>) {
             out += std::to_string(v);
         } else if constexpr (std::is_same_v<T, double>) {
-            out += float_repr(v);
+            out += float_text(v);
         } else if constexpr (std::is_same_v<T, std::string>) {
             append_string(out, v);
         } else if constexpr (std::is_same_v<T, std::shared_ptr<const Array>>) {
@@ -280,7 +280,7 @@ private:
 
 }  // namespace
 
-std::string float_repr(double value) {
+std::string float_text(double value) {
     if (!std::isfinite(value))
         throw std::invalid_argument(std::string("JSON has no NaN or infinity: ") +
                                     (std::isnan(value) ? "nan" : value > 0 ? "inf" : "-inf"));
@@ -330,8 +330,8 @@ namespace {
 
 void append_indented(std::string& out, const Value& value, int indent, int level) {
     const auto* list = std::get_if<std::shared_ptr<const Array>>(&value.data);
-    const auto* dict = std::get_if<std::shared_ptr<const Object>>(&value.data);
-    const std::size_t size = list ? (*list)->size() : dict ? (*dict)->size() : 0;
+    const auto* obj = std::get_if<std::shared_ptr<const Object>>(&value.data);
+    const std::size_t size = list ? (*list)->size() : obj ? (*obj)->size() : 0;
     if (!size) return append(out, value, false, false);
     const std::string inner = "\n" + std::string(static_cast<std::size_t>(indent * (level + 1)), ' ');
     out += list ? '[' : '{';
@@ -341,9 +341,9 @@ void append_indented(std::string& out, const Value& value, int indent, int level
         if (list) {
             append_indented(out, (**list)[i], indent, level + 1);
         } else {
-            append_string(out, (**dict)[i].first);
+            append_string(out, (**obj)[i].first);
             out += ": ";
-            append_indented(out, (**dict)[i].second, indent, level + 1);
+            append_indented(out, (**obj)[i].second, indent, level + 1);
         }
     }
     out += "\n" + std::string(static_cast<std::size_t>(indent * level), ' ');

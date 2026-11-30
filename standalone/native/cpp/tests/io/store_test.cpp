@@ -20,7 +20,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::StoreCase;
 
@@ -90,11 +90,11 @@ TEST_F(CheckpointStoreTests, LosslessSharingWithoutMutableAliases) {
         EXPECT_EQ(size, std::filesystem::file_size(database(path)));
     }
     Value restored = read_report(path.string());
-    EXPECT_TRUE(py_eq(report, restored));
+    EXPECT_TRUE(json_eq(report, restored));
     // Decoded containers are never shared, so changing one leaves the other untouched.
     restored = replaced(restored, items(json(R"(["a", "array", 0, 0])")), 0, integer_value(999));
-    EXPECT_TRUE(py_eq(shared, key(restored, "b")));
-    EXPECT_TRUE(py_eq(json("0.1"), items(items(key(key(restored, "a"), "array")).at(1)).at(0)));
+    EXPECT_TRUE(json_eq(shared, key(restored, "b")));
+    EXPECT_TRUE(json_eq(json("0.1"), items(items(key(key(restored, "a"), "array")).at(1)).at(0)));
 }
 
 TEST_F(CheckpointStoreTests, ChangesAreDetectedAcrossSavesAndReopening) {
@@ -106,7 +106,7 @@ TEST_F(CheckpointStoreTests, ChangesAreDetectedAcrossSavesAndReopening) {
         report = replaced(report, items(json(R"(["queue", 0, "rows", 0])")), 0, real(42.0));
         save(store, report);
     }
-    EXPECT_TRUE(py_eq(report, read_report(path.string())));
+    EXPECT_TRUE(json_eq(report, read_report(path.string())));
     CheckpointStore store(path.string());
     EXPECT_EQ(0, save(store, report));
 }
@@ -120,10 +120,10 @@ TEST_F(CheckpointStoreTests, FailedManifestPublicationPreservesPreviousCommitted
         std::filesystem::create_directory(temporary);
         EXPECT_THROW(save(store, json(R"({"accepted": "new"})")), std::filesystem::filesystem_error);
         std::filesystem::remove(temporary);
-        EXPECT_TRUE(py_eq(json(R"({"accepted": "old"})"), read_report(path.string())));
+        EXPECT_TRUE(json_eq(json(R"({"accepted": "old"})"), read_report(path.string())));
         save(store, json(R"({"accepted": "new"})"));
     }
-    EXPECT_TRUE(py_eq(json(R"({"accepted": "new"})"), read_report(path.string())));
+    EXPECT_TRUE(json_eq(json(R"({"accepted": "new"})"), read_report(path.string())));
 }
 
 TEST_F(CheckpointStoreTests, LegacyAndCompanionErrors) {
@@ -131,7 +131,7 @@ TEST_F(CheckpointStoreTests, LegacyAndCompanionErrors) {
         const std::filesystem::path legacy = directory.path() / name;
         const std::string data = dumps(json(R"({"searchState": {"version": 5}})"), false, false);
         write_bytes(legacy, legacy.extension() == ".gz" ? gzip_compress(data) : data);
-        EXPECT_TRUE(py_eq(json(R"({"searchState": {"version": 5}})"), read_report(legacy.string())));
+        EXPECT_TRUE(json_eq(json(R"({"searchState": {"version": 5}})"), read_report(legacy.string())));
     }
     {
         CheckpointStore store(path.string());
@@ -161,12 +161,12 @@ TEST_F(CheckpointStoreTests, PatchAndCompactionKeepNeededRoots) {
                                  .root;
     patch(store, base, json(R"([[["candidate"], {"objective": 1.0}]])"));
     store.compact();
-    EXPECT_TRUE(py_eq(json(R"({"objective": 1.0})"), key(read_report(path.string()), "candidate")));
+    EXPECT_TRUE(json_eq(json(R"({"objective": 1.0})"), key(read_report(path.string()), "candidate")));
     patch(store, base, json(R"([[["candidate"], {"objective": 2.0}]])"));
-    EXPECT_TRUE(py_eq(json(R"({"objective": 2.0})"), key(read_report(path.string()), "candidate")));
+    EXPECT_TRUE(json_eq(json(R"({"objective": 2.0})"), key(read_report(path.string()), "candidate")));
     save(store, json(R"({"final": true})"));
     store.compact();
-    EXPECT_TRUE(py_eq(json(R"({"final": true})"), read_report(path.string())));
+    EXPECT_TRUE(json_eq(json(R"({"final": true})"), read_report(path.string())));
     EXPECT_LT(store.size(), 5u);
 }
 

@@ -35,7 +35,7 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
         if (key != "purpose" && key != "modeledBlocks" && key != "through") fail("Unknown solve scope field");
     const Value* purpose_value = get(value, "purpose");
     const Value purpose = purpose_value ? *purpose_value : text("complete");
-    if (!py_equal(purpose, text("preliminary")) && !py_equal(purpose, text("complete")))
+    if (!json_equal(purpose, text("preliminary")) && !json_equal(purpose, text("complete")))
         fail("Solve purpose must be preliminary or complete");
     const Object& profile = fields(at(program, "profile"));
     const Value& n = at(profile, "duration");

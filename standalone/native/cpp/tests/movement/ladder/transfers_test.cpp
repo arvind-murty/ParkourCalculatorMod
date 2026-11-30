@@ -43,7 +43,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -60,13 +60,13 @@ using test::compiler;
 bool any_between(const Value& list, std::size_t from, std::size_t before_end) {  // a truthy item from `from` up to `before_end` from the end
     const Array& all = items(list);
     for (std::size_t t = from; t + before_end < all.size(); ++t)
-        if (py_truthy(all[t])) return true;
+        if (is_truthy(all[t])) return true;
     return false;
 }
 
 std::int64_t count_true(const Value& list) {
     std::int64_t n = 0;
-    for (const Value& v : items(list)) n += py_truthy(v);
+    for (const Value& v : items(list)) n += is_truthy(v);
     return n;
 }
 
@@ -87,11 +87,11 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
         const Value p = prepare_problem(key(e, "problem"));
         const Value c = validate(p, key(key(e, "candidate"), "yaw"));
-        EXPECT_TRUE(py_truthy(key(c, "feasible")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), "y"), key(c, "y")));
-        EXPECT_TRUE(py_eq(integer_value(ticks), key(key(e, "plan"), "ticks")));
+        EXPECT_TRUE(is_truthy(key(c, "feasible")));
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(c, "y")));
+        EXPECT_TRUE(json_eq(integer_value(ticks), key(key(e, "plan"), "ticks")));
         const Value& events = key(key(e, "route"), "ladderEvents");
         EXPECT_EQ(count, items(events).size());
         bool climbs = true;
@@ -101,7 +101,7 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_EQ(1, count_true(key(key(e, "plan"), "jump")));
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
-        EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
+        EXPECT_TRUE(is_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
                                                  vertical, compiler(), 5),
                                   "feasible")));
     }
@@ -122,7 +122,7 @@ TEST(MovementCompositionTests, DirectTransferSeamPreservesBothRegionsAndEntryHit
     const Array units = movement_program(8, events);
     Array spans;
     for (const Value& u : units) spans.push_back(array({key(u, "start"), key(u, "end")}));
-    EXPECT_TRUE(py_eq(json("[[0, 2], [2, 6], [6, 8]]"), array(spans)));
+    EXPECT_TRUE(json_eq(json("[[0, 2], [2, 6], [6, 8]]"), array(spans)));
     const UnitMasks masks = compile_units(8, units);
     EXPECT_EQ((std::vector<bool>{false, true, true, true, true, true, false, false, false}), masks.ladder_ticks);
     EXPECT_EQ((std::vector<bool>{true, true, true, true, true, false, false, false}), masks.hit);
@@ -136,11 +136,11 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     const Value generated = generate_ladder_schedules(object(request));
     std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // first-insertion key order, last value wins
     for (const Value& s : items(key(generated, "schedules"))) {
-        if (!py_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
+        if (!json_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
         bool sneaking = false;
-        for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || py_truthy(v);
+        for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || is_truthy(v);
         if (sneaking) continue;
-        const std::pair<bool, bool> k{py_truthy(key(s, "beginningStop")), py_truthy(key(s, "endStop"))};
+        const std::pair<bool, bool> k{is_truthy(key(s, "beginningStop")), is_truthy(key(s, "endStop"))};
         auto found = std::find_if(variants.begin(), variants.end(), [&](const auto& entry) { return entry.first == k; });
         if (found == variants.end()) variants.emplace_back(k, s);
         else found->second = s;
@@ -161,16 +161,16 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
         SCOPED_TRACE(std::string("beginningStop=") + (k.first ? "1" : "0") + " endStop=" + (k.second ? "1" : "0"));
         Array types;
         for (const Value& u : items(key(s, "movementUnits"))) types.push_back(key(u, "type"));
-        EXPECT_TRUE(py_eq(json(R"(["ladder_climb"])"), array(types)));
-        EXPECT_TRUE(py_eq(integer_value(7), key(s, "ticks")));
-        EXPECT_TRUE(py_eq(integer_value(2), items(key(key(s, "trace"), "position")).at(0)));
-        EXPECT_TRUE(py_eq(real(kRestCarry), items(key(key(s, "trace"), "velocity")).at(0)));
-        EXPECT_TRUE(py_eq(key(s, "stopInputs"), key(items(key(s, "movementUnits")).at(0), "stopInputs")));
+        EXPECT_TRUE(json_eq(json(R"(["ladder_climb"])"), array(types)));
+        EXPECT_TRUE(json_eq(integer_value(7), key(s, "ticks")));
+        EXPECT_TRUE(json_eq(integer_value(2), items(key(key(s, "trace"), "position")).at(0)));
+        EXPECT_TRUE(json_eq(real(kRestCarry), items(key(key(s, "trace"), "velocity")).at(0)));
+        EXPECT_TRUE(json_eq(key(s, "stopInputs"), key(items(key(s, "movementUnits")).at(0), "stopInputs")));
         if (k != std::pair{false, false})
             EXPECT_LT(num(last(key(key(s, "trace"), "position"))).value, num(last(key(key(baseline, "trace"), "position"))).value);
         if (k.second) {
-            EXPECT_FALSE(py_truthy(items(key(key(s, "trace"), "climbRefreshed")).at(5)));
-            EXPECT_FALSE(py_equal(items(key(key(s, "trace"), "velocity")).at(6), items(key(key(baseline, "trace"), "velocity")).at(6)));
+            EXPECT_FALSE(is_truthy(items(key(key(s, "trace"), "climbRefreshed")).at(5)));
+            EXPECT_FALSE(json_equal(items(key(key(s, "trace"), "velocity")).at(6), items(key(key(baseline, "trace"), "velocity")).at(6)));
         }
     }
 }
@@ -209,12 +209,12 @@ TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
     ContactStops cancelled;
     cancelled.cancelled = [] { return true; };  // a set cancel_event
     Value r = chain_programs(first, target, ChainOptions{}, cancelled);
-    EXPECT_TRUE(py_eq(text("cancelled"), key(r, "termination")));
-    EXPECT_TRUE(py_eq(json("[]"), key(r, "programs")));
+    EXPECT_TRUE(json_eq(text("cancelled"), key(r, "termination")));
+    EXPECT_TRUE(json_eq(json("[]"), key(r, "programs")));
     ContactStops expired;
     expired.deadline_passed = [] { return true; };  // a deadline already past
     r = chain_programs(first, target, ChainOptions{}, expired);
-    EXPECT_TRUE(py_eq(text("deadline"), key(r, "termination")));
+    EXPECT_TRUE(json_eq(text("deadline"), key(r, "termination")));
     ChainOptions no_pending;
     no_pending.max_pending = 0;
     EXPECT_THROW(chain_programs(first, target, no_pending, {}), std::invalid_argument);
@@ -244,7 +244,7 @@ TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
     options.append_programs = [&](const Value& prefix, const Value& column, const Value&, const AppendOptions&,
                                   const ContactStops&) {
         const std::size_t n = items(key(prefix, "episodes")).size();
-        const bool next = py_equal(key(column, "id"), key(columns.at(n), "id"));
+        const bool next = json_equal(key(column, "id"), key(columns.at(n), "id"));
         return object({{"programs", next ? array({prefixes.at(n)}) : json("[]")}, {"generated", integer_value(1)}});
     };
     const Value r = chain_programs(first, columns, json(R"({"top": 8, "bounds": [-1, 1, 9, 15]})"), options, {});
@@ -252,10 +252,10 @@ TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
     const Array& programs = items(key(r, "programs"));
     ASSERT_TRUE(std::any_of(programs.begin(), programs.end(), five));
     const Value final_program = first_where(key(r, "programs"), five);
-    EXPECT_TRUE(py_eq(integer_value(58), key(key(final_program, "profile"), "duration")));
+    EXPECT_TRUE(json_eq(integer_value(58), key(key(final_program, "profile"), "duration")));
     EXPECT_EQ(1, count_true(key(key(final_program, "profile"), "jump")));
     EXPECT_FALSE(any_between(key(key(final_program, "profile"), "grounded"), 1, 1));
-    EXPECT_TRUE(py_eq(integer_value(5), key(r, "expandedPrefixes")));
+    EXPECT_TRUE(json_eq(integer_value(5), key(r, "expandedPrefixes")));
 }
 
 TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequiringAFloor) {
@@ -268,17 +268,17 @@ TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequirin
     options.max_entry = 6;
     options.max_programs = 64;
     const Value result = append_ladder_programs(prefix, key(second, "column"), key(second, "wall"), options, {});
-    EXPECT_TRUE(py_truthy(key(result, "programs")));
-    EXPECT_TRUE(py_truthy(key(result, "unprobedEntries")));
+    EXPECT_TRUE(is_truthy(key(result, "programs")));
+    EXPECT_TRUE(is_truthy(key(result, "unprobedEntries")));
     const Value next_prefix = first_where(key(result, "programs"), [](const Value& p) {
         const Array& episodes = items(key(p, "episodes"));
         if (episodes.empty()) throw std::out_of_range("empty");
-        return py_equal(key(episodes.back(), "entryState"), integer_value(11)) && is(key(episodes.back(), "exitKind"), "top");
+        return json_equal(key(episodes.back(), "entryState"), integer_value(11)) && is(key(episodes.back(), "exitKind"), "top");
     });
-    EXPECT_TRUE(py_eq(text("airborne"), key(next_prefix, "terminal")));
-    EXPECT_TRUE(py_eq(integer_value(1), key(items(key(next_prefix, "episodes")).at(0), "entryState")));
-    EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), 7)));
-    EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), 7)));
+    EXPECT_TRUE(json_eq(text("airborne"), key(next_prefix, "terminal")));
+    EXPECT_TRUE(json_eq(integer_value(1), key(items(key(next_prefix, "episodes")).at(0), "entryState")));
+    EXPECT_TRUE(json_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), 7)));
+    EXPECT_TRUE(json_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), 7)));
     EXPECT_EQ(1, count_true(key(key(next_prefix, "profile"), "jump")));
     EXPECT_FALSE(any_between(key(key(next_prefix, "profile"), "grounded"), 1, 0));
 }
@@ -306,7 +306,7 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
         for (const Value& p : items(key(result, "programs"))) {
             const Array& episodes = items(key(p, "episodes"));
             if (episodes.empty()) throw std::out_of_range("empty");
-            if (py_equal(key(episodes.back(), "entryState"), integer_value(duration + 5)) &&
+            if (json_equal(key(episodes.back(), "entryState"), integer_value(duration + 5)) &&
                 is(key(episodes.back(), "exitKind"), "top"))
                 choices.push_back(p);
         }
@@ -314,17 +314,17 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
                                       << canonical_json(get_or_null(fields(result), "generation"));
         const Value next_prefix = choices.at(0);
         const std::size_t cut = static_cast<std::size_t>(duration);
-        EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), cut + 1)));
-        EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), cut + 1)));
+        EXPECT_TRUE(json_eq(key(key(prefix, "trace"), "position"), head(key(key(next_prefix, "trace"), "position"), cut + 1)));
+        EXPECT_TRUE(json_eq(key(key(prefix, "trace"), "velocity"), head(key(key(next_prefix, "trace"), "velocity"), cut + 1)));
         prefix = next_prefix;
     }
     EXPECT_EQ(5u, items(key(prefix, "episodes")).size());
-    EXPECT_TRUE(py_eq(text("airborne"), key(prefix, "terminal")));
+    EXPECT_TRUE(json_eq(text("airborne"), key(prefix, "terminal")));
     EXPECT_EQ(1, count_true(key(key(prefix, "profile"), "jump")));
     EXPECT_FALSE(any_between(key(key(prefix, "profile"), "grounded"), 1, 0));
     Array exits;
     for (const Value& e : items(key(prefix, "episodes"))) exits.push_back(key(e, "exitState"));
-    EXPECT_TRUE(py_eq(json("[6, 25, 43, 62, 81]"), array(exits)));
+    EXPECT_TRUE(json_eq(json("[6, 25, 43, 62, 81]"), array(exits)));
 }
 
 }  // namespace

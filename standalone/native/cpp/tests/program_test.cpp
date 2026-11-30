@@ -23,7 +23,7 @@ using test::expected;
 using test::identical;
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 // Typed programs hold everything their JSON form holds, and reject what they don't know. The JSON form is the
 // contract, as for identity.
@@ -52,7 +52,7 @@ TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
     }
     bool effects = false;
     for (const Value& unit : items(key(last, "movementUnits")))
-        if (const Value* e = get(fields(unit), "effects")) effects = effects || py_truthy(*e);
+        if (const Value* e = get(fields(unit), "effects")) effects = effects || is_truthy(*e);
     EXPECT_TRUE(effects);
 }
 
@@ -112,7 +112,7 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
 
 using test::boxes_request;
 
-Value program_or_none(const std::optional<Program>& program) { return program ? to_value(*program) : kNull; }
+Value program_or_null(const std::optional<Program>& program) { return program ? to_value(*program) : kNull; }
 
 // append_choice_rebuilt traces the whole program again; the context has no gate (the context's own scene).
 TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltAndKeepsItsKey) {
@@ -156,7 +156,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                 }
                 if (parent.trace.value) {
                     // The rebuild path traces and copies the whole program from scratch.
-                    EXPECT_TRUE(py_eq(program_or_none(child), program_or_none(append_choice_rebuilt(parent, choice))));
+                    EXPECT_TRUE(json_eq(program_or_null(child), program_or_null(append_choice_rebuilt(parent, choice))));
                     ++compared;
                     if (child) {
                         const Value profile = to_value(child->profile);

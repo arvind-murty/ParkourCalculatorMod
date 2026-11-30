@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         if (threshold) pkc::put(request, "threshold", pkc::real(*threshold));
         if (no_recorded_walls) pkc::put(request, "contacts", pkc::array({}));
         if (initial_solution) {
-            pkc::setdefault(request, "fallbackYaw", pkc::at(request, "yaw"));
+            pkc::get_or_insert(request, "fallbackYaw", pkc::at(request, "yaw"));
             const pkc::Value previous = pkc::read_json(*initial_solution);
             pkc::put(request, "yaw", pkc::at(pkc::fields(pkc::at(pkc::fields(previous), "candidate")), "yaw"));
         }

@@ -112,7 +112,7 @@ Value normalize_geometry(const Value& scene_value) {
         geometry = fields(*collision);
         const Value& version = get_or_null(geometry, "version");
         if (!std::holds_alternative<std::int64_t>(version.data) || std::get<std::int64_t>(version.data) != 1 ||
-            !py_equal(get_or_null(geometry, "profile"), text("minecraft-1.8.9")))
+            !json_equal(get_or_null(geometry, "profile"), text("minecraft-1.8.9")))
             fail("Expected a minecraft-1.8.9 collision scene");
         const Value& solids_value = get_or_null(geometry, "solids");
         bounds = get_or_null(geometry, "bounds");
@@ -126,14 +126,14 @@ Value normalize_geometry(const Value& scene_value) {
                 fail("Invalid derived collision support");
             Object block = fields(block_value);
             const Value index = get_or_null(block, "solidIndex");
-            setdefault(block, "sourceBlock", get_or_null(block, "id"));
+            get_or_insert(block, "sourceBlock", get_or_null(block, "id"));
             const Value& source = at(block, "sourceBlock");
             if (!std::holds_alternative<std::string>(source.data) || std::get<std::string>(source.data).empty())
                 fail("Collision supports require physical block provenance");
             auto* i = std::get_if<std::int64_t>(&index.data);
             if (!i || *i < 0 || *i >= static_cast<std::int64_t>(solids.size())) fail("Invalid support solid index");
             const Array& b = box_bounds(&solids[*i], "collision solid");
-            if (!py_equal(get_or_null(block, "bounds"), support_bounds(b)) || !py_equal(get_or_null(block, "top"), b[4]))
+            if (!json_equal(get_or_null(block, "bounds"), support_bounds(b)) || !json_equal(get_or_null(block, "top"), b[4]))
                 fail("Support must match its actual collision box");
             indices.push_back(*i);
             blocks.push_back(object(std::move(block)));
@@ -177,8 +177,8 @@ Value normalize_geometry(const Value& scene_value) {
     double limits[6];
     for (int i = 0; i < 6; ++i) limits[i] = finite_number(box[i], "geometryBounds");
     const Value* step = get(geometry, "stepHeight");
-    if (step && !py_equal(*step, real(.6))) fail("This route family uses normal step height .6");
-    if (const Value* declared = get(scene, "geometryBounds"); declared && !py_equal(*declared, bounds))
+    if (step && !json_equal(*step, real(.6))) fail("This route family uses normal step height .6");
+    if (const Value* declared = get(scene, "geometryBounds"); declared && !json_equal(*declared, bounds))
         fail("Inconsistent geometry coverage bounds");
     for (const auto& solid : solids) {
         const Array& b = box_bounds(&solid, "collision solid");
@@ -194,7 +194,7 @@ Value normalize_geometry(const Value& scene_value) {
     if (climbable && !is_null(*climbable) && ladders && !is_null(*ladders) &&
         ladder_cells(*climbable) != ladder_cells(*ladders))
         fail("Conflicting climbable cells and scene ladder declarations");
-    if (py_truthy(cells)) {
+    if (is_truthy(cells)) {
         put(geometry, "ladders", cells);
         put(scene, "collisionScene", object(std::move(geometry)));
         put(scene, "climbableCells", cells);

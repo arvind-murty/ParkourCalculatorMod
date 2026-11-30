@@ -335,9 +335,9 @@ Value read_report(const std::string& path) {
     if (!is_object(value)) return value;
     const Object& manifest = fields(value);
     const Value* format = get(manifest, "format");
-    if (!format || !py_equal(*format, text("pkc-checkpoint-store"))) return value;
+    if (!format || !json_equal(*format, text("pkc-checkpoint-store"))) return value;
     const Value* version = get(manifest, "version");
-    if (!version || !py_equal(*version, integer_value(kVersion))) fail("Unsupported checkpoint manifest version");
+    if (!version || !json_equal(*version, integer_value(kVersion))) fail("Unsupported checkpoint manifest version");
     const std::string database = (std::filesystem::path(path).parent_path() / as_text(at(manifest, "store"))).string();
     if (!std::filesystem::is_regular_file(database)) fail("Missing checkpoint companion database: " + database);
     sqlite3* db = nullptr;

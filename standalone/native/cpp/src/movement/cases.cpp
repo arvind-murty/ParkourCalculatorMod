@@ -245,7 +245,7 @@ Array region_choices(const GenerationContext& context, const Value& event_value,
     if (regions.size() == 1 || !context.region_items) return {};
     const std::string& axis = as_text(at(event, "axis"));
     const std::int64_t offset = as_int(at(event, "offset")) +
-                                (axis == "Z" || (axis == "Y" && py_equal(get_or_null(event, "role"), text("step"))));
+                                (axis == "Z" || (axis == "Y" && json_equal(get_or_null(event, "role"), text("step"))));
     Array options;
     for (const auto& r : regions)
         options.push_back(array(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, items(r),

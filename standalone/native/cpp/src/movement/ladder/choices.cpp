@@ -48,9 +48,9 @@ Array without_state(const Array& events) {
 // The text of a tuple key, numbers by value (1 == 1.0).
 void key_text(std::string& out, const Value& value) {
     if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        out += float_repr(static_cast<double>(*integer));
+        out += float_text(static_cast<double>(*integer));
     } else if (const auto* real_value = std::get_if<double>(&value.data)) {
-        out += float_repr(*real_value);
+        out += float_text(*real_value);
     } else if (is_list(value)) {
         out += '[';
         for (const Value& v : items(value)) {
@@ -141,7 +141,7 @@ Value movement_choice_value(const std::string& kind, const Value& initial, const
 namespace {
 
 std::int64_t truthy_count(const Array& values) {
-    return std::count_if(values.begin(), values.end(), [](const Value& v) { return py_truthy(v); });
+    return std::count_if(values.begin(), values.end(), [](const Value& v) { return is_truthy(v); });
 }
 
 }  // namespace
@@ -152,7 +152,7 @@ Array climb_contacts(const Object& schedule, const Object& wall) {
     const Array& position = items(at(fields(at(schedule, "trace")), "position"));
     const std::string& axis = as_text(at(wall, "axis"));
     for (std::size_t t = 0; t < hit.size(); ++t) {
-        if (!py_truthy(hit[t])) continue;
+        if (!is_truthy(hit[t])) continue;
         const double y = num(position.at(t + 1)).value;
         const Value* part = nullptr;
         for (const Value& p : items(at(wall, "parts"))) {
@@ -203,7 +203,7 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
     options.ladder = items(at(s, "ladderTicks"));
     options.sneak = items(at(s, "sneak"));
     options.initial_velocity = items(at(trace, "velocity"))[0];
-    options.initial_ground = py_truthy(items(at(trace, "onGround"))[0]);
+    options.initial_ground = is_truthy(items(at(trace, "onGround"))[0]);
     options.jump_at_start = !is_null(items(at(fields(at(trace, "vertical")), "jumpVelocity"))[0]);
     options.min_landing_state = as_int(at(s, "exitState"));
     const Value profile_value = contact_profile(items(at(trace, "position"))[0], target_top, selected, options);
@@ -215,7 +215,7 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
     const double min_y = num(at(column, "minY")).value, max_y = num(at(column, "maxY")).value;
     for (std::size_t t = 0; t < std::min(ys.size(), ladder.size()); ++t) {
         const double y = num(ys[t]).value;
-        if (py_truthy(ladder[t]) && !(min_y <= y && y < max_y)) return kNull;
+        if (is_truthy(ladder[t]) && !(min_y <= y && y < max_y)) return kNull;
     }
     const std::int64_t exit_state = as_int(at(s, "exitState"));
     if (exit_state > n ||
@@ -227,7 +227,7 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
             return as_text(at(fields(e), "axis")) != "Y" && as_int(at(fields(e), "offset")) == t;
         })));
     Array jump;
-    for (const Value& j : items(at(profile, "jump"))) jump.push_back(py_truthy(j) ? real(f32(.42)) : kNull);
+    for (const Value& j : items(at(profile, "jump"))) jump.push_back(is_truthy(j) ? real(f32(.42)) : kNull);
     const Value traced = trace_ladder_schedule(
         object({{"position", ys[0]}, {"velocity", items(at(profile, "velocity"))[0]}, {"onGround", items(at(profile, "grounded"))[0]}}),
         at(profile, "ladderTicks"), at(profile, "sneak"), array(actual), array(jump), kNull, integer_value(0),
@@ -353,7 +353,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
     if (kind == "ladder_fall" && setting("minClimbInputs", 0)) return {};
     const Object* goal = nullptr;
     for (const Value& b : items(at(scene, "blocks")))
-        if (py_equal(at(fields(b), "id"), at(scene, "goalBlock"))) {
+        if (json_equal(at(fields(b), "id"), at(scene, "goalBlock"))) {
             goal = &fields(b);
             break;
         }
@@ -396,7 +396,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
                     }
                 }
                 if (entries.empty()) continue;
-                const bool on_ground = py_truthy(at(fields(state), "onGround"));
+                const bool on_ground = is_truthy(at(fields(state), "onGround"));
                 for (const bool jumping : on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
                     const std::string key = dumps(array({at(column, "id"), at(wall, "axis"), at(wall, "direction"),
                                                          at(wall, "plane"), boolean(inside), boolean(jumping)}),
@@ -472,7 +472,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
                                                                              {"wall", wall_value},
                                                                              {"entryFace", channel->second},
                                                                              {"exitFace", face}}));
-                            if (py_truthy(choice)) out.push_back(choice);
+                            if (is_truthy(choice)) out.push_back(choice);
                         }
                     }
                 }

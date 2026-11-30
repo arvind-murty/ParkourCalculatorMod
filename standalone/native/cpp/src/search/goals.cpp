@@ -22,12 +22,12 @@ bool holds(const std::vector<Box>& boxes, const Array& box) {  // `box` is one o
 }  // namespace
 
 Value goal_spec(const Value& scene, const Value& spec_value) {
-    const Value spec = py_truthy(spec_value)
+    const Value spec = is_truthy(spec_value)
                            ? spec_value
                            : object({{"kind", text("landing")}, {"block", at(fields(scene), "goalBlock")}});
     const Object& s = fields(spec);
     const Value* kind = get(s, "kind");
-    if (!kind || !py_equal(*kind, text("landing"))) fail("A task goal is a landing on a scene block");
+    if (!kind || !json_equal(*kind, text("landing"))) fail("A task goal is a landing on a scene block");
     Array ids;
     for (const auto& b : items(at(fields(scene), "blocks"))) ids.push_back(at(fields(b), "id"));
     for (const auto& [k, v] : s)
@@ -56,7 +56,7 @@ bool landing_satisfied(const Value& scene, const std::string& block_id, const Va
         }
     if (!block) fail("No block " + block_id);
     const Object& vertical = fields(vertical_value);
-    return py_truthy(items(at(vertical, "onGround")).back()) &&
+    return is_truthy(items(at(vertical, "onGround")).back()) &&
            std::fabs(num(items(at(vertical, "y")).back()).value - num(at(*block, "top")).value) <= 1e-7;
 }
 

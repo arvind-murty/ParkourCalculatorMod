@@ -11,7 +11,7 @@
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/value.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 
 namespace pkc::test {
 
@@ -26,6 +26,6 @@ std::vector<std::vector<MovementChoice>> generated(const Program& program, Inter
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
 std::vector<std::pair<Value, std::vector<Program>>> real11_inputs();
 // A random box request drawn from `rng`.
-Value random_box_request(PyRandom& rng);
+Value random_box_request(Random& rng);
 
 }  // namespace pkc::test

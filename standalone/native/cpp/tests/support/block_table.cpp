@@ -78,7 +78,7 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
     const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
     std::optional<Value> original;
     for (const Value& p : items(key(ledger, "programs")))
-        if (py_equal(key(p, "label"), text("P03"))) {
+        if (json_equal(key(p, "label"), text("P03"))) {
             original = current_events(key(key(p, "record"), "decision_program"));
             break;
         }
@@ -87,7 +87,7 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
     return {{scene, {empty_program(key(scene, "initial"))}}, {prepare_scene(key(opening, "request")), {prefix}}};
 }
 
-Value random_box_request(PyRandom& rng) {
+Value random_box_request(Random& rng) {
     const std::int64_t start = rng.randint(0, 10);
     std::vector<std::pair<std::int64_t, std::int64_t>> all;
     for (std::int64_t x = -18; x < 20; x += 3)

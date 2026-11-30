@@ -12,7 +12,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/spatial/cells.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -21,7 +21,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::scene_for;
 
@@ -81,14 +81,14 @@ Value decomposed(const Value& scene, bool refine_support = true) {
 
 TEST(RouteRegionTests, CanonicalUnionDiscardsEncodingSeamsButKeepsHoleAndConcavity) {
     const Value whole = json("[[0, 1, 0, 2, 1, 1]]"), split = json("[[0, 1, 0, 1.3, 1, 1], [1, 1, 0, 2, 1, 1]]");
-    EXPECT_TRUE(py_eq(cover(whole), cover(split)));
+    EXPECT_TRUE(json_eq(cover(whole), cover(split)));
     const Value lshape = json("[[0, 1, 0, 1, 1, 3], [1, 1, 0, 3, 1, 1]]");
     const Value l_cover = cover(lshape);
     EXPECT_FALSE(any_contains(l_cover, {2, 1, 2}));
     const Value ring = json("[[0, 1, 0, 3, 1, 1], [0, 1, 2, 3, 1, 3], [0, 1, 1, 1, 1, 2], [2, 1, 1, 3, 1, 2]]");
     EXPECT_FALSE(any_contains(cover(ring), {1.5, 1, 1.5}));
     const Value reversed = array(Array(items(lshape).rbegin(), items(lshape).rend()));
-    EXPECT_TRUE(py_eq(l_cover, cover(reversed)));
+    EXPECT_TRUE(json_eq(l_cover, cover(reversed)));
 }
 
 TEST(RouteRegionTests, LinesPointsAndSliversAreDroppedButExactDoublesKept) {
@@ -96,9 +96,9 @@ TEST(RouteRegionTests, LinesPointsAndSliversAreDroppedButExactDoublesKept) {
                                array({integer_value(5), integer_value(1), integer_value(0), real(5 + 1e-15),
                                       integer_value(1), integer_value(1)})});
     const Value c = cover(boxes);
-    EXPECT_TRUE(py_eq(json("[[0, 1, 0, 1, 1, 1]]"), c));
-    EXPECT_TRUE(py_eq(c, cover(c)));
-    EXPECT_FALSE(py_eq(cover(json("[[0, 1, 0, 1, 1, 1]]")),
+    EXPECT_TRUE(json_eq(json("[[0, 1, 0, 1, 1, 1]]"), c));
+    EXPECT_TRUE(json_eq(c, cover(c)));
+    EXPECT_FALSE(json_eq(cover(json("[[0, 1, 0, 1, 1, 1]]")),
                        cover(array({array({integer_value(0), integer_value(1), integer_value(0),
                                            real(1.000000000000001), integer_value(1), integer_value(1)})}))));
 }
@@ -111,7 +111,7 @@ TEST(RouteRegionTests, SupportBesideAFlushWallIsOneRectangle) {
     const Value supports = support_components(decomposed(scene));
     std::vector<Value> low;
     for (const Value& s : items(supports))
-        if (py_eq(json("6"), items(s).at(2))) low.push_back(s);
+        if (json_eq(json("6"), items(s).at(2))) low.push_back(s);
     ASSERT_EQ(1u, low.size());
     EXPECT_EQ(1u, items(items(low[0]).at(3)).size());
 }
@@ -132,7 +132,7 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
     const std::vector<Cell> before_cells = cells(before), after_cells = cells(after);
     EXPECT_GT(after_cells.size(), before_cells.size());
     const NumBox bounds = box_of(key(before, "bounds"));
-    test::PyRandom rng(18);
+    test::Random rng(18);
     std::vector<std::array<double, 3>> points;
     for (int i = 0; i < 1000; ++i) {
         std::array<double, 3> point;
@@ -158,7 +158,7 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
         EXPECT_FALSE(parents.empty());
         for (std::int64_t p : parents) {
             const auto overlap = intersection(after_cells[id].bounds, before_cells.at(static_cast<std::size_t>(p)).bounds);
-            EXPECT_TRUE(overlap && py_eq(value_of(after_cells[id].bounds), value_of(*overlap)));
+            EXPECT_TRUE(overlap && json_eq(value_of(after_cells[id].bounds), value_of(*overlap)));
         }
     }
     for (std::size_t i = 0; i < after_cells.size(); ++i)
@@ -185,9 +185,9 @@ TEST(RouteRegionTests, ExposedComponentKeysSurviveSameOwnerBoxSplit) {
         for (const Value& s : items(supports)) out.push_back(array({items(s).at(0), items(s).at(3)}));
         return array(out);
     };
-    EXPECT_TRUE(py_eq(key_cover(a), key_cover(b)));
+    EXPECT_TRUE(json_eq(key_cover(a), key_cover(b)));
     ASSERT_FALSE(items(b).empty());
-    EXPECT_TRUE(py_eq(json("[0, 1]"), items(items(b).at(0)).at(5)));
+    EXPECT_TRUE(json_eq(json("[0, 1]"), items(items(b).at(0)).at(5)));
 }
 
 TEST(RouteRegionTests, CoveredTopNotSupportAndDisconnectedSameOwnerStaysSeparate) {

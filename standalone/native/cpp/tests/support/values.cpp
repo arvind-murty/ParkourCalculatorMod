@@ -41,7 +41,7 @@ std::optional<std::string> difference(const Value& expected, const Value& actual
             if (!get(left, name)) return path + "." + name + ": not expected";
         return std::nullopt;
     }
-    if (py_equal(expected, actual)) return std::nullopt;
+    if (json_equal(expected, actual)) return std::nullopt;
     return path + ": " + dumps(expected, true, true) + " != " + dumps(actual, true, true);
 }
 
@@ -52,8 +52,8 @@ std::optional<std::string> mismatch(const Value& expected, const Value& actual, 
         const double y = std::get<double>(actual.data);
         if (std::isnan(*x) && std::isnan(y)) return std::nullopt;
         if (std::isinf(*x) || std::isinf(y)) return *x == y ? std::nullopt : std::optional<std::string>(path + ": infinities differ");
-        if (float_repr(*x) == float_repr(y)) return std::nullopt;
-        return path + ": " + float_repr(*x) + " != " + float_repr(y);
+        if (float_text(*x) == float_text(y)) return std::nullopt;
+        return path + ": " + float_text(*x) + " != " + float_text(y);
     }
     if (is_list(expected)) {
         const Array &left = items(expected), &right = items(actual);
@@ -74,7 +74,7 @@ std::optional<std::string> mismatch(const Value& expected, const Value& actual, 
             if (!get(left, name)) return path + "." + name + ": not expected";
         return std::nullopt;
     }
-    if (py_equal(expected, actual)) return std::nullopt;
+    if (json_equal(expected, actual)) return std::nullopt;
     return path + ": " + dumps(expected, true, true) + " != " + dumps(actual, true, true);
 }
 
@@ -101,7 +101,7 @@ Value json(std::string_view text) { return loads(text); }
 
 Value fixture(const std::string& relative_path) { return read_json(std::string(PKC_TEST_FIXTURES) + "/" + relative_path); }
 
-testing::AssertionResult py_eq(const Value& expected, const Value& actual) {
+testing::AssertionResult json_eq(const Value& expected, const Value& actual) {
     if (auto found = difference(expected, actual, "$")) return testing::AssertionFailure() << *found;
     return testing::AssertionSuccess();
 }
@@ -183,13 +183,13 @@ Value current_events(const Value& node) {
     if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
         bool landing = false;
         for (const Value& r : items(*rows))
-            landing = landing || (is_object(r) && py_equal(get_or_null(fields(r), "name"), text("normal:landing")));
+            landing = landing || (is_object(r) && json_equal(get_or_null(fields(r), "name"), text("normal:landing")));
         if (landing) {
             const Value* owner_list = get(o, "constraintOwners");
             Array kept_rows, kept_owners;
             for (std::size_t i = 0; i < items(*rows).size(); ++i) {
                 const Value& r = items(*rows)[i];
-                if (py_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
+                if (json_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
                 kept_rows.push_back(r);
                 kept_owners.push_back(owner_list ? items(*owner_list).at(i) : integer_value(0));
             }
@@ -202,7 +202,7 @@ Value current_events(const Value& node) {
     return object(std::move(o));
 }
 
-bool is(const Value& v, const char* expected) { return py_equal(v, text(expected)); }
+bool is(const Value& v, const char* expected) { return json_equal(v, text(expected)); }
 
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
@@ -250,7 +250,7 @@ const Value& first_where(const Value& list, const std::function<bool(const Value
 
 bool any_of(const Value& list) {
     for (const Value& v : items(list))
-        if (py_truthy(v)) return true;
+        if (is_truthy(v)) return true;
     return false;
 }
 

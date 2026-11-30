@@ -24,7 +24,7 @@ Value coefficient_request(const Value& route, const Value& plan) {
     const Object& r = fields(route);
     const Object& p = fields(plan);
     Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (py_truthy(get_or_null(r, "sharedMovement"))) {
+    if (is_truthy(get_or_null(r, "sharedMovement"))) {
         put(message, "sharedMovement", boolean(true));
         const Value* contacts = get(p, "sceneContacts");
         put(message, "contacts", contacts ? *contacts : array({}));
@@ -46,13 +46,13 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
     const auto deadline = deadline_after(seconds);
     const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
                                              {"movement", movement}, {"expectedGround", ground},
-                                             {"contacts", py_truthy(contacts) ? contacts : array({})}}),
+                                             {"contacts", is_truthy(contacts) ? contacts : array({})}}),
                                      seconds);
     check_budget(deadline);
     return result;
 }
 
-SolveHooks python_compiler() {
+SolveHooks route_compiler() {
     const auto within = [](double seconds, const std::function<Value()>& call) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                                       std::chrono::duration<double>(seconds));
@@ -77,7 +77,7 @@ SolveHooks python_compiler() {
                 throw std::invalid_argument("Unsupported scene contract");
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", py_truthy(contacts) ? contacts : array({})}};
+                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
         for (const auto& [name, v] : contract) put(message, name, v);
         return within(seconds, [&] { return check_scene(object(message), seconds); });
     };

@@ -21,7 +21,7 @@ namespace {
 using test::alarmed;
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 // The study's answers (research/ipopt-seeds 1a5dcb53, configuration "O2 + no iterative refinement"); this source's
 // disk points differ by its contact margin, so answers agree to solver precision.
@@ -74,14 +74,14 @@ std::pair<Value, std::vector<Value>> confirm(const Value& p, double seconds = 20
 void assert_answer(const Value& p, const Value& result, const std::string& method, const std::string& termination,
                    double reference, double delta) {
     const Value& confirmation = key(result, "confirmation");
-    EXPECT_TRUE(py_eq(seq({text("feasible"), text(termination), text(method), text("clarabel")}),
+    EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("clarabel")}),
                       seq({key(result, "status"), key(result, "termination"), key(confirmation, "method"),
                            key(result, "backend")})));
     EXPECT_NEAR(number(key(key(result, "candidate"), "objective")), reference, delta);
-    EXPECT_TRUE(py_eq(key(key(result, "candidate"), "objective"), key(confirmation, "ipoptObjective")));
-    EXPECT_TRUE(py_eq(integer_value(0), key(confirmation, "ipoptCalls")));
+    EXPECT_TRUE(json_eq(key(key(result, "candidate"), "objective"), key(confirmation, "ipoptObjective")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(confirmation, "ipoptCalls")));
     EXPECT_FALSE(has(key(result, "candidate"), "model"));
-    EXPECT_TRUE(py_truthy(key(validate(p, key(key(result, "candidate"), "yaw")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate(p, key(key(result, "candidate"), "yaw")), "feasible")));
 }
 
 TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
@@ -91,10 +91,10 @@ TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
     const Value again = confirm(p, gate).first;
     assert_answer(p, result, "push", "post_alarm_push", kStudy.at("push"), 1e-6);
     EXPECT_GT(number(key(key(result, "confirmation"), "clarabelSolves")), 0);
-    EXPECT_TRUE(py_eq(array({key(result, "candidate")}), array(incumbents)));
-    EXPECT_TRUE(py_eq(key(result, "candidate"), key(again, "candidate")));
+    EXPECT_TRUE(json_eq(array({key(result, "candidate")}), array(incumbents)));
+    EXPECT_TRUE(json_eq(key(result, "candidate"), key(again, "candidate")));
     const Value& c = key(again, "confirmation");
-    EXPECT_TRUE(py_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
+    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
                       object({{"cached", key(c, "cached")}, {"ipoptCalls", key(c, "ipoptCalls")},
                               {"clarabelSolves", key(c, "clarabelSolves")}})));
 }
@@ -109,10 +109,10 @@ TEST(PipelineTests, AnAnswerFarBelowTheBoundIsImprovedByObjectiveCutProbes) {
 TEST(PipelineTests, ASectorCertificateRejectsAndIsCached) {
     Gate gate;
     const auto [result, incumbents] = confirm(alarmed("quadrant"), gate);
-    EXPECT_TRUE(py_eq(json(R"(["unknown", "quadrant_infeasible", null, []])"),
+    EXPECT_TRUE(json_eq(json(R"(["unknown", "quadrant_infeasible", null, []])"),
                       seq({key(result, "status"), key(result, "termination"), key(result, "candidate"),
                            array(incumbents)})));
-    EXPECT_TRUE(py_eq(text("infeasible"), key(key(result, "confirmation"), "quadrant")));
+    EXPECT_TRUE(json_eq(text("infeasible"), key(key(result, "confirmation"), "quadrant")));
     EXPECT_EQ(1u, gate.cache.size());
 }
 
@@ -121,7 +121,7 @@ TEST(PipelineTests, AReversalCutReachesTheOtherBasin) {
     const Value result = confirm(p).first;
     // The study finished its best 2 candidates; this race stops at the first screened answer, within G of it.
     assert_answer(p, result, "race", "post_alarm_race", kStudy.at("race"), kG);
-    EXPECT_TRUE(py_eq(integer_value(81), key(key(result, "confirmation"), "reversalTick")));
+    EXPECT_TRUE(json_eq(integer_value(81), key(key(result, "confirmation"), "reversalTick")));
 }
 
 TEST(PipelineTests, TheRaceReversesTheMostShortTickOfAnyKind) {
@@ -129,7 +129,7 @@ TEST(PipelineTests, TheRaceReversesTheMostShortTickOfAnyKind) {
     EXPECT_TRUE(is_null(items(key(key(p, "vertical"), "jumpVelocity"))[69]));
     const Value result = confirm(p).first;
     assert_answer(p, result, "race", "post_alarm_race", kIpopt.at("shortTick"), kG);
-    EXPECT_TRUE(py_eq(integer_value(69), key(key(result, "confirmation"), "reversalTick")));
+    EXPECT_TRUE(json_eq(integer_value(69), key(key(result, "confirmation"), "reversalTick")));
 }
 
 TEST(PipelineTests, ADecayingPushAnswersWhatIpoptAnswered) {
@@ -145,7 +145,7 @@ TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
     Object p = fields(alarmed("probe"));
     put(p, "objective", object(with(fields(at(p, "objective")), "sense", text("MIN"))));
     const Value result = confirm(object(p)).first;
-    EXPECT_TRUE(py_eq(text("feasible"), key(result, "status")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     const double gap = number(key(key(result, "confirmation"), "gap"));
     EXPECT_TRUE(0 <= gap && gap <= kG) << gap;
     EXPECT_GE(number(key(key(result, "candidate"), "objective")), number(key(key(result, "disk"), "objective")));
@@ -157,7 +157,7 @@ TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
     disk_cached_solve(disk_spec(alarmed("quadrant"), json("[]"), nullptr, true), 20., "candidate", DiskLimits{});
     Gate gate;
     const Value result = confirm(alarmed("quadrant"), gate, 1e-3).first;
-    EXPECT_TRUE(py_eq(json(R"(["unknown", "time_limit"])"), seq({key(result, "status"), key(result, "termination")})));
+    EXPECT_TRUE(json_eq(json(R"(["unknown", "time_limit"])"), seq({key(result, "status"), key(result, "termination")})));
     EXPECT_TRUE(gate.cache.empty());
 }
 
@@ -166,7 +166,7 @@ TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
     Gate gate;
     gate.services.deadline_at = [](const std::string& step) { return step == "probes"; };
     const Value result = confirm(alarmed("probe"), gate).first;
-    EXPECT_TRUE(py_eq(json(R"(["feasible", "post_alarm_push", "push"])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "post_alarm_push", "push"])"),
                       seq({key(result, "status"), key(result, "termination"), key(key(result, "confirmation"), "method")})));
     EXPECT_LT(number(key(key(result, "candidate"), "objective")), kStudy.at("probe"));
 }

@@ -11,7 +11,7 @@ namespace {
 double n(const Value& v) { return num(v).value; }
 
 Value negated(const Value& v) {  // -(v or 0)
-    if (!py_truthy(v)) return integer_value(0);
+    if (!is_truthy(v)) return integer_value(0);
     const Num x = num(v);
     return value(Num{-x.value, x.integral});
 }
@@ -20,7 +20,7 @@ Array count_protections(const Object& candidate, const Object& peer) {  // _coun
     Array reasons;
     if (n(at(candidate, "J")) > n(at(peer, "J"))) reasons.push_back(text("more_jump_inputs"));
     if (n(at(candidate, "tickCost")) < n(at(peer, "tickCost")))
-        reasons.push_back(text(py_equal(at(candidate, "mode"), text("turnaround")) ? "fewer_air_inputs" : "fewer_run_inputs"));
+        reasons.push_back(text(json_equal(at(candidate, "mode"), text("turnaround")) ? "fewer_air_inputs" : "fewer_run_inputs"));
     return reasons;
 }
 
@@ -61,7 +61,7 @@ Value priority_key(const Value& label_value) {
     const Object& label = fields(label_value);
     const Value& cost = get_or_null(label, "tickCost");
     const Value* id = get(label, "id");
-    return array({at(label, "T"), negated(get_or_null(label, "J")), py_truthy(cost) ? cost : integer_value(0),
+    return array({at(label, "T"), negated(get_or_null(label, "J")), is_truthy(cost) ? cost : integer_value(0),
                   id ? *id : text("")});
 }
 
@@ -79,7 +79,7 @@ Value compare_candidates(const Value& candidate_value, const Value& peer_value, 
                   {"peerLookupAllowed", boolean(false)},
                   {"elapsedT", at(candidate, "T")}};
     const Value& bound = get_or_null(candidate, "remainingFinishBound");
-    const Object remaining = py_truthy(bound) ? fields(bound) : Object{};
+    const Object remaining = is_truthy(bound) ? fields(bound) : Object{};
     const Value* ticks = get(remaining, "ticks");
     const Value* fallback = get(remaining, "remainingTicks");
     const Num optimistic = add(num(at(candidate, "T")), ticks ? num(*ticks) : fallback ? num(*fallback) : whole(0));
@@ -106,8 +106,8 @@ Value compare_candidates(const Value& candidate_value, const Value& peer_value, 
             }
         }
     }
-    bool enabled = py_truthy(get_or_null(context, "localDeferralEnabled"));
-    if (py_equal(get_or_null(context, "backend"), text("automatic_anchor")) && !py_truthy(get_or_null(context, "hardLatched")))
+    bool enabled = is_truthy(get_or_null(context, "localDeferralEnabled"));
+    if (json_equal(get_or_null(context, "backend"), text("automatic_anchor")) && !is_truthy(get_or_null(context, "hardLatched")))
         enabled = false;
     if (!enabled) return object(std::move(result));
     auto known = [](const Object& label) {
@@ -115,13 +115,13 @@ Value compare_candidates(const Value& candidate_value, const Value& peer_value, 
             if (is_null(get_or_null(label, k))) return false;
         return true;
     };
-    const bool available = known(candidate) && !py_equal(get_or_null(candidate, "basis"), text("open_prefix"));
+    const bool available = known(candidate) && !json_equal(get_or_null(candidate, "basis"), text("open_prefix"));
     put(result, "peerLookupAllowed", boolean(available));
     if (!has_peer) return object(std::move(result));
     const Object& peer = fields(peer_value);
-    bool compatible = available && known(peer) && py_truthy(get_or_null(peer, "validated"));
+    bool compatible = available && known(peer) && is_truthy(get_or_null(peer, "validated"));
     for (const char* key : {"mode", "comparisonContext", "scope", "milestone", "landingPhase"})
-        compatible = compatible && py_equal(get_or_null(candidate, key), get_or_null(peer, key));
+        compatible = compatible && json_equal(get_or_null(candidate, key), get_or_null(peer, key));
     if (!compatible) {
         put(result, "action", text("keep_incomparable"));
         put(result, "compatibilityReason", text("different_or_unavailable_comparison_context"));
@@ -143,16 +143,16 @@ Value compare_candidates(const Value& candidate_value, const Value& peer_value, 
 
 Value assess(const Value& label, const Value& peers, const Object& context) {
     const Value decision = compare_candidates(label, Value{nullptr}, context, Value{nullptr});
-    if (!py_truthy(at(fields(decision), "peerLookupAllowed"))) return decision;
+    if (!is_truthy(at(fields(decision), "peerLookupAllowed"))) return decision;
     std::optional<Value> protected_decision;
     std::int64_t checks = 0;
     for (const auto& [_, peer] : fields(peers)) {
         ++checks;
         const Value checked = compare_candidates(label, peer, context, Value{nullptr});
         const Value& action = at(fields(checked), "action");
-        if (py_equal(action, text("defer_preparation")))
+        if (json_equal(action, text("defer_preparation")))
             return object(with(fields(checked), "peerChecks", integer_value(checks)));
-        if (py_equal(action, text("keep_protected"))) protected_decision = checked;
+        if (json_equal(action, text("keep_protected"))) protected_decision = checked;
     }
     return object(with(fields(protected_decision ? *protected_decision : decision), "peerChecks", integer_value(checks)));
 }
@@ -166,12 +166,12 @@ bool remember_peer(Value& peers, const Value& label_value) {
     Object index = fields(peers);
     const Value* old = get(index, key);
     // Keeps old unless the label's priority key orders strictly first.
-    const Value& chosen = !old || py_compare(priority_key(label_value), priority_key(*old)) < 0 ? label_value : *old;
+    const Value& chosen = !old || json_compare(priority_key(label_value), priority_key(*old)) < 0 ? label_value : *old;
     Object kept;
     for (const auto& [name, value] : fields(chosen))
         if (name != "schedule") kept.emplace_back(name, value);
     Value stored = object(std::move(kept));
-    const bool changed = !old || !py_equal(stored, *old);
+    const bool changed = !old || !json_equal(stored, *old);
     put(index, key, std::move(stored));
     peers = object(std::move(index));
     return changed;

@@ -9,7 +9,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 Value guide() {
     return json(R"({"anchors": ["s", "e", "n"], "points": [[0, 1, 0], [8, 1, 0], [14, 1, 0]],
@@ -30,27 +30,27 @@ Value bound(const Value& guides, std::int64_t span, const Program& p, const Valu
 
 TEST(AnchorTimeBoundTests, WideRegionsRelaxGuidesAndKeepMomentumSpeed) {
     const Value b = bound(guide(), 0, program("s"), json(R"({"movementAfterSupportCheck": 3.0})"));
-    EXPECT_TRUE(py_eq(json("6.0"), key(b, "distanceLowerBound")));
-    EXPECT_TRUE(py_eq(json("2"), key(b, "remainingTicks")));
-    EXPECT_TRUE(py_eq(json("14.0"), key(b, "guideDistanceEstimate")));
+    EXPECT_TRUE(json_eq(json("6.0"), key(b, "distanceLowerBound")));
+    EXPECT_TRUE(json_eq(json("2"), key(b, "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("14.0"), key(b, "guideDistanceEstimate")));
 }
 
 TEST(AnchorTimeBoundTests, CompletedAnchorExcludesItsApproachAndFinalIsZero) {
     const Value g = guide(), m = json(R"({"movementAfterSupportCheck": 1.0})");
-    EXPECT_TRUE(py_eq(json("2"), key(bound(g, 0, program("e"), m), "remainingTicks")));
-    EXPECT_TRUE(py_eq(json("0"), key(bound(g, 1, program("n"), m), "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("2"), key(bound(g, 0, program("e"), m), "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("0"), key(bound(g, 1, program("n"), m), "remainingTicks")));
 }
 
 TEST(AnchorTimeBoundTests, AirborneEndpointIsNotPinnedToPreviousSupport) {
     const Value b = bound(guide(), 0, program("s", false), json(R"({"movementAfterSupportCheck": 1.0})"));
-    EXPECT_TRUE(py_eq(json("2"), key(b, "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("2"), key(b, "remainingTicks")));
     Array sources;
     for (const Value& s : items(key(b, "segments"))) sources.push_back(key(s, "source"));
-    EXPECT_TRUE(py_eq(json(R"(["e"])"), array(sources)));
+    EXPECT_TRUE(json_eq(json(R"(["e"])"), array(sources)));
 }
 
 TEST(AnchorTimeBoundTests, UnknownMotionFallsBackToZero) {
-    EXPECT_TRUE(py_eq(json("0"), key(bound(guide(), 0, program("s"), json("{}")), "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("0"), key(bound(guide(), 0, program("s"), json("{}")), "remainingTicks")));
 }
 
 TEST(AnchorTimeBoundTests, DiagonalAndTranslatedRegions) {
@@ -58,8 +58,8 @@ TEST(AnchorTimeBoundTests, DiagonalAndTranslatedRegions) {
                              "covers": {"s": [[100, 1, 100, 101, 1, 101]], "e": [[104, 1, 105, 105, 1, 106]],
                                         "n": [[104, 1, 105, 105, 1, 106]]}})");
     const Value b = bound(g, 0, program("s"), json(R"({"movementAfterSupportCheck": 1.0})"));
-    EXPECT_TRUE(py_eq(json("5.0"), key(b, "distanceLowerBound")));
-    EXPECT_TRUE(py_eq(json("5"), key(b, "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("5.0"), key(b, "distanceLowerBound")));
+    EXPECT_TRUE(json_eq(json("5"), key(b, "remainingTicks")));
 }
 
 }  // namespace

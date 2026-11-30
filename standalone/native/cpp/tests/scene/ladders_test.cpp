@@ -37,7 +37,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 
 using test::almost_equal;
@@ -58,13 +58,13 @@ TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
     const Value columns = ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
     Array heights;
     for (const Value& c : items(columns)) heights.push_back(array({key(c, "minY"), key(c, "maxY")}));
-    EXPECT_TRUE(py_eq(json("[[0, 2], [3, 4], [1, 2]]"), array(heights)));
+    EXPECT_TRUE(json_eq(json("[[0, 2], [3, 4], [1, 2]]"), array(heights)));
     const Value walls = climb_walls(items(columns).at(0), json("[[1, 0, 0, 2, 4, 1]]"));
     EXPECT_EQ(1u, items(walls).size());
     const Value channels = entry_channels(items(columns).at(0), items(walls).at(0));
     Array labels;
     for (const Value& c : items(channels)) labels.push_back(array({key(c, "family"), key(c, "axis"), key(c, "direction")}));
-    EXPECT_TRUE(py_eq(json(R"([["front", "X", -1], ["side", "Z", -1], ["side", "Z", 1]])"), array(labels)));
+    EXPECT_TRUE(json_eq(json(R"([["front", "X", -1], ["side", "Z", -1], ["side", "Z", 1]])"), array(labels)));
 }
 
 // ---- hanging vines
@@ -77,16 +77,16 @@ std::pair<Value, Value> falling_context() {
 
 TEST(HangingVineTests, FallingRegionDoesNotRequireAWallOrHideRealWallChoices) {
     const auto [column, fall] = falling_context();
-    EXPECT_TRUE(py_eq(text("fall_only"), key(fall, "mode")));
-    EXPECT_TRUE(py_eq(json("[]"), key(fall, "parts")));
+    EXPECT_TRUE(json_eq(text("fall_only"), key(fall, "mode")));
+    EXPECT_TRUE(json_eq(json("[]"), key(fall, "parts")));
     const Value choices = movement_contexts(column, json("[[1, 0, 0, 2, 5, 1]]"), true);
     bool wall = false;
     for (const Value& c : items(choices))
-        wall = wall || (!py_equal(get_or_null(fields(c), "mode"), text("fall_only")) && py_truthy(key(c, "parts")));
+        wall = wall || (!json_equal(get_or_null(fields(c), "mode"), text("fall_only")) && is_truthy(key(c, "parts")));
     EXPECT_TRUE(wall);
     ASSERT_FALSE(items(choices).empty());  // choices[-1]
-    EXPECT_TRUE(py_eq(fall, items(choices).back()));
-    EXPECT_TRUE(py_eq(json("[]"), movement_contexts(column, json("[]"), false)));
+    EXPECT_TRUE(json_eq(fall, items(choices).back()));
+    EXPECT_TRUE(json_eq(json("[]"), movement_contexts(column, json("[]"), false)));
 }
 
 TEST(HangingVineTests, AllFourHorizontalEntryFacesRemainAvailable) {
@@ -124,7 +124,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
         EXPECT_FALSE(any_of(key(s, "hit")));
         Array types;
         for (const Value& u : items(key(s, "movementUnits"))) types.push_back(key(u, "type"));
-        EXPECT_TRUE(py_eq(json(R"(["ladder_fall"])"), array(types)));
+        EXPECT_TRUE(json_eq(json(R"(["ladder_fall"])"), array(types)));
         EXPECT_FALSE(any_of(key(key(s, "trace"), "climbRefreshed")));
     }
     const Value& still = first_where(schedules, [](const Value& s) { return !any_of(key(s, "sneak")); });
@@ -162,10 +162,10 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
                                               json(R"({"axis": "Z", "direction": 1, "plane": 1})"), integer_value(0));
     const Array& parts = items(result);
     ASSERT_EQ(3u, parts.size());  // rows, hits, scene = ...
-    EXPECT_TRUE(py_eq(json("[]"), parts[1]));
-    EXPECT_TRUE(py_eq(json("[]"), parts[2]));
+    EXPECT_TRUE(json_eq(json("[]"), parts[1]));
+    EXPECT_TRUE(json_eq(json("[]"), parts[2]));
     bool avoid = false;
-    for (const Value& r : items(parts[0])) avoid = avoid || py_equal(get_or_null(fields(r), "name"), text("ladder:wall_avoid"));
+    for (const Value& r : items(parts[0])) avoid = avoid || json_equal(get_or_null(fields(r), "name"), text("ladder:wall_avoid"));
     EXPECT_FALSE(avoid);
     Object hit_first = fields(s);
     put(hit_first, "hit", json("[true, false, false, false]"));
@@ -190,17 +190,17 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     options.max_programs = 16;
     options.max_contact_variants = 0;
     const Value result = append_ladder_programs(prefix, column, fall, options, {});
-    EXPECT_TRUE(py_truthy(key(result, "programs")));
+    EXPECT_TRUE(is_truthy(key(result, "programs")));
     const std::size_t cut = static_cast<std::size_t>(as_int(key(key(prefix, "profile"), "duration"))) + 1;
     for (const Value& p : items(key(result, "programs"))) {
         const Array& episodes = items(key(p, "episodes"));
         ASSERT_FALSE(episodes.empty());  // episodes[-1]
-        EXPECT_TRUE(py_eq(json("[]"), key(episodes.back(), "hitInputs")));
+        EXPECT_TRUE(json_eq(json("[]"), key(episodes.back(), "hitInputs")));
         std::int64_t jumps = 0;
-        for (const Value& j : items(key(key(p, "profile"), "jump"))) jumps += py_truthy(j);
+        for (const Value& j : items(key(key(p, "profile"), "jump"))) jumps += is_truthy(j);
         EXPECT_EQ(1, jumps);
         const Array& position = items(key(key(p, "trace"), "position"));
-        EXPECT_TRUE(py_eq(key(key(prefix, "trace"), "position"),
+        EXPECT_TRUE(json_eq(key(key(prefix, "trace"), "position"),
                           array(Array(position.begin(), position.begin() + static_cast<std::ptrdiff_t>(std::min(cut, position.size()))))));
     }
 }
@@ -212,12 +212,12 @@ TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysics
     EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
     const Value problem = prepare_problem(key(e, "problem"));
     const Value candidate = validate(problem, key(key(e, "candidate"), "yaw"));
-    EXPECT_TRUE(py_truthy(key(candidate, "feasible")));
+    EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
-        EXPECT_TRUE(py_eq(key(key(e, "candidate"), field), key(candidate, field))) << field;
+        EXPECT_TRUE(json_eq(key(key(e, "candidate"), field), key(candidate, field))) << field;
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")}, {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_TRUE(py_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical,
+    EXPECT_TRUE(is_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical,
                                              compiler(), 5),
                               "feasible")));
 }

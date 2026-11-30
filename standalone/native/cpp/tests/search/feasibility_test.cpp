@@ -14,7 +14,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 TEST(AnchorSearchTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     const Value policy = policy_spec(json(R"({"oracleRejection": true})"), false);
@@ -28,10 +28,10 @@ TEST(AnchorSearchTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     const auto status = [&](const Object& r) {
         return key(outcome(object({{"repairState", object(r)}}), "m", policy), "status");
     };
-    EXPECT_TRUE(py_eq(text("oracle_rejected"), status(repair)));
-    EXPECT_TRUE(py_eq(text("oracle_rejected"), status(with(repair, "completed", json("[]")))));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"), status(repair)));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"), status(with(repair, "completed", json("[]")))));
     // A branch with other runnable work left is not decided yet.
-    EXPECT_TRUE(py_eq(text("suspended"), status(with(repair, "pending", json(R"([{"next": "work"}])")))));
+    EXPECT_TRUE(json_eq(text("suspended"), status(with(repair, "pending", json(R"([{"next": "work"}])")))));
 }
 
 TEST(AnchorDFSTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {

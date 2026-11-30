@@ -18,7 +18,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using Step = std::variant<std::string, std::size_t>;
 
@@ -50,12 +50,12 @@ TEST(ObstacleGeometryTests, CollisionBoxesDeriveSupportsAndSurviveNormalizationW
     const Value request = scene();
     const Value original = scene();
     const Value result = prepare_scene(request);
-    EXPECT_TRUE(py_eq(original, request));
-    EXPECT_TRUE(py_eq(prepare_scene(result), result));
-    EXPECT_TRUE(py_eq(path_of(request, {"blocks", std::size_t{1}, "boxes", std::size_t{0}}),
+    EXPECT_TRUE(json_eq(original, request));
+    EXPECT_TRUE(json_eq(prepare_scene(result), result));
+    EXPECT_TRUE(json_eq(path_of(request, {"blocks", std::size_t{1}, "boxes", std::size_t{0}}),
                       path_of(result, {"collisionScene", "solids", std::size_t{1}})));
-    EXPECT_TRUE(py_eq(json("4"), path_of(result, {"blocks", std::size_t{1}, "top"})));
-    EXPECT_TRUE(py_eq(json("1"), path_of(result, {"blocks", std::size_t{1}, "solidIndex"})));
+    EXPECT_TRUE(json_eq(json("4"), path_of(result, {"blocks", std::size_t{1}, "top"})));
+    EXPECT_TRUE(json_eq(json("1"), path_of(result, {"blocks", std::size_t{1}, "solidIndex"})));
 }
 
 TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
@@ -66,11 +66,11 @@ TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
     const Value result = prepare_scene(request);
     Array parts;
     for (const Value& b : items(key(result, "blocks")))
-        if (py_equal(key(b, "sourceBlock"), text("wall")))
+        if (json_equal(key(b, "sourceBlock"), text("wall")))
             parts.push_back(b);
     Array ids;
     for (const Value& b : parts) ids.push_back(key(b, "id"));
-    EXPECT_TRUE(py_eq(json(R"(["wall#0", "wall#1"])"), array(ids)));
+    EXPECT_TRUE(json_eq(json(R"(["wall#0", "wall#1"])"), array(ids)));
     EXPECT_LT(num(items(key(parts.at(0), "bounds")).at(1)).value, num(items(key(parts.at(1), "bounds")).at(0)).value);
     EXPECT_EQ(4u, items(key(key(result, "collisionScene"), "solids")).size());
 }
@@ -101,7 +101,7 @@ TEST(ObstacleGeometryTests, BodyClearanceUsesTheHeadAndTheActualBottom) {
     const Value box = test::value_of(expanded_box(test::box_of(json("[1, 0, 1, 2, 4, 2]"))));
     const Value expected = array({Value{1 - half_width}, Value{-body_height}, Value{1 - half_width},
                                   Value{2 + half_width}, Value{std::int64_t{4}}, Value{2 + half_width}});
-    EXPECT_TRUE(py_eq(expected, box));
+    EXPECT_TRUE(json_eq(expected, box));
 }
 
 }  // namespace

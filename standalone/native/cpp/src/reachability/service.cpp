@@ -304,7 +304,7 @@ const Value& InteractionGate::remember(const std::string& key, const std::functi
 
 Value InteractionGate::approach(const GenerationContext& context, std::int64_t tick, bool jumping) {
     if (!context.prefix_key)
-        context.prefix_key = program_physics_key(*context.program) + "/" + float_repr(context.threshold.value);
+        context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold.value);
     const std::string prefix = *context.prefix_key + (jumping ? "/jump/" : "/run/");
     auto approach_at = [&](std::int64_t inputs) {
         return remember(prefix + std::to_string(inputs), [&]() -> Value {
@@ -386,7 +386,7 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
             const Value& proof = checked[i - index];
             if (!is_null(prepared[i].envelope)) {
                 ++this->checked;
-                if (py_truthy(at(fields(proof), "ruledOut"))) {
+                if (is_truthy(at(fields(proof), "ruledOut"))) {
                     const Array& box = prepared[i].box;
                     Object exclusion = label;
                     exclusion.emplace_back("frame", context.frame_id);
@@ -405,7 +405,7 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
 
 bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
     if (answer_query)
-        if (std::optional<Value> proof = answer_query(label, false)) return !py_truthy(at(fields(*proof), "ruledOut"));
+        if (std::optional<Value> proof = answer_query(label, false)) return !is_truthy(at(fields(*proof), "ruledOut"));
     const Value envelope = approach(context, 0, false);
     if (is_null(envelope)) return true;
     const std::int64_t cut = context.program->profile.duration;
@@ -428,7 +428,7 @@ Value InteractionGate::sequence(const GenerationContext& context, const Movement
     count("sequenceChecks");
     const Value proof = program ? required(std::make_shared<const Program>(std::move(*program)))
                                 : object({{"reason", text("composition_rejected")}});
-    if (py_truthy(proof)) {
+    if (is_truthy(proof)) {
         count("sequenceExclusions");
         const Value profile = to_value(choice.profile);
         exclusions.push_back(object({{"reason", text("joint_prerequisites_unreachable")},
@@ -480,7 +480,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
     const auto cut = walk_off_tick(*program);
     const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
                             (cut ? std::to_string(*cut) : std::string("None"));
-    const bool wall_hits = py_truthy(get_or_null(fields(scene_), "maxWallHits"));
+    const bool wall_hits = is_truthy(get_or_null(fields(scene_), "maxWallHits"));
     auto relax = [&](const Array& rows) {
         count("relaxationChecks");
         return relaxation(program, *analysis, objective, rows);
@@ -494,7 +494,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
             return std::make_shared<const Verdict>(std::move(proof), std::move(selection));
         };
         Value proof = required(program);
-        if (py_truthy(proof)) return made(proof, Value{nullptr});
+        if (is_truthy(proof)) return made(proof, Value{nullptr});
         std::optional<Value> faces;
         if (cut) faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes, landing_boxes(*program, *cut));
         if (!faces) {
@@ -518,7 +518,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
             kept.push_back(row);
             // Without the relaxed screen (wall hits, or outside its class) every open reachable face goes to the
             // node solve; restricting where the screen runs widens what reaches this fallback.
-            if (!is_null(checked) && !py_truthy(at(f, "diagonal"))) break;
+            if (!is_null(checked) && !is_truthy(at(f, "diagonal"))) break;
         }
         if (kept.empty()) return made(proof, Value{nullptr});
         return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"solids", at(f, "solids")},
@@ -559,7 +559,7 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
     if (!gate) return std::vector<bool>(bounds.size(), true);
     std::vector<bool> out;
     for (const auto& proof : gate->query_many(context, bounds, tick, label, jumping, phases))
-        out.push_back(!py_truthy(at(fields(proof), "ruledOut")));
+        out.push_back(!is_truthy(at(fields(proof), "ruledOut")));
     return out;
 }
 

@@ -27,7 +27,7 @@ std::pair<Array, Array> own_ceiling_contacts(const Array& contacts_value, const 
         if (const Value* effects = get(unit, "effects")) {
             Array kept;
             for (const auto& e : items(*effects))
-                if (!py_equal(at(fields(e), "type"), text("ladder_ceiling"))) kept.push_back(e);
+                if (!json_equal(at(fields(e), "type"), text("ladder_ceiling"))) kept.push_back(e);
             if (kept.empty()) {
                 erase(unit, "effects");
             } else {
@@ -39,26 +39,26 @@ std::pair<Array, Array> own_ceiling_contacts(const Array& contacts_value, const 
     Array contacts;
     for (const auto& c_value : contacts_value) {
         Object contact = fields(c_value);
-        if (!py_equal(at(contact, "axis"), text("Y")) || !py_equal(get_or_null(contact, "role"), text("ceiling"))) {
+        if (!json_equal(at(contact, "axis"), text("Y")) || !json_equal(get_or_null(contact, "role"), text("ceiling"))) {
             contacts.push_back(object(std::move(contact)));
             continue;
         }
         const std::int64_t tick = as_int(at(contact, "offset"));
         const auto owner = unit_at(units, tick);
         const auto following = unit_at(units, tick + 1);
-        if (!owner || !py_equal(at(units[*owner], "type"), text("ladder_climb"))) {
-            if (py_equal(get_or_null(contact, "effect"), text("ladder_ceiling"))) fail("Ladder ceiling requires a climbing owner");
+        if (!owner || !json_equal(at(units[*owner], "type"), text("ladder_climb"))) {
+            if (json_equal(get_or_null(contact, "effect"), text("ladder_ceiling"))) fail("Ladder ceiling requires a climbing owner");
             contacts.push_back(object(std::move(contact)));
             continue;
         }
-        if (!following || !py_equal(at(units[*following], "type"), text("ladder_climb")))
+        if (!following || !json_equal(at(units[*following], "type"), text("ladder_climb")))
             fail("Ladder ceiling must be followed by ladder_climb");
         Object& unit = units[*owner];
         if (const Value* effects = get(unit, "effects")) {
             Array kept;
             for (const auto& e : items(*effects)) {
                 const Object& effect = fields(e);
-                if (!py_equal(at(effect, "type"), text("ceiling")) || as_int(at(effect, "start")) != tick) kept.push_back(e);
+                if (!json_equal(at(effect, "type"), text("ceiling")) || as_int(at(effect, "start")) != tick) kept.push_back(e);
             }
             put(unit, "effects", array(std::move(kept)));
         }

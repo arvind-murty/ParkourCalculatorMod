@@ -28,7 +28,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -72,9 +72,9 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     bool all_hard = true;
     for (const auto& [name, row] : fields(r.table)) {
         ticks.push_back(key(row, "ticks"));
-        all_hard = all_hard && py_equal(key(row, "assumption"), text("hard_transfer_without_stepping"));
+        all_hard = all_hard && json_equal(key(row, "assumption"), text("hard_transfer_without_stepping"));
     }
-    EXPECT_TRUE(py_eq(json("[9, 9, 10, 15, 9]"), array(ticks)));
+    EXPECT_TRUE(json_eq(json("[9, 9, 10, 15, 9]"), array(ticks)));
     EXPECT_TRUE(all_hard);
     // The public transfer_bounds builds its own compiler, so the same pairs run through transfer_bound
     // (the per-pair bound transfer_bounds calls) on one gate over a counted Compiler.
@@ -94,13 +94,13 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     const Value& m = key(data(), "motion");
     Program p = partial("b3", 7.);
     const Value b = remaining_bound(r.g, 2, p, m, r.table, r.table);
-    EXPECT_TRUE(py_eq(json("34"), key(b, "verticalTicks")));
-    EXPECT_TRUE(py_eq(json("34"), key(b, "remainingTicks")));
+    EXPECT_TRUE(json_eq(json("34"), key(b, "verticalTicks")));
+    EXPECT_TRUE(json_eq(json("34"), key(b, "remainingTicks")));
     EXPECT_EQ(72, 38 + std::get<std::int64_t>(key(b, "remainingTicks").data));
-    EXPECT_TRUE(py_eq(json("0"), key(remaining_bound(r.g, 2, p, m, r.table, kNull), "verticalTicks")));
+    EXPECT_TRUE(json_eq(json("0"), key(remaining_bound(r.g, 2, p, m, r.table, kNull), "verticalTicks")));
     p.terminal_support.value = "b4";
     p.profile.position = {flt(7.5)};
-    EXPECT_TRUE(py_eq(json("24"), key(remaining_bound(r.g, 2, p, m, r.table, r.table), "verticalTicks")));
+    EXPECT_TRUE(json_eq(json("24"), key(remaining_bound(r.g, 2, p, m, r.table, r.table), "verticalTicks")));
 }
 
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
@@ -118,13 +118,13 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     const Value& motion = key(data(), "motion");
     const Value b = remaining_bound(r.g, 2, *p, motion, r.table, r.table);
     EXPECT_EQ(31, p->profile.duration);
-    EXPECT_TRUE(py_eq(json("31"), key(b, "verticalTicks")));  // 7 paid-flight residual + 15 + 9.
+    EXPECT_TRUE(json_eq(json("31"), key(b, "verticalTicks")));  // 7 paid-flight residual + 15 + 9.
     CaseEvent grind;
     grind.input = 28;
     grind.type = "ceiling";
     grind.movement_case = "grind";
     p->profile.case_events.push_back(grind);
-    EXPECT_TRUE(py_eq(json("24"), key(remaining_bound(r.g, 2, *p, motion, r.table, r.table), "verticalTicks")));
+    EXPECT_TRUE(json_eq(json("24"), key(remaining_bound(r.g, 2, *p, motion, r.table, r.table), "verticalTicks")));
 }
 
 TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {
@@ -177,8 +177,8 @@ TEST(TransferTimeBoundTests, ReachableCeilingDisablesClockFarCeilingReusesShared
         SCOPED_TRACE(x);
         const auto [s, g] = transfer_ceiling_scene(x);
         const Bound b = bound_with_gate(s, g, json(R"({"storedSpeedNorm": 0.4, "movementAfterSupportCheck": 0.8})"));
-        EXPECT_TRUE(py_eq(integer_value(expected), key(b.result, "ticks")));
-        EXPECT_TRUE(py_truthy(key(b.result, "ceilings")));
+        EXPECT_TRUE(json_eq(integer_value(expected), key(b.result, "ticks")));
+        EXPECT_TRUE(is_truthy(key(b.result, "ceilings")));
         EXPECT_EQ(1, b.compile_calls);
     }
 }
@@ -188,7 +188,7 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
     Compiler compiler(true);
     GateCache cache;
     Gate service(std::make_shared<InteractionGate>(s), cache, compiler, 1);
-    EXPECT_TRUE(py_eq(json("0"), key(transfer_bound(s, fields(g), "start", "goal", {}, service, {}), "ticks")));
+    EXPECT_TRUE(json_eq(json("0"), key(transfer_bound(s, fields(g), "start", "goal", {}, service, {}), "ticks")));
     Array blocks = items(key(s, "blocks"));
     for (Value& b : blocks)
         if (as_text(key(b, "id")) == "goal") {
@@ -197,7 +197,7 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
         }
     s = with_field(s, "blocks", array(blocks));
     const Value r = transfer_bound(s, fields(g), "start", "goal", {}, service, {});
-    EXPECT_TRUE(py_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
+    EXPECT_TRUE(json_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
 }
 
 }  // namespace

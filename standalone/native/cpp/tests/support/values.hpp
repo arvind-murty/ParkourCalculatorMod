@@ -20,7 +20,7 @@ namespace pkc::test {
 Value json(std::string_view text);                // a JSON literal, ints and floats kept apart
 Value fixture(const std::string& relative_path);  // a file under standalone/tests/fixtures
 // Value equality: numbers by value (1 == 1.0), object keys unordered, lists elementwise.
-testing::AssertionResult py_eq(const Value& expected, const Value& actual);
+testing::AssertionResult json_eq(const Value& expected, const Value& actual);
 const Value& key(const Value& object, std::string_view name);  // object[name], throwing when absent
 bool is(const Value& v, const char* expected);                 // v is the string `expected`
 double number(const Value& v);                                 // v as a double

@@ -109,8 +109,8 @@ bool reaches(const Object& side, const Object& bounds) {
     return true;
 }
 
-// side_dict for a native SceneGeometry.sides row [bounds, owners, region].
-Object side_dict(const Value& side) {
+// side_object for a native SceneGeometry.sides row [bounds, owners, region].
+Object side_object(const Value& side) {
     const Array& row = items(side);
     const Array &bounds = items(row[0]), &owners = items(row[1]), &region_values = items(row[2]);
     Array key, bound_values;
@@ -160,7 +160,7 @@ std::vector<std::int64_t> active(const Cluster& cluster, double y_lo, double y_h
 Object vertical_side(const Cluster& cluster, double y_lo) {
     std::optional<Num> below;
     for (const auto& b : cluster.boxes)
-        if (b[4].value <= y_lo) below = below ? py_max(*below, b[4]) : b[4];
+        if (b[4].value <= y_lo) below = below ? num_max(*below, b[4]) : b[4];
     std::int64_t direction = 1;
     Num plane;
     if (below) {
@@ -168,7 +168,7 @@ Object vertical_side(const Cluster& cluster, double y_lo) {
     } else {
         direction = -1;
         plane = cluster.boxes.front()[1];
-        for (const auto& b : cluster.boxes) plane = py_min(plane, b[1]);
+        for (const auto& b : cluster.boxes) plane = num_min(plane, b[1]);
     }
     return {{"key", array({array({text("Y"), integer_value(direction), value(plane)})})},
             {"bounds", array({})},
@@ -185,7 +185,7 @@ Value support_region(const Object& profile, const Value& envelopes, std::int64_t
     if (const Value* events = get(profile, "contactEvents")) {
         for (const auto& e_value : items(*events)) {
             const Object& e = fields(e_value);
-            if (!py_equal(get_or_null(e, "axis"), text("Y")) || !py_equal(get_or_null(e, "direction"), integer_value(-1)) ||
+            if (!json_equal(get_or_null(e, "axis"), text("Y")) || !json_equal(get_or_null(e, "direction"), integer_value(-1)) ||
                 i64(at(e, "offset")) + 1 != tick || !get(e, "regions"))
                 continue;
             const Array& regions = items(at(e, "regions"));
@@ -193,14 +193,14 @@ Value support_region(const Object& profile, const Value& envelopes, std::int64_t
             Num x1 = any_num(items(regions[0])[2]), z1 = any_num(items(regions[0])[3]);
             for (const auto& r : regions) {
                 const Array& rect = items(r);
-                x0 = py_min(x0, any_num(rect[0]));
-                z0 = py_min(z0, any_num(rect[1]));
-                x1 = py_max(x1, any_num(rect[2]));
-                z1 = py_max(z1, any_num(rect[3]));
+                x0 = num_min(x0, any_num(rect[0]));
+                z0 = num_min(z0, any_num(rect[1]));
+                x1 = num_max(x1, any_num(rect[2]));
+                z1 = num_max(z1, any_num(rect[3]));
             }
             const Array& boxes = items(at(e, "boxes"));
             Num top = any_num(items(boxes.at(0))[4]);
-            for (const auto& b : boxes) top = py_max(top, any_num(items(b)[4]));
+            for (const auto& b : boxes) top = num_max(top, any_num(items(b)[4]));
             return object({{"X", array({value(x0), value(x1)})},
                            {"Z", array({value(z0), value(z1)})},
                            {"Y", array({value(top), value(top)})}});
@@ -218,7 +218,7 @@ Value region_query(std::int64_t tick, const char* phase, const NumBox& box) {
                                                                                {"interior", boolean(true)}})})}})})}});
 }
 
-bool ruled_out(const Value& proof) { return py_truthy(at(fields(proof), "ruledOut")); }
+bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
 
 Value describe(const Object& item, const Array& spans);
 
@@ -249,8 +249,8 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object
         for (const auto& e_value : items(*events)) {
             const Object& e = fields(e_value);
             const Value& role = get_or_null(e, "role");
-            if (!py_equal(get_or_null(e, "axis"), text("Y")) || !py_equal(get_or_null(e, "direction"), integer_value(-1)) ||
-                !(py_equal(role, text("landing")) || py_equal(role, text("step"))))
+            if (!json_equal(get_or_null(e, "axis"), text("Y")) || !json_equal(get_or_null(e, "direction"), integer_value(-1)) ||
+                !(json_equal(role, text("landing")) || json_equal(role, text("step"))))
                 continue;
             const std::int64_t cut = i64(at(e, "offset")) + 1;
             if (0 < cut && cut < through) cuts.insert(cut);
@@ -260,7 +260,7 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object
         const Array& ground = items(*ground_value);
         const auto end = std::min<std::int64_t>(through, static_cast<std::int64_t>(ground.size()));
         for (std::int64_t t = 1; t < end; ++t)
-            if (py_truthy(ground[t]) && !py_truthy(ground[t - 1])) cuts.insert(t);
+            if (is_truthy(ground[t]) && !is_truthy(ground[t - 1])) cuts.insert(t);
     }
     std::vector<std::int64_t> sorted(cuts.begin(), cuts.end());
     std::vector<std::pair<std::int64_t, std::int64_t>> out;
@@ -271,7 +271,7 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object
 std::int64_t settled_through(const Object& profile, std::int64_t through) {
     // `through` when the prefix ends grounded, else the start of its last (airborne) segment.
     if (const Value* ground = get(profile, "grounded"))
-        if (through < static_cast<std::int64_t>(items(*ground).size()) && py_truthy(items(*ground)[through])) return through;
+        if (through < static_cast<std::int64_t>(items(*ground).size()) && is_truthy(items(*ground)[through])) return through;
     const auto segments = landing_segments(profile, through);
     return segments.empty() ? 0 : segments.back().first;
 }
@@ -347,7 +347,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
     auto index = [&](Object side) -> std::int64_t {
         const Value& key = at(side, "key");
         for (std::size_t i = 0; i < sides.size(); ++i) {
-            if (!py_equal(at(sides[i], "key"), key)) continue;
+            if (!json_equal(at(sides[i], "key"), key)) continue;
             Object& known = sides[i];
             auto merged = [](const Value& a, const Value& b) {
                 std::set<std::int64_t> all;
@@ -370,7 +370,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
     auto sides_of = [&](const std::vector<std::int64_t>& subset) {
         std::vector<std::int64_t> out;
         const Value found = geometry.sides(cluster.members, subset);
-        for (const auto& s : items(found)) out.push_back(index(side_dict(s)));
+        for (const auto& s : items(found)) out.push_back(index(side_object(s)));
         return out;
     };
     auto boundary = [&](std::int64_t tick) {
@@ -396,7 +396,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
         if (const Value* vertical = get(fields(*model), "vertical"))
             if (const Value* contacts = get(fields(*vertical), "contacts"))
                 for (const auto& c : items(*contacts))
-                    if (py_truthy(get_or_null(fields(c), "case"))) uncertain.insert(i64(at(fields(c), "state")) - 1);
+                    if (is_truthy(get_or_null(fields(c), "case"))) uncertain.insert(i64(at(fields(c), "state")) - 1);
     std::set<std::int64_t> required_x, required_z;
     const Array& envelope_phases = items(at(fields(envelopes), "phases"));
     for (std::int64_t tick = i64(at(item, "begin")); tick < i64(at(item, "end")); ++tick) {

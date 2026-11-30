@@ -30,7 +30,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::StoreCase;
 using test::flat_scene;
@@ -69,11 +69,11 @@ TEST_F(SearchCheckpointTests, NestedInternalNodeRepairPatchesProgramCacheAndCall
         writer.progress(dfs, repair);
         EXPECT_EQ(1, writer.saves);
         EXPECT_EQ(i + 1, writer.patches);
-        EXPECT_TRUE(py_eq(nested_outer(dfs), key(read_report(path.string()), "searchState")));
+        EXPECT_TRUE(json_eq(nested_outer(dfs), key(read_report(path.string()), "searchState")));
     }
     const Value result = object({{"searchState", nested_outer(dfs)}, {"windows", json("[]")}, {"best", kNull}});
     writer.finish(result, json("[]"));
-    EXPECT_TRUE(py_eq(result, key(read_report(path.string()), "result")));
+    EXPECT_TRUE(json_eq(result, key(read_report(path.string()), "result")));
 }
 
 // SearchCheckpointTests.state with the shared program's repairState: the frame sits in `stack` and `frames`, and the
@@ -107,15 +107,15 @@ TEST_F(SearchCheckpointTests, RepairPatchIsFullStateEquivalentIncludingAliases) 
         writer.progress(state, repair);
         EXPECT_EQ(1, writer.saves);
         EXPECT_EQ(i + 1, writer.patches);
-        EXPECT_TRUE(py_eq(state, key(read_report(path.string()), "searchState")));
+        EXPECT_TRUE(json_eq(state, key(read_report(path.string()), "searchState")));
     }
     const Value result = object({{"searchState", state}, {"windows", key(state, "windows")}, {"finalAttempts", json("[]")},
                                  {"best", kNull}});
     writer.finish(result, json(R"([{"passed": true}])"));
     const Value restored = read_report(path.string());
-    EXPECT_TRUE(py_eq(result, key(restored, "result")));
-    EXPECT_TRUE(py_eq(key(state, "windows"), key(restored, "windows")));
-    EXPECT_TRUE(py_eq(json(R"([{"passed": true}])"), key(restored, "validation")));
+    EXPECT_TRUE(json_eq(result, key(restored, "result")));
+    EXPECT_TRUE(json_eq(key(state, "windows"), key(restored, "windows")));
+    EXPECT_TRUE(json_eq(json(R"([{"passed": true}])"), key(restored, "validation")));
 }
 
 // ---- tests/support/repair_resume: RepairHarness and its builders (support/repair.hpp).
@@ -169,8 +169,8 @@ TEST_F(SearchCheckpointTests, CompletedRepairIsNotResolvedAfterPersistentResume)
             throw std::logic_error("Completed request restarted");
         },
         restored);
-    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
-    EXPECT_TRUE(py_eq(json("[]"), key(second, "attempts")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(second, "attempts")));
 }
 
 TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
@@ -194,11 +194,11 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
         }
     }
     const Value restored = key(read_report(path.string()), "searchState");
-    EXPECT_TRUE(py_eq(state, restored));
+    EXPECT_TRUE(json_eq(state, restored));
     const Value repair = stack_repair(restored);
     EXPECT_FALSE(is_null(key(repair, "inFlight")));
     const Value second = invoke(route(), [](const Value&) { return outcome(); }, repair);
-    EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
 }
 
 // solve_case on flat_scene (maxInputs 28, maxPrefixes 64, an empty anchor search, 8 s, 20 solver calls, initial jump
@@ -228,11 +228,11 @@ TEST_F(NativeCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatch
         hooks.push_back(hook);
         if (hook == "begin_repair") owners.push_back(!snapshot.repair.targets.empty());  // the decision check's entry
         const Value live = object(with(fields(outer), "dfs", snapshot.state));
-        EXPECT_TRUE(py_eq(live, key(read_report(path.string()), "searchState"))) << hook << " " << hooks.size();
+        EXPECT_TRUE(json_eq(live, key(read_report(path.string()), "searchState"))) << hook << " " << hooks.size();
         if (hook == "repair_progress") ++checked;
     };
     const Value run = solve_case(fixture, options);
-    EXPECT_TRUE(py_eq(key(run, "result"), key(read_report(path.string()), "result")));
+    EXPECT_TRUE(json_eq(key(run, "result"), key(read_report(path.string()), "result")));
     EXPECT_GT(checked, 0);
     EXPECT_NE(owners.end(), std::find(owners.begin(), owners.end(), true)) << "No internal-node checkpoint was exercised";
     EXPECT_NE(hooks.end(), std::find(hooks.begin(), hooks.end(), "repair_progress"));

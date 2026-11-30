@@ -40,7 +40,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 Value node(const Value& name) { return object({{"decisionNode", name}}); }
 Value node(const char* name) { return node(text(name)); }
@@ -119,12 +119,12 @@ TEST(AnchorSearchTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
         const Value taken = frontier.take(queue);
         std::optional<std::size_t> wanted;
         for (std::size_t i = 0; i < all.size() && !wanted; ++i)
-            if (is_null(expected) ? i == 0 : py_equal(key(all[i], "id"), expected)) wanted = i;
+            if (is_null(expected) ? i == 0 : json_equal(key(all[i], "id"), expected)) wanted = i;
         ASSERT_TRUE(wanted.has_value());
         // The item is matched by value, which no other item in its list shares.
         for (std::size_t i = 0; i < all.size(); ++i)
-            if (i != *wanted) ASSERT_FALSE(py_equal(all[i], all[*wanted]));
-        EXPECT_TRUE(py_eq(all[*wanted], taken));
+            if (i != *wanted) ASSERT_FALSE(json_equal(all[i], all[*wanted]));
+        EXPECT_TRUE(json_eq(all[*wanted], taken));
         EXPECT_EQ(all.size() - 1, queue.size());
     }
 }
@@ -146,19 +146,19 @@ TEST(AnchorSearchTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     EXPECT_FALSE(restore(other));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(programs({node("a0")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("a0")}), programs(s.pending)));
     // The restored alternative's own subtree keeps the next one held, also across a saved resume.
     s = saved_and_resumed(s);
     s.pending = {node("x")};
     EXPECT_FALSE(restore(s));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(programs({node("a1")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("a1")}), programs(s.pending)));
     s.pending.clear();
     EXPECT_FALSE(restore(s));
     const HeldAlternative* n = s.alternatives->find("N");
     ASSERT_NE(nullptr, n);
-    EXPECT_TRUE(py_eq(object({{"programs", programs({node("a0"), node("a1")})}, {"restored", json(R"(["a0", "a1"])")},
+    EXPECT_TRUE(json_eq(object({{"programs", programs({node("a0"), node("a1")})}, {"restored", json(R"(["a0", "a1"])")},
                               {"next", integer_value(2)}}),
                       value_of(*n)));
 }
@@ -182,7 +182,7 @@ TEST(AnchorSearchTests, WatchedAlternativesWaitForEveryWatchedBranch) {
     s = fresh();
     s.pending = {node("P")};
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(programs({node("P"), node("R")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("P"), node("R")}), programs(s.pending)));
 }
 
 TEST(AnchorSearchTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
@@ -198,7 +198,7 @@ TEST(AnchorSearchTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
     EXPECT_FALSE(restore(s, {node("c")}));
     s = fresh();
     EXPECT_TRUE(restore(s, {node("P")}));
-    EXPECT_TRUE(py_eq(programs({node("hop")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
 }
 
 TEST(AnchorSearchTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
@@ -212,7 +212,7 @@ TEST(AnchorSearchTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     EXPECT_TRUE(restore_alternatives(s, {}, [](const Value& p, const std::string& identity) {
         return array({key(p, "T"), text(identity)});
     }));
-    EXPECT_TRUE(py_eq(programs({timed("short", 2)}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
 }
 
 TEST(AnchorSearchTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
@@ -234,7 +234,7 @@ TEST(AnchorSearchTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     EXPECT_FALSE(restore(s));
     s = fresh();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(programs({node("hop")}), programs(s.pending)));
+    EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
 }
 
 
@@ -422,14 +422,14 @@ TEST(AnchorSearchTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
     ASSERT_TRUE(saved.node_in_flight.has_value());
-    EXPECT_TRUE(py_eq(text("unfinished"), key(key(*saved.node_in_flight, "repairState"), "marker")));
+    EXPECT_TRUE(json_eq(text("unfinished"), key(key(*saved.node_in_flight, "repairState"), "marker")));
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
         [&calls, &resumed_calls](Value& p, OrderedMap<Value>&) {
             ++resumed_calls;
-            EXPECT_TRUE(py_eq(calls[0], key(p, "decisionNode")));
-            EXPECT_TRUE(py_eq(text("unfinished"), key(key(p, "repairState"), "marker")));
+            EXPECT_TRUE(json_eq(calls[0], key(p, "decisionNode")));
+            EXPECT_TRUE(json_eq(text("unfinished"), key(key(p, "repairState"), "marker")));
             return object({{"status", text("suspended")}, {"program", p}});
         },
         saved);
@@ -490,9 +490,9 @@ TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFu
     const std::optional<Value> p = source.next();
     source.close();
     ASSERT_TRUE(p.has_value());
-    EXPECT_TRUE(py_eq(integer_value(12), key(key(*p, "profile"), "duration")));
-    EXPECT_TRUE(py_eq(text("goal"), key(*p, "terminalSupport")));
-    EXPECT_TRUE(py_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
+    EXPECT_TRUE(json_eq(integer_value(12), key(key(*p, "profile"), "duration")));
+    EXPECT_TRUE(json_eq(text("goal"), key(*p, "terminalSupport")));
+    EXPECT_TRUE(json_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
 }
 
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
@@ -621,7 +621,7 @@ SideRun side_frontier(const SideOptions& o) {
         const Value* given = get(fields(p), "sideVariant");
         const Value tag = given ? *given : json("{}");
         const Value* alternative_of = get(fields(p), "alternativeOf");
-        const bool alternative = alternative_of && py_truthy(*alternative_of);
+        const bool alternative = alternative_of && is_truthy(*alternative_of);
         const Value tag_side = get_or_null(fields(tag), "side");
         out.log.push_back(alternative ? text("alternative") : tag_side);
         // The evaluated program comes back without its tag, as branch_program returns it.
@@ -632,14 +632,14 @@ SideRun side_frontier(const SideOptions& o) {
         std::string status = "slack";
         if (!is_null(tag_side))
             if (auto found = o.outcomes.find(as_text(tag_side)); found != o.outcomes.end()) status = found->second;
-        const bool forward = py_truthy(get_or_null(fields(tag), "forward"));
+        const bool forward = is_truthy(get_or_null(fields(tag), "forward"));
         if (forward) {
             // The tag carries the forward's own keep-outside row, shifted onto the child's take-off.
             Array first_rows;
             for (const Value& r : items(key(key(p, "profile"), "positionConstraints")))
-                if (py_eq(integer_value(1), key(r, "t1"))) first_rows.push_back(r);
+                if (json_eq(integer_value(1), key(r, "t1"))) first_rows.push_back(r);
             bool found = false;
-            for (const Value& r : first_rows) found = found || py_eq(key(tag, "row"), r);
+            for (const Value& r : first_rows) found = found || json_eq(key(tag, "row"), r);
             EXPECT_TRUE(found) << dumps(key(tag, "row"), false, true);
             forwards.push_back(program);
         }
@@ -690,13 +690,13 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     SideOptions o = corridor_long();
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
     for (const Value& v : *r.state.side_variants) record[as_text(key(v, "side"))] = v;
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
-    EXPECT_TRUE(py_eq(json(R"(["X+", "X-"])"), array(names)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
     ASSERT_TRUE(record.count("X-"));
     const Value minus = record.at("X-");
     const Value forwards = key(minus, "forwards");
@@ -704,12 +704,12 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     const Value pair = items(forwards).at(0);
     ASSERT_EQ(2u, items(pair).size());
     const Value forward = items(pair).at(0), forward_side = items(pair).at(1);
-    EXPECT_TRUE(py_eq(array({text("Z-"), object({{as_text(forward), text("slack")}}), text("slab_boost"), text("target")}),
+    EXPECT_TRUE(json_eq(array({text("Z-"), object({{as_text(forward), text("slack")}}), text("slab_boost"), text("target")}),
                       array({forward_side, key(minus, "outcomes"), key(minus, "case"), key(minus, "face")})));
     // Once the forward's branch died, both are restored.
     r = side_frontier(corridor_long());
     ASSERT_FALSE(r.log.empty());
-    EXPECT_TRUE(py_eq(json(R"(["Z-", ["X+", "X-"], []])"),
+    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                       array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_reserves.has_value());
     EXPECT_TRUE(r.state.side_reserves->empty());
@@ -723,7 +723,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         o.live = Live::forwards;
         const SideRun r = side_frontier(o);
         ASSERT_FALSE(r.log.empty());
-        EXPECT_TRUE(py_eq(json(R"(["Z-", ["X+", "X-"], []])"),
+        EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
         std::set<std::string> outcomes;
         for (const Value& v : r.state.side_variants.value())
@@ -734,7 +734,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
     SideOptions o = corridor_long();
     o.drop = "Z-";
     o.live = Live::forwards;
-    EXPECT_TRUE(py_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
 }
 
 TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
@@ -743,10 +743,10 @@ TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
     o.alternative = true;
     o.live = Live::alternatives;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"),
+    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"),
                       array({slice(r.log, 0, 2), sorted_texts(items(slice(r.log, 2, r.log.size())))})));
 }
 
@@ -757,10 +757,10 @@ TEST(SideVariantFrontierTests, TwoForwardsHoldTheirSideWhileEitherIsSlack) {
     o.outcomes = {{"Z-", "tight"}};
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"([["X-", "Z-"], ["X+"]])"), array({sorted_texts(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["X-", "Z-"], ["X+"]])"), array({sorted_texts(r.log), held_sides(r.state)})));
     o.outcomes = {{"X-", "tight"}, {"Z-", "exhausted"}};
     r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"(["X+", "X-", "Z-"])"), sorted_texts(r.log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "Z-"])"), sorted_texts(r.log)));
 }
 
 TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuccess) {
@@ -770,7 +770,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     Continuation saved = test::saved_and_resumed(first.state);
     SideOptions again = corridor_long();
     again.continuation = saved;
-    EXPECT_TRUE(py_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
     std::set<std::string> nodes;
     for (const Value& v : saved.side_variants.value())
         for (const Value& f : items(key(v, "forwards"))) {
@@ -782,7 +782,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     saved.succeeded_nodes->push_back(*nodes.begin());
     again.continuation = saved;
     const SideRun r = side_frontier(again);
-    EXPECT_TRUE(py_eq(json(R"([[], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([[], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
 }
 
 TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
@@ -804,7 +804,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     SideRun r = side_frontier(o);
     ASSERT_TRUE(stopped);  // the screen interrupted the expansion
     EXPECT_EQ("deadline", r.termination);
-    EXPECT_TRUE(py_eq(json("[]"), array(r.log)));
+    EXPECT_TRUE(json_eq(json("[]"), array(r.log)));
     // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
     ASSERT_TRUE(r.state.expansion.value.has_value());
     EXPECT_EQ(1, r.state.expansion.value->kind);
@@ -812,7 +812,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     EXPECT_FALSE(r.state.expansion.value->sides.has_value());
     o.continuation = test::saved_and_resumed(r.state);
     r = side_frontier(o);
-    EXPECT_TRUE(py_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
 }
 
 Value sides(const std::vector<Value>& programs) {  // the programs' sides, sorted, skipping programs without one
@@ -832,12 +832,12 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
     for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, v);
-    EXPECT_TRUE(py_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
     // A screened forward leaves its sides queued.
     o = corridor_long();
     o.live = Live::forwards;
     o.screen = [](const Program& p) { return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "off"})") : Value{nullptr}; };
-    EXPECT_TRUE(py_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
     // forward-goal: a normal step onto the goal is complete, has no node solve, and is emitted with its sides.
     o = SideOptions();
     o.name = "forward-goal";
@@ -846,7 +846,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
     // No log, sides X+, X- and Z- emitted, no reserves left.
-    EXPECT_TRUE(py_eq(json(R"([[], ["X+", "X-", "Z-"]])"), array({array(r.log), sides(r.emitted)})));
+    EXPECT_TRUE(json_eq(json(R"([[], ["X+", "X-", "Z-"]])"), array({array(r.log), sides(r.emitted)})));
     EXPECT_TRUE(r.state.side_reserves->empty());
 }
 
@@ -880,11 +880,11 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     // The forward's branch died: the side is restored and the reserve waits for it, then for its branch.
     s = side_state();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(json(R"(["side"])"), decision_nodes(s.pending)));
+    EXPECT_TRUE(json_eq(json(R"(["side"])"), decision_nodes(s.pending)));
     EXPECT_FALSE(restore(s));
     s.pending.clear();
     EXPECT_TRUE(restore(s));
-    EXPECT_TRUE(py_eq(json(R"(["run"])"), decision_nodes(s.pending)));
+    EXPECT_TRUE(json_eq(json(R"(["run"])"), decision_nodes(s.pending)));
     // A side still waiting for its forward's outcome is held too.
     s = side_state();
     SideReserve reserve;

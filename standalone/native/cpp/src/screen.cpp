@@ -74,7 +74,7 @@ Value coefficient_request(const Value& prepared) {
     const Object& route = fields(at(fields(prepared), "route"));
     const Object& plan = fields(at(fields(prepared), "plan"));
     Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-    if (py_truthy(get_or_null(route, "sharedMovement"))) {
+    if (is_truthy(get_or_null(route, "sharedMovement"))) {
         message.emplace_back("sharedMovement", boolean(true));
         const Value* contacts = get(plan, "sceneContacts");
         message.emplace_back("contacts", contacts ? *contacts : array({}));
@@ -134,7 +134,7 @@ GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, b
 Value required_proof(const GateAnalysis& analysis, const Program& program) {
     const Object& envelopes = fields(analysis.envelopes);
     const Value& contradiction = get_or_null(envelopes, "contradiction");
-    if (py_truthy(contradiction)) {
+    if (is_truthy(contradiction)) {
         Object proof = {{"ruledOut", boolean(true)}};
         for (const auto& field : fields(contradiction)) proof.push_back(field);
         return object({{"reason", text("required_interaction_unreachable")},

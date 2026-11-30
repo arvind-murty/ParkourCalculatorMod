@@ -22,7 +22,7 @@ Num n_of(const Value& v) {
     fail("expected a number");
 }
 
-std::string tuple_repr(std::initializer_list<std::int64_t> values) {  // "(a, b, ...)"
+std::string tuple_text(std::initializer_list<std::int64_t> values) {  // "(a, b, ...)"
     std::string out = "(";
     bool first = true;
     for (auto v : values) {
@@ -47,7 +47,7 @@ std::vector<Cell> checked_cells(const Value& cells) {
 }
 
 Object column_object(std::int64_t x, std::int64_t z, std::int64_t lo, std::int64_t hi) {
-    return {{"id", text(tuple_repr({x, lo, z}))}, {"x", integer_value(x)}, {"z", integer_value(z)},
+    return {{"id", text(tuple_text({x, lo, z}))}, {"x", integer_value(x)}, {"z", integer_value(z)},
             {"minY", integer_value(lo)}, {"maxY", integer_value(hi)}};
 }
 
@@ -99,7 +99,7 @@ std::vector<Object> rectangular_regions(const std::vector<Cell>& cells) {
                     put(a, "maxX", integer_value(mx));
                     put(a, "z", integer_value(z));
                     put(a, "maxZ", integer_value(mz));
-                    put(a, "id", text(tuple_repr({x, geti(a, "minY"), z, mx, geti(a, "maxY"), mz})));
+                    put(a, "id", text(tuple_text({x, geti(a, "minY"), z, mx, geti(a, "maxY"), mz})));
                     regions.erase(regions.begin() + j);
                     changed = true;
                     break;
@@ -174,7 +174,7 @@ Value ladder_regions(const Value& cells_value) {
         }
         std::string id = "region:[";
         for (std::size_t i = 0; i < sorted.size(); ++i)
-            id += (i ? ", " : "") + tuple_repr({sorted[i][0], sorted[i][1], sorted[i][2]});
+            id += (i ? ", " : "") + tuple_text({sorted[i][0], sorted[i][1], sorted[i][2]});
         id += "]";
         std::int64_t x0 = sorted[0][0], x1 = x0, y0 = sorted[0][1], y1 = y0, z0 = sorted[0][2], z1 = z0;
         for (const auto& c : sorted) {
@@ -322,7 +322,7 @@ Value schedule_constraints(const Value& schedule_value, const Value& column_valu
         if (s < first_state || s >= end_state) continue;
         const Num y = n_of(ys[state]);
         const std::int64_t at_state = start + s;
-        if (py_truthy(ladder[state])) {
+        if (is_truthy(ladder[state])) {
             const auto rects = rectangles(column, y.value);
             if (rects.empty()) fail("Ladder occupancy has no cells at this height");
             Value choice = integer_value(0);
@@ -352,7 +352,7 @@ Value schedule_constraints(const Value& schedule_value, const Value& column_valu
     const Array& hits = items(at(schedule, "hit"));
     const Value* face_choices = get(schedule, "faceCorridorChoices");
     for (std::size_t tick = 0; tick < hits.size(); ++tick) {
-        if (!py_truthy(hits[tick])) continue;
+        if (!is_truthy(hits[tick])) continue;
         const Num y = n_of(ys.at(tick + 1));
         std::vector<const Array*> touching;
         for (const auto& part : parts) {

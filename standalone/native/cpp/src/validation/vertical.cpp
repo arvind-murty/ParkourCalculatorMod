@@ -61,7 +61,7 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
     }
     const Object& initial = fields(at(route, "initial"));
     Array jumps;
-    for (const auto& j : items(at(plan, "jump"))) jumps.push_back(py_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
+    for (const auto& j : items(at(plan, "jump"))) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
     const Value* sneak = get(plan, "sneak");
     const Value* threshold = get(route, "physicsThreshold");
     Object vertical{{"profile", text("minecraft-1.8.9")},
@@ -108,7 +108,7 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
         // the profile of the plan's last event; no events reads the last profile.
         const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
         const Object& last_profile = fields(profiles.at(last));
-        if (is_program(last_profile)) terminal_ground = py_truthy(items(at(last_profile, "grounded")).back());
+        if (is_program(last_profile)) terminal_ground = is_truthy(items(at(last_profile, "grounded")).back());
     }
     bool matched = true;
     const Array& y = items(at(checked, "y"));
@@ -118,14 +118,14 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
         const Object& profile = fields(profiles[i]);
         if (is_program(profile) && !is_null(at(event, "landing"))) {
             const std::int64_t first = as_int(at(event, "jump")), end = as_int(at(event, "landing")) + 1;
-            matched = matched && py_equal(slice(y, first, end), at(profile, "position")) &&
-                      py_equal(slice(vy, first, end), at(profile, "velocity"));
+            matched = matched && json_equal(slice(y, first, end), at(profile, "position")) &&
+                      json_equal(slice(vy, first, end), at(profile, "velocity"));
         }
     }
     Array expected_ground = items(at(plan, "grounded"));
     expected_ground.push_back(boolean(terminal_ground));
-    const bool feasible = matched && py_truthy(at(checked, "feasible")) &&
-                          py_equal(at(checked, "onGround"), array(std::move(expected_ground)));
+    const bool feasible = matched && is_truthy(at(checked, "feasible")) &&
+                          json_equal(at(checked, "onGround"), array(std::move(expected_ground)));
     return object({{"feasible", boolean(feasible)},
                    {"vertical", vertical_value},
                    {"y", at(checked, "y")},

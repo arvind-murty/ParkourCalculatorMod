@@ -32,7 +32,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/numerics.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "search/application_internal.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -43,7 +43,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 // reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
 Value envelopes(const Value& model, const Value& y = kNull) {
@@ -52,7 +52,7 @@ Value envelopes(const Value& model, const Value& y = kNull) {
     return object(std::move(e));
 }
 
-bool ruled_out(const Value& result) { return py_truthy(key(result, "ruledOut")); }
+bool ruled_out(const Value& result) { return is_truthy(key(result, "ruledOut")); }
 
 using test::reals;
 
@@ -65,11 +65,11 @@ TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFals
                                              {"friction", json("[0.9]")},
                                              {"walls", array({wall("X", 1, "GE", .9), wall("Z", 1, "GE", .9)})}}));
     const Value contradiction = key(envelope, "contradiction");
-    EXPECT_TRUE(py_eq(json(R"("norm_reach_contradiction")"), key(contradiction, "reason")));
+    EXPECT_TRUE(json_eq(json(R"("norm_reach_contradiction")"), key(contradiction, "reason")));
 }
 
 TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemainInTheEnvelope) {
-    test::PyRandom rng(17923);
+    test::Random rng(17923);
     for (int iteration = 0; iteration < 40; ++iteration) {
         const std::int64_t n = 12;
         std::vector<double> position, velocity, magnitude, friction, yaw;
@@ -143,14 +143,14 @@ TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCouplin
                  {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
     const Value envelope = envelopes(object(model));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}))));
-    EXPECT_TRUE(py_eq(json(R"("disk_control_relaxation_infeasible")"),
+    EXPECT_TRUE(json_eq(json(R"("disk_control_relaxation_infeasible")"),
                       key(interaction_reachability(envelope, object({}), true), "reason")));
     put(model, "walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 2.1)}));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), object({}), true)));
 }
 
 TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControls) {
-    test::PyRandom rng(37091);
+    test::Random rng(37091);
     for (std::int64_t axis : {0, 1}) {
         for (int iteration = 0; iteration < 15; ++iteration) {
             std::vector<double> yaw;
@@ -170,7 +170,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
                                                   {"plane", real((a + b) / 2)},
                                                   {"direction", integer_value(b > a ? 1 : -1)}})}));
             const Value clipped = validate(object(model), yaws);
-            EXPECT_TRUE(py_truthy(key(clipped, "feasible")));
+            EXPECT_TRUE(is_truthy(key(clipped, "feasible")));
             Array walls = items(at(model, "walls"));
             const Value clipped_positions = key(clipped, "positions");
             for (std::size_t t : {4u, 8u}) {
@@ -246,7 +246,7 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledBlocks", array({start})}})),
                  std::invalid_argument);
     const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledBlocks", array({start})}}));
-    EXPECT_TRUE(py_eq(json("[0]"), key(value, "solidIndices")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(value, "solidIndices")));
 }
 
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
@@ -254,12 +254,12 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_TRUE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
-    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
+    EXPECT_TRUE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
     Array blocks = items(key(scene, "blocks"));
     blocks.push_back(json(R"({"id": "lower", "sourceBlock": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
     scene = object(with(fields(scene), "blocks", array(blocks)));
-    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
 }
 
 TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
@@ -267,7 +267,7 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_FALSE(py_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
 }
 
 using test::saved_and_resumed;
@@ -503,10 +503,10 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     restored_inputs.reference = array(Array(5, json("[99.0, 99.0]")));
     ConstraintVariants restored(restored_inputs, std::nullopt, saved);
     const std::vector<Value> actual = take(restored, 6);
-    EXPECT_TRUE(py_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));
+    EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));
     EXPECT_FALSE(actual.empty());
     ASSERT_FALSE(actual.empty());
-    EXPECT_FALSE(py_eq(array({key(*first, "rows"), key(*first, "selectedPassages")}),
+    EXPECT_FALSE(json_eq(array({key(*first, "rows"), key(*first, "selectedPassages")}),
                        array({key(actual[0], "rows"), key(actual[0], "selectedPassages")})));
 }
 
@@ -517,7 +517,7 @@ TEST(QueueKeyTests, QueueKeyCountsEffectiveGroundedInputs) {
     p.profile.duration = 4;
     p.profile.grounded = {true, true, false, false, false};
     p.profile.jump = {false, true, true, false};
-    EXPECT_TRUE(py_eq(json(R"([4, -1, 1, "x"])"), priority_key(comparison_label(p, 0, std::nullopt, "x", "ordinary", {}, {}))));
+    EXPECT_TRUE(json_eq(json(R"([4, -1, 1, "x"])"), priority_key(comparison_label(p, 0, std::nullopt, "x", "ordinary", {}, {}))));
 }
 
 }  // namespace

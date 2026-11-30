@@ -29,7 +29,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kBodyHeight = f32(1.8);           // the player's height
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
@@ -140,22 +140,22 @@ TEST(MovementContactTests, CeilingRegeneratesExitTimeInsteadOfRequiringOldExitTo
     const Value generated = generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     EXPECT_TRUE(std::any_of(items(baseline).begin(), items(baseline).end(),
-                            [](const Value& s) { return py_eq(json("2"), key(s, "exitState")); }));
+                            [](const Value& s) { return json_eq(json("2"), key(s, "exitState")); }));
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(request, {c}, items(baseline), 16);
     std::vector<Value> changed;
     for (const Value& s : items(key(mixed, "schedules"))) {
         bool sneak = false;
-        for (const Value& v : items(key(s, "sneak"))) sneak = sneak || py_truthy(v);
-        if (py_eq(json("3"), key(s, "exitState")) && !sneak && py_eq(json(R"([[1, "Y"]])"), event_axes(s))) changed.push_back(s);
+        for (const Value& v : items(key(s, "sneak"))) sneak = sneak || is_truthy(v);
+        if (json_eq(json("3"), key(s, "exitState")) && !sneak && json_eq(json(R"([[1, "Y"]])"), event_axes(s))) changed.push_back(s);
     }
     ASSERT_FALSE(changed.empty()) << canonical_json(mixed);
     const Value trace = key(changed[0], "trace");
     const Value position = key(trace, "position");
     EXPECT_TRUE(almost_equal(number(items(position).at(2)), .95));
     EXPECT_GE(number(items(position).at(3)), 1);
-    EXPECT_TRUE(py_truthy(items(key(trace, "climbRefreshed")).at(1)));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), items(key(trace, "velocity")).at(2)));
+    EXPECT_TRUE(is_truthy(items(key(trace, "climbRefreshed")).at(1)));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), items(key(trace, "velocity")).at(2)));
 }
 
 TEST(MovementContactTests, ContactAssistedEntryIsGeneratedEvenWithoutABaselineSchedule) {
@@ -166,17 +166,17 @@ TEST(MovementContactTests, ContactAssistedEntryIsGeneratedEvenWithoutABaselineSc
     put(request, "entries", array(entries));
     const Value r = object(request);
     const Value generated = generate_ladder_schedules(r);
-    EXPECT_TRUE(py_eq(json("[]"), key(generated, "schedules")));
+    EXPECT_TRUE(json_eq(json("[]"), key(generated, "schedules")));
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(r, {c}, {}, 16);
     const Value schedules = key(mixed, "schedules");
-    EXPECT_TRUE(py_truthy(schedules)) << canonical_json(mixed);
+    EXPECT_TRUE(is_truthy(schedules)) << canonical_json(mixed);
     EXPECT_TRUE(std::any_of(items(schedules).begin(), items(schedules).end(), [](const Value& s) {
         const Value trace = key(s, "trace");
         bool y_at_zero = false;
         for (const Value& e : items(key(s, "contactEvents")))
-            y_at_zero = y_at_zero || (as_text(key(e, "axis")) == "Y" && py_eq(json("0"), key(e, "offset")));
-        return py_eq(json("1"), key(s, "entryState")) && number(items(key(trace, "position")).at(1)) < 1 && y_at_zero;
+            y_at_zero = y_at_zero || (as_text(key(e, "axis")) == "Y" && json_eq(json("0"), key(e, "offset")));
+        return json_eq(json("1"), key(s, "entryState")) && number(items(key(trace, "position")).at(1)) < 1 && y_at_zero;
     }));
 }
 
@@ -200,7 +200,7 @@ TEST(MovementContactTests, RepeatedCeilingClipsDuringClimbingAreGeneratedAsOneSe
     EXPECT_TRUE(std::any_of(choices.begin(), choices.end(), [](const Value& s) {
         const Value trace = key(s, "trace");
         std::int64_t refreshed = 0;
-        for (const Value& v : items(key(trace, "climbRefreshed"))) refreshed += py_truthy(v);
+        for (const Value& v : items(key(trace, "climbRefreshed"))) refreshed += is_truthy(v);
         return refreshed >= 3;
     }));
 }
@@ -211,7 +211,7 @@ TEST(MovementContactTests, SmallSharedMaskBudgetCanEmitAValidRegeneratedSchedule
     const Value baseline = key(generated, "schedules");
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(request, {c}, items(baseline), 8);
-    EXPECT_TRUE(py_truthy(key(mixed, "schedules")));
+    EXPECT_TRUE(is_truthy(key(mixed, "schedules")));
     const Value generation = key(mixed, "generation");
     EXPECT_LE(number(key(generation, "maskWork")), 128);
 }
@@ -266,15 +266,15 @@ TEST(MovementContactTests, FinalAirSeedPreservesOriginalStateAndNeverInsertsAnot
     const Value start = open_program(items(events).at(0));
     const Value seed = program_seed(start, 40);
     const Value trace = key(seed, "trace"), start_trace = key(start, "trace");
-    EXPECT_TRUE(py_eq(key(start_trace, "position"), prefix(key(trace, "position"), 7)));
-    EXPECT_TRUE(py_eq(key(start_trace, "velocity"), prefix(key(trace, "velocity"), 7)));
+    EXPECT_TRUE(json_eq(key(start_trace, "position"), prefix(key(trace, "position"), 7)));
+    EXPECT_TRUE(json_eq(key(start_trace, "velocity"), prefix(key(trace, "velocity"), 7)));
     const Value vertical = key(trace, "vertical");
     std::int64_t jumps = 0;
     for (const Value& v : items(key(vertical, "jumpVelocity"))) jumps += !is_null(v);
     EXPECT_EQ(1, jumps);
     const Value on_ground = key(trace, "onGround");
     bool grounded = false;
-    for (std::size_t i = 1; i < items(on_ground).size(); ++i) grounded = grounded || py_truthy(items(on_ground)[i]);
+    for (std::size_t i = 1; i < items(on_ground).size(); ++i) grounded = grounded || is_truthy(items(on_ground)[i]);
     EXPECT_FALSE(grounded);
 }
 
@@ -286,16 +286,16 @@ TEST(MovementContactTests, FinalAirContactRecomputesLandingWithoutMovingEarlierA
     const Value choices = key(finished, "programs");
     const Value& changed = first_where(choices, [](const Value& x) {
         const Value profile = key(x, "profile");
-        return bool(py_eq(json(R"([[25, "Y"]])"), event_axes(profile)));
+        return bool(json_eq(json(R"([[25, "Y"]])"), event_axes(profile)));
     });
     ASSERT_FALSE(items(choices).empty());
     const Value first_profile = key(items(choices).at(0), "profile");
-    EXPECT_TRUE(py_eq(json("28"), key(first_profile, "duration")));
+    EXPECT_TRUE(json_eq(json("28"), key(first_profile, "duration")));
     const Value changed_profile = key(changed, "profile");
-    EXPECT_TRUE(py_eq(json("27"), key(changed_profile, "duration")));
-    EXPECT_TRUE(py_eq(airborne.episodes, key(changed, "episodes")));
+    EXPECT_TRUE(json_eq(json("27"), key(changed_profile, "duration")));
+    EXPECT_TRUE(json_eq(airborne.episodes, key(changed, "episodes")));
     const Value trace = key(changed, "trace"), start_trace = key(start, "trace");
-    EXPECT_TRUE(py_eq(key(start_trace, "position"), prefix(key(trace, "position"), 26)));
+    EXPECT_TRUE(json_eq(key(start_trace, "position"), prefix(key(trace, "position"), 26)));
     EXPECT_TRUE(almost_equal(number(items(key(trace, "position")).at(26)), 3.07));
 }
 
@@ -307,7 +307,7 @@ TEST(MovementContactTests, ExistingContactsAreRetainedAndConflictingNormalsAreNo
                                 {"role", text("contact")}});
     const Value result = variants({box}, 2, 64, 3, {event});
     const Value all = key(result, "variants");
-    EXPECT_TRUE(py_truthy(all));
+    EXPECT_TRUE(is_truthy(all));
     for (const Value& selected : items(all)) {
         auto has = [&](std::int64_t direction) {
             for (const Value& e : items(selected))
@@ -321,19 +321,19 @@ TEST(MovementContactTests, ExistingContactsAreRetainedAndConflictingNormalsAreNo
 }
 
 TEST(MovementContactTests, DisabledCancelledAndDeadlineGenerationAreExplicit) {
-    EXPECT_TRUE(py_eq(json(R"("disabled")"), key(variants({}, 3, 0), "termination")));
+    EXPECT_TRUE(json_eq(json(R"("disabled")"), key(variants({}, 3, 0), "termination")));
     ContactStops cancelled;
     cancelled.cancelled = [] { return true; };
-    EXPECT_TRUE(py_eq(json(R"("cancelled")"), key(variants({}, 3, 16, 3, {}, cancelled), "termination")));
+    EXPECT_TRUE(json_eq(json(R"("cancelled")"), key(variants({}, 3, 16, 3, {}, cancelled), "termination")));
     ContactStops late;
     late.deadline_passed = [] { return true; };  // a deadline already past
-    EXPECT_TRUE(py_eq(json(R"("deadline")"), key(variants({}, 3, 16, 3, {}, late), "termination")));
+    EXPECT_TRUE(json_eq(json(R"("deadline")"), key(variants({}, 3, 16, 3, {}, late), "termination")));
     const Value request = small_request();
     const Value saved = request;
     const Value result = pool(request, {}, {}, 0);
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "schedules")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "schedules")));
     // mixed_schedule_pool takes the request by const reference, so this mutation check passes by construction.
-    EXPECT_TRUE(py_eq(saved, request));
+    EXPECT_TRUE(json_eq(saved, request));
 }
 
 }  // namespace

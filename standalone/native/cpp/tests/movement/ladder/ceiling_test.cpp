@@ -52,7 +52,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -137,13 +137,13 @@ Value current_events(const Value& node) {
     if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
         bool landing = false;
         for (const Value& r : items(*rows))
-            landing = landing || (is_object(r) && py_equal(get_or_null(fields(r), "name"), text("normal:landing")));
+            landing = landing || (is_object(r) && json_equal(get_or_null(fields(r), "name"), text("normal:landing")));
         if (landing) {
             const Value* owner_list = get(o, "constraintOwners");
             Array kept_rows, kept_owners;
             for (std::size_t i = 0; i < items(*rows).size(); ++i) {
                 const Value& r = items(*rows)[i];
-                if (py_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
+                if (json_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
                 kept_rows.push_back(r);
                 kept_owners.push_back(owner_list ? items(*owner_list).at(i) : integer_value(0));
             }
@@ -173,7 +173,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Value walls = climb_walls(column, solids);
     std::optional<Value> wall;
     for (const Value& w : items(walls))
-        if (!wall && is(key(w, "axis"), "X") && py_equal(key(w, "direction"), integer_value(1))) wall = w;
+        if (!wall && is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1))) wall = w;
     if (!wall) throw std::runtime_error("no +X climb wall");
     const std::vector<bool> hits{!beginning, true, !ending, false};
     const FaceOption option = ceiling_options(items(solids), {2}).at(0);
@@ -212,7 +212,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Value faces = exit_faces(column, json("[0.5, 2]"));
     std::optional<Value> exit_face;
     for (const Value& f : items(faces))
-        if (!exit_face && is(key(f, "axis"), "Z") && py_equal(key(f, "direction"), integer_value(1))) exit_face = f;
+        if (!exit_face && is(key(f, "axis"), "Z") && json_equal(key(f, "direction"), integer_value(1))) exit_face = f;
     if (!exit_face) throw std::runtime_error("no +Z exit face");
     const Value event = object({{"schedule", schedule}, {"column", column}, {"wall", *wall},
                                 {"entryFace", items(channels).at(0)}, {"exitFace", *exit_face}});
@@ -230,15 +230,15 @@ TEST(LadderCeilingTests, OwnershipIsIdempotentFiniteAndDoesNotRewriteControlsOrP
             const ClimbingCase c = climbing_case(beginning, ending);
             const Value original = key(c.event, "schedule");
             const Value owned = own_schedule_ceilings(original, text("ladder"));
-            EXPECT_TRUE(py_eq(original, key(c.event, "schedule")));  // passes by construction: Values are immutable
-            EXPECT_TRUE(py_eq(owned, own_schedule_ceilings(owned, text("ladder"))));
+            EXPECT_TRUE(json_eq(original, key(c.event, "schedule")));  // passes by construction: Values are immutable
+            EXPECT_TRUE(json_eq(owned, own_schedule_ceilings(owned, text("ladder"))));
             for (const char* name : {"trace", "hit", "sneak", "stopInputs", "climbWindow"})
-                EXPECT_TRUE(py_eq(key(owned, name), key(original, name))) << name;
+                EXPECT_TRUE(json_eq(key(owned, name), key(original, name))) << name;
             const Value profile = key(c.choice, "profile");
             const auto [contacts, units] = own_ceiling_contacts(items(key(profile, "contactEvents")),
                                                                 items(key(c.choice, "units")));
             const auto again = own_ceiling_contacts(contacts, units);
-            EXPECT_TRUE(py_eq(array({array(contacts), array(units)}), array({array(again.first), array(again.second)})));
+            EXPECT_TRUE(json_eq(array({array(contacts), array(units)}), array({array(again.first), array(again.second)})));
             Array ceilings;
             for (const Value& contact : contacts)
                 if (is(key(contact, "axis"), "Y")) ceilings.push_back(contact);
@@ -273,9 +273,9 @@ TEST(LadderCeilingTests, OnlyClimbingSuccessorsAreAcceptedAndStopsStayInsideClim
     put(longer, "end", integer_value(2));
     put(longer, "stopInputs", json("[0, 1]"));
     const auto [contacts, units] = own_ceiling_contacts({contact}, {object(longer)});
-    EXPECT_TRUE(py_eq(text("ladder_climb"), key(contacts.at(0), "successorType")));
-    EXPECT_TRUE(py_eq(json("[]"), key(units.at(0), "hitInputs")));
-    EXPECT_TRUE(py_eq(json("[0, 1]"), key(units.at(0), "stopInputs")));
+    EXPECT_TRUE(json_eq(text("ladder_climb"), key(contacts.at(0), "successorType")));
+    EXPECT_TRUE(json_eq(json("[]"), key(units.at(0), "hitInputs")));
+    EXPECT_TRUE(json_eq(json("[0, 1]"), key(units.at(0), "stopInputs")));
     EXPECT_THROW(own_ceiling_contacts(contacts, {json(R"({"type": "normal", "start": 0, "end": 2})")}),
                  std::invalid_argument);
 }
@@ -301,13 +301,13 @@ TEST(LadderCeilingTests, ActualClipAndUnclippedEndpointStopsProduceDistinctHeigh
         for (std::size_t i = 0; i < std::min(position.size(), expected.size()); ++i)
             EXPECT_TRUE(almost_equal(number(position[i]), expected[i])) << i;
         const Array& velocity = items(key(t, "velocity"));
-        EXPECT_TRUE(py_eq(real(beginning ? kRestCarry : kClimbCarry), velocity.at(1)));
-        EXPECT_TRUE(py_eq(real(kClimbCarry), velocity.at(2)));
-        EXPECT_TRUE(py_eq(real(ending ? carry1 : kClimbCarry), velocity.at(3)));
-        EXPECT_TRUE(py_eq(real(ending ? carry2 : carry1), velocity.at(4)));
-        EXPECT_TRUE(py_eq(array(flags({!beginning, true, !ending, false})), key(t, "climbRefreshed")));
+        EXPECT_TRUE(json_eq(real(beginning ? kRestCarry : kClimbCarry), velocity.at(1)));
+        EXPECT_TRUE(json_eq(real(kClimbCarry), velocity.at(2)));
+        EXPECT_TRUE(json_eq(real(ending ? carry1 : kClimbCarry), velocity.at(3)));
+        EXPECT_TRUE(json_eq(real(ending ? carry2 : carry1), velocity.at(4)));
+        EXPECT_TRUE(json_eq(array(flags({!beginning, true, !ending, false})), key(t, "climbRefreshed")));
         bool sneaking = false;
-        for (const Value& s : items(key(t, "sneak"))) sneaking = sneaking || py_truthy(s);
+        for (const Value& s : items(key(t, "sneak"))) sneaking = sneaking || is_truthy(s);
         EXPECT_FALSE(sneaking);
     }
     const auto last = [](const Value& t) {
@@ -332,12 +332,12 @@ TEST(LadderCeilingTests, RepeatedPredictionIncludesPrefixesAndRejectsLastClimbIn
         return array(out);
     };
     const Array sequences = predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 0, std::nullopt);
-    EXPECT_TRUE(py_eq(json("[[0, 1, 2], [0], [0, 1]]"), offsets(sequences)));
-    EXPECT_TRUE(py_eq(json("[[1, 2], [1]]"),
+    EXPECT_TRUE(json_eq(json("[[0, 1, 2], [0], [0, 1]]"), offsets(sequences)));
+    EXPECT_TRUE(json_eq(json("[[1, 2], [1]]"),
                       offsets(predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 1, 3))));
     bool before_last = true;
     for (const Value& s : sequences)
-        for (const Value& c : items(s)) before_last = before_last && !py_equal(key(c, "offset"), integer_value(3));
+        for (const Value& c : items(s)) before_last = before_last && !json_equal(key(c, "offset"), integer_value(3));
     EXPECT_TRUE(before_last);
     const Value generated = contact_variants({box}, 4, {schedule, schedule}, 0, std::nullopt, {}, 32, 1, {});
     std::vector<std::string> signatures;
@@ -356,18 +356,18 @@ TEST(LadderCeilingTests, NeutralCeilingProviderPreservesProvenanceAndExistingNor
     const Value box = json("[-1, 4, -1, 1, 5, 1]");
     const Array shared = ceiling_opportunities({box}, 2);
     const Array old = contact_opportunities({box}, 2, std::nullopt, true, false);
-    EXPECT_TRUE(py_eq(array(old), array(shared)));
+    EXPECT_TRUE(json_eq(array(old), array(shared)));
     const Value edited = replaced(shared.at(0), {"boxes", "0", "0"}, integer_value(-2));
-    EXPECT_TRUE(py_eq(integer_value(-1), items(box).at(0)));  // passes by construction: Values are immutable
+    EXPECT_TRUE(json_eq(integer_value(-1), items(box).at(0)));  // passes by construction: Values are immutable
     const Value plain = old.at(0);
-    EXPECT_TRUE(py_eq(array({plain}),
+    EXPECT_TRUE(json_eq(array({plain}),
                       array(own_ceiling_contacts({plain}, {json(R"({"type": "normal", "start": 0, "end": 2})")}).first)));
     (void)edited;
 }
 
 TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSuccessor) {
     const Value request = json(R"({"version": 1, "initial": {"position": 0.8, "velocity": )" +
-                               float_repr(kClimbCarry) + R"(, "onGround": false},
+                               float_text(kClimbCarry) + R"(, "onGround": false},
         "region": {"minY": 0, "maxY": 1}, "entries": [{"family": "front", "firstCandidateState": 0}],
         "finishAtExit": true, "entryDelay": 0, "exitKinds": ["top"], "maxInputs": 5,
         "maxSchedules": 1000, "maxSkeletons": 2000, "maxMaskWork": 30000})");
@@ -378,19 +378,19 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
     const Value mixed = mixed_schedule_pool(request, {box}, items(baseline), 16, 3, {});
     std::optional<Value> found;
     for (const Value& s : items(key(mixed, "schedules"))) {
-        if (found || !py_equal(key(s, "exitState"), integer_value(3))) continue;
+        if (found || !json_equal(key(s, "exitState"), integer_value(3))) continue;
         bool sneaking = false;
-        for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || py_truthy(v);
+        for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || is_truthy(v);
         if (sneaking) continue;
         Array labels;
         for (const Value& e : items(key(s, "contactEvents"))) labels.push_back(array({key(e, "offset"), key(e, "axis")}));
-        if (py_equal(array(labels), json(R"([[1, "Y"]])"))) found = s;
+        if (json_equal(array(labels), json(R"([[1, "Y"]])"))) found = s;
     }
     ASSERT_TRUE(found) << "not found";
     const Value schedule = *found;
-    EXPECT_TRUE(py_eq(integer_value(1), key(items(key(schedule, "ladderCeilingEvents")).at(0), "offset")));
-    EXPECT_TRUE(py_eq(text("ladder_climb"), key(items(key(schedule, "ladderCeilingEvents")).at(0), "successorType")));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), items(key(key(schedule, "trace"), "velocity")).at(2)));
+    EXPECT_TRUE(json_eq(integer_value(1), key(items(key(schedule, "ladderCeilingEvents")).at(0), "offset")));
+    EXPECT_TRUE(json_eq(text("ladder_climb"), key(items(key(schedule, "ladderCeilingEvents")).at(0), "successorType")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), items(key(key(schedule, "trace"), "velocity")).at(2)));
     const Array phases = ladder_units(fields(schedule), kNull);
     bool climbing = false;
     for (const Value& u : phases)
@@ -430,7 +430,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value state = object({{"position", value(climbing.position)}, {"velocity", value(climbing.velocity)},
                                 {"onGround", boolean(climbing.on_ground)},
                                 {"previousHorizontalCollision", boolean(climbing.previous_horizontal_collision)}});
-    EXPECT_TRUE(py_eq(real(kClimbCarry), key(state, "velocity")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), key(state, "velocity")));
     TraceArgs replay;  // ladder flags [true, false]
     replay.jump = json("[null]");
     replay.contacts = json("[]");
@@ -452,22 +452,22 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
     ASSERT_TRUE(combined.has_value());
     // append_choice takes the program by const reference, so this mutation check passes by construction.
-    EXPECT_TRUE(py_eq(before, to_value(*program)));
+    EXPECT_TRUE(json_eq(before, to_value(*program)));
     const Value c = to_value(*combined);
     const Value profile = key(c, "profile");
-    EXPECT_TRUE(py_eq(json("[false, true, false]"), key(profile, "ladderTicks")));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), items(key(profile, "velocity")).at(1)));
-    EXPECT_TRUE(py_eq(key(ceiling, "plane"), items(key(profile, "position")).at(1)));
+    EXPECT_TRUE(json_eq(json("[false, true, false]"), key(profile, "ladderTicks")));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), items(key(profile, "velocity")).at(1)));
+    EXPECT_TRUE(json_eq(key(ceiling, "plane"), items(key(profile, "position")).at(1)));
     std::size_t vertical = 0;
     for (const Value& e : items(key(profile, "contactEvents"))) vertical += as_text(key(e, "axis")) == "Y";
     EXPECT_EQ(1u, vertical);
     const Value unit = items(key(c, "movementUnits")).at(0);
-    EXPECT_TRUE(py_eq(json(R"("ladder_climb")"), key(unit, "type")));
+    EXPECT_TRUE(json_eq(json(R"("ladder_climb")"), key(unit, "type")));
     Array effects;
     for (const Value& e : items(key(unit, "effects"))) effects.push_back(key(e, "type"));
-    EXPECT_TRUE(py_eq(json(R"(["ladder_ceiling"])"), array(effects)));
+    EXPECT_TRUE(json_eq(json(R"(["ladder_ceiling"])"), array(effects)));
     const Value events = key(key(items(key(c, "ladderEvents")).at(0), "schedule"), "ladderCeilingEvents");
-    EXPECT_TRUE(py_eq(json(R"("entry")"), key(items(events).at(0), "ownerRegion")));
+    EXPECT_TRUE(json_eq(json(R"("entry")"), key(items(events).at(0), "ownerRegion")));
 }
 
 TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterRetiming) {
@@ -492,16 +492,16 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
         Array shifted, global;
         for (const Value& e : items(local_events)) shifted.push_back(integer_value(as_int(key(e, "offset")) + cut));
         for (const Value& e : items(global_events)) global.push_back(key(e, "offset"));
-        EXPECT_TRUE(py_eq(array(shifted), array(global)));
+        EXPECT_TRUE(json_eq(array(shifted), array(global)));
         cut = program.profile.duration;
     }
     const Value p = to_value(program);
     Array owned;
     for (const Value& c : items(key(key(p, "profile"), "contactEvents")))
-        if (py_equal(get_or_null(fields(c), "effect"), text("ladder_ceiling"))) owned.push_back(c);
+        if (json_equal(get_or_null(fields(c), "effect"), text("ladder_ceiling"))) owned.push_back(c);
     Array owned_offsets;
     for (const Value& c : owned) owned_offsets.push_back(key(c, "offset"));
-    EXPECT_TRUE(py_eq(json("[20]"), array(owned_offsets)));
+    EXPECT_TRUE(json_eq(json("[20]"), array(owned_offsets)));
     Array effects;
     for (const Value& u : items(key(p, "movementUnits")))
         if (const Value* e = get(fields(u), "effects"))
@@ -509,11 +509,11 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
                 if (is(key(effect, "type"), "ladder_ceiling")) effects.push_back(effect);
     Array starts;
     for (const Value& e : effects) starts.push_back(key(e, "start"));
-    EXPECT_TRUE(py_eq(json("[20]"), array(starts)));
-    EXPECT_TRUE(py_eq(key(owned.at(0), "ownerRegion"), key(effects.at(0), "region")));
+    EXPECT_TRUE(json_eq(json("[20]"), array(starts)));
+    EXPECT_TRUE(json_eq(key(owned.at(0), "ownerRegion"), key(effects.at(0), "region")));
     const Value shifted = shifted_unit(effects.at(0), 7);
-    EXPECT_TRUE(py_eq(integer_value(27), key(shifted, "start")));
-    EXPECT_TRUE(py_eq(json(R"({"hit": 28, "nextClimb": 28})"), key(shifted, "anchors")));
+    EXPECT_TRUE(json_eq(integer_value(27), key(shifted, "start")));
+    EXPECT_TRUE(json_eq(json(R"({"hit": 28, "nextClimb": 28})"), key(shifted, "anchors")));
 }
 
 // ---- saved ladder ceiling examples (no IPOPT)
@@ -526,15 +526,15 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
         const Value problem = prepare_problem(key(evidence, "problem"));
         const Value candidate = key(evidence, "candidate");
         const Value checked = validate(problem, key(candidate, "yaw"));
-        EXPECT_TRUE(py_truthy(key(checked, "feasible")));
+        EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
-            EXPECT_TRUE(py_eq(key(checked, field), key(candidate, field))) << field;
+            EXPECT_TRUE(json_eq(key(checked, field), key(candidate, field))) << field;
         const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(checked, "y")},
                               {"vy", key(checked, "vy")}, {"onGround", key(checked, "onGround")}};
-        EXPECT_TRUE(py_truthy(key(check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate),
+        EXPECT_TRUE(is_truthy(key(check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate),
                                                  vertical, compiler(), 5),
                                   "feasible")));
-        EXPECT_TRUE(py_eq(integer_value(py_truthy(key(evidence, "endStop")) ? 10 : 12), key(key(evidence, "plan"), "ticks")));
+        EXPECT_TRUE(json_eq(integer_value(is_truthy(key(evidence, "endStop")) ? 10 : 12), key(key(evidence, "plan"), "ticks")));
     }
 }
 

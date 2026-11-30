@@ -99,11 +99,11 @@ Value shared(const Object& request) {
         hits[0] = std::get<bool>(previous->data);
     }
     const Value& contacts = get_or_null(request, "contacts");
-    if (py_truthy(contacts)) {
+    if (is_truthy(contacts)) {
         for (const auto& contact_value : items(contacts)) {
             const Object& contact = fields(contact_value);
             const Value* axis = get(contact, "axis");
-            if (axis && py_equal(*axis, integer_value(1))) continue;
+            if (axis && json_equal(*axis, integer_value(1))) continue;
             const Value* state = get(contact, "state");
             const auto* tick = state ? std::get_if<std::int64_t>(&state->data) : nullptr;
             if (!tick || !(0 < *tick && *tick <= static_cast<std::int64_t>(n))) fail("Invalid prescribed wall state");
@@ -112,8 +112,8 @@ Value shared(const Object& request) {
     }
     if (!is_null(vertical)) {
         const Object& state = fields(vertical);
-        if (!py_equal(get_or_null(state, "profile"), text("minecraft-1.8.9")) ||
-            !py_equal(get_or_null(state, "onGround"), boolean(s.grounded[0])))
+        if (!json_equal(get_or_null(state, "profile"), text("minecraft-1.8.9")) ||
+            !json_equal(get_or_null(state, "onGround"), boolean(s.grounded[0])))
             fail("Vertical profile/initial ground state disagrees with the fixed movement inputs");
     }
     std::array<Array, 6> columns;  // magnitude, friction, base, moveForward, moveStrafe, jumpVelocity
@@ -170,7 +170,7 @@ Value legacy(const Object& request) {
     const Value* strafe = get(inputs, "strafe");
     double forward = 0.;
     bool number = !forward_value || (!std::holds_alternative<bool>(forward_value->data) && numeric(*forward_value, forward));
-    if (!number || (strafe && !py_equal(*strafe, integer_value(0))) ||
+    if (!number || (strafe && !json_equal(*strafe, integer_value(0))) ||
         std::abs(forward - kLegacyForward) > kLegacyForwardTolerance)
         fail("Legacy coefficients cover forward movement without strafe");
     // legacy_forward_bits: Gson reads a float field as the parsed double cast to float.
@@ -198,7 +198,7 @@ Value legacy(const Object& request) {
 
 Value compile_coefficients(const Value& request) {
     const Object& message = fields(request);
-    return py_truthy(get_or_null(message, "sharedMovement")) ? shared(message) : legacy(message);
+    return is_truthy(get_or_null(message, "sharedMovement")) ? shared(message) : legacy(message);
 }
 
 }  // namespace pkc

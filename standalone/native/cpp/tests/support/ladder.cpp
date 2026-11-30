@@ -31,7 +31,7 @@ Airborne airborne_case() {
     for (const Value& c : items(columns)) {
         const Value climb = climb_walls(c, solids);
         walls.push_back(first_where(climb, [](const Value& w) {
-            return is(key(w, "axis"), "X") && py_equal(key(w, "direction"), integer_value(1));
+            return is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1));
         }));
     }
     const std::vector<std::tuple<std::size_t, std::int64_t, std::int64_t, std::int64_t, std::int64_t>> parts{
@@ -42,11 +42,11 @@ Airborne airborne_case() {
         const Value& wall = walls.at(i);
         const Value channels = entry_channels(col, wall);
         const Value face = first_where(channels, [](const Value& f) {
-            return is(key(f, "family"), "side") && py_equal(key(f, "direction"), integer_value(-1));
+            return is(key(f, "family"), "side") && json_equal(key(f, "direction"), integer_value(-1));
         });
         const Value exits = exit_faces(col, json("[0.7, 2.5]"));
         const Value exit_face = first_where(exits, [](const Value& f) {
-            return is(key(f, "axis"), "Z") && py_equal(key(f, "direction"), integer_value(1));
+            return is(key(f, "axis"), "Z") && json_equal(key(f, "direction"), integer_value(1));
         });
         Array hits;
         for (std::int64_t t = from; t < to; ++t) hits.push_back(integer_value(t));

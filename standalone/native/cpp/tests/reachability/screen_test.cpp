@@ -16,7 +16,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "envelopes_internal.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -24,7 +24,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::with_field;
 
@@ -38,7 +38,7 @@ Value envelopes(const Value& problem) {
 // The envelope screen's proof for a fixed problem, or null.
 Value ruled_out(const Value& problem) {
     const Value proof = key(condition_envelopes(envelopes(problem), {}, true, nullptr), "proof");
-    return py_truthy(key(proof, "ruledOut")) ? proof : kNull;
+    return is_truthy(key(proof, "ruledOut")) ? proof : kNull;
 }
 
 double d(const Value& v) {
@@ -49,7 +49,7 @@ double d(const Value& v) {
 
 // The seeded generator with the draws the random travel problems use.
 struct Rng {
-    test::PyRandom engine;
+    test::Random engine;
     explicit Rng(unsigned seed) : engine(seed) {}
     std::int64_t randint(std::int64_t a, std::int64_t b) { return engine.randint(a, b); }
     double uniform(double a, double b) { return engine.uniform(a, b); }
@@ -120,7 +120,7 @@ Value random_travel_problem(Rng& rng, std::int64_t min_walls, std::int64_t max_w
                    {"magnitude", magnitude}, {"friction", friction}, {"walls", array(walls)}, {"threshold", real(0.)}});
 }
 
-bool norm_or_none(const Value& contradiction) {
+bool norm_or_null(const Value& contradiction) {
     return is_null(contradiction) || as_text(key(contradiction, "reason")) == "norm_reach_contradiction";
 }
 
@@ -130,10 +130,10 @@ TEST(ScreenTests, TravelPairsAfterTheLastConstrainedStateNeverFire) {
     for (int sample = 0; sample < 400; ++sample) {
         const Value p = random_travel_problem(rng, 0, 3);
         const Value envelope = envelopes(p);
-        if (!norm_or_none(key(envelope, "contradiction"))) continue;
+        if (!norm_or_null(key(envelope, "contradiction"))) continue;
         const std::int64_t count = static_cast<std::int64_t>(items(key(envelope, "states")).size());
         const Value expected = first_travel_contradiction(envelope, 1, count - 1, 0);
-        EXPECT_TRUE(py_eq(expected, key(envelope, "contradiction"))) << dumps(p, false, false);
+        EXPECT_TRUE(json_eq(expected, key(envelope, "contradiction"))) << dumps(p, false, false);
         fired += !is_null(expected);
     }
     EXPECT_GT(fired, 20);
@@ -154,9 +154,9 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
         const std::int64_t parent = rng.randint(0, n - 1);
         const Value full = reachable_envelopes(p, kNull, std::nullopt);
         const Value envelope = reachable_envelopes(p, kNull, parent);
-        EXPECT_TRUE(py_eq(without_contradiction(full), without_contradiction(envelope)));
-        if (!norm_or_none(key(full, "contradiction"))) {
-            EXPECT_TRUE(py_eq(key(full, "contradiction"), key(envelope, "contradiction")));
+        EXPECT_TRUE(json_eq(without_contradiction(full), without_contradiction(envelope)));
+        if (!norm_or_null(key(full, "contradiction"))) {
+            EXPECT_TRUE(json_eq(key(full, "contradiction"), key(envelope, "contradiction")));
             continue;
         }
         // A pair after the last constrained state fires only if one at that state does, which is the parent's.
@@ -165,7 +165,7 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
         const std::int64_t count = static_cast<std::int64_t>(items(key(envelope, "states")).size());
         const Value expected = first_travel_contradiction(envelope, parent + 1, std::min(last_wall, count - 1),
                                                           std::max<std::int64_t>(0, parent + 1 - kParentWindow));
-        EXPECT_TRUE(py_eq(expected, key(envelope, "contradiction"))) << dumps(p, false, false) << " parent " << parent;
+        EXPECT_TRUE(json_eq(expected, key(envelope, "contradiction"))) << dumps(p, false, false) << " parent " << parent;
         fired += !is_null(expected);
         skipped += is_null(expected) && !is_null(key(full, "contradiction"));
     }
@@ -176,7 +176,7 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
 TEST(ScreenTests, UnreachableWallIsRejected) {
     const Value p = json(R"({"ticks": 1, "position": [0, 0], "velocity": [0, 0], "magnitude": [0.1],
                              "friction": [0.91], "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 0.2}]})");
-    EXPECT_TRUE(py_eq(json("1"), key(ruled_out(p), "state")));
+    EXPECT_TRUE(json_eq(json("1"), key(ruled_out(p), "state")));
 }
 
 TEST(ScreenTests, PerAxisZeroingAndTurnsDoNotRejectAKnownWitness) {
@@ -204,7 +204,7 @@ TEST(ScreenTests, LadderCapCannotClaimReachingAFurtherContact) {
     Value p = json(R"({"ticks": 1, "position": [0, 0], "velocity": [0.8, 0], "magnitude": [0.03],
                        "friction": [0.91], "walls": [], "ladderTicks": [true, true],
                        "contacts": [{"state": 1, "axis": 0, "plane": 0.2, "direction": 1}]})");
-    EXPECT_TRUE(py_eq(json(R"("contact_reach_contradiction")"), key(ruled_out(p), "reason")));
+    EXPECT_TRUE(json_eq(json(R"("contact_reach_contradiction")"), key(ruled_out(p), "reason")));
     p = with_field(p, "ladderTicks", json("[false, true]"));
     EXPECT_TRUE(is_null(ruled_out(p)));
 }
@@ -242,7 +242,7 @@ TEST(ScreenTests, ContactCapScreenKeepsRandomValidWitnesses) {
             p = with_field(p, "contacts", array(contacts));
         }
         const Value witness = validate(p, key(p, "yaw"));
-        EXPECT_TRUE(py_truthy(key(witness, "feasible"))) << sample;
+        EXPECT_TRUE(is_truthy(key(witness, "feasible"))) << sample;
         p = pinned(p, witness);
         EXPECT_TRUE(is_null(ruled_out(p))) << sample;
     }
@@ -282,13 +282,13 @@ Value disk_model(double rhs) {
 TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
     const Value e = envelopes(disk_model(1.75));
     const Value empty = json("{}");
-    EXPECT_FALSE(py_truthy(key(interaction_reachability(e, empty), "ruledOut")));
+    EXPECT_FALSE(is_truthy(key(interaction_reachability(e, empty), "ruledOut")));
     const Value proof = interaction_reachability(e, empty, true);
-    EXPECT_TRUE(py_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
+    EXPECT_TRUE(json_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
                       array({key(proof, "reason"), key(proof, "relaxation")})));
     EXPECT_TRUE(contains(items(json(R"(["PrimalInfeasible", "AlmostPrimalInfeasible"])")), key(proof, "status")))
         << dumps(key(proof, "status"), false, false);
-    EXPECT_FALSE(py_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
+    EXPECT_FALSE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
 }
 
 // disk_stats' counter of `kind`, zero when not counted yet.
@@ -310,20 +310,20 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
                        hits = disk_count("screen", "cacheHits");
     const Value limit = disk_screen(disk_model(1.25), json("[]"), nullptr, limited);
-    EXPECT_TRUE(py_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
+    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
                       array({key(limit, "outcome"), key(limit, "status"), key(key(limit, "proof"), "reason")})));
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
     for (int i = 0; i < 2; ++i) {
         const Value checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
-        EXPECT_TRUE(py_eq(json(R"([true, "disk_control_relaxation_infeasible"])"),
+        EXPECT_TRUE(json_eq(json(R"([true, "disk_control_relaxation_infeasible"])"),
                           array({key(checked, "ruledOut"), key(checked, "reason")})));
     }
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
-    EXPECT_TRUE(py_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
+    EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_TRUE(py_eq(json(R"("infeasible")"), key(disk_screen(disk_model(1.7), json("[]"), nullptr, DiskLimits{}), "outcome")));
+    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(disk_model(1.7), json("[]"), nullptr, DiskLimits{}), "outcome")));
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
@@ -333,13 +333,13 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheModelObjectiveUnlessConstantZeroElseTh
     Value model = with_field(with_field(disk_model(1.6), "objective", json(R"({"tick": 1, "axis": "X", "sense": "MAX"})")),
                              "objectiveMode", text("constant_zero"));
     const Value none = json("[]");
-    EXPECT_TRUE(py_eq(json(R"("Z")"), key(key(disk_spec(model, none, &supplied, false), "objective"), "axis")));
-    EXPECT_TRUE(py_eq(json("2"), key(key(disk_spec(model, none, &supplied, false), "objective"), "tick")));
+    EXPECT_TRUE(json_eq(json(R"("Z")"), key(key(disk_spec(model, none, &supplied, false), "objective"), "axis")));
+    EXPECT_TRUE(json_eq(json("2"), key(key(disk_spec(model, none, &supplied, false), "objective"), "tick")));
     EXPECT_EQ(nullptr, get(fields(disk_spec(model, none, nullptr, false)), "objective"));
     Object popped = fields(model);
     erase(popped, "objectiveMode");
     model = object(popped);
-    EXPECT_TRUE(py_eq(json(R"({"tick": 1, "axis": "X", "sense": "MAX", "customYaw": null, "type": null})"),
+    EXPECT_TRUE(json_eq(json(R"({"tick": 1, "axis": "X", "sense": "MAX", "customYaw": null, "type": null})"),
                       key(disk_spec(model, none, &supplied, false), "objective")));
 }
 
@@ -350,7 +350,7 @@ TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     model = with_field(model, "walls", array(walls));
     const Value none = json("[]");
     EXPECT_TRUE(is_null(disk_spec(model, none, nullptr, true)));
-    EXPECT_TRUE(py_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
+    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
     EXPECT_TRUE(is_null(disk_screen(with_field(with_field(model, "walls", json("[]")), "contacts", json("[]")), none, nullptr,
                                     DiskLimits{})));
     EXPECT_TRUE(is_null(disk_screen(with_field(model, "threshold", real(.005)), none, nullptr, DiskLimits{})));

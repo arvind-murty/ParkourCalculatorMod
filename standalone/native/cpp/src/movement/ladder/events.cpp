@@ -11,7 +11,7 @@
 namespace pkc {
 
 void validate_ladder_events(Object& route) {
-    const Value entries_value = setdefault(route, "ladderEvents", array({}));
+    const Value entries_value = get_or_insert(route, "ladderEvents", array({}));
     if (!is_list(entries_value)) fail("ladderEvents must be a list");
     if (!items(entries_value).empty())
         throw Unsupported("a route with ladder events is not supported (deprecated; see "
@@ -28,10 +28,10 @@ void validate_ladder_events(Object& route) {
         if (!templates_value) templates_value = get(profile, "movementUnits");
         std::optional<Array> templates;
         if (templates_value) templates = items(*templates_value);
-        if (!templates && (py_truthy(get_or_null(profile, "caseEvents")) || py_truthy(get_or_null(profile, "contactEvents"))))
+        if (!templates && (is_truthy(get_or_null(profile, "caseEvents")) || is_truthy(get_or_null(profile, "contactEvents"))))
             templates = profile_program(profile);
         Array units;
-        if (py_equal(get_or_null(profile, "composition"), text("movement_program"))) {
+        if (json_equal(get_or_null(profile, "composition"), text("movement_program"))) {
             if (!templates) fail("A movement_program profile without units or events");
             units = *templates;
         } else {
@@ -55,8 +55,8 @@ void validate_ladder_events(Object& route) {
                 if (!listed || !flags) continue;
                 Array expected;
                 for (std::int64_t t = start; t < end; ++t)
-                    if (py_truthy(items(*flags).at(t))) expected.push_back(integer_value(t));
-                if (!py_equal(*listed, array(std::move(expected)))) fail("Movement unit controls disagree with scalar profile");
+                    if (is_truthy(items(*flags).at(t))) expected.push_back(integer_value(t));
+                if (!json_equal(*listed, array(std::move(expected)))) fail("Movement unit controls disagree with scalar profile");
             }
         }
         for (std::int64_t t = 0; t <= ticks; ++t)

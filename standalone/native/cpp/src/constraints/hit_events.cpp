@@ -17,13 +17,13 @@ Array listed(const Object& object, const char* key) {
 }  // namespace
 
 void validate_hits(Object& route) {
-    const Value& hits = setdefault(route, "hitEvents", array({}));
+    const Value& hits = get_or_insert(route, "hitEvents", array({}));
     if (!is_list(hits)) fail("hitEvents must be a list");
     if (!items(hits).empty())
         throw Unsupported("a route with wall hits is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
     const Array& airtimes = items(at(route, "airtimes"));
-    const Value& ceilings = setdefault(route, "ceilingEvents", array({}));
+    const Value& ceilings = get_or_insert(route, "ceilingEvents", array({}));
     if (!is_list(ceilings)) fail("ceilingEvents must be a list of objects");
     for (const auto& c : items(ceilings))
         if (!is_object(c)) fail("ceilingEvents must be a list of objects");
@@ -37,7 +37,7 @@ void validate_hits(Object& route) {
             fail("A ceiling needs its member boxes and regions");
         for (const auto& box_value : items(boxes)) {
             if (!is_list(box_value) || items(box_value).size() != 6 ||
-                !py_equal(get_or_null(contact, "plane"), value(sub(num(items(box_value)[1]), flt(f32(1.8))))))
+                !json_equal(get_or_null(contact, "plane"), value(sub(num(items(box_value)[1]), flt(f32(1.8))))))
                 fail("Ceiling plane must match the actual underside");
             const Array& box = items(box_value);
             for (const auto& v : box) number(v, "ceiling box");
@@ -48,7 +48,7 @@ void validate_hits(Object& route) {
             if (!is_list(region) || items(region).size() != 4) fail("A ceiling region must be a finite tangent rectangle");
             for (const auto& v : items(region)) number(v, "ceiling region");
         }
-        if (!py_truthy(get_or_null(route, "sharedMovement"))) fail("Selected ceilings require shared movement compilation");
+        if (!is_truthy(get_or_null(route, "sharedMovement"))) fail("Selected ceilings require shared movement compilation");
     }
 }
 

@@ -18,7 +18,7 @@ namespace {
 using test::json;
 using test::key;
 using test::problem;
-using test::py_eq;
+using test::json_eq;
 using test::repeated;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
@@ -45,18 +45,18 @@ TEST(ModelTests, ContinuousCarryAndInertiaAreDistinct) {
     put(request, "threshold", real(0.005));
     const Value zeroed = check(request, json("[0, 0]"));
     EXPECT_TRUE(almost_equal(number(at2(key(free, "positions"), 2, 0)), 0.006));
-    EXPECT_TRUE(py_eq(integer_value(0), at2(key(zeroed, "positions"), 2, 0)));
-    EXPECT_TRUE(py_eq(at2(key(free, "positions"), 2, 1), at2(key(zeroed, "positions"), 2, 1)));
+    EXPECT_TRUE(json_eq(integer_value(0), at2(key(zeroed, "positions"), 2, 0)));
+    EXPECT_TRUE(json_eq(at2(key(free, "positions"), 2, 1), at2(key(zeroed, "positions"), 2, 1)));
 }
 
 TEST(ModelTests, ContactResetsOnlyNormalVelocity) {
     Object request = problem();
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.05, "direction": 1}])"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(real(0.05), at2(key(result, "positions"), 1, 0)));
-    EXPECT_TRUE(py_eq(real(0.05), at2(key(result, "positions"), 2, 0)));
-    EXPECT_TRUE(py_eq(integer_value(0), at2(key(result, "velocity"), 1, 0)));
+    EXPECT_TRUE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(real(0.05), at2(key(result, "positions"), 1, 0)));
+    EXPECT_TRUE(json_eq(real(0.05), at2(key(result, "positions"), 2, 0)));
+    EXPECT_TRUE(json_eq(integer_value(0), at2(key(result, "velocity"), 1, 0)));
     EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 2, 1)), 0.3));
 }
 
@@ -64,7 +64,7 @@ TEST(ModelTests, SubtoleranceMissedContactNeverResetsVelocity) {
     Object request = problem();
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.100000001, "direction": 1}])"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_EQ(1u, items(key(result, "missedContacts")).size());
     EXPECT_TRUE(almost_equal(number(at2(key(result, "velocity"), 1, 0)), 0.05));
     EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 2, 0)), 0.15));
@@ -75,7 +75,7 @@ TEST(ModelTests, ContactFromWrongSideIsRejected) {
     put(request, "position", json("[0.2, 0.0]"));
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.1, "direction": 1}])"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_EQ(1u, items(key(result, "wrongSideContacts")).size());
 }
 
@@ -84,11 +84,11 @@ TEST(ModelTests, FixedPatternIsCheckedAgainstAutomaticThreshold) {
     put(request, "threshold", real(0.005));
     put(request, "velocity", json("[0.004, 0.2]"));
     put(request, "inertiaPattern", json("[[0, 1], [0, 1]]"));
-    EXPECT_TRUE(py_truthy(key(check(request, json("[0, 0]")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(check(request, json("[0, 0]")), "feasible")));
     put(request, "inertiaPattern", json("[[1, 1], [0, 1]]"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(integer_value(0), key(items(key(result, "patternMismatches"))[0], "tick")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(integer_value(0), key(items(key(result, "patternMismatches"))[0], "tick")));
 }
 
 TEST(ModelTests, FacingRelativeAndCrossAxisRows) {
@@ -98,8 +98,8 @@ TEST(ModelTests, FacingRelativeAndCrossAxisRows) {
                                    {"mode": "Z", "t1": 2, "t2": 0, "op": "MINUS", "cmp": "EQ", "rhs": 0.3},
                                    {"mode": "DXZ", "t1": 2, "t2": 0, "cmp": "LE", "rhs": -0.1},
                                    {"mode": "DZX", "t1": 2, "t2": 0, "cmp": "GE", "rhs": 0.1}])"));
-    EXPECT_TRUE(py_truthy(key(check(request, json("[179, -179]")), "feasible")));
-    EXPECT_FALSE(py_truthy(key(check(request, json("[179, -178]")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(check(request, json("[179, -179]")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(check(request, json("[179, -178]")), "feasible")));
     EXPECT_EQ(180, wrap(-180));
 }
 
@@ -107,7 +107,7 @@ TEST(ModelTests, SumOfWorldPositionsKeepsBothOffsets) {
     Object request = problem();
     put(request, "position", json("[10, 0.0]"));
     put(request, "walls", json(R"([{"mode": "X", "t1": 2, "t2": 0, "op": "PLUS", "cmp": "EQ", "rhs": 20.15}])"));
-    EXPECT_TRUE(py_truthy(key(check(request, json("[0, 0]")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(check(request, json("[0, 0]")), "feasible")));
 }
 
 TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
@@ -148,7 +148,7 @@ TEST(ModelTests, PrepareCopiesRequestAndHashExcludesExecutionSettings) {
     const Value original = object(problem());
     const Value snapshot = object(problem());
     const Value ready = prepare_problem(original);
-    EXPECT_TRUE(py_eq(snapshot, original));
+    EXPECT_TRUE(json_eq(snapshot, original));
     Object other = fields(ready);
     const Value settings = json(R"({"seconds": 8, "yaw": [20, 30], "fallbackYaw": [10, 15],
                                      "stopOnFeasible": true, "warmYaw": [20]})");
@@ -177,15 +177,15 @@ TEST(LadderModelTests, EntryIsUncappedAndClimbIsCarriedToNextMovement) {
     put(request, "vertical", vertical(2));
     put(request, "contacts", json(R"([{"state": 1, "axis": 1, "plane": 1.425, "direction": -1}])"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible")));
+    EXPECT_TRUE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 1, 0)), 0.3));
     EXPECT_TRUE(almost_equal(number(at2(key(result, "positions"), 2, 0)) - number(at2(key(result, "positions"), 1, 0)),
                              kCap));
     EXPECT_TRUE(almost_equal(number(items(key(result, "y"))[1]), 0.1));
-    EXPECT_TRUE(py_eq(real(kClimbCarry), items(key(result, "vy"))[1]));
+    EXPECT_TRUE(json_eq(real(kClimbCarry), items(key(result, "vy"))[1]));
     EXPECT_TRUE(almost_equal(number(items(key(result, "y"))[2]), 0.1 + kClimbCarry));
     EXPECT_TRUE(almost_equal(number(items(key(result, "vy"))[2]), (kClimbCarry - 0.08) * kYDrag));
-    EXPECT_TRUE(py_eq(json("[false, true, false]"), key(result, "horizontalCollision")));
+    EXPECT_TRUE(json_eq(json("[false, true, false]"), key(result, "horizontalCollision")));
 }
 
 TEST(LadderModelTests, MissingWallDoesNotGrantClimbCarry) {
@@ -195,8 +195,8 @@ TEST(LadderModelTests, MissingWallDoesNotGrantClimbCarry) {
     put(request, "vertical", vertical(1));
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.2, "direction": 1}])"));
     const Value result = check(request, json("[0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(json("[false, false]"), key(result, "horizontalCollision")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(json("[false, false]"), key(result, "horizontalCollision")));
     EXPECT_TRUE(almost_equal(number(items(key(result, "vy"))[1]), (0.1 - 0.08) * kYDrag));
 }
 
@@ -206,11 +206,11 @@ TEST(LadderModelTests, CapPrecedesWallReachAndCutsStoredVelocity) {
     put(request, "ladderTicks", json("[true, true]"));
     put(request, "friction", json("[0.5]"));
     Value result = check(request, json("[0]"));
-    EXPECT_TRUE(py_eq(array({real(kCap), real(-kCap)}), items(key(result, "positions"))[1]));
-    EXPECT_TRUE(py_eq(array({real(kCap * 0.5), real(-kCap * 0.5)}), items(key(result, "velocity"))[1]));
+    EXPECT_TRUE(json_eq(array({real(kCap), real(-kCap)}), items(key(result, "positions"))[1]));
+    EXPECT_TRUE(json_eq(array({real(kCap * 0.5), real(-kCap * 0.5)}), items(key(result, "velocity"))[1]));
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.2, "direction": 1}])"));
     result = check(request, json("[0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_EQ(1u, items(key(result, "missedContacts")).size());
 }
 
@@ -222,10 +222,10 @@ TEST(LadderModelTests, CapIsAfterInertiaAndAcceleration) {
     put(request, "base", json("[0]"));
     put(request, "ladderTicks", json("[true, false]"));
     Value result = check(request, json("[0]"));
-    EXPECT_TRUE(py_eq(real(kCap), at2(key(result, "positions"), 1, 0)));
-    EXPECT_TRUE(py_eq(integer_value(1), at2(key(result, "ladderPattern"), 0, 0)));
+    EXPECT_TRUE(json_eq(real(kCap), at2(key(result, "positions"), 1, 0)));
+    EXPECT_TRUE(json_eq(integer_value(1), at2(key(result, "ladderPattern"), 0, 0)));
     result = check(request, json("[180]"));
-    EXPECT_TRUE(py_eq(real(-kCap), at2(key(result, "positions"), 1, 0)));
+    EXPECT_TRUE(json_eq(real(-kCap), at2(key(result, "positions"), 1, 0)));
 }
 
 TEST(LadderModelTests, ExplicitCapBranchesAndContinuousBoundary) {
@@ -234,10 +234,10 @@ TEST(LadderModelTests, ExplicitCapBranchesAndContinuousBoundary) {
     put(request, "ladderTicks", json("[true, true]"));
     for (const char* pattern : {"[[0, 0]]", "[[1, 0]]"}) {
         put(request, "ladderPattern", json(pattern));
-        EXPECT_TRUE(py_truthy(key(check(request, json("[0]")), "feasible"))) << pattern;
+        EXPECT_TRUE(is_truthy(key(check(request, json("[0]")), "feasible"))) << pattern;
     }
     put(request, "ladderPattern", json("[[-1, 0]]"));
-    EXPECT_FALSE(py_truthy(key(check(request, json("[0]")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(check(request, json("[0]")), "feasible")));
 }
 
 TEST(LadderModelTests, SneakFloorJumpAndCeilingOrder) {
@@ -245,8 +245,8 @@ TEST(LadderModelTests, SneakFloorJumpAndCeilingOrder) {
     put(request, "ladderTicks", json("[true, true]"));
     put(request, "vertical", updated(vertical(1), {{"velocity", real(-0.5)}, {"sneak", json("[true]")}}));
     Value result = check(request, json("[0]"));
-    EXPECT_TRUE(py_eq(json("[0, 0]"), key(result, "y")));
-    EXPECT_TRUE(py_eq(real(kRestCarry), items(key(result, "vy"))[1]));
+    EXPECT_TRUE(json_eq(json("[0, 0]"), key(result, "y")));
+    EXPECT_TRUE(json_eq(real(kRestCarry), items(key(result, "vy"))[1]));
     put(request, "vertical", updated(at(request, "vertical"), {{"sneak", json("[false]")}}));
     EXPECT_TRUE(almost_equal(number(items(key(check(request, json("[0]")), "y"))[1]), -0.15));
     put(request, "vertical",
@@ -255,9 +255,9 @@ TEST(LadderModelTests, SneakFloorJumpAndCeilingOrder) {
                                           {"onGround", boolean(true)},
                                           {"contacts", json(R"([{"state": 1, "plane": 0.2, "direction": 1}])")}}));
     result = check(request, json("[0]"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(real(0.2), items(key(result, "y"))[1]));
-    EXPECT_TRUE(py_eq(real(kRestCarry), items(key(result, "vy"))[1]));
+    EXPECT_TRUE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(real(0.2), items(key(result, "y"))[1]));
+    EXPECT_TRUE(json_eq(real(kRestCarry), items(key(result, "vy"))[1]));
 }
 
 TEST(LadderModelTests, PrescribedStepAndReferenceAreChecked) {
@@ -273,15 +273,15 @@ TEST(LadderModelTests, PrescribedStepAndReferenceAreChecked) {
                               {"contacts", json(R"([{"state": 1, "plane": 0.5, "direction": -1, "step": true}])")},
                               {"referencePosition", json("[0, 0.5]")},
                               {"referenceVelocity", array({real(kRestCarry), real(kRestCarry)})}}));
-    EXPECT_TRUE(py_truthy(key(check(request, json("[0]")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(check(request, json("[0]")), "feasible")));
     put(request, "vertical", with_plane(at(request, "vertical"), 0.7));
-    EXPECT_FALSE(py_truthy(key(check(request, json("[0]")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(check(request, json("[0]")), "feasible")));
     put(request, "vertical",
         updated(at(request, "vertical"), {{"jumpVelocity", json("[0.42]")}, {"referencePosition", json("[0, 0.5]")}}));
     put(request, "vertical", with_plane(at(request, "vertical"), 0.5));
     const Value result = check(request, json("[0]"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible")));
-    EXPECT_FALSE(py_truthy(items(key(result, "onGround"))[1]));
+    EXPECT_TRUE(is_truthy(key(result, "feasible")));
+    EXPECT_FALSE(is_truthy(items(key(result, "onGround"))[1]));
 }
 
 TEST(LadderModelTests, ResumePreservesClimbCarryAndPreviousCollision) {
@@ -304,9 +304,9 @@ TEST(LadderModelTests, ResumePreservesClimbCarryAndPreviousCollision) {
                               {"velocity", items(key(full, "vy"))[1]},
                               {"previousHorizontalCollision", items(key(full, "horizontalCollision"))[1]}}));
     const Value tail = check(sliced, json("[0, 0]"));
-    EXPECT_TRUE(py_eq(tail_of(key(full, "y")), key(tail, "y")));
-    EXPECT_TRUE(py_eq(tail_of(key(full, "vy")), key(tail, "vy")));
-    EXPECT_TRUE(py_eq(tail_of(key(full, "horizontalCollision")), key(tail, "horizontalCollision")));
+    EXPECT_TRUE(json_eq(tail_of(key(full, "y")), key(tail, "y")));
+    EXPECT_TRUE(json_eq(tail_of(key(full, "vy")), key(tail, "vy")));
+    EXPECT_TRUE(json_eq(tail_of(key(full, "horizontalCollision")), key(tail, "horizontalCollision")));
 }
 
 TEST(LadderModelTests, MalformedLadderAndVerticalFieldsAreRejected) {
@@ -344,14 +344,14 @@ TEST(MovementTests, BoundaryTouchCannotClaimTheCompiledWallHit) {
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.1, "direction": 1}])"));
     put(request, "movement", collision_at(at(request, "movement"), 1));
     Value result = check(request, json("[0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "missedContacts")));
-    EXPECT_TRUE(py_eq(json(R"([{"state": 1, "reason": "horizontal_collision_schedule"}])"),
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "missedContacts")));
+    EXPECT_TRUE(json_eq(json(R"([{"state": 1, "reason": "horizontal_collision_schedule"}])"),
                       key(result, "movementMismatches")));
     put(request, "contacts", json(R"([{"state": 1, "axis": 0, "plane": 0.05, "direction": 1}])"));
     result = check(request, json("[0]"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible")));
-    EXPECT_TRUE(py_eq(json("[]"), key(result, "movementMismatches")));
+    EXPECT_TRUE(is_truthy(key(result, "feasible")));
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "movementMismatches")));
 }
 
 TEST(MovementTests, GroundChangesCannotSilentlyKeepOldAcceleration) {
@@ -361,7 +361,7 @@ TEST(MovementTests, GroundChangesCannotSilentlyKeepOldAcceleration) {
                                       "onGround": true, "previousHorizontalCollision": false,
                                       "sneak": [false, false], "jumpVelocity": [null, null]})"));
     const Value result = check(request, json("[0, 0]"));
-    EXPECT_FALSE(py_truthy(key(result, "feasible")));
+    EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(contains(items(key(result, "movementMismatches")), json(R"({"state": 1, "reason": "ground_schedule"})")));
 }
 

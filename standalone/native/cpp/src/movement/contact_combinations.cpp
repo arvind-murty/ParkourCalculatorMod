@@ -61,13 +61,13 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
         Entry& entry = found->second;
         const Object& previous = entry.merged ? *entry.merged : fields(entry.first);
         bool conflict = false;
-        for (const char* k : kKeys) conflict |= !py_equal(get_or_null(previous, k), get_or_null(contact, k));
-        if (!scene) conflict |= !py_equal(get_or_null(previous, "surface"), get_or_null(contact, "surface"));
+        for (const char* k : kKeys) conflict |= !json_equal(get_or_null(previous, k), get_or_null(contact, k));
+        if (!scene) conflict |= !json_equal(get_or_null(previous, "surface"), get_or_null(contact, "surface"));
         if (conflict) fail("Conflicting contacts on one input axis");
         if (scene) {
             if (!entry.merged) entry.merged = fields(entry.first);
             for (const char* field : {"boxes", "regions"}) {
-                Array union_values = items(setdefault(*entry.merged, field, array({})));
+                Array union_values = items(get_or_insert(*entry.merged, field, array({})));
                 if (const Value* extra = get(contact, field))
                     for (const auto& v : items(*extra))
                         if (!contains(union_values, v)) union_values.push_back(v);
@@ -82,7 +82,7 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
 }
 
 void validate_contact_events(Object& route) {
-    const Value& listed_events = setdefault(route, "contactEvents", array({}));
+    const Value& listed_events = get_or_insert(route, "contactEvents", array({}));
     if (!is_list(listed_events)) fail("contactEvents must be a list");
     Array events = items(listed_events);
     const Array& airtimes = items(at(route, "airtimes"));
@@ -120,7 +120,7 @@ void validate_contact_events(Object& route) {
             for (int a = 0; a < 3; ++a)
                 if (b[a].value >= b[a + 3].value) fail("Contact box must have positive volume");
             Num plane = direction > 0 ? sub(b[axis], flt(width)) : add(b[axis + 3], axis == 1 ? whole(0) : flt(width));
-            if (!py_equal(get_or_null(event, "plane"), value(plane))) fail("Contact plane must match its actual finite face");
+            if (!json_equal(get_or_null(event, "plane"), value(plane))) fail("Contact plane must match its actual finite face");
         }
         const Value* regions = get(event, "regions");
         if (!regions || !is_list(*regions) || items(*regions).empty()) fail("A contact needs at least one finite region");
@@ -131,7 +131,7 @@ void validate_contact_events(Object& route) {
                 fail("A contact region must be a finite tangent rectangle");
             for (const auto& v : items(region_value)) number(v, "contact region");
         }
-        const std::string role = as_text(setdefault(event, "role", text("contact")));
+        const std::string role = as_text(get_or_insert(event, "role", text("contact")));
         if (role != "contact" && role != "reversal" && role != "climb" && role != "ceiling" && role != "landing" &&
             role != "step")
             fail("Unsupported contact role");
@@ -155,7 +155,7 @@ void validate_contact_events(Object& route) {
         keys.emplace_back(offset + 1, leg, axis_name);
         event_value = object(std::move(event));
     }
-    if (!events.empty() && !py_truthy(get_or_null(route, "sharedMovement")))
+    if (!events.empty() && !is_truthy(get_or_null(route, "sharedMovement")))
         fail("Contact combinations require shared movement compilation");
     // merge_contacts with axis=(leg, axis): only its conflict check matters.
     static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
@@ -164,7 +164,7 @@ void validate_contact_events(Object& route) {
         for (std::size_t j = 0; j < i; ++j)
             if (keys[i] == keys[j]) {
                 for (const char* k : kKeys)
-                    if (!py_equal(get_or_null(fields(events[j]), k), get_or_null(fields(events[i]), k)))
+                    if (!json_equal(get_or_null(fields(events[j]), k), get_or_null(fields(events[i]), k)))
                         fail("Conflicting contacts on one input axis");
                 break;  // the first event with this key is the one merged into
             }

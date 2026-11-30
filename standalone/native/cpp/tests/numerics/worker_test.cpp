@@ -28,7 +28,7 @@ using casadi::DM;
 using casadi::SX;
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector) {
     const SX x = SX::sym("x", 2);
@@ -45,7 +45,7 @@ TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector
     EXPECT_FALSE(monitor.record(DM(std::vector<double>{std::nan(""), .4}), -2.));
     EXPECT_EQ(1u, seen.size());
     ASSERT_TRUE(monitor.best_yaw.has_value());
-    EXPECT_TRUE(py_eq(json("[0.2]"), *monitor.best_yaw));
+    EXPECT_TRUE(json_eq(json("[0.2]"), *monitor.best_yaw));
 }
 
 TEST(WorkerBoundTests, ConstantObjectiveTieKeepsTheAcceptedPoint) {
@@ -56,7 +56,7 @@ TEST(WorkerBoundTests, ConstantObjectiveTieKeepsTheAcceptedPoint) {
     EXPECT_FALSE(monitor.record(DM(.2), 0.));
     EXPECT_TRUE(monitor.record(DM(.8), 0.));
     ASSERT_TRUE(monitor.best_yaw.has_value());
-    EXPECT_TRUE(py_eq(json("[0.8]"), *monitor.best_yaw));
+    EXPECT_TRUE(json_eq(json("[0.8]"), *monitor.best_yaw));
 }
 
 void fixed_phase_check(bool stop, bool final_only, bool pure) {
@@ -77,12 +77,12 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     put(prepared, "objectiveMode", text(pure ? "constant_zero" : "configured"));
     const Value request = object(prepared);
     const Value original = request;
-    EXPECT_FALSE(py_truthy(key(validate(request, key(request, "yaw")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(validate(request, key(request, "yaw")), "feasible")));
     std::vector<Value> candidates, phases;
     const std::function<bool(const Value&)> accept = [&](const Value& yaw) {
         const Value checked = validate(request, yaw);
-        if (py_truthy(key(checked, "feasible"))) candidates.push_back(checked);
-        return py_truthy(key(checked, "feasible"));
+        if (is_truthy(key(checked, "feasible"))) candidates.push_back(checked);
+        return is_truthy(key(checked, "feasible"));
     };
     testing::internal::CaptureStdout();
     const PhaseOutcome result = fixed_phase(Problem(request), key(request, "yaw"), {{2, 2}, {2, 2}}, 3., stop, accept,
@@ -97,18 +97,18 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     else
         EXPECT_NE(0.0, result.cost);
     ASSERT_FALSE(candidates.empty());
-    EXPECT_TRUE(py_truthy(key(validate(request, result.yaw), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate(request, result.yaw), "feasible")));
     if (stop)
         EXPECT_EQ(std::string("User_Requested_Stop"), result.status);
     else
         EXPECT_LT(std::fabs(num(key(validate(request, result.yaw), "objective")).value - .18), 1e-6);
     ASSERT_FALSE(phases.empty());
-    EXPECT_TRUE(py_truthy(key(phases[0], "simpleBoundExtraction")));
-    EXPECT_TRUE(py_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));
-    EXPECT_TRUE(py_eq(key(reduce_walls(key(request, "walls")), "audit"), key(phases[0], "wallReduction")));
+    EXPECT_TRUE(is_truthy(key(phases[0], "simpleBoundExtraction")));
+    EXPECT_TRUE(json_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));
+    EXPECT_TRUE(json_eq(key(reduce_walls(key(request, "walls")), "audit"), key(phases[0], "wallReduction")));
     EXPECT_LT(num(key(key(phases[0], "wallReduction"), "retained")).value,
               static_cast<double>(items(key(request, "walls")).size()));
-    EXPECT_TRUE(py_eq(original, request));  // Values are immutable: passes by construction
+    EXPECT_TRUE(json_eq(original, request));  // Values are immutable: passes by construction
 }
 
 TEST(WorkerBoundTests, ExtractionWithMixedRowsAndOriginalRequestValidation) { fixed_phase_check(false, false, false); }

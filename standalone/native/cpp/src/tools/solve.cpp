@@ -77,9 +77,9 @@ int main(int argc, char** argv) {
             const pkc::Value* result = pkc::is_object(prior) ? pkc::get(pkc::fields(prior), "result") : nullptr;
             const pkc::Value* state =
                 result && pkc::is_object(*result) ? pkc::get(pkc::fields(*result), "searchState") : nullptr;
-            if (!state || !pkc::py_truthy(*state))
+            if (!state || !pkc::is_truthy(*state))
                 state = pkc::is_object(prior) ? pkc::get(pkc::fields(prior), "searchState") : nullptr;
-            if (!state || !pkc::py_truthy(*state)) return usage("Resume report has no saved automatic search state");
+            if (!state || !pkc::is_truthy(*state)) return usage("Resume report has no saved automatic search state");
             options.resume_state = *state;
         }
         options.worker = pkc::worker_beside(argv[0]);

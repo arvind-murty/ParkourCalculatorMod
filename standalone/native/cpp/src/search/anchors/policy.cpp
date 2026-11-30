@@ -6,7 +6,7 @@
 #include <cmath>
 #include <tuple>
 
-#include "../../py_math.hpp"
+#include "../../angles.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/comparison.hpp"
@@ -112,10 +112,10 @@ std::string AnchorScene::support_face(const std::string& support) const {
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
     std::vector<std::tuple<std::int64_t, int, std::string, const std::vector<Box>*>> events;
-    static const std::vector<Box> kNone;
+    static const std::vector<Box> kEmpty;
     for (const auto& e : profile.contact_events)
         if (e.axis == "Y" && e.direction == -1)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kNone);
+            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kEmpty);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
         if (e.lower_boxes)
@@ -421,7 +421,7 @@ Value decision_objective(const Value& guides_value, std::int64_t reached, const 
     if (turn) {
         const Value inside = classify(guides_value, reached, px, pz);
         for (const auto& d : items(at(fields(inside), "distances")))
-            if (py_equal(at(fields(d), "boundary"), at(fields(*turn), "id")) && py_truthy(at(fields(d), "inside"))) {
+            if (json_equal(at(fields(d), "boundary"), at(fields(*turn), "id")) && is_truthy(at(fields(d), "inside"))) {
                 ++i;
                 break;
             }
@@ -464,13 +464,13 @@ Value nearest(const Array& cover, const Value& point_value) {
         const Array& b = items(b_value);
         Array p;
         for (std::size_t a = 0; a < 3; ++a) {
-            const Num clamped = py_min(py_max(num(point[a]), num(b[a])), num(b[a + 3]));
+            const Num clamped = num_min(num_max(num(point[a]), num(b[a])), num(b[a + 3]));
             p.push_back(value(clamped));
         }
         const double distance = dist(p, point);
         // min by (distance, p): a tie keeps the smaller point, then the first.
         bool better = !found || distance < best_distance;
-        if (!better && distance == best_distance) better = py_compare(array(p), best) < 0;
+        if (!better && distance == best_distance) better = json_compare(array(p), best) < 0;
         if (better) {
             best = array(std::move(p));
             best_distance = distance;
@@ -484,7 +484,7 @@ namespace {
 
 const Object& block_named(const Object& scene, const Value& id) {
     for (const auto& b : items(at(scene, "blocks")))
-        if (py_equal(at(fields(b), "id"), id)) return fields(b);
+        if (json_equal(at(fields(b), "id"), id)) return fields(b);
     throw std::runtime_error("No block " + dumps(id, false, true));
 }
 
@@ -493,7 +493,7 @@ Value landing_cover(const Object& data, const Value& block) {
     Array out;
     for (const auto& s : items(at(fields(at(data, "geometry")), "supports")))
         if (contains(items(at(fields(s), "solids")), at(b, "solidIndex")) &&
-            py_equal(at(fields(s), "height"), at(b, "top")))
+            json_equal(at(fields(s), "height"), at(b, "top")))
             for (const auto& box : items(at(fields(s), "cover"))) out.push_back(box);
     return array(std::move(out));
 }
@@ -542,7 +542,7 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
     for (const auto& name : names) {
         Array boxes;
         for (const auto& b : items(at(scene, "blocks")))
-            if (py_equal(at(fields(b), "id"), name)) boxes.push_back(solids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))));
+            if (json_equal(at(fields(b), "id"), name)) boxes.push_back(solids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))));
         put(footprints, as_text(name), array(std::move(boxes)));
     }
     const Object& turnaround = fields(at(policy, "turnaround"));
@@ -653,8 +653,8 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
             fail(a + " shares its top face with " + listed + "; declare them as one block");
         }
     }
-    if (!py_equal(at(result, "version"), integer_value(1)) ||
-        !py_equal(at(result, "feasibilityPolicy"), text("numerical_oracle")))
+    if (!json_equal(at(result, "version"), integer_value(1)) ||
+        !json_equal(at(result, "feasibilityPolicy"), text("numerical_oracle")))
         fail("Unsupported anchor policy: version must be 1 and feasibilityPolicy 'numerical_oracle'");
     const Value& levels = at(result, "solveEveryDecisionLevels");
     if (!std::holds_alternative<std::int64_t>(levels.data) || std::get<std::int64_t>(levels.data) < 1)

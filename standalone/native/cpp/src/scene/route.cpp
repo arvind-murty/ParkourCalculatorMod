@@ -96,7 +96,7 @@ Value prepare_route(const Value& request) {
         const Value& block_value = items(blocks_value)[i];
         if (!is_object(block_value)) fail("Invalid block");
         Object block = fields(block_value);
-        const Value& id = setdefault(block, "id", text(std::to_string(i)));
+        const Value& id = get_or_insert(block, "id", text(std::to_string(i)));
         auto* id_text = std::get_if<std::string>(&id.data);
         if (!id_text || id_text->empty()) fail("Block IDs must be nonempty strings");
         if ((get(block, "bounds") != nullptr) == (get(block, "centerBounds") != nullptr))
@@ -115,7 +115,7 @@ Value prepare_route(const Value& request) {
         fail("Supply one valid airtime per transition");
     const Array airtimes = items(airtimes_value);
     const std::size_t legs = airtimes.size();
-    const Value kinds_value = setdefault(route, "kinds", array(Array(legs, text("jump"))));
+    const Value kinds_value = get_or_insert(route, "kinds", array(Array(legs, text("jump"))));
     if (!is_list(kinds_value) || items(kinds_value).size() != legs ||
         std::any_of(items(kinds_value).begin(), items(kinds_value).end(),
                     [](const Value& k) { return !is_text(k, {"jump", "walk_off", "step", "movement"}); }))
@@ -129,11 +129,11 @@ Value prepare_route(const Value& request) {
     }
     Array default_phases;
     for (const auto& k : kinds) default_phases.push_back(text(as_text(k) == "step" ? "post" : "pre"));
-    const Value phases = setdefault(route, "landingPhases", array(default_phases));
+    const Value phases = get_or_insert(route, "landingPhases", array(default_phases));
     if (!is_list(phases) || items(phases).size() != legs ||
         std::any_of(items(phases).begin(), items(phases).end(), [](const Value& p) { return !is_text(p, {"pre", "post"}); }))
         fail("Landing phases must be pre or post");
-    const Value entries = setdefault(route, "contactEntries", array(nulls(legs)));
+    const Value entries = get_or_insert(route, "contactEntries", array(nulls(legs)));
     if (!is_list(entries) || items(entries).size() != legs) fail("Supply one optional contact entry per transition");
     for (std::size_t i = 0; i < legs; ++i) {
         const Value& entry_value = items(entries)[i];
@@ -147,7 +147,7 @@ Value prepare_route(const Value& request) {
         std::int64_t through = integer(get_or_null(entry, "outsideThrough"), "outsideThrough", from, durations[i] - 1);
         integer(get_or_null(entry, "enter"), "entry state", through + 1, durations[i]);
     }
-    const Value exits = setdefault(route, "walkOffExits", array(nulls(legs)));
+    const Value exits = get_or_insert(route, "walkOffExits", array(nulls(legs)));
     if (!is_list(exits) || items(exits).size() != legs) fail("Supply one optional run-off exit per transition");
     for (std::size_t i = 0; i < legs; ++i) {
         const Value& exit_value = items(exits)[i];
@@ -166,7 +166,7 @@ Value prepare_route(const Value& request) {
         if (!is_list(values) || items(values).size() != 3) fail(std::string("Initial ") + key + " must be [X,Y,Z]");
         for (const auto& v : items(values)) number(v, std::string("initial ") + key);
     }
-    number(setdefault(initial, "yaw", real(0.0)), "initial yaw");
+    number(get_or_insert(initial, "yaw", real(0.0)), "initial yaw");
     const Array& position = items(at(initial, "position"));
     const Object& start = fields(blocks[0]);
     if (std::abs(sub(num(position[1]), num(get_or_null(start, "top"))).value) > 1e-7)
@@ -174,40 +174,40 @@ Value prepare_route(const Value& request) {
     if (!supports(start, num(position[0]).value, num(position[2]).value))
         fail("The initial player must overlap the start block");
     put(route, "initial", object(std::move(initial)));
-    const Value& inputs_value = setdefault(route, "inputs", object({}));
+    const Value& inputs_value = get_or_insert(route, "inputs", object({}));
     if (!is_object(inputs_value)) fail("Invalid input policy");
     Object inputs = fields(inputs_value);
     for (auto [key, fallback] : {std::pair{"forward", f32(0.98)}, std::pair{"strafe", 0.0}})
-        if (std::abs(number(setdefault(inputs, key, real(fallback)), key).value) > 1)
+        if (std::abs(number(get_or_insert(inputs, key, real(fallback)), key).value) > 1)
             fail("Movement inputs must be at the scaled moveFlying range");
     for (auto [key, fallback] : {std::pair{"sprint", true}, std::pair{"incomingSprint", false}, std::pair{"force45", false}})
-        if (!is_bool(setdefault(inputs, key, boolean(fallback)))) fail(std::string(key) + " must be boolean");
+        if (!is_bool(get_or_insert(inputs, key, boolean(fallback)))) fail(std::string(key) + " must be boolean");
     if (std::abs(num(at(inputs, "forward")).value - f32(0.98)) > 1e-7 || num(at(inputs, "strafe")).value != 0)
         fail("The first route family uses forward movement without strafe");
     put(route, "inputs", object(std::move(inputs)));
-    const Value total = setdefault(route, "maxTotalRunTicks", integer_value(40));
+    const Value total = get_or_insert(route, "maxTotalRunTicks", integer_value(40));
     integer(total, "maxTotalRunTicks", 0, 1000);
     Array default_bounds;
     for (std::size_t i = 0; i < legs; ++i) default_bounds.push_back(array({integer_value(0), total}));
-    const Value run_bounds = setdefault(route, "runBounds", array(default_bounds));
+    const Value run_bounds = get_or_insert(route, "runBounds", array(default_bounds));
     if (!is_list(run_bounds) || items(run_bounds).size() != legs) fail("Supply one run bound pair per transition");
     for (const auto& bounds : items(run_bounds)) {
         if (!is_list(bounds) || items(bounds).size() != 2) fail("Run bounds must be [min,max]");
         std::int64_t lo = integer(items(bounds)[0], "minimum run ticks", 0, 1000);
         integer(items(bounds)[1], "maximum run ticks", lo, 1000);
     }
-    if (py_truthy(get_or_null(route, "obstacles"))) fail("Obstacle scenes require the integration replay adapter");
+    if (is_truthy(get_or_null(route, "obstacles"))) fail("Obstacle scenes require the integration replay adapter");
     for (const char* field : {"ladderTicks", "ladderPattern", "contacts", "vertical"})
         if (get(route, field))
             fail(std::string(field) + " needs a retiming adapter; it cannot be omitted from the compiled request");
-    const Value constraints_value = setdefault(route, "constraints", array({}));
+    const Value constraints_value = get_or_insert(route, "constraints", array({}));
     if (!is_list(constraints_value)) fail("Constraints must be a list");
     Array constraints;
     for (const auto& row_value : items(constraints_value)) {
         if (!is_object(row_value)) fail("Invalid route constraint");
         Object row = fields(row_value);
         integer(get_or_null(row, "leg"), "constraint leg", 0, legs - 1);
-        integer(setdefault(row, "offset", integer_value(0)), "constraint offset", 0, 1000);
+        integer(get_or_insert(row, "offset", integer_value(0)), "constraint offset", 0, 1000);
         const Value* phase = get(row, "phase");
         if ((phase && !is_text(*phase, {"departure", "run"})) || !is_text(get_or_null(row, "mode"), {"X", "Z"}))
             fail("Only departure/run X/Z constraints are supported");
@@ -228,7 +228,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     // A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
     for (const auto& [name, what] : {std::pair{"passages", "passages"}, {"hitEvents", "wall hits"},
                                      {"ladderEvents", "ladder events"}})
-        if (py_truthy(get_or_null(route, name)))
+        if (is_truthy(get_or_null(route, name)))
             throw Unsupported(std::string("a route with ") + what +
                               " is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)");
     const Array& airtimes = items(at(route, "airtimes"));
@@ -242,7 +242,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     std::vector<std::pair<std::int64_t, std::int64_t>> exit_checks;
     std::int64_t state = 0;
     const Value* required = get(route, "terminalSupportRequired");
-    const bool terminal = !required || py_truthy(*required);
+    const bool terminal = !required || is_truthy(*required);
     for (std::size_t i = 0; i < allocation.size(); ++i) {
         const Array& bounds = items(items(at(route, "runBounds"))[i]);
         std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", as_int(bounds[0]), as_int(bounds[1]));
@@ -366,7 +366,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         std::int64_t leg = as_int(at(row, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
         const Object& event = fields(events[leg]);
-        bool run = py_equal(get_or_null(row, "phase"), text("run"));
+        bool run = json_equal(get_or_null(row, "phase"), text("run"));
         std::int64_t offset = as_int(at(row, "offset"));
         if (run) {
             if (offset >= as_int(at(event, "runTicks"))) continue;
@@ -401,8 +401,8 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
             if (is_text(kind, {"normal_step", "slab_boost"})) {
                 bool owned = std::any_of(route_events.begin(), route_events.end(), [&](const Value& e_value) {
                     const Object& e = fields(e_value);
-                    if (as_int(at(e, "leg")) != leg || !py_equal(get_or_null(e, "role"), text("step")) ||
-                        !py_equal(at(e, "offset"), at(c, "input")) || !py_equal(at(e, "plane"), at(c, "plane")))
+                    if (as_int(at(e, "leg")) != leg || !json_equal(get_or_null(e, "role"), text("step")) ||
+                        !json_equal(at(e, "offset"), at(c, "input")) || !json_equal(at(e, "plane"), at(c, "plane")))
                         return false;
                     const Array& event_boxes = items(at(e, "boxes"));
                     for (const auto& b : items(at(c, "boxes")))
@@ -419,11 +419,11 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         std::vector<bool> occupied(duration + 1, false), selected(duration, false);
         if (const Value* flags = get(profile, "ladderTicks")) {
             occupied.clear();
-            for (const auto& v : items(*flags)) occupied.push_back(py_truthy(v));
+            for (const auto& v : items(*flags)) occupied.push_back(is_truthy(v));
         }
         if (const Value* flags = get(profile, "sneak")) {
             selected.clear();
-            for (const auto& v : items(*flags)) selected.push_back(py_truthy(v));
+            for (const auto& v : items(*flags)) selected.push_back(is_truthy(v));
         }
         if (static_cast<std::int64_t>(occupied.size()) != duration + 1 ||
             static_cast<std::int64_t>(selected.size()) != duration)
@@ -476,7 +476,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     }
     put(extra, "movementUnits", array(std::move(units)));
     if (std::any_of(profiles.begin(), profiles.end(), [](const Value& p) {
-            return py_equal(get_or_null(fields(p), "composition"), text("movement_program"));
+            return json_equal(get_or_null(fields(p), "composition"), text("movement_program"));
         }))
         put(extra, "movementComposition", boolean(true));
     Array support_checks, exits;
@@ -508,7 +508,7 @@ Value initial_guess(const Value& route_value, const Value& plan_value, const Val
     Value yaw = at(fields(at(route, "initial")), "yaw");
     const std::int64_t ticks = as_int(at(plan, "ticks"));
     Array result(ticks, yaw);
-    const bool has_parent = parent && py_truthy(*parent);
+    const bool has_parent = parent && is_truthy(*parent);
     const Array* prior = has_parent ? &items(at(fields(at(fields(*parent), "candidate")), "yaw")) : nullptr;
     if (prior)
         for (std::size_t t = 0; t < std::min(prior->size(), result.size()); ++t) result[t] = (*prior)[t];
@@ -527,13 +527,13 @@ Value initial_guess(const Value& route_value, const Value& plan_value, const Val
         for (std::int64_t t = start; t < end && t < ticks; ++t) result[t] = facing;
         yaw = facing;
     }
-    if (py_truthy(at(fields(at(route, "inputs")), "force45"))) {
+    if (is_truthy(at(fields(at(route, "inputs")), "force45"))) {
         const Array& jump = items(at(plan, "jump"));
         for (std::size_t t = 0; t < result.size(); ++t)
-            if ((!prior || t >= prior->size()) && !py_truthy(jump[t])) result[t] = value(add(num(result[t]), whole(45)));
+            if ((!prior || t >= prior->size()) && !is_truthy(jump[t])) result[t] = value(add(num(result[t]), whole(45)));
     }
     if (!parent || is_null(*parent))
-        if (const Value* warm = get(route, "warmYaw"); warm && py_truthy(*warm))
+        if (const Value* warm = get(route, "warmYaw"); warm && is_truthy(*warm))
             for (std::size_t t = 0; t < std::min(items(*warm).size(), result.size()); ++t) result[t] = items(*warm)[t];
     return array(std::move(result));
 }

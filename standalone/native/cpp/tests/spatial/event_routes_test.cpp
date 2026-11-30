@@ -25,7 +25,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
@@ -82,14 +82,14 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     for (const Value& r : items(key(graph, "regions")))
         if (as_text(items(r).at(1)) == "air_volume") air_covers.push_back(items(items(r).at(2)).at(0));
     for (const Value& c : items(key(d, "cells"))) cell_bounds.push_back(items(c).at(0));
-    EXPECT_TRUE(py_eq(array(cell_bounds), array(air_covers)));
+    EXPECT_TRUE(json_eq(array(cell_bounds), array(air_covers)));
     std::size_t open_portals = 0;
     for (const Value& t : items(key(graph, "transitions")))
         if (as_text(items(t).at(3)) == "open_portal") ++open_portals;
     EXPECT_EQ(2 * items(key(d, "portals")).size(), open_portals);
-    EXPECT_TRUE(py_eq(support_components(d), supports));
+    EXPECT_TRUE(json_eq(support_components(d), supports));
     for (const Value& t : items(key(graph, "transitions")))
-        if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(py_truthy(items(t).at(6)));
+        if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(is_truthy(items(t).at(6)));
 }
 
 // A saved domain passes check_route_domain and compares by canonical JSON.
@@ -107,7 +107,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     put(initial, "position", array(position));
     put(saved_scene, "initial", object(initial));
     const Value changed = object(with(fields(saved), "scene", object(saved_scene)));
-    EXPECT_TRUE(py_eq(json("0.5"), items(key(key(key(domain, "scene"), "initial"), "position")).at(0)));
+    EXPECT_TRUE(json_eq(json("0.5"), items(key(key(key(domain, "scene"), "initial"), "position")).at(0)));
     try {
         check_route_domain(changed);
         ADD_FAILURE() << "check_route_domain accepted a changed domain";
@@ -130,7 +130,7 @@ TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
     const Value graph = build_geometry_graph(s, d, support_components(d), kNull);
     std::map<std::string, std::string> kinds;
     for (const Value& r : items(key(graph, "regions"))) kinds[as_text(items(r).at(0))] = as_text(items(r).at(1));
-    EXPECT_TRUE(py_truthy(key(graph, "starts")));
+    EXPECT_TRUE(is_truthy(key(graph, "starts")));
     for (const Value& k : items(key(graph, "starts"))) EXPECT_EQ("air_volume", kinds.at(as_text(k)));
 }
 
@@ -140,14 +140,14 @@ TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);
-    EXPECT_TRUE(py_eq(json(R"(["0", "1", "2", "3"])"), key(group, "owners")));
+    EXPECT_TRUE(json_eq(json(R"(["0", "1", "2", "3"])"), key(group, "owners")));
     const Value cover = key(group, "cover");
     EXPECT_FALSE(std::any_of(items(cover).begin(), items(cover).end(),
                              [](const Value& b) { return contains_point(b, {1.5, 1, 1.5}); }));
     const Value geometry = key(data, "geometry");
     EXPECT_EQ(4u, items(key(geometry, "supports")).size());
     const Value task = key(data, "task");
-    EXPECT_TRUE(py_eq(json(R"("1")"), key(task, "block")));
+    EXPECT_TRUE(json_eq(json(R"("1")"), key(task, "block")));
 }
 
 TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
@@ -160,7 +160,7 @@ TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
         return array(out);
     };
     const Value x = id_cover(a), y = id_cover(b);
-    EXPECT_TRUE(py_eq(x, y));
+    EXPECT_TRUE(json_eq(x, y));
 }
 
 TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvive) {
@@ -180,9 +180,9 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
     const Value episodes = support_episodes(domain, profile);
     Array kinds;
     for (const Value& e : items(episodes)) kinds.push_back(key(e, "kind"));
-    EXPECT_TRUE(py_eq(json(R"(["support_visit", "named_contact"])"), array(kinds)));
+    EXPECT_TRUE(json_eq(json(R"(["support_visit", "named_contact"])"), array(kinds)));
     ASSERT_FALSE(items(episodes).empty());
-    EXPECT_TRUE(py_eq(json("3"), key(items(episodes).at(0), "tick")));
+    EXPECT_TRUE(json_eq(json("3"), key(items(episodes).at(0), "tick")));
     EXPECT_EQ(4u, items(support_episodes(domain, profile, {"0"})).size());
 }
 

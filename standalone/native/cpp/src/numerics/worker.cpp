@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include "../py_math.hpp"
+#include "../angles.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/constraints.hpp"
@@ -432,7 +432,7 @@ int main_worker() {
     std::string line;
     std::getline(std::cin, line);
     const Value request = loads(line);
-    if (!py_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
+    if (!json_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
     {
         // casadi writes to std::cout, which carries the protocol.
         std::streambuf* protocol = std::cout.rdbuf(std::cerr.rdbuf());

@@ -58,7 +58,7 @@ std::string run(const Value& problem_value, const Phase& phase, const std::funct
 
     std::vector<std::pair<std::string, Value>> seeds{{"initial", at(problem, "yaw")}};
     const Value* fallback = get(problem, "fallbackYaw");
-    if (fallback && !is_null(*fallback) && !py_equal(*fallback, at(problem, "yaw")))
+    if (fallback && !is_null(*fallback) && !json_equal(*fallback, at(problem, "yaw")))
         seeds.emplace_back("fallback", *fallback);
     if (num(at(problem, "threshold")).value == 0) {
         for (std::size_t index = 0; index < seeds.size(); ++index) {
@@ -109,7 +109,7 @@ std::string run(const Value& problem_value, const Phase& phase, const std::funct
             }
             auto [next, ran] = solve_phase(yaw, pattern, deadline, 1, kind, name);
             yaw = next;
-            if (ran && succeeded(status) && incumbent.best && py_equal(incumbent.pattern(), pattern))
+            if (ran && succeeded(status) && incumbent.best && json_equal(incumbent.pattern(), pattern))
                 polished.insert(key(at(fields(*incumbent.best), "yaw")));
             if (!ran || succeeded(status) || status == "User_Requested_Stop") break;
         }

@@ -68,7 +68,7 @@ inline void put(Object& object, std::string_view key, Value value) {
     object.emplace_back(std::string(key), std::move(value));
 }
 
-inline const Value& setdefault(Object& object, std::string_view key, Value value) {
+inline const Value& get_or_insert(Object& object, std::string_view key, Value value) {
     if (!get(object, key)) object.emplace_back(std::string(key), std::move(value));
     return at(object, key);
 }
@@ -103,37 +103,37 @@ inline bool numeric(const Value& value, double& out) {
 }
 
 // Value equality: numbers compare by value (1 == 1.0 == true), containers elementwise.
-inline bool py_equal(const Array& left, const Array& right);
+inline bool json_equal(const Array& left, const Array& right);
 
-inline bool py_equal(const Value& a, const Value& b) {
+inline bool json_equal(const Value& a, const Value& b) {
     double x, y;
     if (numeric(a, x) && numeric(b, y)) return x == y;
     if (a.data.index() != b.data.index()) return false;
     if (is_null(a)) return true;
     if (auto* s = std::get_if<std::string>(&a.data)) return *s == std::get<std::string>(b.data);
-    if (is_list(a)) return py_equal(items(a), items(b));
+    if (is_list(a)) return json_equal(items(a), items(b));
     const auto &left = fields(a), &right = fields(b);
     if (left.size() != right.size()) return false;
     for (const auto& [key, value] : left) {
         const Value* other = get(right, key);
-        if (!other || !py_equal(value, *other)) return false;
+        if (!other || !json_equal(value, *other)) return false;
     }
     return true;
 }
 
-inline bool py_equal(const Array& left, const Array& right) {
+inline bool json_equal(const Array& left, const Array& right) {
     if (left.size() != right.size()) return false;
     for (std::size_t i = 0; i < left.size(); ++i)
-        if (!py_equal(left[i], right[i])) return false;
+        if (!json_equal(left[i], right[i])) return false;
     return true;
 }
 
 inline bool contains(const Array& values, const Value& value) {
-    return std::any_of(values.begin(), values.end(), [&](const Value& item) { return py_equal(item, value); });
+    return std::any_of(values.begin(), values.end(), [&](const Value& item) { return json_equal(item, value); });
 }
 
 // Ordering of JSON scalars and lists: numbers by value, strings bytewise, lists lexicographically.
-inline int py_compare(const Value& a, const Value& b) {
+inline int json_compare(const Value& a, const Value& b) {
     double x, y;
     if (numeric(a, x) && numeric(b, y)) return x < y ? -1 : y < x ? 1 : 0;
     if (auto* s = std::get_if<std::string>(&a.data)) {
@@ -143,7 +143,7 @@ inline int py_compare(const Value& a, const Value& b) {
     if (is_list(a)) {
         const Array &l = items(a), &r = items(b);
         for (std::size_t i = 0; i < std::min(l.size(), r.size()); ++i)
-            if (int c = py_compare(l[i], r[i])) return c;
+            if (int c = json_compare(l[i], r[i])) return c;
         return l.size() < r.size() ? -1 : r.size() < l.size() ? 1 : 0;
     }
     if (is_null(a) && is_null(b)) return 0;
@@ -164,11 +164,11 @@ inline Num whole(std::int64_t v) { return {static_cast<double>(v), true}; }
 inline Num flt(double v) { return {v, false}; }
 
 // max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
-inline Num py_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
-inline Num py_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
+inline Num num_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
+inline Num num_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
 
 // Truthiness: null, false, 0, 0.0 and empty strings, lists and objects are false.
-inline bool py_truthy(const Value& value) {
+inline bool is_truthy(const Value& value) {
     double number;
     if (numeric(value, number)) return number != 0;
     if (is_null(value)) return false;

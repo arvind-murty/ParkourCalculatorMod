@@ -18,7 +18,7 @@ std::string dumps(const Value& value, bool sort_keys, bool compact);
 std::string dumps_indented(const Value& value, int indent);
 // Parses JSON text; malformed text throws std::invalid_argument.
 Value loads(std::string_view text);
-std::string float_repr(double value);            // shortest round-trip text of a finite double
+std::string float_text(double value);            // shortest round-trip text of a finite double
 std::array<std::uint8_t, 32> sha256(std::string_view data);
 std::string sha256_hex(std::string_view data);  // lowercase hex
 std::string digest(const Value& value);          // lowercase hex of sha256(canonical_json(value))

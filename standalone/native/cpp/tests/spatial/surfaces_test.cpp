@@ -12,7 +12,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "schema.hpp"
-#include "support/py_random.hpp"
+#include "support/random.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -20,7 +20,7 @@ namespace pkc {
 namespace {
 
 using test::json;
-using test::py_eq;
+using test::json_eq;
 
 const Value& b5() { static const Value v = json("[730, 0, -1096, 731, 6, -1095]"); return v; }
 const Value& b6() { static const Value v = json("[730, 0, -1095, 731, 20, -1094]"); return v; }
@@ -83,15 +83,15 @@ std::vector<std::pair<Value, Value>> sides(const SceneGeometry& geometry, const 
 }
 
 // Map equality on (key, value) pairs whose keys are distinct.
-testing::AssertionResult dict_eq(const std::vector<std::pair<Value, Value>>& expected,
+testing::AssertionResult map_eq(const std::vector<std::pair<Value, Value>>& expected,
                                  const std::vector<std::pair<Value, Value>>& actual) {
     if (expected.size() != actual.size())
         return testing::AssertionFailure() << expected.size() << " entries expected, got " << actual.size();
     for (const auto& entry : expected) {
         const Value &k = entry.first, &v = entry.second;
-        auto found = std::find_if(actual.begin(), actual.end(), [&](const auto& e) { return bool(py_eq(k, e.first)); });
+        auto found = std::find_if(actual.begin(), actual.end(), [&](const auto& e) { return bool(json_eq(k, e.first)); });
         if (found == actual.end()) return testing::AssertionFailure() << "missing key " << canonical_json(k);
-        if (auto same = py_eq(v, found->second); !same) return same << " at key " << canonical_json(k);
+        if (auto same = json_eq(v, found->second); !same) return same << " at key " << canonical_json(k);
     }
     return testing::AssertionSuccess();
 }
@@ -102,7 +102,7 @@ Value bound(const char* axis, std::int64_t direction, const Value& plane) {
 
 const Value& at_side(const std::vector<std::pair<Value, Value>>& rows, const Value& bounds) {
     for (const auto& [k, v] : rows)
-        if (py_eq(bounds, k)) return v;
+        if (json_eq(bounds, k)) return v;
     throw std::out_of_range("side bounds");
 }
 
@@ -128,13 +128,13 @@ TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
     EXPECT_EQ((Ids{0, 1, 2}), cluster);
     const Value e6 = expanded(b6()), e7 = expanded(b7());
     auto e = [](const Value& b, std::size_t i) { return items(b).at(i); };
-    EXPECT_TRUE(dict_eq({{array({bound("Z", -1, e(e6, 2))}), json("[1, 2]")},
+    EXPECT_TRUE(map_eq({{array({bound("Z", -1, e(e6, 2))}), json("[1, 2]")},
                          {array({bound("X", 1, e(e6, 3))}), json("[1]")},
                          {array({bound("X", -1, e(e7, 0))}), json("[2]")},
                          {array({bound("Z", 1, e(e7, 5))}), json("[2]")},
                          {array({bound("X", 1, e(e7, 3)), bound("Z", 1, e(e6, 5))}), json("[1, 2]")}},
                         sides(geometry, cluster, 6.5)));
-    EXPECT_TRUE(dict_eq({{array({bound("Z", -1, e(e6, 2))}), json("[1]")},
+    EXPECT_TRUE(map_eq({{array({bound("Z", -1, e(e6, 2))}), json("[1]")},
                          {array({bound("X", 1, e(e6, 3))}), json("[1]")},
                          {array({bound("X", -1, e(e6, 0))}), json("[1]")},
                          {array({bound("Z", 1, e(e6, 5))}), json("[1]")}},
@@ -184,7 +184,7 @@ TEST(ClusterTests, OutOfScopeSolidsAreIgnored) {
 }
 
 TEST(ClusterTests, RandomUnionsAreCoveredExactlyByMaximalSides) {
-    test::PyRandom rng(7);
+    test::Random rng(7);
     auto overlaps = [](const NumBox& b, const std::array<double, 4>& r) {
         return b[0].value < r[2] && r[0] < b[3].value && b[2].value < r[3] && r[1] < b[5].value;
     };
@@ -222,7 +222,7 @@ TEST(ClusterTests, RandomUnionsAreCoveredExactlyByMaximalSides) {
 }
 
 TEST(ClusterTests, ClustersMatchThePairwiseDefinitionWithNearGaps) {
-    test::PyRandom rng(13);
+    test::Random rng(13);
     const std::vector<double> offsets{0, 0, .005, .007};
     for (int iteration = 0; iteration < 40; ++iteration) {
         Array solids;
@@ -273,7 +273,7 @@ TEST(ClusterTests, ClustersMatchThePairwiseDefinitionWithNearGaps) {
 }
 
 TEST(ClusterTests, NearMatchesAScanOnCellBordersAndLongBoxes) {
-    test::PyRandom rng(11);
+    test::Random rng(11);
     const std::vector<std::int64_t> sizes{1, 1, 3, 13};
     for (int iteration = 0; iteration < 40; ++iteration) {
         Array solids;

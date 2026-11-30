@@ -37,7 +37,7 @@ Array row_key(const Object& row) {
 }
 
 bool holds(const std::vector<Array>& keys, const Array& key) {
-    return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return py_equal(k, key); });
+    return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return json_equal(k, key); });
 }
 
 // The program's prefix retained up to the best candidate. Rows are identified by their canonical JSON, which tells
@@ -53,7 +53,7 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     const Object& best = fields(best_value);
     for (const auto& row_value : items(at(fields(at(best, "plan")), "walls"))) {
         const Object& row = fields(row_value);
-        if (py_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
+        if (json_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
         const Value& name = get_or(row, "name", text(""));
         if (as_text(name).rfind("checkpoint_probe:", 0) == 0) continue;
         Object chosen;
@@ -75,7 +75,7 @@ Object retain_prefix(const Value& program, const Value& best_value) {
 
 // The tick a row of `event` applies at.
 Num row_tick(const Object& event, const Object& row) {
-    const bool run = py_equal(get_or(row, "phase", text("departure")), text("run"));
+    const bool run = json_equal(get_or(row, "phase", text("departure")), text("run"));
     return add(num(at(event, run ? "landed" : "jump")), num(at(row, "offset")));
 }
 
@@ -143,7 +143,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
     const Value depth = at(program, "decisionDepth");
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
     const Value side_variant = get_or_null(program, "sideVariant");  // a copy: `program` is edited below
-    const bool forward = py_truthy(side_variant) && py_truthy(get_or_null(fields(side_variant), "forward"));
+    const bool forward = is_truthy(side_variant) && is_truthy(get_or_null(fields(side_variant), "forward"));
     auto unchanged = [&](const char* status) {
         return NodeEvaluation{object({{"status", text(status)}, {"program", object(program)}}), true};
     };
@@ -152,11 +152,11 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
         if (forward) untested.result = object(with(fields(untested.result), "sideOutcome", text("tight")));
         return untested;
     }
-    if (py_truthy(options.saved)) {
+    if (is_truthy(options.saved)) {
         const Object& saved = fields(options.saved);
         const Value& status = get_or_null(saved, "status");
-        if (py_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
-        if (py_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
+        if (json_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
+        if (json_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
             Object out{{"status", text("feasible")}, {"program", at(saved, "program")},
                        {"alternatives", get_or(saved, "alternatives", array({}))}};
             if (forward) out.emplace_back("sideOutcome", at(saved, "sideOutcome"));
@@ -219,15 +219,15 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
     }
     const Value& best = get_or_null(result, "best");
     Object query = fields(get_or(result, "nodeFeasibility",
-                                 object({{"status", text(py_truthy(best) ? "feasible" : "suspended")},
+                                 object({{"status", text(is_truthy(best) ? "feasible" : "suspended")},
                                          {"model", text(identity)}})));
-    const Value repair_value = py_truthy(result_repair) ? result_repair : object({});
+    const Value repair_value = is_truthy(result_repair) ? result_repair : object({});
     const Object& repair = fields(repair_value);
     const Value& generation = get_or_null(repair, "constraintGeneration");
-    const Value* exhausted = py_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
-    if (py_equal(at(query, "status"), text("feasible")) &&
-        (py_truthy(get_or_null(repair, "pending")) || py_truthy(get_or_null(repair, "inFlight")) ||
-         py_truthy(get_or_null(repair, "repairSources")) ||
+    const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
+    if (json_equal(at(query, "status"), text("feasible")) &&
+        (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight")) ||
+         is_truthy(get_or_null(repair, "repairSources")) ||
          (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         put(query, "status", text("suspended"));
@@ -327,7 +327,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
     }
     Value recovery{nullptr};
     const Value& restored = get_or_null(program, "restoredRun");
-    if (py_truthy(restored) && py_equal(get_or_null(fields(restored), "frame"), options.frame) &&
+    if (is_truthy(restored) && json_equal(get_or_null(fields(restored), "frame"), options.frame) &&
         (status == "oracle_rejected" || status == "exhausted"))
         recovery = object({{"reason", text("restored_internal_preparation_failed")}, {"candidate", text(identity)},
                            {"model", get_or_null(query, "model")}});

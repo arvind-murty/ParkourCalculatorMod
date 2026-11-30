@@ -46,7 +46,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
@@ -246,8 +246,8 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
     for (const Value& row : items(cases)) {
         const Array& c = items(row);
         const std::string kind = as_text(c[0]);
-        const bool ground = py_truthy(c[3]);
-        const std::vector<std::optional<Num>> jump{py_truthy(c[4]) ? std::optional<Num>(Num{jump_rise, false})
+        const bool ground = is_truthy(c[3]);
+        const std::vector<std::optional<Num>> jump{is_truthy(c[4]) ? std::optional<Num>(Num{jump_rise, false})
                                                                    : std::nullopt};
         auto step = [&](double plane_shift, Array* failures) {
             Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
@@ -261,7 +261,7 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         EXPECT_TRUE(failures.empty()) << kind;
         EXPECT_EQ(result.proposed.value, num(c[7]).value) << kind;
         EXPECT_EQ(result.carry.value, 0.) << kind;
-        EXPECT_EQ(result.ground, py_truthy(c[8])) << kind;
+        EXPECT_EQ(result.ground, is_truthy(c[8])) << kind;
         Array shifted;
         step(1, &shifted);
         EXPECT_FALSE(shifted.empty()) << kind;
@@ -278,7 +278,7 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
             EXPECT_TRUE(result.ground) << height;
         } else {
             ASSERT_EQ(failures.size(), 1u) << height;
-            EXPECT_TRUE(py_eq(json(R"({"state": 1, "reason": "invalid_movement_case", "case": "normal_step"})"),
+            EXPECT_TRUE(json_eq(json(R"({"state": 1, "reason": "invalid_movement_case", "case": "normal_step"})"),
                               failures[0])) << height;
         }
     }
@@ -342,33 +342,33 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         const Value route = prepare_route(object(request));
         const Value a = schedule(route, {0}), b = schedule(route, {2});
         const Value profile = to_value(program.profile);
-        EXPECT_TRUE(py_eq(key(profile, "duration"), key(a, "ticks")));
+        EXPECT_TRUE(json_eq(key(profile, "duration"), key(a, "ticks")));
         const Value grounded = key(profile, "grounded");
-        EXPECT_TRUE(py_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
-        EXPECT_TRUE(py_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
+        EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
+        EXPECT_TRUE(json_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
         Array shifted;
         for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(shifted_unit(u, 2));
-        EXPECT_TRUE(py_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
+        EXPECT_TRUE(json_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
         Array moved;
         for (const Value& c : items(key(a, "sceneContacts")))
             moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
-        EXPECT_TRUE(py_eq(key(b, "sceneContacts"), array(moved)));
+        EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
         const Value profiles = key(compiled, "profiles");
-        EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, b), "feasible")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, b), "feasible")));
         const Value partial = schedule(route, {2}, "run");
-        EXPECT_TRUE(py_eq(json("2"), key(partial, "ticks")));
-        EXPECT_TRUE(py_truthy(key(validate_vertical_schedule(route, profiles, partial), "feasible")));
+        EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, partial), "feasible")));
         Array typed;
         for (const Value& u : items(key(a, "movementUnits"))) {
             const std::string type = as_text(key(u, "type"));
             if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
         }
-        EXPECT_TRUE(py_eq(array({key(data, "case")}), array(typed)));
+        EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
         const Value* rows = get(fields(profile), "positionConstraints");
         for (const Value& row : rows ? items(*rows) : Array{}) {
             const Value wanted = object(with(fields(row), "t1", integer_value(as_int(key(row, "t1")) + 2)));
             bool found = false;
-            for (const Value& wall : items(key(b, "walls"))) found = found || py_equal(wanted, wall);
+            for (const Value& wall : items(key(b, "walls"))) found = found || json_equal(wanted, wall);
             EXPECT_TRUE(found) << canonical_json(wanted);
         }
         Object broken = fields(route);
@@ -397,9 +397,9 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         ASSERT_TRUE(found);
         const std::size_t hit = static_cast<std::size_t>(*found);
         const bool jumping = name.size() >= 4 && name.compare(name.size() - 4, 4, "jump") == 0;
-        EXPECT_TRUE(py_eq(value(p.position.at(hit - 1)), value(p.position.at(hit))));
+        EXPECT_TRUE(json_eq(value(p.position.at(hit - 1)), value(p.position.at(hit))));
         EXPECT_TRUE(p.grounded.at(hit));
-        EXPECT_TRUE(py_eq(real(kRestCarry), value(p.velocity.at(hit))));
+        EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(hit))));
         EXPECT_TRUE(jumping ? p.jump.at(hit) : !p.jump.at(hit));
         EXPECT_FALSE(p.grounded.at(hit + 1));
         EXPECT_TRUE(almost_equal(p.position.at(hit + 1).value - p.position.at(hit).value, jumping ? f32(.42) : kRestCarry));
@@ -411,11 +411,11 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
 TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
     const std::vector<Program> programs{fixture_program("grind"), fixture_program("corner_jump_cancel")};
     auto positions = [](const Program& p) { return key(to_value(p.profile), "position"); };
-    EXPECT_TRUE(py_eq(positions(programs[1]), positions(programs[0])));
+    EXPECT_TRUE(json_eq(positions(programs[1]), positions(programs[0])));
     for (const Program& p : programs) {
         const Value profile = to_value(p.profile);
-        EXPECT_TRUE(py_eq(json("[1, 1, 1]"), key(profile, "position")));
-        EXPECT_TRUE(py_eq(json("[true, false, true]"), key(profile, "grounded")));
+        EXPECT_TRUE(json_eq(json("[1, 1, 1]"), key(profile, "position")));
+        EXPECT_TRUE(json_eq(json("[true, false, true]"), key(profile, "grounded")));
         bool horizontal = false;
         for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != "Y";
         EXPECT_FALSE(horizontal);
@@ -435,9 +435,9 @@ TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
     const Array overlaid = overlay_program(units, templates);
     Array types;
     for (const Value& u : overlaid) types.push_back(key(u, "type"));
-    EXPECT_TRUE(py_eq(json(R"(["normal", "ceiling", "ladder_climb", "normal", "ceiling", "normal"])"), array(types)));
+    EXPECT_TRUE(json_eq(json(R"(["normal", "ceiling", "ladder_climb", "normal", "ceiling", "normal"])"), array(types)));
     EXPECT_EQ((std::vector<bool>{false, false, true, true, false, false, false, false}), compile_units(8, overlaid).hit);
-    EXPECT_TRUE(py_eq(json("[0]"), key(overlaid.at(0), "jumpInputs")));
+    EXPECT_TRUE(json_eq(json("[0]"), key(overlaid.at(0), "jumpInputs")));
     Array doubled = templates;
     doubled.push_back(templates[0]);
     EXPECT_THROW(overlay_program(units, doubled), std::invalid_argument);
@@ -450,9 +450,9 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
             const Array rows = corner_rows(box, 4, 5, direction, escape, {});
             ASSERT_GE(rows.size(), 2u);
             EXPECT_EQ("X", as_text(key(rows[0], "mode")));
-            EXPECT_TRUE(py_eq(json("4"), key(rows[0], "t1")));
+            EXPECT_TRUE(json_eq(json("4"), key(rows[0], "t1")));
             EXPECT_EQ("Z", as_text(key(rows[1], "mode")));
-            EXPECT_TRUE(py_eq(json("5"), key(rows[1], "t1")));
+            EXPECT_TRUE(json_eq(json("5"), key(rows[1], "t1")));
             EXPECT_EQ(direction > 0 ? "LE" : "GE", as_text(key(rows[0], "cmp")));
             EXPECT_EQ(escape > 0 ? "GE" : "LE", as_text(key(rows[1], "cmp")));
         }
@@ -460,7 +460,7 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 
 using test::worker;
 using test::coefficient_request;
-using test::python_compiler;
+using test::route_compiler;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
@@ -502,52 +502,52 @@ Value reversed_rows(const Value& rows) {  // [row[::-1] for row in rows]
 
 TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
     REQUIRE_WORKER();
-    const SolveHooks compiler = python_compiler();
+    const SolveHooks compiler = route_compiler();
     for (const std::string& name : fixture_names()) {
         SCOPED_TRACE(name);
         const Value data = fixture(name);
         const Value scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
         const Value result = solve(scene, program, compiler);
-        if (!py_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
+        if (!json_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
             ADD_FAILURE() << canonical_json(result);
             continue;
         }
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
-        EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+        EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
         EXPECT_EQ(program.profile.duration, as_int(key(key(best, "plan"), "ticks")));
         const Object vertical = vertical_of(best);
         Object missing = fields(key(best, "plan"));
         Array kept;
         for (const Value& c : items(at(missing, "sceneContacts")))
-            if (!py_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
+            if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
-        EXPECT_FALSE(py_truthy(
+        EXPECT_FALSE(is_truthy(
             key(check_geometry(key(scene, "collisionScene"), missing, fields(candidate), vertical, compiler, 3), "feasible")));
         const std::string kind = as_text(key(data, "case"));
         if (kind == "grind" || kind == "corner_jump_cancel") {
             bool collided = false;
-            for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || py_truthy(c);
+            for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
             EXPECT_FALSE(collided);
         }
         if (kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
             const std::size_t hit = static_cast<std::size_t>(hit_of(program, kind));
             const Array& y = items(key(candidate, "y"));
-            EXPECT_TRUE(py_eq(y.at(hit - 1), y.at(hit)));
-            EXPECT_TRUE(py_truthy(items(key(candidate, "onGround")).at(hit)));
+            EXPECT_TRUE(json_eq(y.at(hit - 1), y.at(hit)));
+            EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(hit)));
         }
     }
 }
 
 TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCancellation) {
     REQUIRE_WORKER();
-    const SolveHooks compiler = python_compiler();
+    const SolveHooks compiler = route_compiler();
     for (const std::string name : {"corner_jump_cancel", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
         const Value scene = prepare_scene(key(fixture(name), "request"));
         const Value result = solve(scene, fixture_program(name), compiler, 8);
-        ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+        ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
         const Value best = key(result, "best");
         Object candidate = fields(key(best, "candidate"));
         for (const char* name_ : {"positions", "velocity", "rawMovement"}) put(candidate, name_, reversed_rows(at(candidate, name_)));
@@ -568,7 +568,7 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
         put(geometry, "solids", array(solids));
         put(geometry, "bounds", swap_box(at(geometry, "bounds")));
-        EXPECT_FALSE(py_truthy(key(check_geometry(object(geometry), plan, candidate, vertical_of(best), compiler, 3), "feasible")));
+        EXPECT_FALSE(is_truthy(key(check_geometry(object(geometry), plan, candidate, vertical_of(best), compiler, 3), "feasible")));
     }
 }
 
@@ -592,11 +592,11 @@ TEST(SteppingNumericalTests, NormalStepSupportsBothHorizontalAxes) {
     const Value scene = prepare_scene(object(request));
     const auto found = case_programs(scene, as_text(key(data, "case")));
     ASSERT_FALSE(found.empty());  // found[0]
-    const Value result = solve(scene, found[0].second, python_compiler());
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value result = solve(scene, found[0].second, route_compiler());
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
-    EXPECT_TRUE(py_eq(json("1"), key(key(best, "plan"), "ticks")));
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(json_eq(json("1"), key(key(best, "plan"), "ticks")));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
 }
 
 TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
@@ -618,14 +618,14 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
     const Value scene = prepare_scene(object(request));
     const auto found = case_programs(scene, as_text(key(data, "case")));
     ASSERT_FALSE(found.empty());  // found[0]
-    const Value result = solve(scene, found[0].second, python_compiler(), 8);
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    const Value result = solve(scene, found[0].second, route_compiler(), 8);
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
-    EXPECT_TRUE(py_truthy(key(key(best, "geometryCheck"), "feasible")));
+    EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
     const Value y = key(key(best, "candidate"), "y");
-    EXPECT_TRUE(py_eq(json("[1, 1]"), head(y, 2)));
+    EXPECT_TRUE(json_eq(json("[1, 1]"), head(y, 2)));
     ASSERT_FALSE(items(y).empty());
-    EXPECT_TRUE(py_eq(json("0.5"), items(y).back()));
+    EXPECT_TRUE(json_eq(json("0.5"), items(y).back()));
     EXPECT_GT(as_int(key(key(best, "plan"), "ticks")), 2);
 }
 
@@ -659,9 +659,9 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     for (const MovementChoice& c : generate_choices("normal", context))
         jump_to_goal = jump_to_goal || (c.terminal_support.value == std::optional<std::string>("goal") && c.profile.jump.at(0));
     EXPECT_TRUE(jump_to_goal);
-    const Value result = solve(scene, fixture_program("normal_step"), python_compiler());
-    ASSERT_TRUE(py_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
-    EXPECT_TRUE(py_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
+    const Value result = solve(scene, fixture_program("normal_step"), route_compiler());
+    ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
+    EXPECT_TRUE(json_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
 // Each stepping choice's ceiling_clear rows (no gate).
@@ -865,10 +865,10 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
         for (const auto& [cmp, rhs] : found) out.push_back(array({text(cmp), real(rhs)}));
         return array(out);
     };
-    EXPECT_TRUE(py_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(items(target), 0, 1, 1, -1, {}))));
-    EXPECT_TRUE(py_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
+    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(items(target), 0, 1, 1, -1, {}))));
+    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
                       tangent(corner_rows(items(target), 0, 1, 1, -1, {target, wall}))));
-    EXPECT_TRUE(py_eq(array(corner_rows(items(target), 0, 1, 1, -1, {})),
+    EXPECT_TRUE(json_eq(array(corner_rows(items(target), 0, 1, 1, -1, {})),
                       array(corner_rows(items(target), 0, 1, 1, -1, {target}))));
 }
 
@@ -993,7 +993,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
         if (last_case(choice) != "slab_boost") continue;
         const Value tag = choice.side_variant.value();
-        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return py_equal(m.first, key(tag, "key")); });
+        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return json_equal(m.first, key(tag, "key")); });
         if (found == moves.end()) found = moves.insert(moves.end(), {key(tag, "key"), {}});
         found->second[side_of(choice)] = std::get<bool>(key(tag, "forward").data);
     }
@@ -1007,7 +1007,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     for (const MovementChoice& choice : side_choices("offset-members").second) {
         if (last_case(choice) != "normal_step") continue;
         const Value tag = choice.side_variant.value();
-        auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return py_equal(m.first, key(tag, "key")); });
+        auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return json_equal(m.first, key(tag, "key")); });
         if (found == rows.end()) found = rows.insert(rows.end(), {key(tag, "key"), {}});
         found->second.insert({side_of(choice), round6(num(key(key(tag, "row"), "rhs")).value),
                               std::get<bool>(key(tag, "forward").data)});

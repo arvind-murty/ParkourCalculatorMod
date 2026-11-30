@@ -26,7 +26,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::read_bytes;
 
@@ -71,7 +71,7 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
     }
     const Value& reason = get_or_null(v, "reason");
     const Value* block = get(v, "block");
-    if ((py_equal(reason, text("earlier_floor")) || py_equal(reason, text("unplanned_stair"))) && !get(v, "region") &&
+    if ((json_equal(reason, text("earlier_floor")) || json_equal(reason, text("unplanned_stair"))) && !get(v, "region") &&
         block && is_object(*block) &&
         (get(fields(*block), "bounds") || get(fields(*block), "centerBounds") || get(fields(*block), "_derivedFootprint"))) {
         const auto bounds = center_bounds(fields(*block));
@@ -79,14 +79,14 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
     }
     if (const Value* rows = get(v, "positionConstraints"); rows && is_list(*rows)) {
         bool landing = false;
-        for (const Value& r : items(*rows)) landing = landing || py_equal(get_or_null(fields(r), "name"), text("normal:landing"));
+        for (const Value& r : items(*rows)) landing = landing || json_equal(get_or_null(fields(r), "name"), text("normal:landing"));
         if (landing) {
             Array owners;
             if (const Value* o = get(v, "constraintOwners")) owners = items(*o);
             else owners.assign(items(*rows).size(), integer_value(0));
             Array kept_rows, kept_owners;
             for (std::size_t i = 0; i < std::min(items(*rows).size(), owners.size()); ++i)
-                if (!py_equal(get_or_null(fields(items(*rows)[i]), "name"), text("normal:landing"))) {
+                if (!json_equal(get_or_null(fields(items(*rows)[i]), "name"), text("normal:landing"))) {
                     kept_rows.push_back(items(*rows)[i]);
                     kept_owners.push_back(owners[i]);
                 }
@@ -105,7 +105,7 @@ bool block_supports(const Value& route, std::int64_t block, const Value& positio
                     kind);
 }
 
-using test::python_compiler;
+using test::route_compiler;
 
 // The checked y, vy and onGround with the request's vertical.
 Object vertical_of(const Value& checked, const Value& request) {
@@ -131,36 +131,36 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     const Value best = key(result, "best");
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
     const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
-    EXPECT_TRUE(py_eq(key(key(best, "plan"), "events"), key(plan, "events")));
+    EXPECT_TRUE(json_eq(key(key(best, "plan"), "events"), key(plan, "events")));
     const Value timeline = array(gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
-    EXPECT_TRUE(py_eq(key(summary, "blockageTimeline"), timeline));
+    EXPECT_TRUE(json_eq(key(summary, "blockageTimeline"), timeline));
     const Array& events = items(timeline);
     EXPECT_GT(events.size(), 3u);
     std::vector<std::size_t> wall;
     for (std::size_t i = 0; i < events.size(); ++i)
-        if (py_equal(key(events[i], "blockId"), text("wall"))) wall.push_back(i);
+        if (json_equal(key(events[i], "blockId"), text("wall"))) wall.push_back(i);
     ASSERT_FALSE(wall.empty());
     bool ceiling = false;
     for (std::size_t i = wall.front() + 1; i < wall.back(); ++i)
-        ceiling = ceiling || py_equal(key(events[i], "blockId"), text("ceiling"));
+        ceiling = ceiling || json_equal(key(events[i], "blockId"), text("ceiling"));
     EXPECT_TRUE(ceiling);
     const Value checked = validate(request, key(request, "yaw"));
-    EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
+    EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
     const Object vertical = vertical_of(checked, request);
     const Value geometry = key(key(result, "scene"), "collisionScene");
-    EXPECT_TRUE(py_truthy(key(check_geometry(geometry, fields(plan), fields(checked), vertical, python_compiler(), 3), "feasible")));
+    EXPECT_TRUE(is_truthy(key(check_geometry(geometry, fields(plan), fields(checked), vertical, route_compiler(), 3), "feasible")));
 }
 
 TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptCollisionChecks) {
     const std::string artifacts = experiment("obstacle-avoidance/");
     const Value summaries = read_json(artifacts + "summary.json");
-    const SolveHooks compiler = python_compiler();
+    const SolveHooks compiler = route_compiler();
     for (const auto& [label, summary] : fields(summaries)) {
         SCOPED_TRACE(label);
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
-        EXPECT_TRUE(py_eq(key(summary, "status"), key(result, "status")));
+        EXPECT_TRUE(json_eq(key(summary, "status"), key(result, "status")));
         if (as_text(key(summary, "status")) == "unknown") {
             EXPECT_TRUE(is_null(key(result, "best")));
             continue;
@@ -170,13 +170,13 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         const Value best = key(result, "best");
         const Value yaw = key(key(best, "candidate"), "yaw");
         const Value checked = validate(request, yaw);
-        EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
+        EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
         // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
         const Value saved = key(best, "plan");
         const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
-        EXPECT_TRUE(py_eq(key(saved, "events"), key(plan, "events")));
-        EXPECT_TRUE(py_eq(key(saved, "ticks"), key(plan, "ticks")));
+        EXPECT_TRUE(json_eq(key(saved, "events"), key(plan, "events")));
+        EXPECT_TRUE(json_eq(key(saved, "ticks"), key(plan, "ticks")));
         Array walls = items(key(plan, "walls"));
         std::size_t blockage = 0;
         for (const Value& wall : items(key(saved, "walls")))
@@ -184,13 +184,13 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
                 walls.push_back(wall);
                 ++blockage;
             }
-        EXPECT_EQ(py_truthy(get_or_null(fields(key(best, "route")), "passages")), blockage > 0);
+        EXPECT_EQ(is_truthy(get_or_null(fields(key(best, "route")), "passages")), blockage > 0);
         EXPECT_EQ(items(key(saved, "walls")).size(), items(key(plan, "walls")).size() + blockage);
         const Value rebuilt = validate(prepare_problem(object(with(fields(request), "walls", array(walls)))), yaw);
-        EXPECT_TRUE(py_truthy(key(rebuilt, "feasible"))) << canonical_json(rebuilt);
-        EXPECT_TRUE(py_eq(key(summary, "ticks"), key(plan, "ticks")));
-        EXPECT_TRUE(py_eq(grounded_and_landing(plan), key(checked, "onGround")));
-        EXPECT_TRUE(py_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        EXPECT_TRUE(is_truthy(key(rebuilt, "feasible"))) << canonical_json(rebuilt);
+        EXPECT_TRUE(json_eq(key(summary, "ticks"), key(plan, "ticks")));
+        EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
+        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -206,7 +206,7 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         const Object vertical = vertical_of(checked, request);
         const Value geometry =
             check_geometry(key(key(result, "scene"), "collisionScene"), fields(plan), fields(checked), vertical, compiler, 3);
-        EXPECT_TRUE(py_truthy(key(geometry, "feasible"))) << canonical_json(geometry);
+        EXPECT_TRUE(is_truthy(key(geometry, "feasible"))) << canonical_json(geometry);
     }
 }
 
@@ -223,11 +223,11 @@ TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExi
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
         const Value checked = validate(request, key(candidate, "yaw"));
-        EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
+        EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         const Value plan = key(best, "plan");
-        EXPECT_TRUE(py_eq(grounded_and_landing(plan), key(checked, "onGround")));
-        EXPECT_TRUE(py_eq(key(candidate, "y"), key(checked, "y")));
-        EXPECT_TRUE(py_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
+        EXPECT_TRUE(json_eq(key(candidate, "y"), key(checked, "y")));
+        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -243,13 +243,13 @@ TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExi
         Array jump_inputs;
         const Array& jump = items(key(plan, "jump"));
         for (std::size_t i = 0; i < jump.size(); ++i)
-            if (py_truthy(jump[i])) jump_inputs.push_back(integer_value(static_cast<std::int64_t>(i)));
-        EXPECT_TRUE(py_eq(key(summary, "jumpInputs"), array(jump_inputs)));
-        EXPECT_TRUE(py_eq(key(summary, "ticks"), key(plan, "ticks")));
-        EXPECT_TRUE(py_eq(key(summary, "airtimes"), key(route, "airtimes")));
+            if (is_truthy(jump[i])) jump_inputs.push_back(integer_value(static_cast<std::int64_t>(i)));
+        EXPECT_TRUE(json_eq(key(summary, "jumpInputs"), array(jump_inputs)));
+        EXPECT_TRUE(json_eq(key(summary, "ticks"), key(plan, "ticks")));
+        EXPECT_TRUE(json_eq(key(summary, "airtimes"), key(route, "airtimes")));
         Array kinds;
         for (const Value& p : items(key(best, "profiles"))) kinds.push_back(key(p, "profileKind"));
-        EXPECT_TRUE(py_eq(key(summary, "profileKinds"), array(kinds)));
+        EXPECT_TRUE(json_eq(key(summary, "profileKinds"), array(kinds)));
         const Array& events = items(key(plan, "events"));
         const Array& profiles = items(key(best, "profiles"));
         const Array& jump_velocity = items(key(key(request, "vertical"), "jumpVelocity"));
@@ -277,11 +277,11 @@ TEST(BlockRouteWitnessTests, SavedHeightAndStairRoutesIncludeValidRetimedYContac
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
         const Value checked = validate(request, key(candidate, "yaw"));
-        EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
+        EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         const Value plan = key(best, "plan");
-        EXPECT_TRUE(py_eq(grounded_and_landing(plan), key(checked, "onGround")));
-        EXPECT_TRUE(py_eq(key(candidate, "y"), key(checked, "y")));
-        EXPECT_TRUE(py_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
+        EXPECT_TRUE(json_eq(key(candidate, "y"), key(checked, "y")));
+        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -289,10 +289,10 @@ TEST(BlockRouteWitnessTests, SavedHeightAndStairRoutesIncludeValidRetimedYContac
             EXPECT_TRUE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
                                        as_text(row.at(2))));
         }
-        EXPECT_TRUE(py_eq(key(summary, "airtimes"), key(route, "airtimes")));
+        EXPECT_TRUE(json_eq(key(summary, "airtimes"), key(route, "airtimes")));
         Array kinds;
         for (const Value& p : items(key(best, "profiles"))) kinds.push_back(key(p, "profileKind"));
-        EXPECT_TRUE(py_eq(key(summary, "profileKinds"), array(kinds)));
+        EXPECT_TRUE(json_eq(key(summary, "profileKinds"), array(kinds)));
     }
 }
 
@@ -312,22 +312,22 @@ TEST(BlockRouteWitnessTests, SavedRoutesValidateHorizontallyVerticallyAndOnActua
         EXPECT_EQ(as_text(key(summary, "withVerticalHash")), fingerprint(full));
         const Value candidate = key(best, "candidate");
         const Value checked = validate(full, key(candidate, "yaw"));
-        EXPECT_TRUE(py_truthy(key(checked, "feasible"))) << canonical_json(checked);
+        EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         const Value plan = key(best, "plan");
         Array grounded = items(key(plan, "grounded"));
         grounded.push_back(boolean(true));
-        EXPECT_TRUE(py_eq(array(grounded), key(checked, "onGround")));
+        EXPECT_TRUE(json_eq(array(grounded), key(checked, "onGround")));
         const Value block_ids = key(best, "blockIds");
         const Value scene = key(result, "scene");
         ASSERT_FALSE(items(block_ids).empty());
-        EXPECT_TRUE(py_eq(key(scene, "startBlock"), items(block_ids).front()));
-        EXPECT_TRUE(py_eq(key(scene, "goalBlock"), items(block_ids).back()));
+        EXPECT_TRUE(json_eq(key(scene, "startBlock"), items(block_ids).front()));
+        EXPECT_TRUE(json_eq(key(scene, "goalBlock"), items(block_ids).back()));
         bool f_wall = false;
-        for (const Value& w : items(key(request, "walls"))) f_wall = f_wall || py_equal(key(w, "mode"), text("F"));
+        for (const Value& w : items(key(request, "walls"))) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
         EXPECT_FALSE(f_wall);
         const Value route = key(best, "route");
         const Value inputs = key(route, "inputs");
-        EXPECT_TRUE(py_truthy(key(inputs, "force45")));
+        EXPECT_TRUE(is_truthy(key(inputs, "force45")));
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
             const Array& row = items(check);
@@ -345,13 +345,13 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     const Value route = prepare_route(read_json(movement_fixture("linkcraft11-j0-j16.json")));
     const Value candidate = key(saved, "candidate");
     const Value result = validate(request, key(candidate, "yaw"));
-    EXPECT_TRUE(py_truthy(key(result, "feasible"))) << canonical_json(result);
+    EXPECT_TRUE(is_truthy(key(result, "feasible"))) << canonical_json(result);
     EXPECT_LE(num(key(result, "violation")).value, 1e-7);
-    EXPECT_TRUE(py_eq(json("130"), key(request, "ticks")));
+    EXPECT_TRUE(json_eq(json("130"), key(request, "ticks")));
     const Value walls = key(request, "walls");
     EXPECT_EQ(166u, items(walls).size());
     bool xz = true;
-    for (const Value& w : items(walls)) xz = xz && (py_equal(key(w, "mode"), text("X")) || py_equal(key(w, "mode"), text("Z")));
+    for (const Value& w : items(walls)) xz = xz && (json_equal(key(w, "mode"), text("X")) || json_equal(key(w, "mode"), text("Z")));
     EXPECT_TRUE(xz);
     EXPECT_EQ(as_text(key(saved, "problemHash")), fingerprint(request));
     const Value plan = schedule(route, ints(key(summary, "allocation")));
@@ -367,8 +367,8 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
         EXPECT_FALSE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
                                     "run"));
     }
-    EXPECT_TRUE(py_eq(json("12"), key(summary, "groundRunTicks")));
-    EXPECT_FALSE(py_truthy(key(summary, "minimumProven")));
+    EXPECT_TRUE(json_eq(json("12"), key(summary, "groundRunTicks")));
+    EXPECT_FALSE(is_truthy(key(summary, "minimumProven")));
 }
 
 }  // namespace

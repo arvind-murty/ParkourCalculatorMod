@@ -31,7 +31,7 @@ Value numerical_problem(const Value& route_value, const Value& plan_value, const
     put(problem, "objective", object(with(fields(guide ? *guide : at(route, "objective")), "tick", at(plan, "ticks"))));
     if (const Value* ladder = get(plan, "ladderTicks")) put(problem, "ladderTicks", *ladder);
     const Value* warm = get(route, "warmYaw");
-    if ((!parent || is_null(*parent)) && warm && py_truthy(*warm)) {
+    if ((!parent || is_null(*parent)) && warm && is_truthy(*warm)) {
         // The parent answer's facings, kept apart from `yaw`.
         const Array& yaw = items(*warm);
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(as_int(at(plan, "ticks")), yaw.size()));

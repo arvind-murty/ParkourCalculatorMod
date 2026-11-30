@@ -504,7 +504,7 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         const Value& column_id = at(fields(at(event, "column")), "id");
         std::int64_t next_context = n + 1;
         for (std::size_t other = index + 1; other < result.size(); ++other)
-            if (py_equal(at(fields(at(result[other], "column")), "id"), column_id)) {
+            if (json_equal(at(fields(at(result[other], "column")), "id"), column_id)) {
                 next_context = as_int(at(fields(at(result[other], "schedule")), "constraintStart"));
                 break;
             }
@@ -524,7 +524,7 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         const Value& column = at(event, "column");
         const Object& c = fields(column);
         for (std::size_t t = 0; t < std::min(ladder.size(), positions.size()); ++t)
-            if (py_truthy(ladder[t]) &&
+            if (is_truthy(ladder[t]) &&
                 !region_contains(column, array({at(c, "x"), positions[t], at(c, "z")})))
                 return std::nullopt;
         if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, c)) return std::nullopt;
@@ -580,7 +580,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const Array& old_ladder = items(at(old, "ladderTicks"));
     const Array& tail_ladder = items(at(tail, "ladderTicks"));
     Array ladder(old_ladder.begin(), old_ladder.end() - 1);
-    ladder.push_back(boolean(py_truthy(old_ladder.back()) || py_truthy(tail_ladder.front())));
+    ladder.push_back(boolean(is_truthy(old_ladder.back()) || is_truthy(tail_ladder.front())));
     for (std::size_t t = 1; t < tail_ladder.size(); ++t) ladder.push_back(tail_ladder[t]);
     Array tagged;
     for (const auto& c : items(at(old, "contacts"))) tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
@@ -610,10 +610,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     Array hit;
     for (std::int64_t t = 0; t < cut + size; ++t)
         hit.push_back(boolean(std::any_of(contacts.begin(), contacts.end(), [&](const Value& c) {
-            return !py_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
+            return !json_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
         })));
     Array jumps;
-    for (const auto& j : jump) jumps.push_back(py_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
+    for (const auto& j : jump) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
     const Value threshold = value(program.threshold.value_or(kDefaultThreshold));
     const Value trace_value = trace_ladder_schedule(encode(program.initial), array(ladder), array(sneak), array(hit),
                                                     array(jumps), Value{nullptr}, integer_value(0), array(vertical),
@@ -628,13 +628,13 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const Array& positions = items(at(trace, "position"));
     const Array& grounds = items(at(trace, "onGround"));
     const Array& velocities = items(at(trace, "velocity"));
-    if (!py_equal(slice(positions, 0, cut + 1), at(old, "position")) || !py_equal(slice(grounds, 0, cut + 1), at(old, "grounded")))
+    if (!json_equal(slice(positions, 0, cut + 1), at(old, "position")) || !json_equal(slice(grounds, 0, cut + 1), at(old, "grounded")))
         pkc::fail("Appending a choice rewrote a prior position or ground state");
-    if (!py_equal(slice(velocities, 0, cut), slice(items(at(old, "velocity")), 0, cut)))
+    if (!json_equal(slice(velocities, 0, cut), slice(items(at(old, "velocity")), 0, cut)))
         pkc::fail("Appending a choice rewrote a prior velocity");
-    if (!py_equal(slice(positions, cut, positions.size()), at(tail, "position")) ||
-        !py_equal(slice(velocities, cut, velocities.size()), at(tail, "velocity")) ||
-        !py_equal(slice(grounds, cut, grounds.size()), at(tail, "grounded")))
+    if (!json_equal(slice(positions, cut, positions.size()), at(tail, "position")) ||
+        !json_equal(slice(velocities, cut, velocities.size()), at(tail, "velocity")) ||
+        !json_equal(slice(grounds, cut, grounds.size()), at(tail, "grounded")))
         return std::nullopt;
     Array cases = items(at(old, "caseEvents"));
     for (const auto& e : items(at(tail, "caseEvents"))) {
@@ -696,9 +696,9 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
             }
             Array jumped, grounded, sneaked;
             for (std::int64_t t = start; t < end; ++t) {
-                if (py_truthy(jump.at(t))) jumped.push_back(integer_value(t));
-                if (py_truthy(grounds.at(t))) grounded.push_back(integer_value(t));
-                if (py_truthy(sneak.at(t))) sneaked.push_back(integer_value(t));
+                if (is_truthy(jump.at(t))) jumped.push_back(integer_value(t));
+                if (is_truthy(grounds.at(t))) grounded.push_back(integer_value(t));
+                if (is_truthy(sneak.at(t))) sneaked.push_back(integer_value(t));
             }
             put(unit, "jumpInputs", array(std::move(jumped)));
             put(unit, "groundedInputs", array(std::move(grounded)));
@@ -720,8 +720,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         Array ceilings;
         for (const auto& c : contacts) {
             const Object& contact = fields(c);
-            if (py_equal(get_or_null(contact, "effect"), text("ladder_ceiling")) &&
-                py_equal(get_or_null(contact, "ownerRegion"), column_id) &&
+            if (json_equal(get_or_null(contact, "effect"), text("ladder_ceiling")) &&
+                json_equal(get_or_null(contact, "ownerRegion"), column_id) &&
                 std::max<std::int64_t>(0, entry - 1) <= as_int(at(contact, "offset")) && as_int(at(contact, "offset")) < exit)
                 ceilings.push_back(c);
         }
@@ -747,7 +747,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     const UnitMasks masks = compile_units(built.profile.duration, units);
     if (!owned_events.empty()) {
         std::vector<bool> expected;
-        for (const auto& v : ladder) expected.push_back(py_truthy(v));
+        for (const auto& v : ladder) expected.push_back(is_truthy(v));
         if (masks.ladder_ticks != expected) pkc::fail("Movement units disagree with composed ladder membership");
     }
     built.events.assign(owned_events.begin(), owned_events.end());
@@ -842,13 +842,13 @@ bool skip_repair_state(const Value& state) {  // a repair state scoped to a solv
     const Value* context = get(fields(state), "context");
     if (!context) return false;
     const Value* scope = get(fields(*context), "scope");
-    if (!scope || !py_truthy(*scope)) return false;
+    if (!scope || !is_truthy(*scope)) return false;
     const Object& outer = fields(*scope);
-    if (const Value* identity = get(outer, "solveIdentity"); identity && py_truthy(*identity)) return true;
+    if (const Value* identity = get(outer, "solveIdentity"); identity && is_truthy(*identity)) return true;
     const Value* inner = get(outer, "scope");
-    if (!inner || !py_truthy(*inner)) return false;
+    if (!inner || !is_truthy(*inner)) return false;
     const Value* identity = get(fields(*inner), "solveIdentity");
-    return identity && py_truthy(*identity);
+    return identity && is_truthy(*identity);
 }
 
 std::string hex(const std::array<std::uint8_t, 32>& bytes) {

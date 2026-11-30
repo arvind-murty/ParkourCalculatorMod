@@ -36,12 +36,12 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
 
 - One test file per source unit, at the unit's path: `src/search/comparison.cpp` is tested by
   `tests/search/comparison_test.cpp`.
-- `test::py_eq` compares JSON values (1 equals 1.0, object keys unordered) and names the first differing path;
+- `test::json_eq` compares JSON values (1 equals 1.0, object keys unordered) and names the first differing path;
   `test::identical` also keeps int and float apart and compares floats bit for bit. `test::json` writes a literal as
   JSON, keeping ints and floats apart; `test::fixture` reads `tests/fixtures/`, `test::expected` an expected-output
   fixture.
 - A builder starts as a helper in its test file and moves to `native/cpp/tests/support/` once two files share it.
-- Random property checks draw from `test::PyRandom`, a seeded Mersenne Twister with its own `random`, `uniform`,
+- Random property checks draw from `test::Random`, a seeded Mersenne Twister with its own `random`, `uniform`,
   `randint`, `randrange`, `choice`, `shuffle` and `sample`; call it in a fixed order, never inside one function
   call's arguments (their order is unspecified). The standard library's distributions differ between libc++ and
   libstdc++: do not use them.

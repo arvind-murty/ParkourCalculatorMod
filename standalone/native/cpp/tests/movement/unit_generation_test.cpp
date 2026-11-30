@@ -19,7 +19,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using test::any_of;
 
@@ -51,7 +51,7 @@ TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveG
         const UnitMasks masks = compile_units(10, items(key(c, "units")));
         EXPECT_EQ(ladder_ticks, masks.ladder_ticks);
         std::vector<bool> hit;
-        for (const Value& h : items(key(c, "hit"))) hit.push_back(py_truthy(h));
+        for (const Value& h : items(key(c, "hit"))) hit.push_back(is_truthy(h));
         EXPECT_EQ(hit, masks.hit);
     }
 }
@@ -60,32 +60,32 @@ TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
     const Array choices = generate_unit_programs(context());
     std::optional<Value> found;
     for (const Value& c : choices)
-        if (!found && py_equal(key(c, "climbWindow"), json("[0, 7]")) && py_truthy(items(key(c, "hit")).at(0))) found = c;
+        if (!found && json_equal(key(c, "climbWindow"), json("[0, 7]")) && is_truthy(items(key(c, "hit")).at(0))) found = c;
     ASSERT_TRUE(found) << "not found";
     const Value& c = *found;
     const Value& first = items(key(c, "units")).at(0);
-    EXPECT_TRUE(py_eq(text("ladder_climb"), key(first, "type")));
-    EXPECT_TRUE(py_eq(integer_value(1), items(key(first, "occupiedStates")).at(0)));
-    EXPECT_TRUE(py_truthy(items(key(c, "hit")).at(0)));
+    EXPECT_TRUE(json_eq(text("ladder_climb"), key(first, "type")));
+    EXPECT_TRUE(json_eq(integer_value(1), items(key(first, "occupiedStates")).at(0)));
+    EXPECT_TRUE(is_truthy(items(key(c, "hit")).at(0)));
     EXPECT_FALSE(compile_units(10, items(key(c, "units"))).ladder_ticks.at(0));
 }
 
 TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHit) {
     std::vector<Value> choices;
     for (const Value& c : generate_unit_programs(context()))
-        if (py_equal(key(c, "climbWindow"), json("[0, 7]"))) choices.push_back(c);
+        if (json_equal(key(c, "climbWindow"), json("[0, 7]"))) choices.push_back(c);
     std::set<std::pair<bool, bool>> stops;
-    for (const Value& c : choices) stops.emplace(py_truthy(key(c, "beginningStop")), py_truthy(key(c, "endStop")));
+    for (const Value& c : choices) stops.emplace(is_truthy(key(c, "beginningStop")), is_truthy(key(c, "endStop")));
     EXPECT_EQ((std::set<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), stops);
     for (const Value& c : choices) {
         Array types;
         for (const Value& u : items(key(c, "units"))) types.push_back(key(u, "type"));
-        EXPECT_TRUE(py_eq(json(R"(["ladder_climb", "normal"])"), array(types)));
+        EXPECT_TRUE(json_eq(json(R"(["ladder_climb", "normal"])"), array(types)));
         const Value& unit = items(key(c, "units")).at(0);
-        EXPECT_TRUE(py_eq(integer_value(8), key(unit, "end")));
-        EXPECT_EQ(!py_truthy(key(c, "endStop")), py_truthy(items(key(c, "hit")).at(6)));
-        EXPECT_FALSE(py_truthy(items(key(c, "hit")).at(7)));
-        EXPECT_TRUE(py_eq(key(c, "stopInputs"), key(unit, "stopInputs")));
+        EXPECT_TRUE(json_eq(integer_value(8), key(unit, "end")));
+        EXPECT_EQ(!is_truthy(key(c, "endStop")), is_truthy(items(key(c, "hit")).at(6)));
+        EXPECT_FALSE(is_truthy(items(key(c, "hit")).at(7)));
+        EXPECT_TRUE(json_eq(key(c, "stopInputs"), key(unit, "stopInputs")));
     }
 }
 
@@ -129,19 +129,19 @@ TEST(MovementGenerationTests, SneakDomainKeepsFallingAndEndpointStopAndFirstClam
     const Object cfg = context();
     std::optional<Value> found;
     for (const Value& c : generate_unit_programs(cfg))
-        if (!found && py_equal(key(c, "climbWindow"), json("[0, 7]")) && py_truthy(key(c, "beginningStop")) &&
-            py_truthy(key(c, "endStop")))
+        if (!found && json_equal(key(c, "climbWindow"), json("[0, 7]")) && is_truthy(key(c, "beginningStop")) &&
+            is_truthy(key(c, "endStop")))
             found = c;
     ASSERT_TRUE(found) << "not found";
     const Value& choice = *found;
     std::vector<std::int64_t> primary;  // the distinct hit inputs, sorted, as sneak_domain takes them
     const Array& hit = items(key(choice, "hit"));
     for (std::size_t t = 0; t < hit.size(); ++t)
-        if (py_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));
+        if (is_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));
     EXPECT_EQ((std::vector<std::int64_t>{0, 1, 6, 7, 8, 9}), sneak_domain(items(key(choice, "units")), cfg, primary));
     const Array materialized = materialize_generated_units(items(key(choice, "units")), 9, Array(9, boolean(true)));
     ASSERT_FALSE(materialized.empty());  // materialized[-1]
-    EXPECT_TRUE(py_eq(integer_value(9), key(materialized.back(), "end")));
+    EXPECT_TRUE(json_eq(integer_value(9), key(materialized.back(), "end")));
     EXPECT_EQ(std::vector<bool>(9, true), compile_units(9, materialized).sneak);
 }
 
@@ -159,12 +159,12 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     const std::int64_t ticks = as_int(key(s, "ticks"));
     const Array units = movement_program(ticks, {event});
     std::vector<bool> expected;
-    for (const Value& h : items(key(s, "hit"))) expected.push_back(py_truthy(h));
+    for (const Value& h : items(key(s, "hit"))) expected.push_back(is_truthy(h));
     EXPECT_EQ(expected, compile_units(ticks, units).hit);
     Array schedule_units = items(key(s, "movementUnits"));
     bool edited = false;
     for (Value& u : schedule_units)
-        if (!edited && py_equal(key(u, "type"), text("ladder_climb"))) {
+        if (!edited && json_equal(key(u, "type"), text("ladder_climb"))) {
             u = object(with(fields(u), "hitInputs", array({})));
             edited = true;
         }

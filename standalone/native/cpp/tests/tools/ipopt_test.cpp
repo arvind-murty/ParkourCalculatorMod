@@ -60,7 +60,7 @@ TEST(ProcessTests, CliWritesStructuredErrorAtomically) {
     std::vector<std::string> command = {"--input", source.string(), "--output", target.string()};
     test::Completed completed = test::run(PKC_IPOPT_BINARY, command, 5);
     EXPECT_EQ(3, completed.code);
-    EXPECT_TRUE(test::py_eq(text("error"), key(read_json(target.string()), "status")));
+    EXPECT_TRUE(test::json_eq(text("error"), key(read_json(target.string()), "status")));
     std::vector<std::string> names;
     for (const auto& p : std::filesystem::directory_iterator(directory.path())) names.push_back(p.path().filename().string());
     std::sort(names.begin(), names.end());

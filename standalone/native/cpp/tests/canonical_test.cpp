@@ -65,7 +65,7 @@ TEST(CanonicalIdentityTests, SeededFloatAndStringFuzz) {
         const std::uint64_t bits = stream.next();
         double x;
         std::memcpy(&x, &bits, sizeof x);
-        if (std::isfinite(x)) EXPECT_EQ(as_text(floats.at(next++)), float_repr(x));
+        if (std::isfinite(x)) EXPECT_EQ(as_text(floats.at(next++)), float_text(x));
     }
     EXPECT_EQ(floats.size(), next);
     const std::uint32_t ranges[3][2] = {{0, 0x80}, {0x80, 0xd800}, {0xe000, 0x110000}};

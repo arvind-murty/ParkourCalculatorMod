@@ -35,7 +35,7 @@ bool ruled_out(const Value& envelopes, const Value& solid, std::int64_t tick, co
                                                                     {"phase", text(phase)},
                                                                     {"bounds", array(bounds)},
                                                                     {"interior", boolean(false)}})})}}));
-    return py_truthy(at(fields(interaction_reachability(envelopes, object({{"alternatives", array(alternatives)}}))),
+    return is_truthy(at(fields(interaction_reachability(envelopes, object({{"alternatives", array(alternatives)}}))),
                         "ruledOut"));
 }
 
@@ -85,8 +85,8 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
     const Object& scene = fields(scene_value);
     const Array& blocks = items(at(scene, "blocks"));
     const Value* collision = get(scene, "collisionScene");
-    static const Array kNone;
-    const Array& solids = collision ? items(at(fields(*collision), "solids")) : kNone;
+    static const Array kEmpty;
+    const Array& solids = collision ? items(at(fields(*collision), "solids")) : kEmpty;
     std::optional<SceneGeometry> geometry;
     auto tops = [&](const Object& block) -> Array {
         if (!collision) {
@@ -125,10 +125,10 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         std::vector<std::optional<Num>> jumps;
         std::vector<bool> sneaking;
         for (const auto& j : jump) {
-            jump_velocity.push_back(py_truthy(j) ? real(kJumpVelocity) : kNull);
-            jumps.push_back(py_truthy(j) ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
+            jump_velocity.push_back(is_truthy(j) ? real(kJumpVelocity) : kNull);
+            jumps.push_back(is_truthy(j) ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
         }
-        for (const auto& s : sneak) sneaking.push_back(py_truthy(s));
+        for (const auto& s : sneak) sneaking.push_back(is_truthy(s));
         const Object config{{"threshold", threshold}, {"jumpVelocity", array(jump_velocity)}, {"sneak", array(sneak)}};
         const Array& position = items(at(profile, "position"));
         const Array& velocity = items(at(profile, "velocity"));
@@ -142,7 +142,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         };
         for (std::int64_t offset = 0; offset < duration; ++offset) {
             const double y = n(position.at(offset)), next_y = n(position.at(offset + 1));
-            if (n(vertical_move(config, offset, velocity.at(offset), py_truthy(ladder.at(offset)))) >= 0) continue;
+            if (n(vertical_move(config, offset, velocity.at(offset), is_truthy(ladder.at(offset)))) >= 0) continue;
             for (const auto& b : blocks) {
                 const Object& block = fields(b);
                 const Value& top = at(block, "top");
@@ -155,8 +155,8 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
                         const Object& event = fields(e);
                         const Value& role = get_or_null(event, "role");
                         planned_floor |= as_int(at(event, "offset")) == offset &&
-                                         (py_equal(role, text("landing")) || py_equal(role, text("step"))) &&
-                                         py_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
+                                         (json_equal(role, text("landing")) || json_equal(role, text("step"))) &&
+                                         json_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
                     }
                 if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
                 emit(offset, b, "earlier_floor");
@@ -166,15 +166,15 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         for (const auto& b : blocks) {
             const Object& block = fields(b);
             auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-            bool selected_step = (py_equal(kind, text("stair")) || py_equal(kind, text("step"))) &&
+            bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) &&
                                  as_text(at(block, "id")) == target_id;
             if (case_events)
                 for (const auto& e : items(*case_events)) {
                     const Object& event = fields(e);
                     const Value& movement_case = at(event, "case");
-                    selected_step |= py_equal(at(event, "input"), integer_value(0)) &&
-                                     (py_equal(movement_case, text("normal_step")) ||
-                                      py_equal(movement_case, text("slab_boost"))) &&
+                    selected_step |= json_equal(at(event, "input"), integer_value(0)) &&
+                                     (json_equal(movement_case, text("normal_step")) ||
+                                      json_equal(movement_case, text("slab_boost"))) &&
                                      contains(items(at(event, "boxes")), solid());
                 }
             if (selected_step) continue;
@@ -377,7 +377,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     }
     Array options;
     for (const auto& f : chosen)
-        if (!py_truthy(at(fields(interaction_reachability(envelopes, array({face.at(f)}))), "ruledOut")))
+        if (!is_truthy(at(fields(interaction_reachability(envelopes, array({face.at(f)}))), "ruledOut")))
             options.push_back(face.at(f));
     Array sorted;
     for (auto s : members) sorted.push_back(integer_value(s));

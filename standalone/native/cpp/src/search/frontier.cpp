@@ -51,7 +51,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Value>& extra_l
         std::vector<std::size_t> order(waiting.size());
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::stable_sort(order.begin(), order.end(),
-                         [&](std::size_t a, std::size_t b) { return py_compare(keys[a], keys[b]) < 0; });
+                         [&](std::size_t a, std::size_t b) { return json_compare(keys[a], keys[b]) < 0; });
         std::vector<std::size_t> sorted;
         for (std::size_t i : order) sorted.push_back(waiting[i]);
         waiting = std::move(sorted);
@@ -59,10 +59,10 @@ bool restore_alternatives(Continuation& state, const std::vector<Value>& extra_l
     const OrderedMap<Nullable<std::string>>& parents = *state.decision_parents;
     std::set<std::string> alive;
     const auto live = [&](const Value& program) {
-        if (!py_truthy(program)) return;
+        if (!is_truthy(program)) return;
         const Value& first = node_of(program);
         std::optional<std::string> node;
-        if (py_truthy(first)) node = as_text(first);
+        if (is_truthy(first)) node = as_text(first);
         while (node && !node->empty() && !alive.count(*node)) {
             alive.insert(*node);
             const Nullable<std::string>* parent = parents.find(*node);
@@ -168,7 +168,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
 
 bool Frontier::complete(const Value& p) const {
     const Object& profile = profile_of(p);
-    if (!py_truthy(items(at(profile, "grounded")).back())) return false;
+    if (!is_truthy(items(at(profile, "grounded")).back())) return false;
     const Value& support = get_or_null(fields(p), "terminalSupport");
     if (!std::holds_alternative<std::string>(support.data) ||
         std::find(goal_blocks_.begin(), goal_blocks_.end(), as_text(support)) == goal_blocks_.end())
@@ -182,7 +182,7 @@ Value Frontier::take(std::vector<Value>& programs) const {
     Value best_key = hooks_.priority(programs[0], "");
     for (std::size_t i = 1; i < programs.size(); ++i) {
         Value key = hooks_.priority(programs[i], "");
-        if (py_compare(key, best_key) < 0) {
+        if (json_compare(key, best_key) < 0) {
             best = i;
             best_key = std::move(key);
         }
@@ -229,7 +229,7 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const Arr
 void Frontier::minimum_runs(ExpansionState& e) {
     // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
     const Value& search = get_or_null(fields(e.program), "minimumRunSearch");
-    const Value node = py_truthy(search) ? at(fields(search), "node") : node_of(e.program);
+    const Value node = is_truthy(search) ? at(fields(search), "node") : node_of(e.program);
     Value reached{nullptr}, landings{nullptr};
     if (e.reached) {
         Object r;
@@ -271,7 +271,7 @@ void Frontier::hold_same_face(ExpansionState& e) {
         HeldAlternative alternative;
         alternative.programs.push_back(child);
         alternative.watch = std::vector<Nullable<std::string>>{
-            Nullable<std::string>{py_truthy(node) ? as_text(node) : std::string(kFrameStart)}};
+            Nullable<std::string>{is_truthy(node) ? as_text(node) : std::string(kFrameStart)}};
         (*state_->alternatives)[digest(array({node, text("sameFace"), at(fields(child), "decisionNode")}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
@@ -302,7 +302,7 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
                                                                                     as_int(at(row, "t1"))))))));
         if (!e.sides) e.sides.emplace();
         SideMove& move = (*e.sides)[dumps(array({text(program_search_key(parent)), at(t, "key")}), false, false)];
-        forward = py_truthy(at(t, "forward"));
+        forward = is_truthy(at(t, "forward"));
         if (!forward) {
             move.held.push_back(child);
         } else if (complete(child)) {
@@ -346,7 +346,7 @@ void Frontier::settle_sides(const Value& node, const Value* result) {
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
-                           [&](const Value& f) { return py_equal(items(f).at(0), node); });
+                           [&](const Value& f) { return json_equal(items(f).at(0), node); });
     };
     std::vector<std::size_t> settling;
     for (std::size_t i = 0; i < reserves.size(); ++i)
@@ -388,7 +388,7 @@ void Frontier::settle_sides(const Value& node, const Value* result) {
             alternative.side = slack;
             (*state_->alternatives)[key] = std::move(alternative);
             for (Value& record : *state_->side_variants)
-                if (py_equal(at(fields(record), "child"), node_of(child)))
+                if (json_equal(at(fields(record), "child"), node_of(child)))
                     record = object(with(fields(record), "alternative", text(key)));
         }
     }
@@ -504,7 +504,7 @@ std::optional<Value> Frontier::run() {
                     return std::nullopt;
                 }
                 if (!s.node_in_flight) restore();
-                const bool in_flight = s.node_in_flight && py_truthy(*s.node_in_flight);
+                const bool in_flight = s.node_in_flight && is_truthy(*s.node_in_flight);
                 Value program = in_flight ? *s.node_in_flight : take(s.pending);
                 const bool allowed = hooks_.eligible(program);
                 if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
@@ -525,7 +525,7 @@ std::optional<Value> Frontier::run() {
                     settle_sides(node_of(program));
                     continue;
                 }
-                if (py_truthy(get_or_null(p, "needsNodeSolve"))) {
+                if (is_truthy(get_or_null(p, "needsNodeSolve"))) {
                     // Query a decision when it is selected for descent. Merely constructing an unselected sibling
                     // must not spend NLPs.
                     s.node_in_flight = program;
@@ -547,7 +547,7 @@ std::optional<Value> Frontier::run() {
                     }
                     // Other branch choices at this node wait until this branch dies (restore_alternatives).
                     const Value& held = get_or_null(r, "alternatives");
-                    if (py_truthy(held) && !s.alternatives->contains(as_text(at(fields(program), "decisionNode")))) {
+                    if (is_truthy(held) && !s.alternatives->contains(as_text(at(fields(program), "decisionNode")))) {
                         HeldAlternative alternative;
                         alternative.programs = items(held);
                         (*s.alternatives)[as_text(at(fields(program), "decisionNode"))] = std::move(alternative);
@@ -563,7 +563,7 @@ std::optional<Value> Frontier::run() {
                 const Value search = get_or_null(fields(program), "minimumRunSearch");
                 ExpansionState e;
                 e.program = program;
-                e.kind = py_truthy(search) ? static_cast<std::int64_t>(types_.size()) : 0;
+                e.kind = is_truthy(search) ? static_cast<std::int64_t>(types_.size()) : 0;
                 if (is_null(search) && hooks_.ordinary(program)) {
                     // Ordinary decision: the types yield jump-now children; minimum_runs adds run ticks.
                     e.reached.emplace();
@@ -575,7 +575,7 @@ std::optional<Value> Frontier::run() {
             }
             ExpansionState& e = *s.expansion.value;
             if (e.kind == static_cast<std::int64_t>(types_.size())) {
-                if (e.reached || py_truthy(get_or_null(fields(e.program), "minimumRunSearch"))) minimum_runs(e);
+                if (e.reached || is_truthy(get_or_null(fields(e.program), "minimumRunSearch"))) minimum_runs(e);
                 hold_same_face(e);
                 hold_sides(e);
                 s.expansion.value.reset();
@@ -588,7 +588,7 @@ std::optional<Value> Frontier::run() {
         update("exhausted");
     } catch (const Timeout& error) {
         const Value termination = hooks_.termination();
-        update(py_truthy(termination) ? as_text(termination) : std::string(error.what()));
+        update(is_truthy(termination) ? as_text(termination) : std::string(error.what()));
     }
     return std::nullopt;
 }

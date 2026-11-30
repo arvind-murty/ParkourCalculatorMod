@@ -37,7 +37,7 @@ namespace {
 
 using test::json;
 using test::key;
-using test::py_eq;
+using test::json_eq;
 
 using Box6 = std::array<double, 6>;
 using Point = std::array<double, 2>;
@@ -219,9 +219,9 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
         return array(out);
     };
     const Value walk = json(R"(["walk_off"])");
-    EXPECT_TRUE(py_eq(array({array({array({east}), walk}), array({array({north}), walk})}), variants({east, north})));
-    EXPECT_TRUE(py_eq(array({array({array({east}), walk})}), variants({east})));
-    EXPECT_TRUE(py_eq(json("[[[], []]]"), variants({east, north}, 2)));
+    EXPECT_TRUE(json_eq(array({array({array({east}), walk}), array({array({north}), walk})}), variants({east, north})));
+    EXPECT_TRUE(json_eq(array({array({array({east}), walk})}), variants({east})));
+    EXPECT_TRUE(json_eq(json("[[[], []]]"), variants({east, north}, 2)));
 }
 
 // A landing contact event on `support` with its expanded face region.
@@ -249,13 +249,13 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     Source s = source(a);
     // prepare_item returns the prepared item.
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
-    EXPECT_TRUE(py_eq(json("1"), key(item, "begin")));
+    EXPECT_TRUE(json_eq(json("1"), key(item, "begin")));
     Array entry;
     for (const Value& i : items(key(item, "entryFaces"))) {
         const Value& side = items(key(item, "sides")).at(std::get<std::int64_t>(i.data));
         entry.push_back(array({key(side, "axis"), key(side, "direction")}));
     }
-    EXPECT_TRUE(py_eq(json(R"([["Z", -1]])"), array(entry)));
+    EXPECT_TRUE(json_eq(json(R"([["Z", -1]])"), array(entry)));
     std::vector<Value> options;
     VariantCursor cursor;
     while (std::optional<Value> option = s.owner->option(item, cursor)) options.push_back(*option);
@@ -263,7 +263,7 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     const double z_minus = faces(box)[4].plane;
     for (const Value& option : options) {
         if (!has(option, "passage")) continue;
-        EXPECT_TRUE(py_eq(array({array({text("Z"), integer_value(-1), real(z_minus)})}),
+        EXPECT_TRUE(json_eq(array({array({text("Z"), integer_value(-1), real(z_minus)})}),
                           key(items(key(key(option, "passage"), "faces")).at(0), "key")));
         bool after_begin = true, no_y = true;
         for (const Value& row : items(key(option, "rows"))) after_begin = after_begin && d(key(row, "t1")) >= d(key(item, "begin"));
@@ -322,8 +322,8 @@ TEST(EncounterTests, WholeOverOrUnderClearanceHasNoHorizontalRows) {
         Source s = source(a);
         const std::vector<Value> options = drain(*s.owner);
         ASSERT_EQ(1u, options.size());
-        EXPECT_TRUE(py_eq(json("[]"), key(options[0], "rows")));
-        EXPECT_TRUE(py_eq(json("[]"), key(options[0], "selectedPassages")));
+        EXPECT_TRUE(json_eq(json("[]"), key(options[0], "rows")));
+        EXPECT_TRUE(json_eq(json("[]"), key(options[0], "selectedPassages")));
     }
 }
 
@@ -346,11 +346,11 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     a.model_extra = {{"vertical", json(R"({"contacts": [{"state": 1, "case": "grind"}]})")}};
     Source s = source(a);
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
-    EXPECT_TRUE(py_truthy(key(item, "uncertain")));
+    EXPECT_TRUE(is_truthy(key(item, "uncertain")));
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
     EXPECT_TRUE(none_at_zero);
-    EXPECT_TRUE(py_eq(array({real(-INFINITY), real(INFINITY)}), key(key(items(key(s.envelopes, "phases")).at(0), "X"), "Y")));
+    EXPECT_TRUE(json_eq(array({real(-INFINITY), real(INFINITY)}), key(key(items(key(s.envelopes, "phases")).at(0), "X"), "Y")));
 }
 
 TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
@@ -373,7 +373,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     }
     EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
     EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
-    EXPECT_TRUE(py_eq(base, s.owner->envelopes()));
+    EXPECT_TRUE(json_eq(base, s.owner->envelopes()));
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
@@ -381,9 +381,9 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     for (const Source& preparer : preparers) {  // the owners prepare_item ran on
         const Value state = preparer.owner->state();
         const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
-        EXPECT_TRUE(py_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
+        EXPECT_TRUE(json_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
     }
-    EXPECT_FALSE(py_equal(key(av, "envelopes"), key(bv, "envelopes")));
+    EXPECT_FALSE(json_equal(key(av, "envelopes"), key(bv, "envelopes")));
 }
 
 Value ge_row(std::int64_t t, const char* axis, double value, const char* name = nullptr) {
@@ -401,13 +401,13 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
     for (std::size_t i = 0; i < rows.size(); ++i)
         for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(py_truthy(key(key(s.owner->analyze({rows[i], rows[j]}), "proof"), "ruledOut")));
-    EXPECT_TRUE(py_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
+            EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({rows[i], rows[j]}), "proof"), "ruledOut")));
+    EXPECT_TRUE(is_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
     s.owner->mutable_state().items = replaced;
     EXPECT_TRUE(drain(*s.owner).empty());
-    EXPECT_TRUE(py_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
 }
 
 TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
@@ -424,12 +424,12 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     const Array all = s.owner->mutable_state().items;
     std::optional<std::size_t> region_index, first_cluster;
     for (std::size_t k = 0; k < all.size(); ++k) {
-        if (!region_index && py_equal(get_or_null(fields(all[k]), "role"), text("contact_region"))) region_index = k;
+        if (!region_index && json_equal(get_or_null(fields(all[k]), "role"), text("contact_region"))) region_index = k;
         if (has(all[k], "clusterId")) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
     }
     ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
-    EXPECT_FALSE(py_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
+    EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
     Array replaced{all[*region_index]};
     for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
     s.owner->mutable_state().items = replaced;
@@ -437,9 +437,9 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     ASSERT_EQ(1u, variants.size());  // exactly one variant
     bool found = false;
     for (const Value& r : items(key(variants[0], "rows")))
-        found = found || py_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
+        found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
     EXPECT_TRUE(found);
-    EXPECT_TRUE(py_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
 }
 
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
@@ -467,7 +467,7 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
         Args resumed = a;
         resumed.state = json(dumps(owner.owner->state(), false, false));
         for (const Value& v : drain(*source(resumed).owner)) actual.push_back(v);
-        EXPECT_TRUE(py_eq(list_of(expected), list_of(actual))) << stop;
+        EXPECT_TRUE(json_eq(list_of(expected), list_of(actual))) << stop;
     }
 }
 
@@ -476,7 +476,7 @@ TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
     a.profile = {{"regionChoices", json(R"([{"offset": 4, "surface": "surface:test", "owner": "c", "options": [[], []]}])")}};
     bool found = false;
     for (const Value& i : owner_items(*source(a).owner))
-        found = found || py_equal(get_or_null(fields(i), "role"), text("contact_region"));
+        found = found || json_equal(get_or_null(fields(i), "role"), text("contact_region"));
     EXPECT_FALSE(found);
 }
 
@@ -486,20 +486,20 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
     const Value state = s.owner->state();
     const Value& metrics = key(state, "metrics");
     const Array& log = items(key(state, "encounterLog"));
-    EXPECT_TRUE(py_eq(integer_value(static_cast<std::int64_t>(log.size())), key(metrics, "preparedEncounters")));
+    EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(log.size())), key(metrics, "preparedEncounters")));
     std::int64_t faces_total = 0, phases_total = 0;
     for (const Value& e : log) {
         faces_total += static_cast<std::int64_t>(items(key(e, "excludedFaces")).size());
         phases_total += static_cast<std::int64_t>(items(key(e, "coveredPhases")).size());
     }
-    EXPECT_TRUE(py_eq(integer_value(faces_total), key(metrics, "excludedFaces")));
-    EXPECT_TRUE(py_eq(integer_value(phases_total), key(metrics, "excludedPhases")));
+    EXPECT_TRUE(json_eq(integer_value(faces_total), key(metrics, "excludedFaces")));
+    EXPECT_TRUE(json_eq(integer_value(phases_total), key(metrics, "excludedPhases")));
     std::int64_t duplicate = 0, dominated = 0;
     for (const Value& dropped : items(key(state, "droppedOptions"))) {
         duplicate += as_text(key(dropped, "reason")) == "duplicate";
         dominated += as_text(key(dropped, "reason")) == "dominated";
     }
-    EXPECT_TRUE(py_eq(array({key(metrics, "duplicateOptions"), key(metrics, "dominatedOptions")}),
+    EXPECT_TRUE(json_eq(array({key(metrics, "duplicateOptions"), key(metrics, "dominatedOptions")}),
                       array({integer_value(duplicate), integer_value(dominated)})));
     std::vector<Value> screened;
     for (const Value& e : items(key(state, "screenExclusions")))
@@ -507,8 +507,8 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
     EXPECT_FALSE(screened.empty());
     const Array all = items(key(state, "items"));
     for (const Value& entry : screened) {
-        EXPECT_TRUE(py_eq(json("0"), key(all.at(std::get<std::int64_t>(key(entry, "item").data)), "clusterId")));
-        EXPECT_TRUE(py_truthy(key(entry, "optionRows")));
+        EXPECT_TRUE(json_eq(json("0"), key(all.at(std::get<std::int64_t>(key(entry, "item").data)), "clusterId")));
+        EXPECT_TRUE(is_truthy(key(entry, "optionRows")));
     }
 }
 
@@ -571,7 +571,7 @@ TEST(EncounterTests, FlushBoxesAreOneClusterWhosePathsAreCovered) {
             EXPECT_GT(assert_paths_covered(variants, boxes, y, initial), 0);
             for (const Value& v : variants)
                 for (const Value& p : items(key(v, "selectedPassages")))
-                    EXPECT_TRUE(py_eq(json(R"([[0, 1], "solid:0+solid:1"])"), array({key(p, "members"), key(p, "blockId")})));
+                    EXPECT_TRUE(json_eq(json(R"([[0, 1], "solid:0+solid:1"])"), array({key(p, "members"), key(p, "blockId")})));
         }
 }
 
@@ -609,7 +609,7 @@ TEST(EncounterTests, VariantsDifferingOnlyInSwitchTicksShareAFamily) {
             path.push_back(array(keys));
         }
         const Value& held = sides.emplace(dumps(key(v, "family"), false, false), array(path)).first->second;
-        EXPECT_TRUE(py_eq(array(path), held));
+        EXPECT_TRUE(json_eq(array(path), held));
         EXPECT_EQ(switches, static_cast<std::int64_t>(items(key(v, "switches")).size()));
     }
     std::set<std::string> distinct;
@@ -633,12 +633,12 @@ TEST(EncounterTests, AStretchBuildsItsObstacleFromReachableMembers) {
     Array members;
     for (const Value& i : owner_items(*source(a).owner))
         if (has(i, "clusterId")) members.push_back(key(i, "members"));
-    EXPECT_TRUE(py_eq(json("[[0, 1]]"), array(members)));
+    EXPECT_TRUE(json_eq(json("[[0, 1]]"), array(members)));
     a.segment_solids = std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>{{0, {0}}};
     Array pairs;
     for (const Value& i : owner_items(*source(a).owner))
         if (has(i, "clusterId")) pairs.push_back(array({key(i, "members"), key(i, "basis")}));
-    EXPECT_TRUE(py_eq(json("[[[0], [0]]]"), array(pairs)));
+    EXPECT_TRUE(json_eq(json("[[[0], [0]]]"), array(pairs)));
 }
 
 TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
@@ -652,7 +652,7 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
     a.friction = 0.;
     Source s = source(a);
     Value item = clustered_item(*s.owner);
-    EXPECT_TRUE(py_eq(json("[0, 1]"), key(item, "members")));
+    EXPECT_TRUE(json_eq(json("[0, 1]"), key(item, "members")));
     item = s.owner->prepare_item(item);
     std::vector<double> plain;
     for (const Value& p : items(key(item, "phases")))
@@ -660,7 +660,7 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
             const Value& side = items(key(item, "sides")).at(std::stoul(index));
             Array kinds;
             for (const Value& b : items(key(side, "bounds"))) kinds.push_back(array({key(b, "axis"), key(b, "direction")}));
-            if (py_equal(array(kinds), json(R"([["Z", 1]])"))) plain.push_back(d(key(items(key(side, "bounds")).at(0), "plane")));
+            if (json_equal(array(kinds), json(R"([["Z", 1]])"))) plain.push_back(d(key(items(key(side, "bounds")).at(0), "plane")));
         }
     bool near_half = false;
     for (double plane : plain) near_half = near_half || std::abs(plane - .5) < 1e-6;
@@ -706,14 +706,14 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
     Array clustered;
     for (const Value& i : owner_items(*s.owner))
         if (has(i, "clusterId")) clustered.push_back(i);
-    EXPECT_TRUE(py_eq(json("[]"), array(clustered)));
-    EXPECT_TRUE(py_eq(json("[]"), key(drain(*s.owner).at(0), "rows")));
+    EXPECT_TRUE(json_eq(json("[]"), array(clustered)));
+    EXPECT_TRUE(json_eq(json("[]"), key(drain(*s.owner).at(0), "rows")));
     const std::unique_ptr<ConstraintVariants> hit = s.owner->with_obstacles({s.owner->obstacle_key(1, 0)});
     Array members;
     for (const Value& i : owner_items(*hit))
         if (has(i, "clusterId")) members.push_back(key(i, "members"));
-    EXPECT_TRUE(py_eq(json("[[1]]"), array(members)));
-    EXPECT_TRUE(py_eq(json("[[0, 1]]"), key(hit->state(), "obstacles")));
+    EXPECT_TRUE(json_eq(json("[[1]]"), array(members)));
+    EXPECT_TRUE(json_eq(json("[[0, 1]]"), key(hit->state(), "obstacles")));
     // A saved state keeps its obstacle set.
     Args resumed = a;
     resumed.state = json(dumps(hit->state(), false, false));
@@ -792,7 +792,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
         const std::string cmp = as_text(key(r, "cmp"));
         const double rhs = d(key(r, "rhs"));
         for (const Value& x : items(rows))
-            if (py_equal(key(x, "offset"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
+            if (json_equal(key(x, "offset"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
                 (cmp == "LE" ? d(key(x, "rhs")) <= rhs : d(key(x, "rhs")) >= rhs))
                 return true;
         return false;
@@ -808,7 +808,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     EXPECT_EQ((std::set<std::size_t>{0, 1}), std::set<std::size_t>(chosen.begin(), chosen.end()));
     for (std::size_t i = 0; i < variants.size(); ++i)
         for (std::size_t j = i + 1; j < variants.size(); ++j)
-            if (chosen[i] != chosen[j]) EXPECT_FALSE(py_equal(key(variants[i], "family"), key(variants[j], "family")));
+            if (chosen[i] != chosen[j]) EXPECT_FALSE(json_equal(key(variants[i], "family"), key(variants[j], "family")));
 }
 
 
@@ -874,7 +874,7 @@ std::int64_t assert_dropped_members_are_clear(const Value& scene, const std::vec
                                                          {"bounds", array(bounds)}, {"interior", boolean(true)}});
                             const Value interaction =
                                 object({{"alternatives", array({object({{"regions", array({region})}})})}});
-                            EXPECT_TRUE(py_truthy(key(interaction_reachability(envelopes, interaction), "ruledOut")))
+                            EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes, interaction), "ruledOut")))
                                 << member << " " << begin << " " << tick << " " << phase;
                         }
                     }
@@ -892,7 +892,7 @@ TEST(BlockTableEncounterTests, Real11MembersTheTableDropsHaveNoPossiblePhase) {
 }
 
 TEST(BlockTableEncounterTests, RandomSceneMembersTheTableDropsHaveNoPossiblePhase) {
-    test::PyRandom rng(20261118);
+    test::Random rng(20261118);
     std::int64_t dropped = 0;
     for (int index = 0; index < 20; ++index) {
         SCOPED_TRACE(index);

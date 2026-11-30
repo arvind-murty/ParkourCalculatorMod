@@ -20,7 +20,7 @@ Num face_clearance(const Object& route, std::int64_t leg, std::int64_t offset, c
     for (const auto& hit_value : listed(route, "contactEvents")) {
         const Object& hit = fields(hit_value);
         if (as_int(at(hit, "leg")) == leg && as_int(at(hit, "offset")) + 1 == offset &&
-            py_equal(at(hit, "axis"), at(face, "axis")) && py_equal(at(hit, "plane"), at(face, "plane")) &&
+            json_equal(at(hit, "axis"), at(face, "axis")) && json_equal(at(hit, "plane"), at(face, "plane")) &&
             num(at(hit, "direction")).value == -num(at(face, "direction")).value)
             return flt(0.);
     }
@@ -53,7 +53,7 @@ std::string passage_kind(const Array& chain) {
 
 void validate_passages(Object& route) {
     erase(route, "passageCaps");
-    const Value& passages = setdefault(route, "passages", array({}));
+    const Value& passages = get_or_insert(route, "passages", array({}));
     if (!is_list(passages)) fail("Passages must be a list");
     if (!items(passages).empty())
         throw Unsupported("a route with passages is not supported (deprecated; see "

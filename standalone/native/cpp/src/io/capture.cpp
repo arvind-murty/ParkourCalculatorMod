@@ -94,7 +94,7 @@ Value attach_capture(const Value& request, const Value& capture, std::optional<s
     std::vector<std::int64_t> climbs;
     std::set<Cell> cells;
     for (std::int64_t t = 0; t < count(states); ++t) {
-        if (py_truthy(get_or_null(fields(states[t]), "wallCollision")) &&
+        if (is_truthy(get_or_null(fields(states[t]), "wallCollision")) &&
             std::fabs(num(component(states[t], "vel", 1)).value - kClimbCarry) <= 1e-9) {
             climbs.push_back(t);
             cells.insert(cell(states[t]));
