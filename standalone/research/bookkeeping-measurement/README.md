@@ -30,7 +30,7 @@ hashes, including small tool changes between runs.
 
 ## Measurement ownership
 
-[Bookkeeping hooks](../../tools/profiling/bookkeeping.py) count digest callers,
+Bookkeeping hooks (`tools/profiling/bookkeeping.py`, removed after c79eaf17) count digest callers,
 sample canonical byte sizes/repeated hashes, time preparation functions and
 cache lookups, and measure top-level copies without replacing stdlib recursion.
 Samples and tracked cache keys are bounded; raw mutable program/model objects
@@ -44,7 +44,7 @@ function/copy hooks; the same outer progress/GC/report harness remains.
 transition/dispatch/repair publication separate buckets. `--resume` reads the
 paired report using the production decoder.
 
-[Hash calibration](../../tools/profiling/calibrate.py) rotates unwrapped,
+Hash calibration (`tools/profiling/calibrate.py`, removed after c79eaf17) rotates unwrapped,
 sampled and legacy hooks over identical captured payloads/iteration counts.
 It records five repetitions and separate traced digest allocation peaks.
 This is a hook calibration, not the subsequent fixed-work search benchmark.

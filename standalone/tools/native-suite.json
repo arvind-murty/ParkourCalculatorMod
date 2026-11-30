@@ -1,9 +1,0 @@
-{
-  "source": "Native gate selection: the dd738c98 acceptance modules plus package/profiler, exact-option continuation, geometry-driven encounter and disk-relaxation modules. Per-revision counts and reports live in docs/TESTING.md.",
-  "modules": [
-    "tests.integration.test_package_layout",
-    "tests.integration.test_profiling",
-    "tests.unit.bridge.test_python_compiler"
-  ],
-  "excluded": "Dedicated ladder/climbable/vine/movement-entry modules, as in baseline; generic mixed ladder controls remain included"
-}

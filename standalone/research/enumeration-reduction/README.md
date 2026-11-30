@@ -62,7 +62,7 @@ options, selected gate histories, final cursor/visited lists, prepared item and
 duplicate-variant count**. Iteration checks fall by 94.1–94.7%. These measure
 the targeted enumeration work, not an asserted 3x whole-solver improvement.
 
-The [comparison driver](../../tools/profiling/enumeration_compare.py) records
+The comparison driver (`tools/profiling/enumeration_compare.py`, removed after c79eaf17) records
 source hashes, interpreter/package paths, repetitions, timings and exact result
 hashes. The four cases are the previously captured prepared inputs, not cold
 search seeds. The compact regression fixture promotes one case with the old
