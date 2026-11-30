@@ -81,6 +81,8 @@ if(NOT casadi_directory AND APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
   set(casadi_directory "${casadi_SOURCE_DIR}")
 endif()
 if(casadi_directory)
+  # A plain variable, so a casadi_DIR cached by an earlier configure never wins over the directory chosen above.
+  set(casadi_DIR "${casadi_directory}/cmake")
   find_package(casadi CONFIG REQUIRED PATHS "${casadi_directory}/cmake" NO_DEFAULT_PATH)
   # The worker's code is a library apart from its main, so the tests (tests/numerics/worker_test.cpp) link it too.
   add_library(pkc_numerics_worker_core STATIC src/numerics/worker.cpp)
