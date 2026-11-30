@@ -209,6 +209,21 @@ ticks and flights per jump, from the landings) exactly in the horizontal plane w
 and reports the best support slack: positive means the plan exists, walls and vertical motion aside. On seed 1's
 opening it gives 0.026; without the run tick, or with the last flight a tick shorter, -0.126 and -0.115.
 
+## Guide points from solves
+
+`frame_facts tight REPORT OUT` (C++, links `pkc_core`) writes one JSON line per feasible record of a saved solve.
+It rebuilds the record's numerical problem from its witness, as the independent replay does
+(`search/application.hpp` `witness_problem`), and checks that replaying the witness facings reproduces the witness
+positions exactly. It also writes the guide points from `pkc/frame/guide_points.hpp`: each tight X or Z row (slack
+at most 1e-3) as the block face it binds. A support point is a ground contact's region edge (a landing, a run tick or
+the tick before a jump); an obstacle point is a face the player passes beside. It also writes the route's ground
+contacts.
+
+`tight_points.py collect LABEL_DIR OUT_DIR` runs it over every run unpacked by `labels.py`.
+`tight_points.py summarize LABEL_DIR OUT_DIR` counts reproduction, guide points by kind, and how often a take-off
+binds its block's forward edge. A take-off is the last ground contact before an airborne tick; its forward edge is
+on the axis and side toward the next ground contact. The counts cover every record and each frame's chosen arrival.
+
 ## Training labels
 
 `labels.py` turns exhausted oracle runs into training rows, one per solved decision node and per anchor arrival

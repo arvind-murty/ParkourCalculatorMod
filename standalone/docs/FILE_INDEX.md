@@ -59,8 +59,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 32966 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 327725 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 33168 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 325807 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5544 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1332,8 +1332,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
-| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2755 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 21547 |
+| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2857 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 22692 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |
@@ -1350,6 +1350,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
 | [research/learned-search/chain_eval.py](../research/learned-search/chain_eval.py) | 8894 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9905 |
+| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 4151 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
@@ -1385,11 +1386,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/results/launchpad-seeds-1-50.md](../research/learned-search/results/launchpad-seeds-1-50.md) | 7143 |
 | [research/learned-search/results/launchpad-seeds-51-100.md](../research/learned-search/results/launchpad-seeds-51-100.md) | 6761 |
 | [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5347 |
+| [research/learned-search/results/tight-points.md](../research/learned-search/results/tight-points.md) | 3767 |
 | [research/learned-search/results/time-profile.md](../research/learned-search/results/time-profile.md) | 6314 |
 | [research/learned-search/sample_profile.py](../research/learned-search/sample_profile.py) | 6992 |
 | [research/learned-search/solver_run.cpp](../research/learned-search/solver_run.cpp) | 3934 |
 | [research/learned-search/solver_run.hpp](../research/learned-search/solver_run.hpp) | 1176 |
 | [research/learned-search/testdata/launchpad-seed1.json](../research/learned-search/testdata/launchpad-seed1.json) | 2943 |
+| [research/learned-search/tight_points.py](../research/learned-search/tight_points.py) | 4532 |
 | [research/learned-search/time_profile.py](../research/learned-search/time_profile.py) | 7524 |
 | [research/learned-search/train.py](../research/learned-search/train.py) | 10158 |
 | [research/learned-search/train_test.py](../research/learned-search/train_test.py) | 2277 |

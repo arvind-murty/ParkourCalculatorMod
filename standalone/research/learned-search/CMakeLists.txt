@@ -28,6 +28,8 @@ add_executable(auto_anchors auto_anchors_main.cpp)
 target_link_libraries(auto_anchors PRIVATE learned_search)
 add_executable(guide_points guide_points_main.cpp)
 target_link_libraries(guide_points PRIVATE learned_search)
+add_executable(frame_facts frame_facts.cpp)
+target_link_libraries(frame_facts PRIVATE learned_search)
 
 enable_testing()
 add_executable(make_case_test make_case_test.cpp)
