@@ -20,7 +20,7 @@ struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerical solve, the node's ScopedWork, cancellation
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
     // The gate's model analysis of the route's plan under the solve scope.
-    std::function<Value(const Route& route, const Value& plan, const Value& vertical, const Value& scope)> analyze_model;
+    std::function<Value(const Route& route, const Plan& plan, const Value& vertical, const Value& scope)> analyze_model;
     // the gate's reachable faces of `face` as {ticks, solids (sorted)}
     std::function<Value(const std::string& face)> reachable_faces;
     // The adapter's partial candidate check, scoped to `scope` and bound to the program

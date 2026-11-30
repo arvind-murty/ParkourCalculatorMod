@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
@@ -19,6 +20,12 @@ namespace pkc {
 
 inline Value object(Object fields) { return {std::make_shared<const Object>(std::move(fields))}; }
 inline Value array(Array items) { return {std::make_shared<const Array>(std::move(items))}; }
+inline Value booleans(const std::vector<bool>& values) {
+    Array out;
+    out.reserve(values.size());
+    for (bool v : values) out.push_back({v});
+    return array(std::move(out));
+}
 inline Value text(std::string value) { return {std::move(value)}; }
 inline Value integer_value(std::int64_t value) { return {value}; }
 inline Value real(double value) { return {value}; }

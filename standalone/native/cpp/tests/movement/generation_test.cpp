@@ -191,7 +191,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     put(route_request, "maxTotalRunTicks", integer_value(2));
     put(route_request, "runBounds", json("[[0, 2]]"));
     const Route route = prepare_route(object(route_request));
-    const Value plan = schedule(route, {2});
+    const Value plan = to_value(schedule(route, {2}));
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))
         if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")).value > 0) {
@@ -200,7 +200,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
         }
     ASSERT_TRUE(first_up.has_value());
     EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan_from_value(plan)), "feasible")));
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},

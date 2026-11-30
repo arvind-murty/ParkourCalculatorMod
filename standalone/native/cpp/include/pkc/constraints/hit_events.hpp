@@ -10,6 +10,6 @@ void validate_hits(Object& route);
 struct CompiledHits {
     Array scene_contacts, rows;
 };
-CompiledHits compile_hits(const Route& route, const Array& events);
+CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& events);
 
 }  // namespace pkc

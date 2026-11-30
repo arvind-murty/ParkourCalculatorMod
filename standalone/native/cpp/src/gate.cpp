@@ -75,16 +75,15 @@ std::optional<Preparation> gate_prepare(const Scene& scene, const Program& progr
     const Value compiled_value = compile_program(scene, program, require_complete);
     const Object& compiled = fields(compiled_value);
     Object profile = fields(items(at(compiled, "profiles")).at(0));
-    // InteractionGate.prepare's build
     const Route route = prepare_route(at(compiled, "route"));
-    Object plan = fields(schedule(route, {0}));
-    Object vertical = fields(validate_vertical_schedule(route, array({object(profile)}), object(plan)));
+    Plan plan = schedule(route, {0});
+    Object vertical = fields(validate_vertical_schedule(route, array({object(profile)}), plan));
     if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
     Object plan_vertical = fields(at(vertical, "vertical"));
     put(plan_vertical, "referencePosition", at(vertical, "y"));
     put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
-    put(plan, "vertical", object(std::move(plan_vertical)));
-    return Preparation{"", route, {object(std::move(profile))}, object(std::move(plan)), object(std::move(vertical))};
+    plan.vertical = object(std::move(plan_vertical));
+    return Preparation{"", route, {object(std::move(profile))}, std::move(plan), object(std::move(vertical))};
 }
 
 Value to_value(const Preparation& p) {
@@ -92,7 +91,7 @@ Value to_value(const Preparation& p) {
     if (!p.key.empty()) out.emplace_back("key", text(p.key));
     out.emplace_back("route", to_value(p.route));
     out.emplace_back("profiles", array(p.profiles));
-    out.emplace_back("plan", p.plan);
+    out.emplace_back("plan", to_value(p.plan));
     out.emplace_back("vertical", p.vertical);
     return object(std::move(out));
 }

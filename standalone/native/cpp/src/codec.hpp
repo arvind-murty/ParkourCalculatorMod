@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -71,6 +72,8 @@ template <class T>
 void decode(const Value& value, std::vector<T>& out, const Path& path);
 template <class T, std::size_t N>
 void decode(const Value& value, std::array<T, N>& out, const Path& path);
+template <class... T>
+void decode(const Value& value, std::tuple<T...>& out, const Path& path);
 template <class T>
 void decode(const Value& value, std::shared_ptr<T>& out, const Path& path);
 template <class T>
@@ -83,6 +86,8 @@ template <class T>
 Value encode(const std::vector<T>& values);
 template <class T, std::size_t N>
 Value encode(const std::array<T, N>& values);
+template <class... T>
+Value encode(const std::tuple<T...>& values);
 template <class T>
 Value encode(const std::shared_ptr<T>& value);
 template <class T>
@@ -140,6 +145,15 @@ void decode(const Value& value, std::array<T, N>& out, const Path& path) {
     const auto& items = *as<std::shared_ptr<const Array>>(value, path, "list");
     if (items.size() != N) fail(path, "expected " + std::to_string(N) + " items");
     for (std::size_t i = 0; i < N; ++i) decode(items[i], out[i], element(path, i));
+}
+
+// A tuple is a fixed-length list of differently typed items.
+template <class... T>
+void decode(const Value& value, std::tuple<T...>& out, const Path& path) {
+    const auto& items = *as<std::shared_ptr<const Array>>(value, path, "list");
+    if (items.size() != sizeof...(T)) fail(path, "expected " + std::to_string(sizeof...(T)) + " items");
+    std::size_t i = 0;
+    std::apply([&](auto&... item) { ((decode(items[i], item, element(path, i)), ++i), ...); }, out);
 }
 
 // A shared object decodes fresh: decoded objects are never shared, as after a JSON round trip.
@@ -252,6 +266,14 @@ Value encode(const std::array<T, N>& values) {
     auto array = std::make_shared<Array>();
     array->reserve(N);
     for (const auto& value : values) array->push_back(encode(value));
+    return {std::shared_ptr<const Array>(std::move(array))};
+}
+
+template <class... T>
+Value encode(const std::tuple<T...>& values) {
+    auto array = std::make_shared<Array>();
+    array->reserve(sizeof...(T));
+    std::apply([&](const auto&... item) { (array->push_back(encode(item)), ...); }, values);
     return {std::shared_ptr<const Array>(std::move(array))};
 }
 

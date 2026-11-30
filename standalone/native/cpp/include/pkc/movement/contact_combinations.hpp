@@ -26,7 +26,7 @@ Array finite_rows(int axis, const Array& region, const Object& at);
 struct CompiledContacts {
     Array rows, horizontal, scene, vertical;
 };
-CompiledContacts compile_contact_events(const Route& route, const Array& events, std::int64_t ticks);
+CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks);
 
 // spatial/surfaces.ContactOption: one connected face of the member solids.
 struct FaceOption {

@@ -185,7 +185,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     put(request, "maxTotalRunTicks", integer_value(2));
     put(request, "runBounds", json("[[0, 2]]"));
     const Route route = prepare_route(object(request));
-    const Value plan = schedule(route, {2});
+    const Value plan = to_value(schedule(route, {2}));
     Array positions(static_cast<std::size_t>(as_int(key(plan, "ticks")) + 1), json("[10, 10]"));
     positions.at(13) = json("[0.5, 0.5]");
     const Array conflicts = contact_conflicts(checks, fields(plan), {{"positions", array(positions)}});

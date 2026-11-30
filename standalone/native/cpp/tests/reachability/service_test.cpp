@@ -294,12 +294,9 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     EXPECT_EQ(1, *compiler.calls);
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
-    Object plan = fields(prepared->result.plan);
-    Array walls = items(at(plan, "walls"));
-    walls.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "LE", "rhs": 10000.0})"));
-    put(plan, "walls", array(walls));
-    const Value other =
-        gate.analyze_model(prepared->result.route, object(plan), prepared->result.vertical, kNull);
+    Plan plan = prepared->result.plan;
+    plan.walls.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "LE", "rhs": 10000.0})"));
+    const Value other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
     EXPECT_TRUE(json_eq(first->coefficient, key(other, "coefficient")));
     EXPECT_NE(first->key, as_text(key(other, "key")));
     EXPECT_EQ(1, *compiler.calls);

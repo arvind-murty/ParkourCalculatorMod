@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <optional>
+#include <tuple>
 
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
@@ -68,6 +69,39 @@ struct Route {
     std::optional<Value> source;  // a captured route's provenance, echoed by the allocation search
 };
 
+// One leg of a plan: its run-up from `landed` to the take-off at `jump`, then its landing state (null when the plan
+// stops at the run-up).
+struct PlanEvent {
+    std::int64_t leg = 0, landed = 0, jump = 0;
+    Nullable<std::int64_t> landing;
+    std::int64_t run_ticks = 0;
+    std::string kind;
+};
+
+using SupportCheck = std::tuple<std::int64_t, std::int64_t, std::string>;  // (state, block index, support kind)
+
+// A route scheduled for one run-tick allocation: the per-tick inputs, the support and exit checks, the constraint
+// rows and contacts the solver gets. Rows, contacts and units stay JSON until they have records.
+struct Plan {
+    std::int64_t ticks = 0;
+    std::vector<bool> grounded, jump;
+    std::vector<PlanEvent> events;
+    std::vector<SupportCheck> support_checks;
+    std::vector<std::array<std::int64_t, 2>> exit_checks;  // (state, block index)
+    std::vector<Value> walls;
+    std::vector<std::int64_t> allocation;
+    std::string stage;
+    std::vector<Value> passage_failures, contacts, scene_contacts;
+    std::optional<std::vector<bool>> ladder_ticks, sneak;
+    std::optional<std::vector<Value>> vertical_contacts;
+    std::vector<Value> movement_units;
+    std::optional<bool> movement_composition;
+    std::optional<Value> vertical;  // the vertical reference a solve uses, once the schedule is checked
+};
+
+Value to_value(const Plan& plan);
+Plan plan_from_value(const Value& value);
+
 // The prepared route of a request. Routes with passages, wall hits or ladder events throw Unsupported.
 Route prepare_route(const Value& request);
 // A prepared route's JSON, strictly.
@@ -76,10 +110,10 @@ Value to_value(const Route& route);
 Value to_value(const RouteBlock& block);
 
 // The plan of `allocation` run ticks per leg; stage "run" stops at the last allocated leg's run-up.
-Value schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage = "jump");
+Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage = "jump");
 bool supports(const RouteBlock& block, double x, double z, const std::string& kind = "landing");
 Region center_bounds(const RouteBlock& block, const std::string& kind = "landing");
 // The solver's starting yaws for the plan; parent may be null.
-Value initial_guess(const Route& route, const Value& plan, const Value* parent);
+Value initial_guess(const Route& route, const Plan& plan, const Value* parent);
 
 }  // namespace pkc

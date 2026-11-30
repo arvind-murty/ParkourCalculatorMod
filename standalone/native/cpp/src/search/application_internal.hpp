@@ -199,7 +199,7 @@ public:
     Value analyze_open(const Preparation& prepared, const Value& intervals) {
         const Value request = coefficient_request(prepared);
         const Value coefficient = *cached<Value>("coefficients\x1f" + digest(request), "coefficient", [&] {
-            return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), prepared.plan, seconds_));
+            return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), to_value(prepared.plan), seconds_));
         });
         Object model = fields(analysis_model(prepared, coefficient, true));
         put(model, "initialIntervals", intervals);

@@ -71,42 +71,36 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
 }  // namespace
 
 Value coefficient_request(const Preparation& prepared) {
-    const Object& plan = fields(prepared.plan);
-    Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")},
+    const Plan& plan = prepared.plan;
+    Object message = {{"grounded", booleans(plan.grounded)}, {"jump", booleans(plan.jump)},
                       {"inputs", to_value(prepared.route.inputs)}};
     if (prepared.route.shared_movement.value_or(false)) {
         message.emplace_back("sharedMovement", boolean(true));
-        const Value* contacts = get(plan, "sceneContacts");
-        message.emplace_back("contacts", contacts ? *contacts : array({}));
-        for (const char* key : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(plan, key)) message.emplace_back(key, *v);
+        message.emplace_back("contacts", array(plan.scene_contacts));
+        if (plan.sneak) message.emplace_back("sneak", booleans(*plan.sneak));
+        if (plan.ladder_ticks) message.emplace_back("ladderTicks", booleans(*plan.ladder_ticks));
+        if (plan.vertical) message.emplace_back("vertical", *plan.vertical);
     }
     return object(std::move(message));
 }
 
 Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
     const Route& route = prepared.route;
-    const Object& plan = fields(prepared.plan);
+    const Plan& plan = prepared.plan;
     const Object& vertical = fields(prepared.vertical);
     Array rows;
-    for (const auto& row : items(at(plan, "walls"))) {
+    for (const auto& row : plan.walls) {
         const Value& name = get_or_null(fields(row), "name");
         bool landing = !is_null(name) && as_text(name).rfind("landing:1:", 0) == 0;
         if (!open_terminal || !landing) rows.push_back(row);
     }
     auto horizontal = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
-    std::int64_t ticks = std::get<std::int64_t>(at(plan, "ticks").data);
-    Value ladder;
-    if (const Value* listed = get(plan, "ladderTicks")) {
-        ladder = *listed;
-    } else {
-        Array flags(ticks + 1, boolean(false));
-        ladder = array(std::move(flags));
-    }
+    const std::int64_t ticks = plan.ticks;
+    const Value ladder = booleans(plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false)));
     Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
     put(model, "ticks", integer_value(ticks));
     put(model, "walls", array(std::move(rows)));
-    put(model, "contacts", at(plan, "contacts"));
+    put(model, "contacts", array(plan.contacts));
     put(model, "position", horizontal(route.initial.position));
     put(model, "velocity", horizontal(route.initial.velocity));
     put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));

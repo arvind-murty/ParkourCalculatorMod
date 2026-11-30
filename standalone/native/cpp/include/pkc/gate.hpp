@@ -12,12 +12,13 @@
 namespace pkc {
 
 // A program prefix prepared for solving: its one-leg route, the program's vertical profile, the route's plan with its
-// vertical reference and the vertical schedule check. The plan and the check stay JSON until they have records.
+// vertical reference and the vertical schedule check. The check stays JSON until it has a record.
 struct Preparation {
     std::string key;  // the identity a gate session caches it under; empty from gate_prepare
     Route route;
     Array profiles;
-    Value plan, vertical;
+    Plan plan;
+    Value vertical;
 };
 
 // The preparation of an open or complete program prefix: compile_program, prepare_route, schedule([0]) and

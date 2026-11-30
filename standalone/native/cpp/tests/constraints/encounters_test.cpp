@@ -836,9 +836,10 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         const std::shared_ptr<const Preparation> prepared =
             node.profile.duration ? gate.prepare(node_value, scene, false) : nullptr;
         if (!prepared) continue;
-        const Value &profile = prepared->profiles.at(0), &plan = prepared->plan;
+        const Value& profile = prepared->profiles.at(0);
+        const Plan& plan = prepared->plan;
         const Value envelopes = key(core->analyze_model(prepared->route, plan, prepared->vertical, kNull), "envelopes");
-        const std::int64_t through = as_int(key(plan, "ticks"));
+        const std::int64_t through = plan.ticks;
         Array indices;
         for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
         const auto reachable = segment_solids(scene, node_value, fields(profile), through, reachable_faces);

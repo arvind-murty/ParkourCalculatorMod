@@ -141,7 +141,7 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
 
 TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     const Route r = prepare_route(movement_fixture("one-required-run-tick.json"));
-    const Value plan = schedule(r, {1});
+    const Value plan = to_value(schedule(r, {1}));
     const Value coefficients = compile(to_value(r), plan, 3);
     const Value friction = key(coefficients, "friction"), magnitude = key(coefficients, "magnitude");
     EXPECT_EQ(at_number(friction, 0), at_number(friction, 1));
@@ -352,7 +352,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Value problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
-        const Value vertical = validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan);
+        const Value vertical = validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan));
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));

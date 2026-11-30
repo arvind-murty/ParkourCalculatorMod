@@ -69,7 +69,7 @@ double rhs(const Value& wall) { return num(key(wall, "rhs")).value; }
 
 Route full_route() { return prepare_route(test::fixture("movement/linkcraft11-j0-j16.json")); }
 
-Value recorded(const Route& r) { return schedule(r, allocation(key(r.source.value(), "recordedAllocation"))); }
+Value recorded(const Route& r) { return to_value(schedule(r, allocation(key(r.source.value(), "recordedAllocation")))); }
 
 TEST(ContactScheduleTests, FullRouteKeepsAllJumpsRunoffStepAndRunCost) {
     const Route r = full_route();
@@ -157,7 +157,7 @@ bool any_truthy(const Value& list) {
 
 TEST(RunOffTests, DepartureIsGroundedWithoutJumpBoostThenAir) {
     const Route r = runoff_route();
-    const Value p = schedule(r, {1});
+    const Value p = to_value(schedule(r, {1}));
     EXPECT_TRUE(json_eq(json("[true, true, false, false, false]"), key(p, "grounded")));
     EXPECT_FALSE(any_truthy(key(p, "jump")));
     EXPECT_TRUE(contains(items(key(p, "exitChecks")), json("[1, 0]")));
@@ -175,7 +175,7 @@ TEST(RunOffTests, ZeroDelayAfterAJumpChecksSourceSupportAtThePrecedingState) {
                    {"bounds": [3, 4, 0, 1], "top": 1, "standingBounds": [2.5, 4.5, 0, 1]},
                    {"bounds": [5, 6, 0, 1], "top": 0.5}],
         "airtimes": [12, 4], "kinds": ["jump", "walk_off"]})"));
-    const Value p = schedule(r, {0, 0});
+    const Value p = to_value(schedule(r, {0, 0}));
     EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([11, 1, "run"])")));
     EXPECT_TRUE(contains(items(key(p, "exitChecks")), json("[12, 1]")));
     EXPECT_FALSE(contains(items(key(p, "supportChecks")), json(R"([12, 1, "run"])")));
@@ -186,7 +186,7 @@ TEST(RunOffTests, ZeroDelayAfterAJumpChecksSourceSupportAtThePrecedingState) {
 TEST(RunOffTests, AddedRunsRetimePrecedingSupportAndCurrentExitTogether) {
     const Route r = runoff_route();
     for (std::int64_t delay : {1, 3}) {
-        const Value p = schedule(r, {delay});
+        const Value p = to_value(schedule(r, {delay}));
         EXPECT_TRUE(contains(items(key(p, "supportChecks")),
                              array({integer_value(delay - 1), integer_value(0), text("run")})));
         EXPECT_TRUE(contains(items(key(p, "exitChecks")), array({integer_value(delay), integer_value(0)})));
@@ -199,15 +199,15 @@ TEST(RunOffTests, AuthoredRegionsAreNotExpandedTwice) {
     r.blocks[1].bounds.reset();
     r.blocks[1].center_bounds = Region{whole(2), flt(2.4), flt(-0.3), flt(1.3)};
     r.blocks[1].top = flt(0.5);
-    const Value p = schedule(r, {0});
+    const Value p = to_value(schedule(r, {0}));
     const Value row = walls_named(p, "landing:1:X:lo").at(0);
     EXPECT_TRUE(almost_equal(rhs(row), 2.0001));
 }
 
 TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
     const Route r = runoff_route();
-    const Value p = schedule(r, {1});
-    EXPECT_TRUE(json_eq(json("[-45, -45, -45, -45, -45]"), initial_guess(r, p, nullptr)));
+    const Value p = to_value(schedule(r, {1}));
+    EXPECT_TRUE(json_eq(json("[-45, -45, -45, -45, -45]"), initial_guess(r, plan_from_value(p), nullptr)));
     bool facing = false;
     for (const Value& w : items(key(p, "walls"))) facing = facing || as_text(key(w, "mode")) == "F";
     EXPECT_FALSE(facing);
@@ -230,7 +230,7 @@ bool has_check(const Value& plan, const char* literal) { return contains(items(k
 
 TEST(ScheduleTests, ImmediateContinuationAndLandingCollisionPhase) {
     const Route r = prepare_route(route());
-    const Value plan = schedule(r, {0, 0});
+    const Value plan = to_value(schedule(r, {0, 0}));
     EXPECT_TRUE(json_eq(json("[0, 12]"), column(key(plan, "events"), "jump")));
     EXPECT_TRUE(json_eq(json("[12, 24]"), column(key(plan, "events"), "landing")));
     EXPECT_TRUE(has_check(plan, R"([11, 1, "landing"])"));
@@ -243,12 +243,12 @@ TEST(ScheduleTests, ImmediateContinuationAndLandingCollisionPhase) {
 
 TEST(ScheduleTests, RunTicksShiftAllLaterEventsAndRequireGroundSupport) {
     const Route r = prepare_route(route());
-    const Value plan = schedule(r, {1, 2});
+    const Value plan = to_value(schedule(r, {1, 2}));
     EXPECT_TRUE(json_eq(json("[1, 15]"), column(key(plan, "events"), "jump")));
     EXPECT_TRUE(json_eq(json("[13, 27]"), column(key(plan, "events"), "landing")));
     EXPECT_TRUE(has_check(plan, R"([13, 1, "run"])"));
     EXPECT_TRUE(has_check(plan, R"([14, 1, "run"])"));
-    const Value probe = schedule(r, {1, 2}, "run");
+    const Value probe = to_value(schedule(r, {1, 2}, "run"));
     EXPECT_TRUE(json_eq(json("15"), key(probe, "ticks")));
     EXPECT_TRUE(json_eq(json("[1]"), true_indices(key(probe, "jump"))));
 }
@@ -257,7 +257,7 @@ TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
     const Value source = route();
     const Value original = test::json(dumps(source, false, false));
     const Route r = prepare_route(source);
-    const Value first = schedule(r, {0}), second = schedule(r, {1});
+    const Value first = to_value(schedule(r, {0})), second = to_value(schedule(r, {1}));
     // The edits of `first` go to copies of its arrays.
     Array grounded = items(key(first, "grounded"));
     grounded[0] = boolean(false);

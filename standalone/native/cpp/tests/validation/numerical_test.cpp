@@ -130,7 +130,7 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
     const Value best = key(result, "best");
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
-    const Value plan = schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation")));
+    const Value plan = to_value(schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation"))));
     EXPECT_TRUE(json_eq(key(key(best, "plan"), "events"), key(plan, "events")));
     const Value timeline = array(gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
     EXPECT_TRUE(json_eq(key(summary, "blockageTimeline"), timeline));
@@ -174,7 +174,7 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
         // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
         const Value saved = key(best, "plan");
-        const Value plan = schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation")));
+        const Value plan = to_value(schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation"))));
         EXPECT_TRUE(json_eq(key(saved, "events"), key(plan, "events")));
         EXPECT_TRUE(json_eq(key(saved, "ticks"), key(plan, "ticks")));
         Array walls = items(key(plan, "walls"));
@@ -354,7 +354,7 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     for (const Value& w : items(walls)) xz = xz && (json_equal(key(w, "mode"), text("X")) || json_equal(key(w, "mode"), text("Z")));
     EXPECT_TRUE(xz);
     EXPECT_EQ(as_text(key(saved, "problemHash")), fingerprint(request));
-    const Value plan = schedule(route, ints(key(summary, "allocation")));
+    const Value plan = to_value(schedule(route, ints(key(summary, "allocation"))));
     const Value positions = key(result, "positions");
     for (const Value& check : items(key(plan, "supportChecks"))) {
         const Array& row = items(check);

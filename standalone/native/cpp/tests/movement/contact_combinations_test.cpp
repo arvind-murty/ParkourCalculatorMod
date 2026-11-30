@@ -210,7 +210,7 @@ TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
         contacts.push_back(object(e));
     }
     const Route r = prepare_route(with_rest_carry(route_request(contacts)));
-    const Value a = schedule(r, {0}), b = schedule(r, {3});
+    const Value a = to_value(schedule(r, {0})), b = to_value(schedule(r, {3}));
     for (const char* field : {"sceneContacts", "verticalContacts"}) {
         Array shifted, later;
         for (const Value& c : items(key(a, field))) shifted.push_back(integer_value(as_int(key(c, "state")) + 3));
@@ -222,7 +222,7 @@ TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
     for (const Value& w : walls_where(a, contact)) x.push_back(integer_value(as_int(key(w, "t1")) + 3));
     for (const Value& w : walls_where(b, contact)) y.push_back(key(w, "t1"));
     EXPECT_TRUE(json_eq(array(x), array(y)));
-    EXPECT_TRUE(json_eq(json("[]"), key(schedule(r, {3}, "run"), "sceneContacts")));
+    EXPECT_TRUE(schedule(r, {3}, "run").scene_contacts.empty());
     EXPECT_TRUE(walls_where(a, [](const std::string& n) { return n.find("reverse") != std::string::npos; }).empty());
 }
 
@@ -230,7 +230,7 @@ TEST(CombinationTests, ContactOnLandingInputAndActualStepHaveExplicitRepresentat
     const Array contacts{ev("X", 3), ev("Y", 3, -1, json("[-2, 0, -2, 2, 1, 2]"), "landing")};
     const Route r = prepare_route(with_rest_carry(route_request(contacts)));
     std::set<std::int64_t> states;
-    const Value plan = schedule(r, {0});
+    const Value plan = to_value(schedule(r, {0}));
     for (const Value& c : items(key(plan, "sceneContacts"))) states.insert(as_int(key(c, "state")));
     EXPECT_EQ((std::set<std::int64_t>{4}), states);
     Object changed = fields(to_value(r));

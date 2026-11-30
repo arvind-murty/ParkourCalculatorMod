@@ -68,7 +68,7 @@ Value landing_boxes(const Program& program, std::int64_t cut) {
 Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Preparation& prepared,
                const Value& request) {
     if (!compiler) return compile_coefficients(request);
-    return compiler(to_value(prepared.route), prepared.plan);
+    return compiler(to_value(prepared.route), to_value(prepared.plan));
 }
 
 }  // namespace
@@ -249,7 +249,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-Value InteractionGate::analyze_model(const Route& route, const Value& plan, const Value& vertical,
+Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const Value& vertical,
                                      const Value& scope) {
     const Preparation prepared{"", route, {}, plan, vertical};
     const Value request = coefficient_request(prepared);
@@ -451,9 +451,9 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
             route.blocks[i].derived_standing_footprint =
                 codec::from_value<Region>(items(standing_footprints).at(i), "standing footprint");
     }
-    Object plan = fields(schedule(route, {0}));
-    put(plan, "vertical", at(fields(prepared->result.plan), "vertical"));
-    const Value problem = numerical_problem(route, object(std::move(plan)), analysis.coefficient, nullptr);
+    Plan plan = schedule(route, {0});
+    plan.vertical = prepared->result.plan.vertical;
+    const Value problem = numerical_problem(route, plan, analysis.coefficient, nullptr);
     return disk_screen(problem, array({}), nullptr, DiskLimits{});
 }
 

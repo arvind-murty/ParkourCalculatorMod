@@ -279,36 +279,37 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Value& parent,
                         double available) -> Value {
         const double start = monotonic();
-        Object plan = fields(schedule(route, allocation, stage));
-        if (!is_truthy(at(plan, "ticks"))) {
+        Plan scheduled = schedule(route, allocation, stage);
+        if (!scheduled.ticks) {
             const std::array<Num, 3>& position = route.initial.position;
             return object({{"status", text("feasible")},
                            {"candidate", object({{"yaw", array({})},
                                                  {"positions", array({array({value(position[0]), value(position[2])})})}})},
-                           {"plan", object(plan)}});
+                           {"plan", to_value(scheduled)}});
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
-                const Value vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), object(plan));
+                const Value vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
                 const Object& v = fields(vertical);
                 if (!is_truthy(at(v, "feasible")))
-                    return object({{"status", text("blocked")}, {"plan", object(plan)},
+                    return object({{"status", text("blocked")}, {"plan", to_value(scheduled)},
                                    {"certificate", object({{"reason", text("vertical_schedule")}})}});
                 Object reference = fields(at(v, "vertical"));
                 put(reference, "referencePosition", at(v, "y"));
                 put(reference, "referenceVelocity", at(v, "vy"));
-                put(plan, "vertical", object(std::move(reference)));
+                scheduled.vertical = object(std::move(reference));
             }
-            const Value plan_value = object(plan);
+            const Value plan_value = to_value(scheduled);
+            const Object& plan = fields(plan_value);
             const Value coefficients =
                 hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
             const Value parent_candidate = parent;
-            Object problem = fields(numerical_problem(route, plan_value, coefficients,
+            Object problem = fields(numerical_problem(route, scheduled, coefficients,
                                                       is_null(parent) ? nullptr : &parent_candidate));
             if (hooks.work_proposal) hooks.work_proposal(object(problem));
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
-            const Value fallback = polish ? objective_seed(problem) : initial_guess(route, plan_value, nullptr);
+            const Value fallback = polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
             if (!json_equal(fallback, at(problem, "yaw"))) put(problem, "fallbackYaw", fallback);
 
             const std::vector<RouteBlock>& blocks = route.blocks;

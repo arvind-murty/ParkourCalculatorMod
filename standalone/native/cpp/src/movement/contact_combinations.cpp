@@ -200,16 +200,15 @@ Array finite_rows(int axis, const Array& region, const Object& at) {
     return rows;
 }
 
-CompiledContacts compile_contact_events(const Route& route, const Array& events, std::int64_t ticks) {
+CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks) {
     CompiledContacts out;
     const Num margin = flt(kSolverMargin);
     for (const auto& event_value : route.contact_events) {
         const Object& event = fields(event_value);
         std::int64_t leg = as_int(at(event, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& at_leg = fields(events[leg]);
-        if (is_null(get_or_null(at_leg, "landing")) && is_null(get_or_null(at_leg, "end"))) continue;
-        std::int64_t jump = as_int(at(at_leg, "jump"));
+        if (!events[leg].landing.value) continue;
+        std::int64_t jump = events[leg].jump;
         std::int64_t offset = as_int(at(event, "offset"));
         std::int64_t tick = jump + offset;
         const std::string& axis_name = as_text(at(event, "axis"));

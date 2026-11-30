@@ -91,6 +91,40 @@ PKC_RECORD(ContactEntry);
 PKC_RECORD(WalkOffExit);
 PKC_RECORD(ProfileDerivation);
 PKC_RECORD(Route);
+PKC_RECORD(PlanEvent);
+PKC_RECORD(Plan);
+
+template <class R, class V>
+void describe(R& e, V& v, PlanEvent*) {
+    v.req("leg", e.leg);
+    v.req("landed", e.landed);
+    v.req("jump", e.jump);
+    v.req("landing", e.landing);
+    v.req("runTicks", e.run_ticks);
+    v.req("kind", e.kind);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, Plan*) {
+    v.req("ticks", p.ticks);
+    v.req("grounded", p.grounded);
+    v.req("jump", p.jump);
+    v.req("events", p.events);
+    v.req("supportChecks", p.support_checks);
+    v.req("exitChecks", p.exit_checks);
+    v.req("walls", p.walls);
+    v.req("allocation", p.allocation);
+    v.req("stage", p.stage);
+    v.req("passageFailures", p.passage_failures);
+    v.req("contacts", p.contacts);
+    v.req("sceneContacts", p.scene_contacts);
+    v.opt("ladderTicks", p.ladder_ticks);
+    v.opt("sneak", p.sneak);
+    v.opt("verticalContacts", p.vertical_contacts);
+    v.req("movementUnits", p.movement_units);
+    v.opt("movementComposition", p.movement_composition);
+    v.opt("vertical", p.vertical);
+}
 
 template <class R, class V>
 void describe(R& b, V& v, RouteBlock*) {

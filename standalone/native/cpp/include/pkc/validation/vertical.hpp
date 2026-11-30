@@ -7,6 +7,6 @@
 namespace pkc {
 
 // validate_vertical_schedule(route, profiles, plan): {feasible, vertical, y, vy, onGround}.
-Value validate_vertical_schedule(const Route& route, const Value& profiles, const Value& plan);
+Value validate_vertical_schedule(const Route& route, const Value& profiles, const Plan& plan);
 
 }  // namespace pkc
