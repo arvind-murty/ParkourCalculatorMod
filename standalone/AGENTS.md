@@ -29,6 +29,7 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 
 ## Working practices
 
+- You own this code. Before implementing a feature, make sure it does not already exist: search the native core, tools and research code for the concept under its domain names, and reuse what is there wherever possible.
 - Reuse existing models, movement/constraint builders and validation paths. Read the affected module's conventions before changing behavior; keep fixture-specific data out of generic algorithms.
 - Follow the [feature workflow](docs/DEVELOPMENT.md#keeping-the-codebase-clean) for every implementation: identify the existing owner and callers, keep shared rules in one implementation, and use the [layout](docs/LAYOUT.md) to place production code, tools, research and data.
 - Finish features with a cleanup review: remove superseded paths and temporary instrumentation, check dependency boundaries, run appropriate tests, and update affected documentation. Commit coherent working features with their related tests/docs/fixtures; documentation-only work does not require a commit.
