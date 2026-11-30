@@ -57,7 +57,7 @@ NumBox expanded(const Value& scene, const Value& id) {
 }
 
 // Every guide point of the solved route sits on its blocks: a support point on its block's expanded face on the row's
-// side, an obstacle point (the pillar, which the route passes) at a corner of the pillar's expanded box.
+// side, an obstacle point's tight corners (the pillar, which the route passes) at corners of the pillar's expanded box.
 TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Value scene = pillar_scene();
@@ -70,6 +70,7 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     const Value points = frame::tight_guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"),
                                                    key(rebuilt, "problem"), replay, key(candidate, "y"));
     std::set<std::string> kinds;
+    int corners = 0;
     for (const Value& point : items(points)) {
         const std::string kind = as_text(key(point, "kind"));
         kinds.insert(kind);
@@ -78,17 +79,20 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
         ASSERT_EQ(1u, blocks.size()) << dumps(point, false, true);
         const NumBox box = expanded(scene, blocks.at(0));
         if (kind == "obstacle") {
-            const Array& corner = items(key(point, "corner"));
-            const double x = number(corner.at(0)), z = number(corner.at(1));
-            EXPECT_TRUE((x == box[0].value || x == box[3].value) && (z == box[2].value || z == box[5].value))
-                << dumps(point, false, true);
+            for (const Value& corner : items(key(point, "corners"))) {
+                const double x = number(items(corner).at(0)), z = number(items(corner).at(1));
+                EXPECT_TRUE((x == box[0].value || x == box[3].value) && (z == box[2].value || z == box[5].value))
+                    << dumps(point, false, true);
+                ++corners;
+            }
             continue;
         }
         const int a = as_text(key(point, "axis")) == "X" ? 0 : 2;
         const double face = (as_text(key(point, "side")) == "lo" ? box[a] : box[a + 3]).value;
         EXPECT_LE(std::fabs(face - number(key(point, "coordinate"))), 1e-3) << dumps(point, false, true);
     }
-    EXPECT_TRUE(kinds.count("obstacle")) << dumps(points, false, true);
+    // The route passes the pillar round one of its corners.
+    EXPECT_GT(corners, 0) << dumps(points, false, true);
 }
 
 }  // namespace

@@ -116,7 +116,7 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
         const bool lo = cmp == "GE";
         std::string kind = "unmapped";
         std::set<std::string> blocks;
-        Value surface, corner;
+        Value surface, corners;
         for (const Support& ground : grounds) {
             // A route-level row and the contact's own row bound the same region, rounded apart in the last bits.
             if (ground.tick != tick || std::fabs(num(ground.region.at(axis + (lo ? 0 : 2))).value - rhs) > kSameBound)
@@ -146,8 +146,8 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
             }
             if (nearest >= 0) {
                 kind = "obstacle";
-                // The guide point is the cluster's corner at the end of this face the player is nearest: the face
-                // flush members share, at the player's height, spans one side of the cluster.
+                // The face flush members share at the player's height spans one side of the cluster; its ends are
+                // the cluster's corners there.
                 const std::vector<std::int64_t>& members = cluster_of.at(nearest);
                 double from = geometry.boxes()[nearest][b].value, to = geometry.boxes()[nearest][b + 3].value;
                 for (auto m : members)
@@ -155,8 +155,19 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
                         from = std::min(from, geometry.boxes()[m][b].value);
                         to = std::max(to, geometry.boxes()[m][b + 3].value);
                     }
-                const double end = std::fabs(other - from) <= std::fabs(other - to) ? from : to;
-                corner = axis == 0 ? array({real(face(nearest)), real(end)}) : array({real(end), real(face(nearest))});
+                // An end is a tight corner when the player is at or past it, or reaches it before the next tick;
+                // a face pressed only along its middle has no tight corner.
+                const double step = tick + 1 < static_cast<std::int64_t>(positions.size())
+                                        ? num(items(positions.at(tick + 1)).at(1 - axis)).value - other
+                                        : 0.;
+                Array tight;
+                for (const double end : {from, to}) {
+                    const bool past = end == from ? other <= end : other >= end;
+                    const bool reaches = (end - other) * step > 0 && std::fabs(end - other) <= std::fabs(step);
+                    if (!past && !reaches) continue;
+                    tight.push_back(axis == 0 ? array({real(face(nearest)), real(end)}) : array({real(end), real(face(nearest))}));
+                }
+                corners = array(std::move(tight));
                 blocks = owners_of(members, owners);
             }
         }
@@ -164,7 +175,7 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
                      {"coordinate", at(wall, "rhs")}, {"slack", real(slack)}, {"name", get_or_null(wall, "name")},
                      {"kind", text(kind)}, {"blocks", array(names(blocks))}};
         if (kind == "support") point.emplace_back("surface", surface);
-        if (kind == "obstacle") point.emplace_back("corner", corner);
+        if (kind == "obstacle") point.emplace_back("corners", corners);
         out.push_back(object(std::move(point)));
     }
     return array(std::move(out));

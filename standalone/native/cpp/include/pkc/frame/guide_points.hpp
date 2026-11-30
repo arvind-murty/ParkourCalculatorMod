@@ -19,8 +19,9 @@ Value ground_contacts(const Value& scene, const Value& route, const Value& plan)
 // - kind 'support': the rhs bounds the region of a ground contact the route schedules at that tick (a landing, a
 //   run tick, the tick before a jump); blocks own that contact's boxes and surface is its merged top face.
 // - kind 'obstacle': the rhs lies on a face of an expanded solid the player passes beside at that tick; blocks are
-//   that solid's cluster, and corner [x, z] is the cluster's corner at the end of the face nearest the player, the
-//   guide point whichever of the corner's two faces binds.
+//   that solid's cluster, and corners [[x, z], ...] are the ends of the cluster's face the player is at or past, or
+//   reaches before the next tick: the tight corners, which are the guide points whichever tick they bind at. A face
+//   pressed only along its middle has none.
 // - kind 'unmapped' otherwise, with no blocks.
 Value tight_guide_points(const Value& scene, const Value& route, const Value& plan, const Value& problem,
                          const Value& replay, const Value& y);
