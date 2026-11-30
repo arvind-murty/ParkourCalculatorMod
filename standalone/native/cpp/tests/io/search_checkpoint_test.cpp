@@ -208,7 +208,7 @@ using SolveCheckpointTests = StoreCase;
 
 TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
     put(movement, "maxPrefixes", integer_value(64));

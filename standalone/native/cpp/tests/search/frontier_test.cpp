@@ -246,9 +246,9 @@ using test::local_counts;
 using test::number;
 
 // The frontier's default seed: the empty program at the scene's initial state on the start block.
-Value root(const Value& scene) {
-    Object r = fields(empty_program(key(scene, "initial"), 0.));
-    put(r, "terminalSupport", key(scene, "startBlock"));
+Value root(const Scene& scene) {
+    Object r = fields(empty_program(to_value(scene.initial), 0.));
+    put(r, "terminalSupport", text(scene.start_block));
     return object(r);
 }
 
@@ -438,20 +438,12 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
 }
 
 TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
-    const Value s = flat_scene();
-    Object root = fields(empty_program(key(s, "initial"), 0.));
+    const Scene s = flat_scene();
+    Object root = fields(empty_program(to_value(s.initial), 0.));
     put(root, "terminalSupport", text("start"));
-    Value goal{nullptr};
-    for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == "goal") {
-            goal = b;
-            break;
-        }
-    ASSERT_FALSE(is_null(goal));
-    const Value solids = key(key(s, "collisionScene"), "solids");
-    const Array& box = items(items(solids).at(static_cast<std::size_t>(as_int(key(goal, "solidIndex")))));
-    Box typed;
-    for (std::size_t i = 0; i < 6; ++i) typed[i] = num(box.at(i));
+    const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
+    const Value box_value = to_value(typed);
+    const Array& box = items(box_value);
     const Value expanded = expanded_face(box, 1, Num{1e-6, false});
     const Array& face = items(expanded);
     Region region;
@@ -569,9 +561,9 @@ Value moved_request(const std::string& name, const Value& request) {
 // taken.
 SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
-    const Value s = prepare_scene(moved_request(o.name, key(raw, "request")));
-    const std::string start_block = as_text(key(s, "startBlock"));
-    Object start_value = fields(empty_program(key(s, "initial"), 0.));
+    const Scene s = prepare_scene(moved_request(o.name, key(raw, "request")));
+    const std::string start_block = s.start_block;
+    Object start_value = fields(empty_program(to_value(s.initial), 0.));
     put(start_value, "terminalSupport", text(start_block));
     const Program start = program_from_value(object(start_value));
     GenerationContext context;
@@ -591,7 +583,7 @@ SideRun side_frontier(const SideOptions& o) {
         }
     }
     if (!root) throw std::runtime_error("no one-tick root child");
-    const Array& position = items(key(key(s, "initial"), "position"));
+    const Array position = items(key(to_value(s.initial), "position"));
     Object root_value = fields(to_value(*root));
     put(root_value, "decisionPoint", array({position.at(0), position.at(2)}));
     std::map<std::string, int> taken;

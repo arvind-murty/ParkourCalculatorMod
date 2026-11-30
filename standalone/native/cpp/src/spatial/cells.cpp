@@ -59,12 +59,6 @@ bool thin(double width) { return width < kMinFreeWidth / 2; }
 Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
 Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
 
-Num number_of(const Value& v) {
-    if (auto* i = std::get_if<std::int64_t>(&v.data)) return whole(*i);
-    if (auto* d = std::get_if<double>(&v.data)) return flt(*d);
-    fail("expected a number");
-}
-
 class Deadline {
 public:
     explicit Deadline(std::optional<double> seconds) {
@@ -195,20 +189,10 @@ int dimension(const NumBox& box) {
     return d;
 }
 
-Value decompose(const Value& scene_value, std::int64_t max_cells, std::optional<double> seconds, bool refine_support) {
+Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double> seconds, bool refine_support) {
     const Deadline deadline(seconds);
-    const Object& scene = fields(scene_value);
-    const Object& geometry = fields(at(scene, "collisionScene"));
-    const Value& bounds_value = get_or_null(geometry, "bounds");
-    if (!is_list(bounds_value) || items(bounds_value).size() != 6)
-        fail("decomposition bounds requires minX,minY,minZ,maxX,maxY,maxZ");
-    NumBox source;
-    for (int i = 0; i < 6; ++i) {
-        const Value& v = items(bounds_value)[i];
-        if (!(std::holds_alternative<std::int64_t>(v.data) || (std::holds_alternative<double>(v.data) && std::isfinite(std::get<double>(v.data)))))
-            fail("decomposition bounds must be a finite number");
-        source[i] = number_of(v);
-    }
+    const CollisionScene& geometry = scene.collision_scene.value();
+    const NumBox& source = geometry.bounds;
     if (source[0].value >= source[3].value || source[1].value >= source[4].value || source[2].value >= source[5].value)
         fail("decomposition bounds must have positive volume");
     const double half = f32(0.6) / 2, body = f32(1.8);
@@ -217,11 +201,9 @@ Value decompose(const Value& scene_value, std::int64_t max_cells, std::optional<
     for (int a = 0; a < 3; ++a)
         if (bounds[a].value > bounds[a + 3].value) fail("Scene coverage is smaller than the player body");
     std::vector<NumBox> solids;
-    for (const auto& s_value : items(at(geometry, "solids"))) {
-        const Array& s = items(s_value);
-        solids.push_back({sub(number_of(s[0]), flt(half)), sub(number_of(s[1]), flt(body)), sub(number_of(s[2]), flt(half)),
-                          add(number_of(s[3]), flt(half)), number_of(s[4]), add(number_of(s[5]), flt(half))});
-    }
+    for (const Box& s : geometry.solids)
+        solids.push_back({sub(s[0], flt(half)), sub(s[1], flt(body)), sub(s[2], flt(half)), add(s[3], flt(half)), s[4],
+                          add(s[5], flt(half))});
     const std::vector<NumBox> raw = union_subtract({bounds}, merge_boxes(solids), max_cells, false, deadline);
     const std::vector<NumBox> volumes = merge_boxes(raw);
     std::vector<NumBox> faces;
@@ -248,11 +230,7 @@ Value decompose(const Value& scene_value, std::int64_t max_cells, std::optional<
     std::vector<NumBox> cells = sorted_set(all);
     if (static_cast<std::int64_t>(cells.size()) > max_cells) fail("Cell decomposition exceeded max_cells");
     std::map<std::int64_t, Value> owners;  // {solidIndex: sourceBlock or id}; the last block wins
-    for (const auto& b_value : items(at(scene, "blocks"))) {
-        const Object& b = fields(b_value);
-        const Value* source_block = get(b, "sourceBlock");
-        owners[std::get<std::int64_t>(at(b, "solidIndex").data)] = source_block ? *source_block : at(b, "id");
-    }
+    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = text(b.source_block.value_or(b.id));
     std::vector<Patch> contacts = contact_patches(cells, solids, owners);
     const std::size_t base_count = cells.size();
     std::vector<std::vector<std::int64_t>> parents;
@@ -333,15 +311,13 @@ Value decompose(const Value& scene_value, std::int64_t max_cells, std::optional<
     for (const auto& p : contacts)
         contact_rows.push_back(array({integer_value(p.cell), integer_value(p.solid), p.owner, integer_value(p.axis),
                                       integer_value(p.side), text(p.kind), box_value(p.bounds)}));
-    const Value* ladders = get(geometry, "ladders");
     for (std::size_t c = 0; c < cells.size(); ++c) {
         Array memberships;
-        if (ladders)
-            for (const auto& ladder_value : items(*ladders)) {
-                const Array& l = items(ladder_value);
-                const NumBox region{number_of(l[0]), number_of(l[1]), number_of(l[2]), add(number_of(l[0]), whole(1)),
-                                    add(number_of(l[1]), whole(1)), add(number_of(l[2]), whole(1))};
-                if (intersection(cells[c], region)) memberships.push_back(ladder_value);
+        if (geometry.ladders)
+            for (const BlockCell& l : *geometry.ladders) {
+                const NumBox region{whole(l[0]), whole(l[1]), whole(l[2]), whole(l[0] + 1), whole(l[1] + 1), whole(l[2] + 1)};
+                if (intersection(cells[c], region))
+                    memberships.push_back(array({integer_value(l[0]), integer_value(l[1]), integer_value(l[2])}));
             }
         if (!memberships.empty())
             climbable_rows.push_back(array({integer_value(static_cast<std::int64_t>(c)), array(std::move(memberships))}));

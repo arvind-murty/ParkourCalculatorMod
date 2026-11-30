@@ -515,12 +515,12 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
 using test::flat_scene;
 
 TEST(EncounterTests, LegacyLocalCapFieldsAreRemovedFromNormalizedPolicy) {
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     for (const char* k : {"maxContactBranches", "maxPassageCandidates"}) put(request, k, integer_value(1));
     for (const char* k : {"maxBlockagesPerObstacle", "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle"})
         put(request, k, integer_value(0));
-    const Value normalized = prepare_scene(object(request));
-    const Value base = flat_scene();
+    const Value normalized = to_value(prepare_scene(object(request)));
+    const Value base = to_value(flat_scene());
     for (const auto& [k, v] : request)
         if (!get(fields(base), k)) EXPECT_EQ(nullptr, get(fields(normalized), k)) << k;
 }
@@ -816,8 +816,8 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
 
 // BlockTableEncounterTests.assert_dropped_members_are_clear: InteractionGate.prepare is the native Gate's (its route
 // carries no warmYaw, as a program without guideSeedYaw gives), segment_solids reads the core's face tables.
-std::int64_t assert_dropped_members_are_clear(const Value& scene, const std::vector<Program>& roots) {
-    const Value& collision = key(scene, "collisionScene");
+std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vector<Program>& roots) {
+    const Value collision = to_value(scene.collision_scene.value());
     const Array& solids = items(key(collision, "solids"));
     std::int64_t dropped = 0;
     auto core = std::make_shared<InteractionGate>(scene);
@@ -896,8 +896,8 @@ TEST(BlockTableEncounterTests, RandomSceneMembersTheTableDropsHaveNoPossiblePhas
     std::int64_t dropped = 0;
     for (int index = 0; index < 20; ++index) {
         SCOPED_TRACE(index);
-        const Value scene = prepare_scene(test::random_box_request(rng));
-        dropped += assert_dropped_members_are_clear(scene, {test::empty_program(key(scene, "initial"))});
+        const Scene scene = prepare_scene(test::random_box_request(rng));
+        dropped += assert_dropped_members_are_clear(scene, {test::empty_program(to_value(scene.initial))});
     }
     EXPECT_GT(dropped, 0);
 }

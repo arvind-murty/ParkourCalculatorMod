@@ -63,7 +63,7 @@ struct NodeEvaluation {
 
 // The decision check of `program`. A prepared route with wall hits or ladder events throws Unsupported before
 // the check begins (only a saved repair state may have been assigned).
-NodeEvaluation evaluate_node(const Value& scene, const Value& program, const NodeHooks& hooks,
+NodeEvaluation evaluate_node(const Scene& scene, const Value& program, const NodeHooks& hooks,
                              const NodeOptions& options);
 
 }  // namespace pkc

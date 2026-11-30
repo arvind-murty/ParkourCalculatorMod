@@ -16,9 +16,9 @@ namespace pkc {
 
 Value outside_row(const Array& box, const std::string& axis, std::int64_t sign, std::int64_t state,
                   const std::string& name = "case:outside");
-bool exposed_side(const GenerationContext& context, const Object& block, const std::string& axis, std::int64_t sign,
+bool exposed_side(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign,
                   double y);
-bool convex_corner(const GenerationContext& context, const Object& block, std::int64_t x_direction,
+bool convex_corner(const GenerationContext& context, const Support& block, std::int64_t x_direction,
                    std::int64_t z_escape, double y);
 Array corner_rows(const Array& box, std::int64_t first, std::int64_t second, std::int64_t x_direction,
                   std::int64_t z_escape, const Array& boxes);

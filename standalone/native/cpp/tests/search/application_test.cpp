@@ -36,7 +36,7 @@ using test::key;
 TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
     for (const Value& row : items(key(g, "cases")))
-        EXPECT_TRUE(identical(key(row, "expected"), transfer_bounds(key(row, "scene"), key(row, "guides"), key(row, "motion"), kNull)));
+        EXPECT_TRUE(identical(key(row, "expected"), transfer_bounds(scene_from_value(key(row, "scene")), key(row, "guides"), key(row, "motion"), kNull)));
     EXPECT_EQ(3u, items(key(g, "cases")).size());
 }
 
@@ -72,7 +72,7 @@ bool replays(const Value& result) {
 using test::number;
 
 TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
-    const Value fixture = object({{"request", flat_scene()},
+    const Value fixture = object({{"request", to_value(flat_scene())},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
                                                         "score_call_limit": 4, "max_candidates": 4})")}});
@@ -100,7 +100,7 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
 // RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
 // seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
 Value search_fixture(const Object& extra_settings = {}) {
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
     put(movement, "maxPrefixes", integer_value(64));
@@ -163,7 +163,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
     const Value result = search({{"work_only", boolean(true)}});
     ASSERT_FALSE(is_null(key(result, "best")));
-    const Value scene = prepare_scene(key(result, "effectiveRequest"));
+    const Scene scene = prepare_scene(key(result, "effectiveRequest"));
     WorkOnly mode;
     EXPECT_TRUE(is_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
 }
@@ -218,7 +218,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     EXPECT_TRUE(json_eq(integer_value(0), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
-    const Value scene = prepare_scene(key(result, "effectiveRequest"));
+    const Scene scene = prepare_scene(key(result, "effectiveRequest"));
     const Value physical = replay_witness(scene, best);
     EXPECT_TRUE(is_truthy(key(physical, "passed")));
     EXPECT_TRUE(is_null(key(physical, "model")));
@@ -238,7 +238,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
 // anchor_search={}, seconds=20, max_solver_calls=40) and its checks; the incumbent.
 Value solve_relaxed(const Value& request, const VariantObserver& observe_variants = {}) {
-    const Value fixture = object({{"request", prepare_scene(request)}, {"anchorSearch", json("{}")},
+    const Value fixture = object({{"request", to_value(prepare_scene(request))}, {"anchorSearch", json("{}")},
                                   {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
     const Value result = key(run_case(fixture, kNull, observe_variants), "result");
     const Value best = key(result, "best");

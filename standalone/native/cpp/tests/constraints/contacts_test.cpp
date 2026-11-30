@@ -34,6 +34,7 @@
 #include "support/block_table.hpp"
 #include "support/movement.hpp"
 #include "support/random.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -55,12 +56,15 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using Named = std::vector<std::pair<std::string, Value>>;
 
-Value box_scene(const Value& solids, const Named& tops) {
-    Array blocks;
-    for (std::size_t i = 0; i < tops.size(); ++i)
-        blocks.push_back(object({{"id", text(tops[i].first)}, {"sourceBlock", text(tops[i].first)},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}, {"top", tops[i].second}}));
-    return object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+Scene box_scene(const Value& solids, const Named& tops) {
+    Scene scene;
+    scene.collision_scene.emplace().solids = test::boxes_of(solids);
+    for (std::size_t i = 0; i < tops.size(); ++i) {
+        const Box& box = scene.collision_scene->solids.at(i);
+        scene.blocks.push_back({tops[i].first, tops[i].first, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]},
+                                num(tops[i].second)});
+    }
+    return scene;
 }
 
 // ---- FloorContactTests
@@ -85,13 +89,11 @@ std::vector<std::string> check_blocks(const Array& checks) {  // each check's bl
 }
 
 TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
-    Object scene = fields(prepare_scene(descending_scene()));
-    Array blocks = items(at(scene, "blocks"));
-    blocks.push_back(json(R"({"id": "unselected", "bounds": [5, 6, 0, 1], "top": 2.5})"));
-    put(scene, "blocks", array(blocks));
+    Scene scene = prepare_scene(descending_scene());
+    scene.blocks.push_back({"unselected", std::nullopt, std::nullopt, {whole(5), whole(6), whole(0), whole(1)}, flt(2.5)});
     const Value profile = ordinary_jump_profile(2, 1);
     ASSERT_FALSE(is_null(profile));
-    const std::vector<std::string> ids = check_blocks(floor_checks(object(scene), {"start", "goal"}, {profile}, nullptr));
+    const std::vector<std::string> ids = check_blocks(floor_checks(scene, {"start", "goal"}, {profile}, nullptr));
     EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
     EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
 }
@@ -101,18 +103,16 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     Array blocks = items(at(request, "blocks"));
     blocks.at(1) = object(with(fields(blocks.at(1)), "top", integer_value(2)));
     put(request, "blocks", array(blocks));
-    const Value scene = prepare_scene(object(request));
-    const Value original = scene;
+    const Scene scene = prepare_scene(object(request));
     const Value profile = ordinary_jump_profile(2, 2);
     ASSERT_FALSE(is_null(profile));
     EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
-    EXPECT_TRUE(json_eq(original, scene));  // floor_checks takes the scene by const reference
 }
 
 // ---- floor contacts
 
 // The descending scene as collision boxes.
-Value descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
+Scene descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
     Array blocks{json(R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]})"),
                  object({{"id", text("goal")},
                          {"boxes", array({array({integer_value(2), real(goal_top - 1), integer_value(0), integer_value(3),
@@ -125,13 +125,13 @@ Value descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
     return prepare_scene(object(request));
 }
 
-Program run_off(const Value& scene) {  // the first normal landing program with no jump
+Program run_off(const Scene& scene) {  // the first normal landing program with no jump
     for (const Program& p : test::landing_programs(scene, "normal"))
         if (std::none_of(p.profile.jump.begin(), p.profile.jump.end(), [](bool j) { return j; })) return p;
     throw std::out_of_range("no run-off");
 }
 
-Program ordinary_jump(const Value& scene) {  // the first normal landing program jumping at once in one unit
+Program ordinary_jump(const Scene& scene) {  // the first normal landing program jumping at once in one unit
     for (const Program& p : test::landing_programs(scene, "normal"))
         if (p.profile.jump.at(0) && items(key(to_value(p), "movementUnits")).size() == 1) return p;
     throw std::out_of_range("no ordinary jump");
@@ -140,7 +140,7 @@ Program ordinary_jump(const Value& scene) {  // the first normal landing program
 Array profiles_of(const Program& p) { return {to_value(p.profile)}; }
 
 TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
-    const Value scene = descending_collision_scene();
+    const Scene scene = descending_collision_scene();
     bool found = false;
     for (const Value& c : floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr))
         if (as_text(key(c, "reason")) == "earlier_floor" && as_text(key(key(c, "block"), "id")) == "start" &&
@@ -150,7 +150,7 @@ TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
 }
 
 TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
-    const Value scene = descending_collision_scene(1, {json(R"({"id": "low_step", "boxes": [[3, 1.25, 0, 4, 2.25, 1]]})")});
+    const Scene scene = descending_collision_scene(1, {json(R"({"id": "low_step", "boxes": [[3, 1.25, 0, 4, 2.25, 1]]})")});
     const auto stair = [](const Array& checks) {
         return std::any_of(checks.begin(), checks.end(), [](const Value& c) {
             return as_text(key(key(c, "block"), "id")) == "low_step" && as_text(key(c, "reason")) == "unplanned_stair";
@@ -161,13 +161,13 @@ TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
 }
 
 TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCancel) {
-    Value scene = descending_collision_scene(2.5);
+    Scene scene = descending_collision_scene(2.5);
     const Array ordinary = profiles_of(ordinary_jump(scene));
     const Array checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
     Array described;
     for (const Value& c : checks) described.push_back(array({key(c, "reason"), key(c, "offset")}));
     EXPECT_TRUE(json_eq(json(R"([["unplanned_stair", 1]])"), array(described)));
-    scene = object(with(fields(scene), "stairBoost", boolean(false)));
+    scene.stair_boost = false;
     EXPECT_TRUE(json_eq(array(checks), array(floor_checks(scene, {"start", "goal"}, ordinary, nullptr))));
     const std::vector<Program> stairs = test::landing_programs(scene, "stepping", "goal", std::set<std::string>{"slab_boost"});
     ASSERT_FALSE(stairs.empty());
@@ -175,7 +175,7 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
 }
 
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
-    const Value scene = descending_collision_scene();
+    const Scene scene = descending_collision_scene();
     const Value compiled = compile_program(scene, ordinary_jump(scene), true);
     const Array checks = floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr);
     Array described;
@@ -221,7 +221,7 @@ const Value& landing_state() {
 using test::scalar_program;
 
 // A context for the normal choices (maxInputs 30, threshold 0, no gate).
-GenerationContext landing_context(const Value& scene) {
+GenerationContext landing_context(const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
     c.state = ScalarState{true, Num{1.2, false}, false, Num{kRestCarry, false}};
@@ -239,17 +239,17 @@ std::vector<MovementChoice> floor_landings(GenerationContext c) {
 }
 
 // ExposedTopTests.landings with no extra context keys.
-std::vector<MovementChoice> landings(const Value& scene) {
+std::vector<MovementChoice> landings(const Scene& scene) {
     return floor_landings(landing_context(scene));
 }
 
-Value l_scene() {
+Scene l_scene() {
     return box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
 }
 
 TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     // floor and pad are flush at one height: one face, named for both, carrying both boxes.
-    const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 4, 1, 2]]"), {{"floor", integer_value(1)}, {"pad", integer_value(1)}});
+    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 4, 1, 2]]"), {{"floor", integer_value(1)}, {"pad", integer_value(1)}});
     const std::vector<MovementChoice> choices = generate_choices("normal", landing_context(scene));
     Array supports;
     for (const MovementChoice& c : choices) supports.push_back(c.terminal_support.value ? text(*c.terminal_support.value) : kNull);
@@ -258,13 +258,13 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     for (const MovementChoice& c : choices) {
         const Value profile = to_value(c.profile);
         for (const Value& e : items(key(profile, "contactEvents")))
-            all = all && json_equal(key(e, "boxes"), key(key(scene, "collisionScene"), "solids"));
+            all = all && json_equal(key(e, "boxes"), key(to_value(scene.collision_scene.value()), "solids"));
     }
     EXPECT_TRUE(all);
 }
 
 TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
-    const Value scene = l_scene();
+    const Scene scene = l_scene();
     GenerationContext c = landing_context(scene);
     c.region_items = true;
     const std::vector<MovementChoice> walk = floor_landings(c);
@@ -288,7 +288,7 @@ TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
 }
 
 TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGoingBack) {
-    const Value scene = l_scene();
+    const Scene scene = l_scene();
     Array regions;
     for (const MovementChoice& c : landings(scene)) {
         const Value profile = to_value(c.profile);
@@ -320,7 +320,7 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
 }
 
 TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
-    const Value scene = l_scene();
+    const Scene scene = l_scene();
     EXPECT_FALSE(landings(scene).empty());
     GenerationContext no_floor = landing_context(scene);
     no_floor.feet_allowed_fn = [](const std::string& name) { return name != "floor"; };
@@ -331,7 +331,7 @@ TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
 }
 
 // A context at the program's boundary state; a null `gate` means no gate, reading `scene`.
-GenerationContext program_context(const Program& program, InteractionGate* gate, const Value& scene, std::int64_t max_inputs) {
+GenerationContext program_context(const Program& program, InteractionGate* gate, const Scene& scene, std::int64_t max_inputs) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
@@ -343,8 +343,8 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
 }
 
 TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
-    const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Program program = empty_program(key(scene, "initial"), false);
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+    const Program program = empty_program(to_value(scene.initial), false);
     auto b1 = [&](InteractionGate* gate) {
         GenerationContext c = program_context(program, gate, scene, 8);
         c.region_items = true;
@@ -370,8 +370,8 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
 }
 
 TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
-    const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Program root = empty_program(key(scene, "initial"));
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+    const Program root = empty_program(to_value(scene.initial));
     const std::int64_t horizon = 24;
     InteractionGate gate(scene);
     std::optional<MovementChoice> landed;
@@ -431,23 +431,22 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
 }
 
 TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
-    const Value scene = box_scene(array({json("[0, 0, 0, 1, 1, 1]"),
+    const Scene scene = box_scene(array({json("[0, 0, 0, 1, 1, 1]"),
                                          array({integer_value(0), real(1 + kBodyHeight), integer_value(0), integer_value(1),
                                                 integer_value(3), integer_value(1)})}),
                                   {{"floor", integer_value(1)}, {"roof", integer_value(3)}});
-    const SceneGeometry geometry(key(key(scene, "collisionScene"), "solids"));
+    const SceneGeometry geometry(scene.collision_scene.value().solids);
     const std::vector<FaceOption> options = scene_contact_options(scene, geometry, 1, 1, std::vector<std::int64_t>{0});
     ASSERT_EQ(1u, options.size());
     EXPECT_EQ(1u, options[0].regions.size());
 }
 
 TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
-    const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
+    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
     const Value profile = json(R"({"duration": 2, "position": [1.5, 1.2, 0.9], "velocity": [-0.1, -0.2, -0.3],
                                    "jump": [false, false], "sneak": [false, false]})");
-    Array blocks = items(key(scene, "blocks"));
-    blocks.push_back(json(R"({"id": "start", "top": 5})"));
-    const Value with_start = object(with(fields(scene), "blocks", array(blocks)));
+    Scene with_start = scene;
+    with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, whole(5)});
     Array checks;
     for (const Value& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
         if (as_text(key(key(c, "block"), "id")) == "floor" && as_text(key(c, "reason")) == "earlier_floor") checks.push_back(c);
@@ -489,15 +488,9 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
                            std::pair<double, double> z = {-9., 9.}) {
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
     all.insert(all.end(), blocks.begin(), blocks.end());
-    const Value scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
-    const Value& solids = key(key(scene, "collisionScene"), "solids");
-    const Array& scene_blocks = items(key(scene, "blocks"));
-    std::int64_t start = -1;
-    for (const Value& b : scene_blocks)
-        if (as_text(key(b, "id")) == "start") {
-            start = as_int(key(b, "solidIndex"));
-            break;
-        }
+    const Scene scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
+    const std::int64_t start = support_named(scene, "start").solid_index.value();
     Program program;
     program.profile.grounded = {true, true};
     program.profile.ladder_ticks = {false, false};
@@ -505,24 +498,22 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     ContactEvent landed;
     landed.offset = 0;
     landed.role = "landing";
-    Box box;
-    for (std::size_t a = 0; a < 6; ++a) box[a] = num(items(items(solids).at(start)).at(a));
-    landed.boxes = std::vector<Box>{box};
+    landed.boxes = std::vector<Box>{solids.at(start)};
     program.profile.contact_events = {landed};
     const Value state = object({{"X", array({real(x.first), real(x.second)})}, {"Z", array({real(z.first), real(z.second)})}});
     const double inf = std::numeric_limits<double>::infinity();
     const Value phase = object({{"Y", object(with(fields(state), "Y", array({real(-inf), real(inf)})))}});
     const Value envelopes = object({{"states", array({state, state})}, {"phases", array({phase, phase})}});
     Array landing_boxes;
-    for (const Value& b : scene_blocks)
-        if (as_text(key(b, "id")) == landing) landing_boxes.push_back(items(solids).at(as_int(key(b, "solidIndex"))));
+    for (const Support& b : scene.blocks)
+        if (b.id == landing) landing_boxes.push_back(to_value(solids.at(b.solid_index.value())));
     const std::optional<Value> found =
         walk_off_faces(scene, SceneGeometry(solids), program, 1, envelopes, array(landing_boxes));
     if (!found) return std::nullopt;
     Faces out{*found, {}, {}};
     for (const Value& r : items(key(*found, "options"))) out.faces.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")));
-    for (const Value& b : scene_blocks)
-        if (contains(items(key(*found, "solids")), key(b, "solidIndex"))) out.ids.push_back(as_text(key(b, "id")));
+    for (const Support& b : scene.blocks)
+        if (contains(items(key(*found, "solids")), integer_value(b.solid_index.value()))) out.ids.push_back(b.id);
     std::sort(out.ids.begin(), out.ids.end());
     return out;
 }
@@ -595,13 +586,13 @@ std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std
 }
 
 TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
-    const Value scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
+    const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 4, 0, 2]")},
                                                      {"goal", json("[6, -1, -1, 7, 0, 1]")}}));
     std::optional<std::int64_t> start;
-    for (const Value& b : items(key(scene, "blocks")))
-        if (as_text(key(b, "id")) == "start") {
-            start = as_int(key(b, "solidIndex"));
+    for (const Support& b : scene.blocks)
+        if (b.id == "start") {
+            start = b.solid_index.value();
             break;
         }
     ASSERT_TRUE(start);
@@ -612,7 +603,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
             if (c.terminal_support.value == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
-    Program program = empty_program(key(scene, "initial"));
+    Program program = empty_program(to_value(scene.initial));
     std::vector<std::vector<std::optional<Program>>> generated;
     std::optional<Program> ungated_runoff;
     for (int k = 0; k < 4; ++k) {
@@ -648,15 +639,15 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
 
 TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     // Standing on start and ext, an L whose faces the selection cannot express; state 0 is still on it.
-    const Value scene = prepare_scene(boxes_request(json("[0.5, 1, 1.9]"), json("[0.25, -0.0784000015258789, 0]"), -90,
+    const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 1.9]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"ext", json("[0, 0, 2, 1, 1, 3]")},
                                                      {"middle", json("[1, -1, -2, 4, 0, 2]")}, {"goal", json("[6, -1, -1, 7, 0, 1]")}}));
     std::vector<std::int64_t> standing;
-    for (const Value& b : items(key(scene, "blocks")))
-        if (as_text(key(b, "id")) == "start" || as_text(key(b, "id")) == "ext") standing.push_back(as_int(key(b, "solidIndex")));
+    for (const Support& b : scene.blocks)
+        if (b.id == "start" || b.id == "ext") standing.push_back(b.solid_index.value());
     std::sort(standing.begin(), standing.end());
     InteractionGate gate(scene);
-    const Program program = empty_program(key(scene, "initial"));
+    const Program program = empty_program(to_value(scene.initial));
     auto runoffs = [&](InteractionGate* g) {
         std::vector<std::optional<Program>> out;
         for (const MovementChoice& c : generate_choices("normal", program_context(program, g, scene, 30)))
@@ -680,9 +671,9 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
     put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     InteractionGate gate(scene);
-    Program program = empty_program(key(scene, "initial"));
+    Program program = empty_program(to_value(scene.initial));
     std::vector<std::vector<bool>> offered;
     for (int k = 0; k < 4; ++k) {
         std::vector<bool> row;
@@ -708,11 +699,11 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
 }
 
 TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
-    const Value scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
+    const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 1]")}, {"corner", json("[1.5, -1, 1.5, 4, 0, 4]")},
                                                      {"goal", json("[7, -1, 7, 8, 0, 8]")}}));
     InteractionGate gate(scene);
-    Program program = empty_program(key(scene, "initial"));
+    Program program = empty_program(to_value(scene.initial));
     auto choices = [&](const std::string& support) {
         std::vector<MovementChoice> out;
         for (MovementChoice& c : generate_choices("normal", program_context(program, nullptr, scene, 30)))
@@ -732,13 +723,13 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     const auto analysis = gate.analysis(shared);
     ASSERT_TRUE(analysis);
     for (const Value& row : items(key(selections[0], "options"))) {
-        const Value verdict = gate.relaxation(shared, *analysis, key(scene, "objective"), {row});
+        const Value verdict = gate.relaxation(shared, *analysis, to_value(scene.objective), {row});
         EXPECT_FALSE(json_equal(key(verdict, "outcome"), text("infeasible")));
     }
 }
 
 TEST(BlockTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
-    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 3, 2, 1, 4], [100, 0, 0, 101, 1, 1], [0, 30, 0, 1, 31, 1]]"),
+    const Scene scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 3, 2, 1, 4], [100, 0, 0, 101, 1, 1], [0, 30, 0, 1, 31, 1]]"),
                                   {{"start", integer_value(1)}, {"near", integer_value(1)}, {"far", integer_value(1)},
                                    {"high", integer_value(31)}});
     InteractionGate gate(scene);
@@ -748,18 +739,18 @@ TEST(BlockTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
 }
 
 TEST(BlockTableTests, AFaceTableMeasuresFromEveryBlockOfTheFace) {
-    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 8, 1, 1], [10, 0, 0, 11, 1, 1]]"),
+    const Scene scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 8, 1, 1], [10, 0, 0, 11, 1, 1]]"),
                                   {{"A", integer_value(1)}, {"B", integer_value(1)}, {"far", integer_value(1)}});
     EXPECT_TRUE(InteractionGate(scene).reachable_faces(std::string("A+B")).blocks.count("far"));
     EXPECT_EQ((std::set<std::string>{"A", "B"}), InteractionGate(scene).reachable_faces(std::string("A")).blocks);
 }
 
 TEST(BlockTableTests, Real11ExtendedTableKindsForB5) {
-    const Value scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
     InteractionGate gate(scene);
     const FaceTable& table = gate.reachable_faces(std::string("b5"));
     std::map<std::string, std::int64_t> solid;
-    for (const Value& b : items(key(scene, "blocks"))) solid[as_text(key(b, "id"))] = as_int(key(b, "solidIndex"));
+    for (const Support& b : scene.blocks) solid[b.id] = b.solid_index.value();
     EXPECT_EQ((std::set<std::string>{"b5", "b7", "b11", "b12", "b13a", "b13b", "b18"}), table.landing);
     std::set<std::string> stepping_only;
     for (const std::string& n : table.stepping)
@@ -790,7 +781,7 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
 }
 
 // BlockTableTests.assert_table_keeps_every_choice.
-std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vector<Program>& roots) {
+std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
@@ -801,7 +792,7 @@ std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vect
         const Value plain = described(generated(node, gate, std::nullopt));
         const Value tabled = described(generated(node, gate, owner));
         EXPECT_TRUE(json_eq(plain, tabled)) << owner << " " << node.profile.duration;
-        removed += static_cast<std::int64_t>(items(key(scene, "blocks")).size()) -
+        removed += static_cast<std::int64_t>(scene.blocks.size()) -
                    static_cast<std::int64_t>(gate.reachable_faces(owner).blocks.size());
     }
     return removed;
@@ -826,8 +817,8 @@ TEST(BlockTableTests, TableKeepsEveryReal11Choice) {
 TEST(BlockTableTests, TableKeepsEverySteppingFixtureChoice) {
     for (const std::string& name : stepping_fixture_names()) {
         SCOPED_TRACE(name);
-        const Value scene = prepare_scene(key(stepping_fixture(name), "request"));
-        assert_table_keeps_every_choice(scene, {empty_program(key(scene, "initial"))});
+        const Scene scene = prepare_scene(key(stepping_fixture(name), "request"));
+        assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))});
     }
 }
 
@@ -836,17 +827,17 @@ TEST(BlockTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {
     std::int64_t removed = 0;
     for (int index = 0; index < 20; ++index) {
         SCOPED_TRACE(index);
-        const Value scene = prepare_scene(random_box_request(rng));
-        removed += assert_table_keeps_every_choice(scene, {empty_program(key(scene, "initial"))});
+        const Scene scene = prepare_scene(random_box_request(rng));
+        removed += assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))});
     }
     EXPECT_GT(removed, 0);
 }
 
 TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) {
-    std::vector<std::pair<Value, std::vector<Program>>> cases = real11_inputs();
+    std::vector<std::pair<Scene, std::vector<Program>>> cases = real11_inputs();
     for (const std::string& name : stepping_fixture_names()) {
-        const Value scene = prepare_scene(key(stepping_fixture(name), "request"));
-        cases.push_back({scene, {empty_program(key(scene, "initial"))}});
+        const Scene scene = prepare_scene(key(stepping_fixture(name), "request"));
+        cases.push_back({scene, {empty_program(to_value(scene.initial))}});
     }
     std::set<std::pair<std::string, std::optional<std::string>>> withheld;
     std::int64_t airborne = 0;

@@ -25,8 +25,7 @@ Array listed(const Object& object, const char* key) {
 
 }  // namespace
 
-Value solve_scope(const Value& scene_value, const Value& program_value, const Value& supplied) {
-    const Object& scene = fields(scene_value);
+Value solve_scope(const Scene& scene, const Value& program_value, const Value& supplied) {
     const Object& program = fields(program_value);
     const Value* saved = get(program, "solveScope");
     const Value source = !is_null(supplied) ? supplied : saved ? *saved : object({});
@@ -43,11 +42,10 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
     const Value through = through_value ? *through_value : n;
     if (!std::holds_alternative<std::int64_t>(through.data) || !(0 < as_int(through) && as_int(through) <= as_int(n)))
         fail("Solve scope must cover a nonempty prefix of the program");
-    const Array& blocks = items(at(scene, "blocks"));
     std::set<std::string> names;
-    for (const auto& b : blocks) {
-        names.insert(as_text(at(fields(b), "id")));
-        names.insert(as_text(at(fields(b), "sourceBlock")));
+    for (const Support& b : scene.blocks) {
+        names.insert(b.id);
+        names.insert(b.source_block.value());
     }
     Array defaults;
     for (const auto& name : names) defaults.push_back(text(name));
@@ -59,17 +57,15 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
     };
     if (!is_list(requested) || !std::all_of(items(requested).begin(), items(requested).end(), named))
         fail("Unknown modeled block");
-    const Array& solids_list = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Box>& solids_list = scene.collision_scene.value().solids;
     Array solids;
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        if (contains(items(requested), at(block, "id")) || contains(items(requested), at(block, "sourceBlock")))
-            solids.push_back(at(block, "solidIndex"));
-    }
+    for (const Support& block : scene.blocks)
+        if (contains(items(requested), text(block.id)) || contains(items(requested), text(block.source_block.value())))
+            solids.push_back(integer_value(block.solid_index.value()));
     if (as_text(purpose) == "complete" && (as_int(through) != as_int(n) || solids.size() != solids_list.size()))
         fail("Complete solves must model the full declared scene and horizon");
     Array active;
-    for (const auto& i : solids) active.push_back(solids_list.at(as_int(i)));
+    for (const auto& i : solids) active.push_back(to_value(solids_list.at(as_int(i))));
     for (const auto& e : listed(profile, "contactEvents")) {
         const Object& event = fields(e);
         if (as_int(at(event, "offset")) >= as_int(through)) continue;
@@ -84,11 +80,10 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
                    {"solidIndices", array(std::move(solids))}, {"modeledBlocks", array(std::move(modeled_blocks))}});
 }
 
-std::string solve_identity(const Value& scene_value, const Value& program, const Value& objective, const Value& scope,
+std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,
                            const Value& route, const Value& coefficients) {
-    const Object& scene = fields(scene_value);
-    return digest(object({{"version", integer_value(1)}, {"initial", at(scene, "initial")},
-                          {"geometry", at(scene, "collisionScene")}, {"inputs", at(scene, "inputs")},
+    return digest(object({{"version", integer_value(1)}, {"initial", to_value(scene.initial)},
+                          {"geometry", to_value(scene.collision_scene.value())}, {"inputs", to_value(scene.inputs)},
                           {"program", text(program_physics_key(program_from_value(program)))},
                           {"objective", objective}, {"scope", scope}, {"route", route},
                           {"body", array({real(kHalfWidth), real(kBodyHeight)})}, {"coefficients", coefficients}}));

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -13,6 +14,6 @@ inline const std::vector<std::string> kMovementTypes = {"ceiling", "stepping", "
 
 // The scene's movement settings, `registered` naming the known generators; invalid settings throw
 // std::invalid_argument.
-Value movement_settings(const Value& scene, const std::vector<std::string>& registered = kMovementTypes);
+Value movement_settings(const Scene& scene, const std::vector<std::string>& registered = kMovementTypes);
 
 }  // namespace pkc

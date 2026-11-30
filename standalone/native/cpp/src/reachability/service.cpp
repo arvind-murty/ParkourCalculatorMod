@@ -25,13 +25,6 @@ namespace {
 
 const double kBodyHeight = f32(1.8);  // the player's height
 
-Value scene_without_search(const Value& scene) {
-    Object kept;
-    for (const auto& [k, v] : fields(scene))
-        if (k != "movementSearch") kept.emplace_back(k, v);
-    return object(std::move(kept));
-}
-
 // walk_off_tick(program): the last run-off walk-off tick without a carried face selection, else nullopt.
 std::optional<std::int64_t> walk_off_tick(const Program& program) {
     const Profile& p = program.profile;
@@ -88,10 +81,10 @@ const std::set<std::string>& FaceTable::of(const std::string& kind) const {
     fail("Unknown face table kind: " + kind);
 }
 
-InteractionGate::InteractionGate(Value scene)
+InteractionGate::InteractionGate(Scene scene)
     : scene_(std::move(scene)),
       scene_json_(canonical_json(scene_without_search(scene_))),
-      geometry_(at(fields(at(fields(scene_), "collisionScene")), "solids")),
+      geometry_(scene_.collision_scene.value().solids),
       top_faces_(scene_contact_options(scene_, geometry_, 1, 1)),
       owners_(solid_owners(scene_)) {}
 
@@ -140,19 +133,17 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
 const FaceTable& InteractionGate::reachable_faces(const std::optional<std::string>& name) {
     if (auto found = face_tables_.find(name); found != face_tables_.end()) return found->second;
     const std::clock_t started = std::clock();
-    const Array& blocks = items(at(fields(scene_), "blocks"));
     double lowest = std::numeric_limits<double>::infinity();
     std::map<std::int64_t, std::vector<std::string>> by_solid;
     std::map<std::string, double> tops;
     std::map<std::string, std::int64_t> solid_of;
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const std::string& id = as_text(at(block, "id"));
-        const double top = num(at(block, "top")).value;
+    for (const Support& block : scene_.blocks) {
+        const std::string& id = block.id;
+        const double top = block.top.value;
         lowest = std::min(lowest, top);
-        by_solid[as_int(at(block, "solidIndex"))].push_back(id);
+        by_solid[*block.solid_index].push_back(id);
         tops[id] = top;
-        solid_of[id] = as_int(at(block, "solidIndex"));
+        solid_of[id] = *block.solid_index;
     }
     FaceTable table;
     std::vector<std::pair<std::string, double>> primaries;
@@ -168,22 +159,20 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
         }
         return found;
     };
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const Value* source = get(block, "sourceBlock");
-        if (!owners.count(as_text(source ? *source : at(block, "id")))) continue;
-        const std::string& id = as_text(at(block, "id"));
+    for (const Support& block : scene_.blocks) {
+        if (!owners.count(block.source_block.value_or(block.id))) continue;
+        const std::string& id = block.id;
         table.blocks.insert(id);
-        const double feet = num(at(block, "top")).value;
+        const double feet = block.top.value;
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, num(at(block, "top")), false, Num{-kGravity * kYDrag, false}};
+            const ScalarState state{true, block.top, false, Num{-kGravity * kYDrag, false}};
             trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0., false})).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;
         table.ticks = table.ticks ? std::min(*table.ticks, flight) : flight;
-        for (auto i : near(geometry_.boxes()[as_int(at(block, "solidIndex"))], .4 + .7 + .4 * (flight - 1))) {
+        for (auto i : near(geometry_.boxes()[*block.solid_index], .4 + .7 + .4 * (flight - 1))) {
             const double bottom = geometry_.boxes()[i][1].value + kBodyHeight;
             if (bottom > feet + kBodyHeight + jump_rise()) continue;
             auto names = by_solid.find(i);
@@ -320,7 +309,7 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
     };
     const std::int64_t horizon = as_int(remember(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const auto& b : items(at(fields(scene_), "blocks"))) lowest = std::min(lowest, num(at(fields(b), "top")).value);
+        for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top.value);
         std::optional<std::int64_t> landing;
         for (const auto& a : approaches(context))
             if (a.jumping == jumping) {
@@ -476,11 +465,11 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
                                                        const Value& given_objective) {
     auto analysis = this->analysis(program);
     if (!analysis) return {object({{"reason", text("vertical_schedule")}}), Value{nullptr}};
-    const Value objective = is_null(given_objective) ? at(fields(scene_), "objective") : given_objective;
+    const Value objective = is_null(given_objective) ? to_value(scene_.objective) : given_objective;
     const auto cut = walk_off_tick(*program);
     const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
                             (cut ? std::to_string(*cut) : std::string("None"));
-    const bool wall_hits = is_truthy(get_or_null(fields(scene_), "maxWallHits"));
+    const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     auto relax = [&](const Array& rows) {
         count("relaxationChecks");
         return relaxation(program, *analysis, objective, rows);
@@ -533,8 +522,8 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
     if (!gate) return context_top_faces(context);
     const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
     std::set<std::int64_t> solids;
-    for (const auto& b : items(at(fields(gate->scene()), "blocks")))
-        if (kept.count(as_text(at(fields(b), "id")))) solids.insert(as_int(at(fields(b), "solidIndex")));
+    for (const Support& b : gate->scene().blocks)
+        if (kept.count(b.id)) solids.insert(*b.solid_index);
     std::vector<FaceOption> out;
     for (const auto& f : gate->top_faces())
         if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))

@@ -72,8 +72,8 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     return result;
 }
 
-std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
-    const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
     const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
     std::optional<Value> original;
@@ -84,7 +84,7 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
         }
     Program prefix = truncate_program(program_from_value(original.value()), 21);
     prefix.terminal_support.value = "b2";
-    return {{scene, {empty_program(key(scene, "initial"))}}, {prepare_scene(key(opening, "request")), {prefix}}};
+    return {{scene, {empty_program(to_value(scene.initial))}}, {prepare_scene(key(opening, "request")), {prefix}}};
 }
 
 Value random_box_request(Random& rng) {

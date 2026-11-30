@@ -11,9 +11,11 @@
 
 namespace pkc::test {
 
-Value scene_for(const Array& solids, const Value& bounds = json("[-5, -5, -5, 6, 6, 6]"));  // a scene of `solids` within `bounds`
-Value decomposed(const Value& scene);  // decompose with 20000 cells and refined supports
+// A scene of `solids` within `bounds`, one support per solid on its top, named by its index.
+Scene scene_for(const Array& solids, const Value& bounds = json("[-5, -5, -5, 6, 6, 6]"));
+Value decomposed(const Scene& scene);  // decompose with 20000 cells and refined supports
 NumBox box_of(const Value& row);       // a six-number row as a box
+std::vector<NumBox> boxes_of(const Value& rows);
 Value value_of(const NumBox& box);     // the box as a six-number row
 bool contains_point(const NumBox& box, const std::array<double, 3>& point);
 

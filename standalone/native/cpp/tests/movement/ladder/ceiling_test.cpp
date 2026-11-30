@@ -166,7 +166,7 @@ struct ClimbingCase {
 
 ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Value request = read_json(recorded("fixtures/ladder-climbing-ceiling.json"));
-    const Value scene = prepare_scene(request);
+    const Value scene = to_value(prepare_scene(request));
     const Value regions = ladder_regions(key(request, "climbableCells"));
     const Value column = items(regions).at(0);
     const Value& solids = key(key(scene, "collisionScene"), "solids");

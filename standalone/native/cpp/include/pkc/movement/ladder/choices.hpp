@@ -8,6 +8,7 @@
 #include <string>
 
 #include "pkc/movement/contacts.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -27,7 +28,8 @@ struct LadderPools {
 };
 
 struct LadderContext {
-    Value scene, program, state;  // `program` or `state` (scalar), the other null
+    const Scene* scene = nullptr;
+    Value program, state;  // `program` or `state` (scalar), the other null
     std::optional<std::int64_t> max_inputs, max_entry_inputs;
     Object ladder_request;
     std::function<bool(const Value& region)> region_allowed;

@@ -18,9 +18,9 @@ namespace pkc::test {
 
 Value route(int jumps = 2);  // a scheduled route of `jumps` jumps over equal blocks
 Object flat_request();       // flat_scene's request, unprepared
-Value flat_scene();
+Scene flat_scene();
 // `runs` run choices that stay on start, then a jump onto the goal block, from the normal choices (no gate).
-Value flight(const Value& base, std::int64_t runs);
+Value flight(const Scene& base, std::int64_t runs);
 // The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
 
@@ -36,7 +36,7 @@ Counts local_counts(const Value& program);
 // forward and the same-face fit. Unset hooks
 // are the defaults: every proposal passes, every program is eligible, nothing is live, no decision is ordinary.
 struct FrontierRun {
-    Value scene;
+    Scene scene;
     InteractionGate gate;
     AnchorScene anchors;
     std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)> choices;  // unset: generated
@@ -51,7 +51,7 @@ struct FrontierRun {
     Value policy_context;
     double seconds = 2;
 
-    explicit FrontierRun(const Value& s);
+    explicit FrontierRun(const Scene& s);
 
     NodeSearch node_search();
     bool node_eligible(Value& program);  // NodeSearch::eligible on the frame, as the DFS wires FrontierHooks::eligible

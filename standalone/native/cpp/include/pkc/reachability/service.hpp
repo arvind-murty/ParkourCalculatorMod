@@ -18,6 +18,7 @@
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
@@ -39,9 +40,9 @@ struct GatePrepared {  // a preparation and the keys the gate derived from it
 
 class InteractionGate {
 public:
-    explicit InteractionGate(Value scene);
+    explicit InteractionGate(Scene scene);
 
-    const Value& scene() const { return scene_; }
+    const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<FaceOption>& top_faces() const { return top_faces_; }
     const SolidOwners& owners() const { return owners_; }
@@ -100,7 +101,7 @@ private:
                                     const std::function<std::shared_ptr<const T>()>& build);
     const Value& remember(const std::string& key, const std::function<Value()>& build);
 
-    Value scene_;
+    Scene scene_;
     std::string scene_json_;  // canonical JSON of the scene without movementSearch, for preparation keys
     SceneGeometry geometry_;
     std::vector<FaceOption> top_faces_;

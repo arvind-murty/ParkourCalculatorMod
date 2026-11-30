@@ -71,7 +71,7 @@ Value with_block(const Value& raw, const char* id, const Value& b) {  // the req
 
 // step_scene() with the goal at x 3.5: with the real gate the jump-now from rest lands on the goal (at x 5 it needs
 // six run ticks).
-Value step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
+Scene step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
 
 // ceiling_scene(low, lid, ledge): from start (top 2) low is a run-off whose roof underside is 2 above it (a grind
 // from low); goal is a jump.
@@ -86,7 +86,7 @@ Value ceiling_request(double low, std::optional<double> lid = std::nullopt, std:
 
 // ceiling_scene(-2., lid, ledge) with the goal at x 3.5 and the start moving at .25: with the real gate the jump-now
 // reaches the goal.
-Value ceil35(std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
+Scene ceil35(std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
     const Value raw = with_block(ceiling_request(-2., lid, ledge), "goal", box({3.5, 2, 0, 4.5, 3, 2}));
     return prepare_scene(test::replaced(raw, {"initial", "velocity", "0"}, real(.25)));
 }
@@ -103,7 +103,7 @@ Value covered_request(double lid) {
 // step_up_scene(goal): slab is half a block above start and flush with it: a walking step-up, or a slab boost.
 // Moved two blocks toward the start (start ends at x 1, slab 1..2, goal at x 4): with the real gate the first-tick
 // step onto the slab only exists there.
-Value stepup2(double goal = 2) {
+Scene stepup2(double goal = 2) {
     return prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
                                  {block("start", box({-2, 0, -2, 1, 1, 2})), block("slab", box({1, 0, -2, 2, 1.5, 2})),
                                   block("goal", box({4, goal - 1, -1, 5, goal, 1}))},
@@ -132,10 +132,10 @@ struct Outcome {
 };
 
 // The DFS's root annotations (dfs_search.cpp generate): native ordinary decisions read the decision's point.
-Value annotated(const Value& program, const Value& scene, bool turnaround) {
+Value annotated(const Value& program, const Scene& scene, bool turnaround) {
     Object r = fields(program);
-    const Array& position = items(key(key(scene, "initial"), "position"));
-    const Array& velocity = items(key(key(scene, "initial"), "velocity"));
+    const Array position = items(key(to_value(scene.initial), "position"));
+    const Array velocity = items(key(to_value(scene.initial), "velocity"));
     const std::int64_t n = as_int(key(key(program, "profile"), "duration"));
     get_or_insert(r, "decisionPoint", array({position.at(0), position.at(2)}));
     get_or_insert(r, "decisionVelocity", array({velocity.at(0), velocity.at(2)}));
@@ -147,7 +147,7 @@ Value annotated(const Value& program, const Value& scene, bool turnaround) {
 
 // MinimumRunTickTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
-Outcome frontier(const Value& scene, const Options& o = {}) {
+Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [](Value& p, OrderedMap<Value>&) { return object({{"status", text("feasible")}, {"program", p}}); };
@@ -171,8 +171,8 @@ Outcome frontier(const Value& scene, const Options& o = {}) {
     if (o.initial) {
         initial = *o.initial;
     } else {
-        Object root = fields(empty_program(key(scene, "initial"), 0.));
-        put(root, "terminalSupport", key(scene, "startBlock"));
+        Object root = fields(empty_program(to_value(scene.initial), 0.));
+        put(root, "terminalSupport", text(scene.start_block));
         initial = {object(root)};
     }
     for (Value& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
@@ -294,7 +294,7 @@ Screen late(std::int64_t minimum) {
 
 // {block: duration} of the earliest landing on each block among the generators' choices after program that pass
 // screen, with no gate: the scene's own geometry.
-std::map<std::string, std::int64_t> landings(const Value& s, const Value& program_value, const Screen& screen = {}) {
+std::map<std::string, std::int64_t> landings(const Scene& s, const Value& program_value, const Screen& screen = {}) {
     const Program program = program_from_value(program_value);
     const Value settings = movement_settings(s);
     const std::int64_t max_inputs = as_int(key(settings, "maxInputs"));
@@ -351,12 +351,12 @@ Value only_node(const std::vector<Value>& programs, const Value& node) {
 TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     // pad and rest make one face. Landings on start and goal are screened out, so the only jump-now landings are on
     // the launch face and there is no N: run counts are scanned instead.
-    const Value s = prepare_scene(request(
+    const Scene s = prepare_scene(request(
         "[-10, -5, -10, 20, 12, 10]", R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
         {block("start", box({0, 0, 0, 1, 1, 1})), block("pad", box({2, 0, 0, 3, 1, 1})), block("rest", box({3, 0, 0, 4, 1, 1})),
          block("goal", box({12, 0, 0, 13, 1, 1}))},
         R"({"types": ["normal"], "maxInputs": 40})"));
-    Object root_value = fields(empty_program(key(s, "initial"), 0.));
+    Object root_value = fields(empty_program(to_value(s.initial), 0.));
     put(root_value, "terminalSupport", text("start"));
     const Program root = program_from_value(object(root_value));
     GenerationContext context;
@@ -390,7 +390,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
 }
 
 TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
-    const Value s = step35();
+    const Scene s = step35();
     Outcome r = frontier(s);
     EXPECT_TRUE(json_eq(json("[[0], [0]]"), array({runs(r.emitted), runs(r.state.pending)})));
     // The test's arrival exists: a jump-now onto the goal (one jump, no run tick).
@@ -406,7 +406,7 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
 }
 
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
-    const Value s = step35();
+    const Scene s = step35();
     // A guide leg toward the goal gives the real fit.
     const Array guide{json("[0.5, 1, 0.5]"), json("[4, 2, 0]")};
     const char* search_key = R"(["same_face", "start"])";
@@ -449,7 +449,7 @@ TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBr
 }
 
 TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
-    const Value s = step35();
+    const Scene s = step35();
     const Outcome r = frontier(s, screened(late(3)));
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     EXPECT_TRUE(json_eq(json("[0]"), runs(r.state.pending)));
@@ -476,7 +476,7 @@ TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRest
 
 TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
     // goal is flush with start and one lower; with every jump screened out there is no N and the scan keeps a run-off.
-    const Value s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("goal", box({1, -1, -2, 4, 0, 2}))},
                                           R"({"types": ["normal"], "maxInputs": 30})"));
     const Outcome r = frontier(s, screened([](const Program& p) { return any_jump(p) ? json(R"({"reason": "jump"})") : Value{nullptr}; }));
@@ -491,7 +491,7 @@ TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
 }
 
 TEST(MinimumRunTickTests, NoRunOptionOrReservePastTheCap) {
-    const Value s = prepare_scene(step_request());
+    const Scene s = prepare_scene(step_request());
     const std::int64_t cap = max_advantageous_run_ticks();
     Outcome r = frontier(s, screened(late(cap + 1)));
     EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(Array(r.emitted.begin(), r.emitted.end())), runs(r.state.pending), reserves(r.state)})));
@@ -509,7 +509,7 @@ Value search_keys(const std::vector<Value>& programs) {  // the programs' search
 }
 
 TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
-    const Value s = step35();
+    const Scene s = step35();
     // The run policy stays but no decision is ordinary: the DFS's hook on a root annotated as a turnaround decision.
     Options turnaround;
     turnaround.policy = Policy::turnaround;
@@ -529,7 +529,7 @@ TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
 TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     // middle is flush with start and one lower; jumping now lands on it (N) slower than running off it,
     // although the run-off plus the jump to goal takes longer than N.
-    const Value s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("middle", box({1, -1, -2, 4, 0, 2})),
                                            block("goal", box({6, -1, -1, 7, 0, 1}))},
                                           R"({"types": ["normal"], "maxInputs": 30})"));
@@ -549,7 +549,7 @@ TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
 }
 
 TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
-    const Value s = ceil35();
+    const Scene s = ceil35();
     const Value search_key = text(R"(["landing", "low"])");
     const auto lands = [](const Continuation& state, bool jump) {
         std::vector<std::pair<std::int64_t, std::int64_t>> found;
@@ -594,7 +594,7 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
 }
 
 TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
-    const Value s = stepup2();
+    const Scene s = stepup2();
     const Value search_key = text(R"(["step", "slab"])");
     const auto steps = [](const Continuation& state) {
         std::set<std::int64_t> found;
@@ -628,7 +628,7 @@ TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
 TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN) {
     // lid's underside is .5 above head height over start: a ceiling jump now, or after run ticks. low is
     // too deep for its run-off to beat N.
-    const Value s = ceil35(4.3);
+    const Scene s = ceil35(4.3);
     const auto airborne = [](const Value& p) { return !grounded_end(p); };
     Outcome r = frontier(s);
     const std::int64_t N = min_of(durations(r.emitted, [](const Value&) { return true; }));
@@ -663,7 +663,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
 TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     // The slab boost's choice stops at its jump tick; it lands on slab on the next input. goal is out of jump
     // reach, so that landing is N.
-    const Value s = stepup2(3);
+    const Scene s = stepup2(3);
     const Outcome r = frontier(s);
     std::optional<Value> boost;
     for (const Value& p : r.state.pending) {
@@ -695,7 +695,7 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
 TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     // The table puts a lid hit's landing on ledge, the highest top start reaches; with ledge screened out the
     // built hits land back on start, later, and the jump-now hit no longer beats its run-up.
-    const Value s = ceil35(4.3, 2.4);
+    const Scene s = ceil35(4.3, 2.4);
     const char* lid = R"(["ceiling", "lid"])";
     Outcome r = frontier(s);
     const Value table = only(with_key(r.state, lid));
@@ -717,7 +717,7 @@ TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
 TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
     // Every landing off start without a ceiling hit, or without a run tick, is screened out: no jump-now
     // child lands elsewhere, and only a hit after a run tick reaches low.
-    const Value s = prepare_scene(covered_request(4.3));
+    const Scene s = prepare_scene(covered_request(4.3));
     const Screen screen = [](const Program& p) {
         return grounded_end(p) && support(p) != "start" && (!hits(p) || local_counts(p).R < 1) ? json(R"({"reason": "late"})")
                                                                                                : Value{nullptr};
@@ -734,7 +734,7 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     // A jump-now lid hit lands on low before the unhit jump would; a run-off must land before it.
     // Started at x 1.2 moving at .25: with the real gate a run-off from x 1 at rest lands on low too late for any run
     // count.
-    const Value s =
+    const Scene s =
         prepare_scene(test::replaced(test::replaced(covered_request(4.3), {"initial", "position", "0"}, real(1.2)),
                                      {"initial", "velocity", "0"}, real(.25)));
     const char* search_key = R"(["landing", "low"])";
@@ -772,7 +772,7 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
 TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
     // a is a quick landing, b a slow one; goal needs three run ticks (screen), so it only fits under b's N.
     // The goal sits at x 3.5: with the real gate the three-run-tick jump reaches it there, not at x 5.
-    const Value s = prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({3.5, 1, -1, 4.5, 2, 1})),
                                            block("a", box({0, 0, 2, 1, 1.5, 3})), block("b", box({0, -2, -4, 1, -1, -3}))},
                                           R"({"types": ["normal"], "maxInputs": 40})"));
@@ -797,7 +797,7 @@ TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
 }
 
 TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
-    const Value s = step35();
+    const Scene s = step35();
     const Screen late3 = late(3);
     const Outcome whole = frontier(s, screened(late3));
     const Outcome interrupted = frontier(s, screened([&late3](const Program& p) {

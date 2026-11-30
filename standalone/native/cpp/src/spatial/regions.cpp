@@ -218,9 +218,8 @@ Value support_components(const Value& decomposition) {
     return array(std::move(out));
 }
 
-Value build_geometry_graph(const Value& scene_value, const Value& decomposition, const Value& supports_value,
+Value build_geometry_graph(const Scene& scene, const Value& decomposition, const Value& supports_value,
                            const Value& task_goal) {
-    const Object& scene = fields(scene_value);
     const Object& d = fields(decomposition);
     std::vector<NumBox> cells;
     for (const auto& c : items(at(d, "cells"))) cells.push_back(box_of(items(c)[0]));
@@ -267,7 +266,7 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
         link(a, b, "open_portal", cover, ints(touching), array({}));
         link(b, a, "open_portal", cover, ints(touching), array({}));
     }
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const double half = f32(0.6) / 2;
     std::vector<std::size_t> air_order(cells.size());
     for (std::size_t i = 0; i < air_order.size(); ++i) air_order[i] = i;
@@ -282,9 +281,9 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
                 const PatchRow& patch = patches.at(as_int(i_value));
                 const auto overlap = intersection(cells[r], patch.bounds);
                 if (!overlap) continue;
-                const Array& solid = items(solids.at(patch.solid));
-                const double box[6] = {num_of(solid[0]).value - half, 0, num_of(solid[2]).value - half,
-                                       num_of(solid[3]).value + half, 0, num_of(solid[5]).value + half};
+                const Box& solid = solids.at(patch.solid);
+                const double box[6] = {solid[0].value - half, 0, solid[2].value - half, solid[3].value + half, 0,
+                                       solid[5].value + half};
                 bool inside = true;
                 for (int a : {0, 2}) inside = inside && (*overlap)[a + 3].value > box[a] && (*overlap)[a].value < box[a + 3];
                 if (inside) {
@@ -298,18 +297,15 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
             link(support_key, air_keys[r], "support_departure", cover, array({}), ints(incident_ids));
         }
     }
-    const Object& initial = fields(at(scene, "initial"));
-    const Array& start = items(at(initial, "position"));
+    Array start;
+    for (const Num& p : scene.initial.position) start.push_back(value(p));
     Value start_owner{nullptr};
-    for (const auto& b_value : items(at(scene, "blocks"))) {
-        const Object& b = fields(b_value);
-        if (json_equal(at(b, "id"), at(scene, "startBlock"))) {
-            const Value* source = get(b, "sourceBlock");
-            start_owner = source ? *source : at(b, "id");
+    for (const Support& b : scene.blocks)
+        if (b.id == scene.start_block) {
+            start_owner = text(b.source_block.value_or(b.id));
             break;
         }
-    }
-    const Value* on_ground = get(initial, "onGround");
+    const Value* on_ground = get(scene.initial.annotations, "onGround");
     const bool grounded = !on_ground || is_truthy(*on_ground);
     Array starts;
     for (const auto& s_value : supports) {
@@ -327,21 +323,21 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
     }
     if (!is_null(task_goal) && !json_equal(get_or_null(fields(task_goal), "kind"), text("landing")))
         fail("Route graph requires a physical landing task goal");
-    const Value goal_id = is_null(task_goal) ? at(scene, "goalBlock")
-                                             : (get(fields(task_goal), "block") ? at(fields(task_goal), "block") : at(scene, "goalBlock"));
-    const Object* goal_block = nullptr;
-    for (const auto& b_value : items(at(scene, "blocks")))
-        if (json_equal(at(fields(b_value), "id"), goal_id)) {
-            goal_block = &fields(b_value);
+    const Value goal_id = is_null(task_goal) || !get(fields(task_goal), "block") ? text(scene.goal_block)
+                                                                                  : at(fields(task_goal), "block");
+    const Support* goal_block = nullptr;
+    for (const Support& b : scene.blocks)
+        if (json_equal(text(b.id), goal_id)) {
+            goal_block = &b;
             break;
         }
     if (!goal_block) fail("No goal block");
-    const Value* goal_source = get(*goal_block, "sourceBlock");
-    const Value goal_owner = goal_source ? *goal_source : goal_id;
+    const Value goal_owner = goal_block->source_block ? text(*goal_block->source_block) : goal_id;
     Array goals;
     for (const auto& s_value : supports) {
         const Array& s = items(s_value);
-        if (json_equal(s[1], goal_owner) && json_equal(s[2], at(*goal_block, "top")) && contains(items(s[5]), at(*goal_block, "solidIndex")))
+        if (json_equal(s[1], goal_owner) && json_equal(s[2], value(goal_block->top)) &&
+            contains(items(s[5]), integer_value(goal_block->solid_index.value())))
             goals.push_back(s[0]);
     }
     // the geometry key over schema, bounds, regions, transitions, starts, goals and taskGoal

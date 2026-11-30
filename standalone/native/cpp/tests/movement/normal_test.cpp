@@ -230,14 +230,14 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
 using test::stepping_fixture;
 
 // The empty program at the scene's initial state with the default threshold.
-Program default_program(const Value& scene) { return program_from_value(pkc::empty_program(key(scene, "initial"), .005)); }
+Program default_program(const Scene& scene) { return program_from_value(pkc::empty_program(to_value(scene.initial), .005)); }
 
 TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
     for (const std::string name :
          {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
         const Value data = stepping_fixture(name);
-        const Value scene = prepare_scene(key(data, "request"));
+        const Scene scene = prepare_scene(key(data, "request"));
         const Program program = default_program(scene);
         const std::string kind_case = as_text(key(data, "case"));
         GenerationContext context;  // no gate: the context's own scene
@@ -337,13 +337,13 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 // and the deadline (as DfsSearch builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the
 // generators.
 using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
-Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
+Frontier persistent_programs(Generation& generation, const Scene& scene, const Value& settings, InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = {object(with(fields(pkc::empty_program(key(scene, "initial"), .005)), "terminalSupport",
-                                            key(scene, "startBlock")))};
+    options.initial_programs = {object(with(fields(pkc::empty_program(to_value(scene.initial), .005)), "terminalSupport",
+                                            text(scene.start_block)))};
     options.policy_context = kNull;
     options.threshold = .005;
     options.comparison_policy = kComparisonPolicyVersion;
@@ -363,7 +363,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
-        f.goal_block = as_text(key(scene, "goalBlock"));
+        f.goal_block = scene.goal_block;
         f.goal_blocks = {f.goal_block};
         f.task_block = f.goal_block;
         f.hard_latches = json("{}");
@@ -392,10 +392,10 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
 
 // Movement types are a closed set, so an out-of-order generator runs as the one existing type the settings allow.
 TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLogic) {
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    const std::string goal = as_text(key(scene, "goalBlock"));
+    const std::string goal = scene.goal_block;
     const Choices generator = [goal](const std::string& kind, const GenerationContext& context) {
         std::vector<MovementChoice> out;
         for (std::int64_t duration : {2, 1}) {
@@ -410,8 +410,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
         }
         return out;
     };
-    const Value settings = movement_settings(
-        object(with(fields(scene), "movementSearch", json(R"({"types": ["normal"], "maxInputs": 3})"))));
+    Scene limited = scene;
+    limited.movement_search = json(R"({"types": ["normal"], "maxInputs": 3})");
+    const Value settings = movement_settings(limited);
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
     std::vector<std::int64_t> durations;
@@ -426,7 +427,7 @@ double monotonic() {
 }
 
 TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     bool cancel = true;
@@ -460,7 +461,7 @@ using test::route_compiler;
 
 // The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
 // choice's JSON.
-Program select(const Program& program, const Value& scene, const std::string& kind,
+Program select(const Program& program, const Scene& scene, const std::string& kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
@@ -478,15 +479,15 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
 // checks.
-Value numerical_solve(const Value& scene, const Program& program) {
+Value numerical_solve(const Scene& scene, const Program& program) {
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
-    options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
+    options.geometry = to_value(scene.collision_scene.value());
+    const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr);
     if (!json_equal(text("feasible"), key(result, "status"))) {
@@ -495,7 +496,7 @@ Value numerical_solve(const Value& scene, const Program& program) {
     }
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
-    const Value initial = key(scene, "initial");
+    const Value initial = to_value(scene.initial);
     EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
     EXPECT_TRUE(json_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
     EXPECT_TRUE(json_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
@@ -513,14 +514,14 @@ Value case_events(const Value& choice) { return key(key(choice, "profile"), "cas
 
 TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     Program program = select(default_program(scene), scene, "ceiling", [](const Value& c) {
         for (const Value& e : items(case_events(c)))
             if (json_equal(key(e, "case"), text("grind"))) return true;
         return false;
     });
     program = select(program, scene, "stepping", [&](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), key(scene, "goalBlock")) &&
+        return json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block)) &&
                json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     const Value best = numerical_solve(scene, program);
@@ -560,7 +561,7 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
 
 TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
     program = select(program, scene, "ceiling", [](const Value& c) {
         for (const Value& e : items(case_events(c))) {

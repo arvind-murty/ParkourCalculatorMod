@@ -12,7 +12,7 @@
 
 namespace pkc {
 
-Value prefix_viability(const Value& scene_value, const Program& program, const std::vector<std::string>& required_contacts,
+Value prefix_viability(const Scene& scene, const Program& program, const std::vector<std::string>& required_contacts,
                        std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types) {
     auto names = [](const std::vector<std::string>& v) {
         Array out;
@@ -21,7 +21,6 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     };
     if (required_contacts.empty())
         return object({{"dead", boolean(false)}, {"reason", text("no_outstanding_contact_requirement")}});
-    const Object& scene = fields(scene_value);
     const ScalarState state = boundary_state(program);
     const std::int64_t remaining = terminal_tick - program.profile.duration;
     if (remaining <= 0)
@@ -33,7 +32,7 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     const std::set<std::string> kinds(given.begin(), given.end());
     const bool other = std::any_of(kinds.begin(), kinds.end(),
                                    [](const std::string& k) { return k != "normal" && k != "stepping" && k != "ceiling"; });
-    if (other || is_truthy(get_or_null(scene, "climbableCells")) || is_truthy(get_or_null(scene, "maxWallHits")))
+    if (other || (scene.climbable_cells && !scene.climbable_cells->empty()) || scene.max_wall_hits.value_or(0) != 0)
         return object({{"dead", boolean(false)}, {"reason", text("unsupported_first_event_scope")}});
     if (state.on_ground || state.velocity.value >= 0)
         return object({{"dead", boolean(false)}, {"reason", text("grounded_or_rising_continuation")}});
@@ -55,10 +54,10 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     Num highest = trace.position.front();
     for (const auto& y : trace.position) highest = num_max(highest, y);
     Array excluded;
-    for (const auto& bv : items(at(scene, "blocks"))) {
-        const Object& block = fields(bv);
-        const Array& bounds = items(at(block, "bounds"));
-        const Value& top = at(block, "top");
+    for (const Support& block : scene.blocks) {
+        const Value top = value(block.top);
+        Array bounds;
+        for (const Num& b : block.bounds) bounds.push_back(value(b));
         Value first{nullptr};
         for (std::int64_t t = 0; t < remaining; ++t) {
             const Value checked = interaction_reachability(
@@ -66,10 +65,10 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
                                                               {"bounds", array({bounds[0], top, bounds[2], bounds[1], top, bounds[3]})}})})}}));
             if (!is_truthy(at(fields(checked), "ruledOut")))
                 return object({{"dead", boolean(false)}, {"reason", text("possible_first_floor_contact")},
-                               {"block", at(block, "id")}, {"input", integer_value(t)}});
+                               {"block", text(block.id)}, {"input", integer_value(t)}});
             if (t == 0) first = checked;
         }
-        excluded.push_back(object({{"block", at(block, "id")}, {"top", top}, {"checkedInputs", integer_value(remaining)},
+        excluded.push_back(object({{"block", text(block.id)}, {"top", top}, {"checkedInputs", integer_value(remaining)},
                                    {"maxFeetY", value(highest)}, {"firstExclusion", first}}));
     }
     Array types;

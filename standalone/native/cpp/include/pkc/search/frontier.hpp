@@ -114,7 +114,7 @@ struct FrontierHooks {
 };
 
 struct FrontierOptions {
-    Value scene;     // the target scene
+    Scene scene;     // the target scene
     Value settings;  // movementSearch settings, maxPrefixes already reduced by the search's expansions
     std::vector<Value> initial_programs;
     std::optional<std::vector<std::string>> stop_supports;

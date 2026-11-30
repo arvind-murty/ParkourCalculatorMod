@@ -253,15 +253,14 @@ CompiledContacts compile_contact_events(const Object& route, const Array& events
     return out;
 }
 
-std::vector<FaceOption> scene_contact_options(const Value& scene_value, const SceneGeometry& geometry, int axis,
+std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeometry& geometry, int axis,
                                               std::int64_t sign, std::optional<std::vector<std::int64_t>> members) {
-    const Object& scene = fields(scene_value);
     if (!members) {
         members.emplace();
-        for (const auto& b : items(at(scene, "blocks"))) members->push_back(as_int(at(fields(b), "solidIndex")));
+        for (const Support& b : scene.blocks) members->push_back(*b.solid_index);
     }
     const double clearance = kSolverMargin;
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<FaceOption> out;
     const Value options = geometry.contact_options(axis, sign, real(clearance), *members);
     for (const auto& row_value : items(options)) {
@@ -269,20 +268,16 @@ std::vector<FaceOption> scene_contact_options(const Value& scene_value, const Sc
         FaceOption option{as_text(row[0]), row[1], {}, {}, items(row[3])};
         for (const auto& m : items(row[2])) {
             option.members.push_back(as_int(m));
-            option.boxes.push_back(solids.at(as_int(m)));
+            option.boxes.push_back(to_value(solids.at(as_int(m))));
         }
         out.push_back(std::move(option));
     }
     return out;
 }
 
-SolidOwners solid_owners(const Value& scene) {
+SolidOwners solid_owners(const Scene& scene) {
     SolidOwners result;
-    for (const auto& b : items(at(fields(scene), "blocks"))) {
-        const Object& block = fields(b);
-        const Value* source = get(block, "sourceBlock");
-        result[as_int(at(block, "solidIndex"))].insert(as_text(source ? *source : at(block, "id")));
-    }
+    for (const Support& b : scene.blocks) result[*b.solid_index].insert(b.source_block.value_or(b.id));
     return result;
 }
 

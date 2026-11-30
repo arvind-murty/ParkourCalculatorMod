@@ -23,7 +23,7 @@ TEST(GatePreparationTests, Real11PrefixesPrepareAsRecorded) {
         for (const Value& node : items(key(scene, "nodes"))) {
             const Value* build = get(fields(node), "build");
             if (!build) continue;
-            const std::optional<Value> prepared = gate_prepare(key(scene, "scene"), program_from_value(key(node, "program")), false);
+            const std::optional<Value> prepared = gate_prepare(scene_from_value(key(scene, "scene")), program_from_value(key(node, "program")), false);
             ASSERT_TRUE(prepared.has_value());
             EXPECT_TRUE(identical(*build, *prepared));
             ++checked;
@@ -38,7 +38,7 @@ TEST(GatePreparationTests, CompleteRoutesAndErrorsCarryOver) {
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
     const auto raises = [&](const Value& program, bool complete, const char* message) {
         try {
-            gate_prepare(key(entry, "scene"), program_from_value(program), complete);
+            gate_prepare(scene_from_value(key(entry, "scene")), program_from_value(program), complete);
             ADD_FAILURE() << "no error";
         } catch (const std::invalid_argument& error) {
             EXPECT_TRUE(std::regex_search(error.what(), std::regex(message))) << error.what();
@@ -54,10 +54,10 @@ TEST(GatePreparationTests, ALadderProgramIsRefused) {
     const Value g = expected("gate");
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
-    ASSERT_TRUE(gate_prepare(key(entry, "scene"), program_from_value(prefix), false).has_value());
+    ASSERT_TRUE(gate_prepare(scene_from_value(key(entry, "scene")), program_from_value(prefix), false).has_value());
     const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"leg": 0}])")));
     try {
-        gate_prepare(key(entry, "scene"), program_from_value(ladder), false);
+        gate_prepare(scene_from_value(key(entry, "scene")), program_from_value(ladder), false);
         ADD_FAILURE() << "no Unsupported";
     } catch (const Unsupported& error) {
         EXPECT_NE(std::string(error.what()).find("deprecated"), std::string::npos) << error.what();

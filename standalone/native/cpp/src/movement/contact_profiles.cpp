@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
+#include "../codec.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -63,7 +64,7 @@ std::string key_of(const Array& parts) {
 
 std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
                                               const std::vector<std::int64_t>& members) {
-    const SceneGeometry geometry(array(solids));
+    const SceneGeometry geometry(codec::from_value<std::vector<Box>>(array(solids), "solids"));
     std::vector<FaceOption> out;
     const Value options = geometry.contact_options(axis, sign, clearance, members);  // held: items() refers into it
     for (const Value& row_value : items(options)) {

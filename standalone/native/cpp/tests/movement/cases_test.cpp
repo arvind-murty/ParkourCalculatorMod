@@ -38,6 +38,7 @@
 #include "schema.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -90,7 +91,7 @@ Program empty_program(const Value& initial) {
 using test::context;
 
 // The same context with no gate: the context's own scene.
-GenerationContext ungated_context(const Program& program, const Value& scene) {
+GenerationContext ungated_context(const Program& program, const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
@@ -108,11 +109,11 @@ bool has_case(const Program& p, const std::string& kind) {
 
 // The case programs. The gate's check_program appends a run-off's selection to the
 // program's walkOffs, so `landed` edits the program it checks.
-std::vector<std::pair<Program, Program>> case_programs(const Value& scene, const std::string& kind) {
+std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const std::string& kind) {
     InteractionGate gate(scene);
-    const std::string& goal = as_text(key(scene, "goalBlock"));
-    Program root = empty_program(key(scene, "initial"));
-    root.terminal_support.value = as_text(key(scene, "startBlock"));
+    const std::string& goal = scene.goal_block;
+    Program root = empty_program(to_value(scene.initial));
+    root.terminal_support.value = scene.start_block;
     auto landed = [&](Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support.value != goal) return false;
         auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), kNull);
@@ -169,7 +170,7 @@ bool variant(const std::string& name, const Program& p) {
 // The program of the fixture's named variant.
 Program fixture_program(const std::string& name) {
     const Value data = fixture(name);
-    const Value scene = prepare_scene(key(data, "request"));
+    const Scene scene = prepare_scene(key(data, "request"));
     std::vector<Program> wanted;
     for (const auto& [c, p] : case_programs(scene, as_text(key(data, "case"))))
         if (variant(name, p)) wanted.push_back(p);
@@ -185,14 +186,21 @@ using test::scalar_program;
 using Row = std::tuple<std::string, std::string, double>;
 using Side = std::vector<Row>;
 
+// A scene of `solids` with one support per solid on its top, named b0, b1, ...
+Scene scene_of(const Value& solids) {
+    Scene scene;
+    scene.collision_scene.emplace().solids = test::boxes_of(solids);
+    for (std::size_t i = 0; i < scene.collision_scene->solids.size(); ++i) {
+        const Box& box = scene.collision_scene->solids[i];
+        const std::string id = "b" + std::to_string(i);
+        scene.blocks.push_back({id, id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+    }
+    return scene;
+}
+
 // The sides each choice of `kind` enters by (no gate).
 std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
-    Array blocks;
-    for (std::size_t i = 0; i < items(solids).size(); ++i)
-        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
-                                 {"top", items(items(solids)[i]).at(4)}}));
-    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
@@ -333,7 +341,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
     for (const std::string& name : fixture_names()) {
         SCOPED_TRACE(name);
         const Value data = fixture(name);
-        const Value scene = prepare_scene(key(data, "request"));
+        const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
         const Value compiled = compile_program(scene, program, true);
         Object request = fields(key(compiled, "route"));
@@ -464,15 +472,15 @@ using test::route_compiler;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
-Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
+Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
-    options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
+    options.geometry = to_value(scene.collision_scene.value());
+    const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
     return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
 }
@@ -506,7 +514,7 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
     for (const std::string& name : fixture_names()) {
         SCOPED_TRACE(name);
         const Value data = fixture(name);
-        const Value scene = prepare_scene(key(data, "request"));
+        const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
         const Value result = solve(scene, program, compiler);
         if (!json_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
@@ -524,7 +532,7 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
         EXPECT_FALSE(is_truthy(
-            key(check_geometry(key(scene, "collisionScene"), missing, fields(candidate), vertical, compiler, 3), "feasible")));
+            key(check_geometry(to_value(scene.collision_scene.value()), missing, fields(candidate), vertical, compiler, 3), "feasible")));
         const std::string kind = as_text(key(data, "case"));
         if (kind == "grind" || kind == "corner_jump_cancel") {
             bool collided = false;
@@ -545,7 +553,7 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
     const SolveHooks compiler = route_compiler();
     for (const std::string name : {"corner_jump_cancel", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
-        const Value scene = prepare_scene(key(fixture(name), "request"));
+        const Scene scene = prepare_scene(key(fixture(name), "request"));
         const Value result = solve(scene, fixture_program(name), compiler, 8);
         ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
         const Value best = key(result, "best");
@@ -563,7 +571,7 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
             contacts.push_back(object(contact));
         }
         put(plan, "sceneContacts", array(contacts));
-        Object geometry = fields(key(scene, "collisionScene"));
+        Object geometry = fields(to_value(scene.collision_scene.value()));
         Array solids;
         for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
         put(geometry, "solids", array(solids));
@@ -589,7 +597,7 @@ TEST(SteppingNumericalTests, NormalStepSupportsBothHorizontalAxes) {
         blocks.push_back(object(with(fields(b), "boxes", array(boxes))));
     }
     put(request, "blocks", array(blocks));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     const auto found = case_programs(scene, as_text(key(data, "case")));
     ASSERT_FALSE(found.empty());  // found[0]
     const Value result = solve(scene, found[0].second, route_compiler());
@@ -615,7 +623,7 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
     blocks.front() = edit_box(blocks.front(), 3, real(.55));
     blocks.back() = edit_box(blocks.back(), 4, real(.5));
     put(request, "blocks", array(blocks));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     const auto found = case_programs(scene, as_text(key(data, "case")));
     ASSERT_FALSE(found.empty());  // found[0]
     const Value result = solve(scene, found[0].second, route_compiler(), 8);
@@ -638,8 +646,8 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
     const Value request = object(with(fields(key(data, "request")), "blocks", json(R"([
         {"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]}, {"id": "lower", "boxes": [[2, 2, -1, 3, 2.5, 1]]},
         {"id": "higher", "boxes": [[3, 2.5, -1, 3.125, 2.625, 1]]}, {"id": "goal", "boxes": [[5, 2, -1, 6, 3.5, 1]]}])")));
-    const Value scene = prepare_scene(request);
-    const Program root = empty_program(key(scene, "initial"));
+    const Scene scene = prepare_scene(request);
+    const Program root = empty_program(to_value(scene.initial));
     std::set<std::string> cases;
     for (const MovementChoice& c : generate_choices("stepping", ungated_context(root, scene)))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
@@ -648,8 +656,8 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
 
 TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(key(fixture("normal_step"), "request"));
-    const Program root = empty_program(key(scene, "initial"));
+    const Scene scene = prepare_scene(key(fixture("normal_step"), "request"));
+    const Program root = empty_program(to_value(scene.initial));
     const GenerationContext context = ungated_context(root, scene);
     std::set<std::string> cases;
     for (const MovementChoice& c : generate_choices("stepping", context))
@@ -666,12 +674,7 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
 
 // Each stepping choice's ceiling_clear rows (no gate).
 std::vector<Side> clears(const Value& solids, const std::string& kind) {
-    Array blocks;
-    for (std::size_t i = 0; i < items(solids).size(); ++i)
-        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
-                                 {"top", items(items(solids)[i]).at(4)}}));
-    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
@@ -778,8 +781,8 @@ TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
 TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     // A real gate whose query hook answers every query allowed and records its owner.
     auto run = [](const std::string& name, const std::string& block, bool reject) {
-        const Value scene = prepare_scene(key(fixture(name), "request"));
-        const Program program = empty_program(key(scene, "initial"));
+        const Scene scene = prepare_scene(key(fixture(name), "request"));
+        const Program program = empty_program(to_value(scene.initial));
         InteractionGate gate(scene);
         std::vector<std::string> owners;
         gate.answer_query = [&owners](const Object& label, bool) -> std::optional<Value> {
@@ -790,12 +793,9 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         c.max_inputs = 20;
         if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
         std::optional<Box> solid;
-        for (const Value& b : items(key(scene, "blocks")))
-            if (as_text(key(b, "id")) == block) {
-                const Value solids = key(key(scene, "collisionScene"), "solids");
-                const Array& s = items(items(solids).at(static_cast<std::size_t>(as_int(key(b, "solidIndex")))));
-                solid.emplace();
-                for (std::size_t i = 0; i < 6; ++i) (*solid)[i] = num(s.at(i));
+        for (const Support& b : scene.blocks)
+            if (b.id == block) {
+                solid = scene.collision_scene.value().solids.at(b.solid_index.value());
                 break;
             }
         if (!solid) throw std::runtime_error("no block " + block);
@@ -826,8 +826,8 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         EXPECT_EQ(std::set<std::string>{}, touched) << name << " " << block;
         EXPECT_EQ(owners.end(), std::find(owners.begin(), owners.end(), block)) << name << " " << block;
     }
-    const Value scene = prepare_scene(key(fixture("grind"), "request"));
-    GenerationContext grind = ungated_context(empty_program(key(scene, "initial")), scene);
+    const Scene scene = prepare_scene(key(fixture("grind"), "request"));
+    GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
     grind.max_inputs = 20;
     grind.feet_allowed_fn = [](const std::string&) { return false; };
     std::set<std::string> grinds;
@@ -879,12 +879,11 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     // Two ceiling boxes make one underside; their Z sides share planes, so each is one entry, not one per box.
     const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 2]]");
     const std::vector<std::string> names{"floor", "c1", "c2"};
-    Array blocks;
-    for (std::size_t i = 0; i < names.size(); ++i)
-        blocks.push_back(object({{"id", text(names[i])}, {"sourceBlock", text(names[i])},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
-                                 {"top", items(items(solids)[i]).at(4)}}));
-    const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
+    Scene scene = scene_of(solids);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        scene.blocks[i].id = names[i];
+        scene.blocks[i].source_block = names[i];
+    }
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
@@ -904,10 +903,10 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");
     const Value meta = key(raw, "sideVariant");
-    const Value scene = prepare_scene(key(raw, "request"));
-    const Program program = empty_program(key(scene, "initial"));
+    const Scene scene = prepare_scene(key(raw, "request"));
+    const Program program = empty_program(to_value(scene.initial));
     const Value* given = get(fields(meta), "decisionPoint");
-    const Array& position = items(key(key(scene, "initial"), "position"));
+    const Array position = items(key(to_value(scene.initial), "position"));
     const Value point = given ? *given : array({position.at(0), position.at(2)});
     GenerationContext c = ungated_context(program, scene);
     c.decision_point = point;

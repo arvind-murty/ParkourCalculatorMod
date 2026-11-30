@@ -131,12 +131,11 @@ Value surface_groups(const Value& supports) {
     return array(std::move(out));
 }
 
-Value build_route_domain(const Value& scene_value, const Value& task, std::optional<double> seconds,
+Value build_route_domain(const Scene& scene, const Value& task, std::optional<double> seconds,
                          std::int64_t max_cells, const std::vector<std::string>& registered) {
-    const Object& scene = fields(scene_value);
-    const Value d = decompose(scene_value, max_cells, seconds, true);
+    const Value d = decompose(scene, max_cells, seconds, true);
     const Value supports = support_components(d);
-    const Value graph = build_geometry_graph(scene_value, d, supports, task);
+    const Value graph = build_geometry_graph(scene, d, supports, task);
     const Object& g = fields(graph);
     // RouteGraph.to_dict(): its regions, transitions and supports as their dataclasses' dicts.
     Array regions, transitions, support_values;
@@ -163,14 +162,11 @@ Value build_route_domain(const Value& scene_value, const Value& task, std::optio
                                    {"flight_proposals", object({})}});
     // Each solid's six expanded faces, owned by the last block on the solid.
     std::map<std::int64_t, Value> owners;
-    for (const auto& b : items(at(scene, "blocks"))) {
-        const Value* source = get(fields(b), "sourceBlock");
-        owners[as_int(at(fields(b), "solidIndex"))] = source ? *source : at(fields(b), "id");
-    }
+    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = text(b.source_block.value_or(b.id));
     std::vector<std::pair<std::string, Value>> features;
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     for (std::size_t i = 0; i < solids.size(); ++i) {
-        const auto box = expanded_box(num_box(solids[i]));
+        const auto box = expanded_box(solids[i]);
         for (int axis = 0; axis < 3; ++axis)
             for (int side : {-1, 1}) {
                 const Num plane = box[static_cast<std::size_t>(side < 0 ? axis : axis + 3)];
@@ -190,16 +186,13 @@ Value build_route_domain(const Value& scene_value, const Value& task, std::optio
     std::stable_sort(features.begin(), features.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     Array feature_list;
     for (auto& [id, f] : features) feature_list.push_back(std::move(f));
-    const Object cfg = fields(movement_settings(scene_value, registered));
+    const Object cfg = fields(movement_settings(scene, registered));
     Object input_domain;
     for (const auto& [k, v] : cfg)
         if (k != "maxPrefixes" && k != "maxQueuedPrefixes" && k != "maxChoicesPerType" && k != "expansionsPerProposal")
             input_domain.emplace_back(k, v);
-    Object scene_copy;
-    for (const auto& [k, v] : scene)
-        if (k != "movementSearch") scene_copy.emplace_back(k, v);
     Object data{{"schema", integer_value(1)},
-                {"scene", object(std::move(scene_copy))},
+                {"scene", scene_without_search(scene)},
                 {"body", object({{"halfWidth", real(static_cast<double>(static_cast<float>(0.6)) / 2)},
                                  {"height", real(static_cast<double>(static_cast<float>(1.8)))}})},
                 {"task", task},

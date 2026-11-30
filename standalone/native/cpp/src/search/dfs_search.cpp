@@ -33,6 +33,12 @@ double budget(const Value& value) {
     return num(value).value;
 }
 
+// The scene with `goal` as its goal block.
+Scene with_goal(Scene scene, const Value& goal) {
+    scene.goal_block = as_text(goal);
+    return scene;
+}
+
 Value set_key(const Value& base, std::string_view key, Value value) {
     Object out = fields(base);
     put(out, key, std::move(value));
@@ -406,7 +412,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     search.gate = gate_.get();
     search.anchors = anchors_.get();
     NodeFrame& n = search.frame;
-    n.scene = set_key(options_.scene, "goalBlock", at(fields(f.goal), "block"));
+    n.scene = with_goal(options_.scene, at(fields(f.goal), "block"));
     n.frame_id = integer_value(f.id);
     n.goal_kind = as_text(at(fields(f.goal), "kind"));
     n.goal_block = as_text(at(fields(f.goal), "block"));
@@ -587,7 +593,7 @@ bool DfsSearch::numerical_pending(const Record& r) const {
 // ---- generation
 
 void DfsSearch::generate(Frame& f) {
-    const Value target_scene = set_key(options_.scene, "goalBlock", at(fields(f.goal), "block"));
+    const Scene target_scene = with_goal(options_.scene, at(fields(f.goal), "block"));
     const auto expanded_of = [&f] {
         const Continuation* continuation = f.generation.continuation();
         return continuation ? continuation->expanded : 0;
@@ -599,19 +605,14 @@ void DfsSearch::generate(Frame& f) {
         integer_value(std::max<std::int64_t>(0, as_int(at(cfg, "maxPrefixes")) -
                                                     (state_.expanded - options_.initial_expanded))));
     const std::int64_t span = span_info(f).first;
-    const Object& initial = fields(at(fields(options_.scene), "initial"));
-    const auto every_other = [](const Value& v) {
-        Array out;
-        const Array& all = items(v);
-        for (std::size_t i = 0; i < all.size(); i += 2) out.push_back(all[i]);
-        return array(std::move(out));
-    };
+    const SceneInitial& initial = options_.scene.initial;
+    const auto every_other = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
     for (Value& root : f.parents) {
         Object r = fields(root);
         const Value* saved = get(r, "decisionPoint");
-        const Value point = saved ? *saved : every_other(at(initial, "position"));
+        const Value point = saved ? *saved : every_other(initial.position);
         get_or_insert(r, "decisionPoint", point);
-        get_or_insert(r, "decisionVelocity", every_other(at(initial, "velocity")));
+        get_or_insert(r, "decisionVelocity", every_other(initial.velocity));
         const std::int64_t n = as_int(at(fields(at(r, "profile")), "duration"));
         get_or_insert(r, "decisionPointTick", integer_value(n));
         get_or_insert(r, "decisionPointSource", text(n ? "validated_anchor" : "original_initial"));
@@ -783,7 +784,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(object(with(fields(options_.scene), "goalBlock", landing)), program, object(std::move(route)),
+    return evaluate_prepared(with_goal(options_.scene, landing), program, object(std::move(route)),
                              at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
 }
 
@@ -1391,7 +1392,7 @@ Value DfsSearch::witness_rank(const Record& record) const {
 
 bool DfsSearch::improves(const Record& record) const {
     // A finish ranked no better than the incumbent cannot become it: its relaxed value bounds its answer.
-    const Value objective = at(fields(options_.scene), "objective");
+    const Value objective = to_value(options_.scene.objective);
     return !state_.best.value || json_compare(candidate_rank(*record.witness, objective),
                                             candidate_rank(to_value(*state_.best.value), objective)) < 0;
 }
@@ -1408,9 +1409,8 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     Incumbent candidate{*chosen.child, Value{}, fields(*chosen.witness)};
     erase(candidate.annotations, "movementProgram");
     erase(candidate.annotations, "blockIds");
-    const Object& scene = fields(options_.scene);
-    candidate.block_ids = array({at(scene, "startBlock"), at(scene, "goalBlock")});
-    const Value objective = at(scene, "objective");
+    candidate.block_ids = array({text(options_.scene.start_block), text(options_.scene.goal_block)});
+    const Value objective = to_value(options_.scene.objective);
     const Value candidate_value = to_value(candidate);
     if (!state_.best.value || json_compare(candidate_rank(candidate_value, objective),
                                          candidate_rank(to_value(*state_.best.value), objective)) < 0) {

@@ -30,7 +30,7 @@ bool is_bool(const Value& value) { return std::holds_alternative<bool>(value.dat
 
 }  // namespace
 
-Value prepare_scene(const Value& request) {
+Scene prepare_scene(const Value& request) {
     if (!is_object(request)) fail("Expected a block scene");
     Object scene = fields(request);
     std::set<std::string> extra;
@@ -142,10 +142,10 @@ Value prepare_scene(const Value& request) {
     if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");
         put(scene, "ladderSearch", ladder_settings(scene));
-        return object(std::move(scene));
+        return scene_from_value(object(std::move(scene)));
     }
     if (get(scene, "ladderSearch")) fail("Ladder search needs supplied climbable cells");
-    return object(std::move(scene));
+    return scene_from_value(object(std::move(scene)));
 }
 
 }  // namespace pkc

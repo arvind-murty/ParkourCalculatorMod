@@ -37,7 +37,7 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 
 // segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Value& scene, const Value& program, const Object& profile, std::int64_t through,
+    const Scene& scene, const Value& program, const Object& profile, std::int64_t through,
     const std::function<Value(const std::string&)>& reachable_faces) {
     std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
     const auto segments = landing_segments(profile, through);
@@ -94,7 +94,7 @@ Value numerical_counts(const Array& diagnostics) {
     return object(std::move(counts));
 }
 
-Value evaluate_prepared(const Value& scene_value, const Value& program_value, const Value& route_value,
+Value evaluate_prepared(const Scene& scene, const Value& program_value, const Value& route_value,
                         const Value& profiles, const Value& vertical_value, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
@@ -104,16 +104,15 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         put(timings, name, real(now - marked));
         marked = now;
     };
-    const Object& scene = fields(scene_value);
     const Object& program = fields(program_value);
     const Object& route = fields(route_value);
     const Object& vertical = fields(vertical_value);
     const Value& policy = options.policy;
-    const Value scope_value = solve_scope(scene_value, program_value, options.supplied_scope);
+    const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
     const Object& scope = fields(scope_value);
     const std::int64_t through = as_int(at(scope, "through"));
     Array owners;
-    for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "sourceBlock"));
+    for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
 
     Object plan = fields(schedule(route_value, {0}));
     if (!is_truthy(at(vertical, "feasible")))
@@ -128,15 +127,14 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const Value& coefficients = at(fields(analysis), "coefficient");
     mark("coefficientCompilation");
     const Value& objective = get_or(route, "guideObjective", at(route, "objective"));
-    const Object& initial = fields(at(scene, "initial"));
-    auto planar = [](const Value& v) { return array({items(v).at(0), items(v).at(2)}); };
+    auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
     Object model = fields(coefficients);
     put(model, "version", integer_value(1));
     put(model, "ticks", at(plan, "ticks"));
     put(model, "walls", at(plan, "walls"));
     put(model, "contacts", at(plan, "contacts"));
-    put(model, "position", planar(at(initial, "position")));
-    put(model, "velocity", planar(at(initial, "velocity")));
+    put(model, "position", planar(scene.initial.position));
+    put(model, "velocity", planar(scene.initial.velocity));
     put(model, "threshold", get_or(route, "physicsThreshold", real(.005)));
     put(model, "vertical", at(vertical, "vertical"));
     put(model, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
@@ -150,7 +148,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
     const Array& solid_indices = items(at(scope, "solidIndices"));
-    for (const auto& c_value : floor_checks(scene_value, {as_text(at(scene, "startBlock")), as_text(at(scene, "goalBlock"))},
+    for (const auto& c_value : floor_checks(scene, {scene.start_block, scene.goal_block},
                                             items(profiles), &envelopes)) {
         const Object& c = fields(c_value);
         const Value& solid = at(fields(at(c, "block")), "solidIndex");
@@ -161,7 +159,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         if (!replaced) checks.push_back(c_value);
     }
     const std::string identity = solve_identity(
-        scene_value, program_value, objective, scope_value,
+        scene, program_value, objective, scope_value,
         object({{"adapter", options.adapter_identity}, {"policy", policy}, {"nodeQuery", boolean(options.node_query)}}),
         coefficients);
     const Value saved_repair = get_or(program, "repairState", object({}));
@@ -171,10 +169,11 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
     const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
 
+    const Value geometry = to_value(scene.collision_scene.value());
     VariantInputs inputs;
     inputs.route = route_value;
     inputs.profile = items(profiles).at(0);
-    inputs.geometry = at(scene, "collisionScene");
+    inputs.geometry = geometry;
     inputs.envelopes = envelopes;
     inputs.scope = scope_value;
     inputs.checks = checks;
@@ -183,7 +182,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     inputs.owners = array(owners);
     inputs.objective = objective;
     inputs.settled = as_int(get_or(program, "settledThrough", integer_value(0)));
-    inputs.segment_solids = segment_solids(scene_value, program_value, fields(inputs.profile), through,
+    inputs.segment_solids = segment_solids(scene, program_value, fields(inputs.profile), through,
                                            hooks.reachable_faces);
     inputs.check = hooks.check_generation;
     // Conflict-driven: obstacles join the generator only once a solve hits them.
@@ -202,7 +201,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     repair.stop_on_feasible = is_truthy(at(fields(policy), "stopOnFeasible"));
     repair.oracle_rejection = is_truthy(at(fields(policy), "oracleRejection"));
     repair.climb_families = options.climb_families;
-    repair.geometry = at(scene, "collisionScene");
+    repair.geometry = geometry;
     repair.solid_blocks = array(owners);
     repair.resume_state = get_or_null(program, "repairState");
     repair.repair_scope = object({{"solveIdentity", text(identity)}, {"scope", scope_value}, {"solvePolicy", policy},
@@ -216,7 +215,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         const Value verdict = hooks.candidate(p, c, v, scope_value);
         if (is_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
-            !landing_satisfied(scene_value, as_text(options.required_landing), full_vertical))
+            !landing_satisfied(scene, as_text(options.required_landing), full_vertical))
             return object(with(with(fields(verdict), "accepted", boolean(false)), "reason",
                                text("spatial_goal_not_satisfied")));
         return verdict;

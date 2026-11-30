@@ -120,7 +120,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
     put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     int compared = 0;
     std::set<std::string> kinds;
@@ -138,7 +138,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
         return out;
     };
-    std::vector<Program> level = {program_from_value(empty_program(key(scene, "initial"), 0.))};
+    std::vector<Program> level = {program_from_value(empty_program(to_value(scene.initial), 0.))};
     for (int depth = 0; depth < 3; ++depth) {
         std::vector<Program> parents = level;
         for (const Program& p : level)

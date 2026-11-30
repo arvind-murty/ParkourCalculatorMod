@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -16,7 +17,7 @@ namespace pkc {
 Value surface_groups(const Value& supports);
 
 // The route domain of `scene` and `task` as its canonical JSON reads back (sorted keys). `seconds` is the deadline's remaining budget; `registered` names the movement types.
-Value build_route_domain(const Value& scene, const Value& task, std::optional<double> seconds, std::int64_t max_cells,
+Value build_route_domain(const Scene& scene, const Value& task, std::optional<double> seconds, std::int64_t max_cells,
                          const std::vector<std::string>& registered);
 
 // build_event_graph(data).

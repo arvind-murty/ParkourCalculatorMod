@@ -45,7 +45,7 @@ bool enabled(const GenerationContext& context, const std::string& c) { return !c
 struct Face {
     FaceOption face;
     std::string name;
-    std::vector<const Object*> members;
+    std::vector<const Support*> members;
 };
 
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
@@ -88,7 +88,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
     for (const Face& entry : faces) {  // named references, not structured bindings: the lambdas below capture them
         const FaceOption& higher = entry.face;
         const std::string& name = entry.name;
-        const std::vector<const Object*>& members = entry.members;
+        const std::vector<const Support*>& members = entry.members;
         if (n(higher.plane) <= n(lower.face.plane) || !context.feet_allowed(name)) continue;
         const Array boxes = higher.boxes;
         std::set<std::string> made;
@@ -115,11 +115,10 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                           {"anchors", object({{"landing", integer_value(landing)}, {"hit", integer_value(landing + 1)}})}};
         };
         const Array bounding = items(bounding_region(higher.regions));
-        for (const Object* block : members) {
-            const Value& box_value = items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
-                                         .at(as_int(at(*block, "solidIndex")));
+        for (const Support* block : members) {
+            const Value box_value = to_value(context_scene(context).collision_scene.value().solids.at(*block->solid_index));
             const Array& box = items(box_value);
-            const std::string id = as_text(at(*block, "id"));
+            const std::string& id = block->id;
             if (!interaction_allowed(context, box_value, landing, label(id, "flight case"), jumping)) continue;
             if (enabled(context, "blip") && 0 <= n(higher.plane) - y && n(higher.plane) - y <= f32(.6)) {
                 for (const auto& [top, regions] : top_choices(context, higher, name, landing + 1, "case:region", jumping)) {
@@ -228,15 +227,14 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 
 std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {  // open_stepping_choices
     std::vector<MovementChoice> out;
-    const Value& scene = context_scene(context);
-    const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
+    const Scene& scene = context_scene(context);
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const double y0 = context.state.position.value;
     std::vector<Face> faces;
     for (auto& face : candidate_faces(context, "stepping")) {
         Face f{face, face_name(face, context_owners(context)), {}};
-        for (const auto& b : items(at(fields(scene), "blocks")))
-            if (std::count(face.members.begin(), face.members.end(), as_int(at(fields(b), "solidIndex"))))
-                f.members.push_back(&fields(b));
+        for (const Support& b : scene.blocks)
+            if (std::count(face.members.begin(), face.members.end(), *b.solid_index)) f.members.push_back(&b);
         faces.push_back(std::move(f));
     }
     if (context.state.on_ground) {
@@ -246,10 +244,10 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             const Array bounding = items(bounding_region(face.regions));
             std::set<std::string> made;
             std::vector<Found> found;
-            for (const Object* block : members) {
-                const Value& box_value = solids.at(as_int(at(*block, "solidIndex")));
+            for (const Support* block : members) {
+                const Value box_value = to_value(solids.at(*block->solid_index));
                 const Array& box = items(box_value);
-                const std::string id = as_text(at(*block, "id"));
+                const std::string& id = block->id;
                 for (const auto& [c, jumping] : {std::pair<std::string, bool>{"normal_step", false}, {"slab_boost", true}}) {
                     if (!enabled(context, c) || !(0 < rise && rise <= f32(.6)) || (jumping && rise <= f32(.42)) ||
                         (!jumping && !context.run_tick_choices))
@@ -314,9 +312,9 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             const auto landing = first_descent(trace, n(lower.face.plane));
             if (!landing) continue;
             bool reachable = false;
-            for (const Object* b : lower.members)
-                if (interaction_allowed(context, solids.at(as_int(at(*b, "solidIndex"))), *landing,
-                                        label(as_text(at(*b, "id")), "lower landing"), jumping)) {
+            for (const Support* b : lower.members)
+                if (interaction_allowed(context, to_value(solids.at(*b->solid_index)), *landing,
+                                        label(b->id, "lower landing"), jumping)) {
                     reachable = true;
                     break;
                 }
@@ -336,14 +334,13 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
 
 std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) {  // open_ceiling_choices
     std::vector<MovementChoice> out;
-    const Value& scene = context_scene(context);
-    const Object& s = fields(scene);
-    if (const Value* hits = get(s, "ceilingHits"); hits && !is_truthy(*hits)) return out;
+    const Scene& scene = context_scene(context);
+    if (!scene.ceiling_hits.value_or(true)) return out;
     std::map<std::int64_t, std::string> names;  // {solidIndex: id}: the last block on a solid names it
-    std::map<std::int64_t, const Object*> blocks;
-    for (const auto& b : items(at(s, "blocks"))) {
-        names[as_int(at(fields(b), "solidIndex"))] = as_text(at(fields(b), "id"));
-        blocks[as_int(at(fields(b), "solidIndex"))] = &fields(b);
+    std::map<std::int64_t, const Support*> blocks;
+    for (const Support& b : scene.blocks) {
+        names[*b.solid_index] = b.id;
+        blocks[*b.solid_index] = &b;
     }
     auto owner_of = [&](const FaceOption& option) {
         std::vector<std::string> ids;
@@ -418,7 +415,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         }
         std::set<std::tuple<std::string, std::int64_t, double>> sides;
         for (auto index : option->members) {
-            const Array& box = items(items(at(fields(at(s, "collisionScene")), "solids")).at(index));
+            const Value box_value = to_value(scene.collision_scene->solids.at(index));
+            const Array& box = items(box_value);
             for (const std::string axis : {"X", "Z"})
                 for (std::int64_t sign : {-1, 1}) {
                     if (!exposed_side(context, *blocks.at(index), axis, sign, n(option->plane)) ||
@@ -439,9 +437,9 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
 
 }  // namespace
 
-GenerationScene::GenerationScene(Value scene_value)
+GenerationScene::GenerationScene(Scene scene_value)
     : scene(std::move(scene_value)),
-      geometry(at(fields(at(fields(scene), "collisionScene")), "solids")),
+      geometry(scene.collision_scene.value().solids),
       top_faces(scene_contact_options(scene, geometry, 1, 1)),
       owners(solid_owners(scene)) {}
 
@@ -454,7 +452,7 @@ const GenerationScene& own_scene(const GenerationContext& context) {
 
 }  // namespace
 
-const Value& context_scene(const GenerationContext& context) {
+const Scene& context_scene(const GenerationContext& context) {
     return context.gate ? context.gate->scene() : own_scene(context).scene;
 }
 const SceneGeometry& context_geometry(const GenerationContext& context) {

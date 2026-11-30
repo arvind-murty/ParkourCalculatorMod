@@ -10,15 +10,26 @@
 
 namespace pkc::test {
 
-Value scene_for(const Array& solids, const Value& bounds) {
-    Array blocks;
-    for (std::size_t i = 0; i < solids.size(); ++i)
-        blocks.push_back(object({{"id", text(std::to_string(i))}, {"sourceBlock", text(std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
-    return object({{"collisionScene", object({{"bounds", bounds}, {"solids", array(solids)}})}, {"blocks", array(blocks)}});
+Scene scene_for(const Array& solids, const Value& bounds) {
+    Scene scene;
+    CollisionScene& collision = scene.collision_scene.emplace();
+    collision.bounds = box_of(bounds);
+    for (std::size_t i = 0; i < solids.size(); ++i) {
+        const Box box = box_of(solids[i]);
+        collision.solids.push_back(box);
+        const std::string id = std::to_string(i);
+        scene.blocks.push_back({id, id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+    }
+    return scene;
 }
 
-Value decomposed(const Value& scene) { return decompose(scene, 20000, std::nullopt, true); }
+Value decomposed(const Scene& scene) { return decompose(scene, 20000, std::nullopt, true); }
+
+std::vector<NumBox> boxes_of(const Value& rows) {
+    std::vector<NumBox> out;
+    for (const Value& row : items(rows)) out.push_back(box_of(row));
+    return out;
+}
 
 NumBox box_of(const Value& row) {
     NumBox out;

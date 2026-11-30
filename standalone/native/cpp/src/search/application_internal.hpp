@@ -42,7 +42,7 @@ inline Value without_key(const Value& value, std::string_view key) {
     return object(std::move(out));
 }
 
-inline Value every_other(const Value& vector3) {  // [x, y, z][::2]
+inline Value every_other(const Value& vector3) {  // [x, z] of [x, y, z]
     const Array& v = items(vector3);
     return array({v.at(0), v.at(2)});
 }
@@ -172,13 +172,13 @@ public:
 
     // InteractionGate.prepare(program, scene=scene, require_complete=...): the preparation with this program's own
     // warm yaw, or null.
-    Value prepare(const Value& program_value, const Value& scene, bool require_complete) {
+    Value prepare(const Value& program_value, const Scene& scene, bool require_complete) {
         const Object& program = fields(program_value);
         if (is_truthy(get_or_null(program, "ladderEvents")))
             throw Unsupported("a ladder program is not supported (deprecated; see "
                               "docs/design/ROUTE_EVENT_EVALUATION.md)");
         const Program typed = program_from_value(program_value);
-        const std::string key = digest(object({{"scene", without_key(scene, "movementSearch")},
+        const std::string key = digest(object({{"scene", scene_without_search(scene)},
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
         const Value prepared = cached("prepared\x1f" + key, "preparation", [&] {
@@ -338,7 +338,7 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
 // One interaction query without a session or budget.
 Value query_interaction(const Value& request_value, const Value& context);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
-Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,
+Value transfer_bound(const Scene& scene, const Object& guides, const std::string& source, const std::string& target,
                      const Object& motion, Gate& gate, const std::function<void()>& check);
 // The summary of the state's decision observations.
 Value turns_summary(const Value& observations);

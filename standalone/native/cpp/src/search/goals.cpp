@@ -10,10 +10,10 @@
 namespace pkc {
 namespace {
 
-bool holds(const std::vector<Box>& boxes, const Array& box) {  // `box` is one of `boxes`
+bool holds(const std::vector<Box>& boxes, const Box& box) {  // `box` is one of `boxes`
     for (const auto& b : boxes) {
         bool equal = true;
-        for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k].value == num(box[k]).value;
+        for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k].value == box[k].value;
         if (equal) return true;
     }
     return false;
@@ -21,15 +21,14 @@ bool holds(const std::vector<Box>& boxes, const Array& box) {  // `box` is one o
 
 }  // namespace
 
-Value goal_spec(const Value& scene, const Value& spec_value) {
-    const Value spec = is_truthy(spec_value)
-                           ? spec_value
-                           : object({{"kind", text("landing")}, {"block", at(fields(scene), "goalBlock")}});
+Value goal_spec(const Scene& scene, const Value& spec_value) {
+    const Value spec = is_truthy(spec_value) ? spec_value
+                                             : object({{"kind", text("landing")}, {"block", text(scene.goal_block)}});
     const Object& s = fields(spec);
     const Value* kind = get(s, "kind");
     if (!kind || !json_equal(*kind, text("landing"))) fail("A task goal is a landing on a scene block");
     Array ids;
-    for (const auto& b : items(at(fields(scene), "blocks"))) ids.push_back(at(fields(b), "id"));
+    for (const Support& b : scene.blocks) ids.push_back(text(b.id));
     for (const auto& [k, v] : s)
         if (k != "kind" && k != "block" && k != "blocks" && k != "surface") fail("Landing comparison requires a scene block");
     const Value block = get_or_null(s, "block");
@@ -43,35 +42,22 @@ Value goal_spec(const Value& scene, const Value& spec_value) {
     return spec;
 }
 
-std::string goal_key(const Value& scene, const Value& spec, const Value& corridor) {
-    return dumps(object({{"goal", spec}, {"route", corridor}, {"initial", at(fields(scene), "initial")}}), true, false);
+std::string goal_key(const Scene& scene, const Value& spec, const Value& corridor) {
+    return dumps(object({{"goal", spec}, {"route", corridor}, {"initial", to_value(scene.initial)}}), true, false);
 }
 
-bool landing_satisfied(const Value& scene, const std::string& block_id, const Value& vertical_value) {
-    const Object* block = nullptr;
-    for (const auto& b : items(at(fields(scene), "blocks")))
-        if (as_text(at(fields(b), "id")) == block_id) {
-            block = &fields(b);
-            break;
-        }
-    if (!block) fail("No block " + block_id);
+bool landing_satisfied(const Scene& scene, const std::string& block_id, const Value& vertical_value) {
+    const Support& block = support_named(scene, block_id);
     const Object& vertical = fields(vertical_value);
     return is_truthy(items(at(vertical, "onGround")).back()) &&
-           std::fabs(num(items(at(vertical, "y")).back()).value - num(at(*block, "top")).value) <= 1e-7;
+           std::fabs(num(items(at(vertical, "y")).back()).value - block.top.value) <= 1e-7;
 }
 
-std::vector<LandingPrefix> landing_prefixes(const Value& scene_value, const Program& program, const std::string& block_id,
+std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,
                                             bool reuse_full) {
-    const Object& scene = fields(scene_value);
-    const Object* block = nullptr;
-    for (const auto& b : items(at(scene, "blocks")))
-        if (as_text(at(fields(b), "id")) == block_id) {
-            block = &fields(b);
-            break;
-        }
-    if (!block) fail("No block " + block_id);
-    const Array& box = items(items(at(fields(at(scene, "collisionScene")), "solids")).at(as_int(at(*block, "solidIndex"))));
-    const double top = num(at(*block, "top")).value;
+    const Support& block = support_named(scene, block_id);
+    const Box& box = scene.collision_scene.value().solids.at(block.solid_index.value());
+    const double top = block.top.value;
     const Profile& p = program.profile;
     const bool supported = program.terminal_support.value && *program.terminal_support.value == block_id;
     std::set<std::int64_t> times;

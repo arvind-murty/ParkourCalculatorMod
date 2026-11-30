@@ -538,7 +538,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
     const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports =
-        stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
+        stop_supports.empty() ? std::vector<std::string>{f.scene.goal_block} : stop_supports;
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
@@ -654,19 +654,18 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
 Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors, const std::optional<std::string>& launch,
                               const Num& top, const std::string& next_owner, const std::vector<std::string>& types,
                               const Num& threshold) {
-    const Object& scene = fields(gate.scene());
+    const Scene& scene = gate.scene();
     auto enabled = [&](const char* type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, Num> tops;
-    for (const auto& b : items(at(scene, "blocks"))) tops.emplace(as_text(at(fields(b), "id")), num(at(fields(b), "top")));
+    for (const Support& b : scene.blocks) tops.emplace(b.id, b.top);
     std::map<std::vector<double>, std::string> by_box;  // box_owners: the last block on a box names it
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
-    for (const auto& b : items(at(scene, "blocks"))) {
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
+    for (const Support& b : scene.blocks) {
         std::vector<double> key;
-        for (const auto& v : items(solids.at(as_int(at(fields(b), "solidIndex"))))) key.push_back(num(v).value);
-        by_box[key] = anchors.owner(as_text(at(fields(b), "id")));
+        for (const Num& v : solids.at(b.solid_index.value())) key.push_back(v.value);
+        by_box[key] = anchors.owner(b.id);
     }
-    const Value* hits = get(scene, "ceilingHits");
-    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
+    const std::vector<FaceOption> undersides = enabled("ceiling") && scene.ceiling_hits.value_or(true)
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
     auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
@@ -754,10 +753,9 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         GenerationContext context;
         context.gate = &gate;
         std::optional<std::int64_t> best;
-        for (const auto& b : items(at(scene, "blocks"))) {
-            const Object& block = fields(b);
-            if (as_text(at(block, "id")) != name) continue;
-            const std::int64_t index = as_int(at(block, "solidIndex"));
+        for (const Support& block : scene.blocks) {
+            if (block.id != name) continue;
+            const std::int64_t index = block.solid_index.value();
             Array boxes;
             for (const auto& option : gate.top_faces())
                 if (std::count(option.members.begin(), option.members.end(), index)) {
@@ -767,11 +765,11 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
             for (std::int64_t xdir : {-1, 1})
                 for (std::int64_t zdir : {-1, 1}) {
                     if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
-                    for (double u : corner_ledges(context, items(solids.at(index)), xdir, zdir, top.value, boxes)) {
+                    for (double u : corner_ledges(context, items(to_value(solids.at(index))), xdir, zdir, top.value, boxes)) {
                         Array jump(200, Value{nullptr});
                         jump[0] = real(kJumpVelocity);
                         const Value contact = object({{"case", text("corner_jump_cancel")}, {"plane", value(top)},
-                                                      {"higherHeight", at(block, "top")}, {"state", integer_value(1)},
+                                                      {"higherHeight", value(block.top)}, {"state", integer_value(1)},
                                                       {"direction", integer_value(-1)}});
                         const Value t = trace_ladder_schedule(
                             object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
@@ -833,7 +831,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
     const NodeFrame& f = search.frame;
     const std::int64_t max_runs = max_advantageous_run_ticks();
     const std::vector<std::string> supports =
-        stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
+        stop_supports.empty() ? std::vector<std::string>{f.scene.goal_block} : stop_supports;
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };

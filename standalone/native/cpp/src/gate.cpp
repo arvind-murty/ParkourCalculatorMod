@@ -5,14 +5,14 @@
 
 #include "pkc/scene/route.hpp"
 #include "pkc/validation/vertical.hpp"
+#include "codec.hpp"
 #include "schema.hpp"
 
 namespace pkc {
 
-Value compile_program(const Value& scene_value, const Program& program, bool require_complete) {
-    const Object& scene = fields(scene_value);
+Value compile_program(const Scene& scene, const Program& program, bool require_complete) {
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
-    const std::string& goal = as_text(at(scene, "goalBlock"));
+    const std::string& goal = scene.goal_block;
     if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
                              *program.terminal_support.value != goal))
         fail("An open prefix is not a completed goal route");
@@ -20,34 +20,30 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
     // the one-leg route from the start support to the goal support
-    const std::string& start_id = as_text(at(scene, "startBlock"));
     Array blocks;
     std::size_t index = 0;
-    for (const std::string* id : {&start_id, &goal}) {
-        const Object* found = nullptr;  // the last block with the id
-        for (const auto& block : items(at(scene, "blocks")))
-            if (json_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
-        if (!found) fail("Unknown block '" + *id + "'");
+    for (const std::string* id : {&scene.start_block, &goal}) {
+        const Support& found = support_named(scene, *id);
         blocks.push_back(object({{"id", text(*id + "@" + std::to_string(index++))},
-                                 {"bounds", at(*found, "bounds")},
-                                 {"top", at(*found, "top")}}));
+                                 {"bounds", codec::encode(found.bounds)},
+                                 {"top", value(found.top)}}));
     }
     Object profile = fields(to_value(program.profile));
     put(profile, "sourceBlock", at(fields(blocks[0]), "id"));
     put(profile, "targetBlock", at(fields(blocks[1]), "id"));
     put(profile, "profileKind", text("movement"));
     Object route = {{"version", integer_value(1)},
-                    {"initial", at(scene, "initial")},
+                    {"initial", to_value(scene.initial)},
                     {"blocks", array(blocks)},
-                    {"inputs", at(scene, "inputs")},
-                    {"objective", at(scene, "objective")},
+                    {"inputs", to_value(scene.inputs)},
+                    {"objective", to_value(scene.objective)},
                     {"airtimes", array({integer_value(program.profile.duration)})},
                     {"kinds", array({text("movement")})},
                     {"landingPhases", array({text(program.profile.landing_phase)})},
                     {"contactEntries", array({kNull})},
                     {"walkOffExits", array({kNull})},
-                    {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")},
-                    {"runBounds", array({array({integer_value(0), at(scene, "maxRunTicksPerJump")})})}};
+                    {"maxTotalRunTicks", integer_value(scene.max_total_run_ticks)},
+                    {"runBounds", array({array({integer_value(0), integer_value(scene.max_run_ticks_per_jump)})})}};
     route = fields(prepare_route(object(std::move(route))));
     put(route, "profileDerivation",
         object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
@@ -75,8 +71,8 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
                    {"profiles", array({object(std::move(profile))})}});
 }
 
-std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
-    const Value compiled_value = compile_program(scene_value, program, require_complete);
+std::optional<Value> gate_prepare(const Scene& scene, const Program& program, bool require_complete) {
+    const Value compiled_value = compile_program(scene, program, require_complete);
     const Object& compiled = fields(compiled_value);
     Object profile = fields(items(at(compiled, "profiles")).at(0));
     // InteractionGate.prepare's build

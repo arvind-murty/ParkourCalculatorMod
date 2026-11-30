@@ -23,7 +23,7 @@ GenerationContext context(const Program& program, InteractionGate& gate);  // at
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
 // Programs of one `kind` choice from
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
-std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal = "goal",
+std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal = "goal",
                                       const std::optional<std::set<std::string>>& cases = std::nullopt);
 
 }  // namespace pkc::test

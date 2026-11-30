@@ -43,7 +43,7 @@ Object flat_request() {
                            "maxChoicesPerType": 16}})"));
 }
 
-Value flat_scene() { return prepare_scene(object(flat_request())); }
+Scene flat_scene() { return prepare_scene(object(flat_request())); }
 
 Continuation saved_and_resumed(const Continuation& continuation) {
     DfsState state;
@@ -62,19 +62,19 @@ Counts local_counts(const Program& program) {
 
 Counts local_counts(const Value& program) { return local_counts(program_from_value(program)); }
 
-FrontierRun::FrontierRun(const Value& s) : scene(s), gate(s), anchors(s), policy_context(json(R"({"version": 1})")) {}
+FrontierRun::FrontierRun(const Scene& s) : scene(s), gate(s), anchors(s), policy_context(json(R"({"version": 1})")) {}
 
 NodeSearch FrontierRun::node_search() {
     NodeSearch search;
     NodeFrame& f = search.frame;
     f.scene = scene;
-    f.goal_block = as_text(key(scene, "goalBlock"));
+    f.goal_block = scene.goal_block;
     f.goal_blocks = {f.goal_block};
     f.task_block = f.goal_block;
     f.hard_latches = latched ? object({{"start→goal", json(R"({"revision": 1})")}}) : json("{}");
     f.latch_revision = latched ? 1 : 0;
     f.transfers = json("{}");
-    f.guide_plan = object({{"anchors", array({key(scene, "startBlock"), text(f.goal_block)})}, {"points", array(guide_points)}});
+    f.guide_plan = object({{"anchors", array({text(scene.start_block), text(f.goal_block)})}, {"points", array(guide_points)}});
     f.turnaround_margin = real(.3);
     f.motion = json("{}");
     f.request = caps;
@@ -122,7 +122,7 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
-Value flight(const Value& base, std::int64_t runs) {
+Value flight(const Scene& base, std::int64_t runs) {
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, bool jump, const std::string& support) {
         GenerationContext context;
@@ -140,7 +140,7 @@ Value flight(const Value& base, std::int64_t runs) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program p = program_from_value(empty_program(key(base, "initial"), 0.));
+    Program p = program_from_value(empty_program(to_value(base.initial), 0.));
     for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
     return to_value(step(p, true, "goal"));
 }

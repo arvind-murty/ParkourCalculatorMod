@@ -22,7 +22,7 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 
 // The frame and search state the node search reads.
 struct NodeFrame {
-    Value scene;  // the frame's target scene
+    Scene scene;  // the frame's target scene
     Value frame_id;
     std::string goal_kind, goal_block;
     std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block

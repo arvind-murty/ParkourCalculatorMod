@@ -337,10 +337,10 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
-        const Value scene = prepare_scene(key(result, "effectiveRequest"));
+        const Scene scene = prepare_scene(key(result, "effectiveRequest"));
         const Value coefficients = compile(key(best, "route"), plan, 2);
         const Value candidate = key(best, "candidate");
-        const Value initial = key(scene, "initial");
+        const Value initial = to_value(scene.initial);
         Object request = fields(coefficients);
         put(request, "version", integer_value(1));
         put(request, "ticks", key(plan, "ticks"));
@@ -353,7 +353,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const Value problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
         const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profiles"), plan);
-        EXPECT_TRUE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(plan), fields(candidate),
+        EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
         bool f_wall = false;

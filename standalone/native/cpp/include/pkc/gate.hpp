@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -14,6 +15,6 @@ namespace pkc {
 // schedule is infeasible. Supports the routes compile_program builds on a
 // collision_boxes scene without ladder events (production never builds those);
 // anything else throws std::invalid_argument.
-std::optional<Value> gate_prepare(const Value& scene, const Program& program, bool require_complete);
+std::optional<Value> gate_prepare(const Scene& scene, const Program& program, bool require_complete);
 
 }  // namespace pkc

@@ -31,6 +31,7 @@
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -65,13 +66,17 @@ Program empty_program(const Value& scalar) {
 struct Ceiling {
     std::shared_ptr<const GenerationScene> scene;
     explicit Ceiling(const Value& solids) : scene(std::make_shared<const GenerationScene>(scene_of(solids))) {}
-    static Value scene_of(const Value& solids) {
-        Array blocks;
-        for (std::size_t i = 0; i < items(solids).size(); ++i)
-            blocks.push_back(object({{"id", text("c" + std::to_string(i))},
-                                     {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
-        return object({{"collisionScene", object({{"solids", solids}})}, {"ceilingHits", boolean(true)},
-                       {"blocks", array(blocks)}});
+    static Scene scene_of(const Value& solids) {
+        Scene scene;
+        CollisionScene& collision = scene.collision_scene.emplace();
+        for (std::size_t i = 0; i < items(solids).size(); ++i) {
+            const Box box = test::box_of(items(solids)[i]);
+            collision.solids.push_back(box);
+            scene.blocks.push_back({"c" + std::to_string(i), std::nullopt, static_cast<std::int64_t>(i),
+                                    {box[0], box[3], box[2], box[5]}, box[4]});
+        }
+        scene.ceiling_hits = true;
+        return scene;
     }
     GenerationContext context() const {
         GenerationContext c;
@@ -94,7 +99,7 @@ bool has_ceiling_event(const Program& p) {  // a contact event with role ceiling
 }
 
 // ceiling_scene(bottom): a wide start block under a ceiling box with the given bottom, the goal out of one jump's reach.
-Value ceiling_scene(const Value& bottom) {
+Scene ceiling_scene(const Value& bottom) {
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-5, -5, -5, 20, 10, 10],
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0]}, "startBlock": "start",
         "goalBlock": "goal"})"));
@@ -111,7 +116,7 @@ Value ceiling_scene(const Value& bottom) {
 TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
     for (const Value& bottom : {json("3"), json("3.4"), json("3.9")}) {
         SCOPED_TRACE(canonical_json(bottom));
-        const Value scene = ceiling_scene(bottom);
+        const Scene scene = ceiling_scene(bottom);
         std::vector<Program> hits;
         for (const Program& p : landing_programs(scene, "ceiling", "start"))
             if (has_ceiling_event(p)) hits.push_back(p);
@@ -154,7 +159,7 @@ using test::route_compiler;
 
 TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
     bool jumping = false;
     for (const Program& p : landing_programs(scene, "normal")) jumping = jumping || p.profile.jump.at(0);
     EXPECT_TRUE(jumping);
@@ -168,7 +173,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.seconds = 15;
     options.candidate_seconds = 1;
     options.retries = 0;
-    options.geometry = key(scene, "collisionScene");
+    options.geometry = to_value(scene.collision_scene.value());
     const Value profiles = key(compiled, "profiles");
     const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
@@ -201,7 +206,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_FALSE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(missing), fields(candidate), vertical,
+    EXPECT_FALSE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(missing), fields(candidate), vertical,
                                               compiler, 5),
                                "feasible")));
 }

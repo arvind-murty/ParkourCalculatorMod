@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -25,6 +26,6 @@ int dimension(const NumBox& box);
 //  contacts: [[cell, solid, owner, axis, side, kind, bounds]], climbable: [[cell, [ladder...]]],
 //  statistics (without elapsedSeconds), parents: [[cell, [parent...]]]}. `seconds` is the
 // deadline's remaining budget; running past it throws Timeout.
-Value decompose(const Value& scene, std::int64_t max_cells, std::optional<double> seconds, bool refine_support);
+Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double> seconds, bool refine_support);
 
 }  // namespace pkc

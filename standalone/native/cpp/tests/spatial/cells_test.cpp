@@ -168,7 +168,7 @@ TEST(CellGeometryTests, CornerOnlyFreeConnectionHasAnIncidenceRoute) {
 }
 
 TEST(CellGeometryTests, GeometryLimitAndDeadlineDoNotSilentlyTruncate) {
-    const Value scene = scene_for(items(json("[[0, 0, 0, 1, 1, 1]]")));
+    const Scene scene = scene_for(items(json("[[0, 0, 0, 1, 1, 1]]")));
     EXPECT_THROW(decompose(scene, 1, std::nullopt, true), std::invalid_argument);
     EXPECT_THROW(decompose(scene, 20000, -1.0, true), Timeout);  // a deadline already past
 }

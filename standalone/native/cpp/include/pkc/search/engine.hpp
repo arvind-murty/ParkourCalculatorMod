@@ -8,6 +8,7 @@
 #include <string>
 
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -46,7 +47,7 @@ struct EvaluateOptions {
 
 // evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
 // schedule.
-Value evaluate_prepared(const Value& scene, const Value& program, const Value& route, const Value& profiles,
+Value evaluate_prepared(const Scene& scene, const Value& program, const Value& route, const Value& profiles,
                         const Value& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.

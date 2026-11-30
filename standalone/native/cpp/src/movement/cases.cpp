@@ -18,24 +18,17 @@ namespace {
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
-const Array& solid_of(const GenerationContext& context, const Object& block) {
-    return items(items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
-                     .at(as_int(at(block, "solidIndex"))));
+const Box& solid_of(const GenerationContext& context, const Support& block) {
+    return context_scene(context).collision_scene.value().solids.at(block.solid_index.value());
 }
 
-std::array<Num, 6> expanded(const Array& raw) {
-    Box box;
-    for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw[i]);
-    return expanded_box(box);
-}
-
-Value faces(const GenerationContext& context, const Object& block, const std::string& axis, std::int64_t sign) {  // _faces
+Value faces(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign) {
     return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
-                                                    {as_int(at(block, "solidIndex"))});
+                                                    {block.solid_index.value()});
 }
 
-double height(const GenerationContext& context, const Object& block, double y) {  // _height
-    const auto box = expanded(solid_of(context, block));
+double height(const GenerationContext& context, const Support& block, double y) {
+    const auto box = expanded_box(solid_of(context, block));
     return std::min(std::max(y, box[1].value + 1e-7), box[4].value - 1e-7);
 }
 
@@ -84,7 +77,7 @@ Value outside_row(const Array& box, const std::string& axis, std::int64_t sign, 
                    {"rhs", value(rhs)}, {"name", text(name)}});
 }
 
-bool exposed_side(const GenerationContext& context, const Object& block, const std::string& axis, std::int64_t sign,
+bool exposed_side(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign,
                   double y) {
     y = height(context, block, y);
     const std::size_t lo = axis == "X" ? 0 : 1, hi = axis == "X" ? 2 : 3;
@@ -95,9 +88,9 @@ bool exposed_side(const GenerationContext& context, const Object& block, const s
     return false;
 }
 
-bool convex_corner(const GenerationContext& context, const Object& block, std::int64_t x_direction,
+bool convex_corner(const GenerationContext& context, const Support& block, std::int64_t x_direction,
                    std::int64_t z_escape, double y) {
-    const auto box = expanded(solid_of(context, block));
+    const auto box = expanded_box(solid_of(context, block));
     y = height(context, block, y);
     const double x = x_direction > 0 ? box[0].value : box[3].value, z = z_escape > 0 ? box[5].value : box[2].value;
     bool x_side = false, z_side = false;
@@ -157,16 +150,16 @@ std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& contex
 }
 
 std::vector<Array> ceiling_clearances(const GenerationContext& context, double feet, double top, bool jumping) {
-    const Value& scene = context_scene(context);
-    std::map<std::int64_t, const Object*> blocks;  // {solidIndex: block}: the last block of a solid
-    for (const auto& b : items(at(fields(scene), "blocks"))) blocks[as_int(at(fields(b), "solidIndex"))] = &fields(b);
-    const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
+    const Scene& scene = context_scene(context);
+    std::map<std::int64_t, const Support*> blocks;  // {solidIndex: block}: the last block of a solid
+    for (const Support& b : scene.blocks) blocks[*b.solid_index] = &b;
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<Array> choices;
     for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
         if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
             continue;
         std::vector<std::string> ids;
-        for (std::int64_t i : option.members) ids.push_back(as_text(at(*blocks.at(i), "id")));
+        for (std::int64_t i : option.members) ids.push_back(blocks.at(i)->id);
         std::sort(ids.begin(), ids.end());
         std::string owner;
         for (const auto& id : ids) owner += (owner.empty() ? "" : "+") + id;
@@ -187,7 +180,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
             for (const std::string axis : {"X", "Z"})
                 for (std::int64_t sign : {-1, 1})
                     if (exposed_side(context, *blocks.at(index), axis, sign, n(option.plane))) {
-                        Value row = outside_row(items(solids.at(index)), axis, sign, 0, "ceiling_clear:" + owner);
+                        Value row = outside_row(items(to_value(solids.at(index))), axis, sign, 0, "ceiling_clear:" + owner);
                         if (sides.insert({axis, sign, n(at(fields(row), "rhs"))}).second) rows.push_back(std::move(row));
                     }
         choices.push_back(std::move(rows));

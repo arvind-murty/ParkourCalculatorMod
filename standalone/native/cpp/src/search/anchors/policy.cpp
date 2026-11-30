@@ -20,12 +20,6 @@ std::vector<double> key_of(const Box& box) {
     return out;
 }
 
-std::vector<double> key_of(const Value& box) {
-    std::vector<double> out;
-    for (const auto& n : items(box)) out.push_back(num(n).value);
-    return out;
-}
-
 Value boxes_value(const std::vector<Box>& boxes) {
     Array out;
     for (const auto& box : boxes) {
@@ -48,26 +42,18 @@ const std::set<std::string> kAdvantageCases{"grind", "slab_boost", "corner_jump_
 
 }  // namespace
 
-AnchorScene::AnchorScene(Value scene)
-    : scene_(std::move(scene)),
-      geometry_(at(fields(at(fields(scene_), "collisionScene")), "solids")),
-      owners_(solid_owners(scene_)) {
-    const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
+AnchorScene::AnchorScene(Scene scene)
+    : scene_(std::move(scene)), geometry_(scene_.collision_scene.value().solids), owners_(solid_owners(scene_)) {
+    const std::vector<Box>& solids = scene_.collision_scene->solids;
     std::vector<std::int64_t> owned;  // solid_owners' keys in first-appearance order
-    for (const auto& b : items(at(fields(scene_), "blocks"))) {
-        const Object& block = fields(b);
-        const std::string& id = as_text(at(block, "id"));
-        const Value* source = get(block, "sourceBlock");
-        block_owner_.emplace(id, as_text(source ? *source : at(block, "id")));
-        block_solid_.emplace(id, as_int(at(block, "solidIndex")));
-        const std::int64_t solid = as_int(at(block, "solidIndex"));
+    for (const Support& block : scene_.blocks) {
+        block_owner_.emplace(block.id, block.source_block.value_or(block.id));
+        block_solid_.emplace(block.id, block.solid_index.value());
+        const std::int64_t solid = *block.solid_index;
         if (std::find(owned.begin(), owned.end(), solid) == owned.end()) owned.push_back(solid);
     }
     for (auto i : owned) solid_index_[key_of(solids.at(i))] = i;
-    for (const auto& b : items(at(fields(scene_), "blocks"))) {
-        const Object& block = fields(b);
-        box_owner_[key_of(solids.at(as_int(at(block, "solidIndex"))))] = owner(as_text(at(block, "id")));
-    }
+    for (const Support& block : scene_.blocks) box_owner_[key_of(solids.at(*block.solid_index))] = owner(block.id);
     for (const auto& option : scene_contact_options(scene_, geometry_, 1, 1)) {
         const std::set<std::int64_t> members(option.members.begin(), option.members.end());
         const std::string name = face_name(option, owners_);
@@ -103,10 +89,7 @@ std::optional<std::string> AnchorScene::face(const std::vector<Box>& boxes) cons
 std::string AnchorScene::support_face(const std::string& support) const {
     auto solid = block_solid_.find(support);
     if (solid == block_solid_.end()) return support;
-    const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
-    Box box;
-    for (std::size_t k = 0; k < 6; ++k) box[k] = num(items(solids.at(solid->second))[k]);
-    return *face({box});
+    return *face({scene_.collision_scene->solids.at(solid->second)});
 }
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
@@ -130,7 +113,7 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
-    std::vector<Visit> result{{0, support_face(as_text(at(fields(scene_), "startBlock")))}};
+    std::vector<Visit> result{{0, support_face(scene_.start_block)}};
     for (const auto& [tick, _, __, boxes] : events)
         if (auto found = face(*boxes)) result.emplace_back(tick + 1, *found);
     if (program.terminal_support.value) result.emplace_back(profile.duration, support_face(*program.terminal_support.value));
@@ -331,27 +314,27 @@ Value AnchorScene::decision_point(const Program& program, const Value& guides) c
         if (owner(as_text(names[k])) == name) return items(at(fields(guides), "points")).at(k);
     const std::set<std::string> owners =
         face_owners(scene_contact_options(scene_, geometry_, 1, 1), owners_, std::optional<std::string>(name));
-    const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
-    std::vector<const Array*> chosen;
-    for (const auto& b : items(at(fields(scene_), "blocks")))
-        if (owners.count(owner(as_text(at(fields(b), "id"))))) chosen.push_back(&items(solids.at(as_int(at(fields(b), "solidIndex")))));
-    Value top = (*chosen.front())[4];
-    for (const Array* s : chosen)
-        if (num((*s)[4]).value > num(top).value) top = (*s)[4];
+    const std::vector<Box>& solids = scene_.collision_scene->solids;
+    std::vector<const Box*> chosen;
+    for (const Support& b : scene_.blocks)
+        if (owners.count(owner(b.id))) chosen.push_back(&solids.at(*b.solid_index));
+    Num top = (*chosen.front())[4];
+    for (const Box* s : chosen)
+        if ((*s)[4].value > top.value) top = (*s)[4];
     double x0 = INFINITY, x1 = -INFINITY, z0 = INFINITY, z1 = -INFINITY;
-    for (const Array* s : chosen)
-        if (num((*s)[4]).value == num(top).value) {
-            x0 = std::min(x0, num((*s)[0]).value);
-            x1 = std::max(x1, num((*s)[3]).value);
-            z0 = std::min(z0, num((*s)[2]).value);
-            z1 = std::max(z1, num((*s)[5]).value);
+    for (const Box* s : chosen)
+        if ((*s)[4].value == top.value) {
+            x0 = std::min(x0, (*s)[0].value);
+            x1 = std::max(x1, (*s)[3].value);
+            z0 = std::min(z0, (*s)[2].value);
+            z1 = std::max(z1, (*s)[5].value);
         }
-    return array({real((x0 + x1) / 2), top, real((z0 + z1) / 2)});
+    return array({real((x0 + x1) / 2), value(top), real((z0 + z1) / 2)});
 }
 
 Value AnchorScene::program_objective(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const {
     return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
-                              at(fields(scene_), "objective"));
+                              to_value(scene_.objective));
 }
 
 Value classify(const Value& guides_value, std::int64_t span, const Value& point_value) {
@@ -597,7 +580,7 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
     return object(std::move(result));
 }
 
-Value anchor_settings(const Value& value, const Value& scene_value) {
+Value anchor_settings(const Value& value, const Scene& scene) {
     Object result{{"version", integer_value(1)},
                   {"anchors", array({})},
                   {"turnaround", object({{"degrees", real(110.)}, {"spatialMargin", real(.3)}})},
@@ -608,12 +591,11 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
     for (const auto& [k, v] : fields(value))
         if (!get(result, k)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
-    const Object& scene = fields(scene_value);
     std::set<std::string> names;
     std::map<std::string, std::int64_t> solid;  // the last block of an id
-    for (const auto& b : items(at(scene, "blocks"))) {
-        names.insert(as_text(at(fields(b), "id")));
-        solid[as_text(at(fields(b), "id"))] = as_int(at(fields(b), "solidIndex"));
+    for (const Support& b : scene.blocks) {
+        names.insert(b.id);
+        solid[b.id] = b.solid_index.value();
     }
     const Value& anchors_value = at(result, "anchors");
     bool valid = is_list(anchors_value);
@@ -627,16 +609,16 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
         }
     }
     if (!valid) fail("Anchors must be ordered unique scene blocks");
-    const std::string& start = as_text(at(scene, "startBlock"));
-    const std::string& goal = as_text(at(scene, "goalBlock"));
+    const std::string& start = scene.start_block;
+    const std::string& goal = scene.goal_block;
     if (std::find(anchors.begin(), anchors.end(), start) != anchors.end() ||
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
     // Visits name merged faces, so an anchor is only reached if its top is a whole face of its own (user, 2026-11-22).
-    const SceneGeometry geometry(at(fields(at(scene, "collisionScene")), "solids"));
-    const std::vector<FaceOption> tops = scene_contact_options(scene_value, geometry, 1, 1);
-    const SolidOwners owners = solid_owners(scene_value);
-    const AnchorScene named(scene_value);
+    const SceneGeometry geometry(scene.collision_scene.value().solids);
+    const std::vector<FaceOption> tops = scene_contact_options(scene, geometry, 1, 1);
+    const SolidOwners owners = solid_owners(scene);
+    const AnchorScene named(scene);
     std::vector<std::string> checked = anchors;
     checked.push_back(start);
     checked.push_back(goal);
@@ -688,27 +670,21 @@ Value semantic_settings(const Value& policy) {
     return object(std::move(out));
 }
 
-Value encounter_groups(const Value& scene_value, const std::vector<std::string>& names, InteractionGate& gate,
+Value encounter_groups(const Scene& scene, const std::vector<std::string>& names, InteractionGate& gate,
                        const AnchorScene& anchors) {
-    const Object& scene = fields(scene_value);
     std::map<std::string, std::int64_t> solid;
     std::map<std::int64_t, std::vector<std::string>> by_solid;
-    for (const auto& b : items(at(scene, "blocks"))) {
-        const std::string& id = as_text(at(fields(b), "id"));
-        solid[id] = as_int(at(fields(b), "solidIndex"));
-        by_solid[solid[id]].push_back(id);
+    for (const Support& b : scene.blocks) {
+        solid[b.id] = b.solid_index.value();
+        by_solid[solid[b.id]].push_back(b.id);
     }
     std::vector<std::int64_t> indices;
     for (const auto& [i, ids] : by_solid) indices.push_back(i);
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const auto table = [&](const std::string& name) -> const FaceTable& {
         // face_table(scene, support_face(scene, name), ...): a block id names the face its solid's top is on.
         std::optional<std::string> key = name;
-        if (auto s = solid.find(name); s != solid.end()) {
-            Box box;
-            for (std::size_t k = 0; k < 6; ++k) box[k] = num(items(solids.at(static_cast<std::size_t>(s->second)))[k]);
-            key = anchors.face({box});
-        }
+        if (auto s = solid.find(name); s != solid.end()) key = anchors.face({solids.at(static_cast<std::size_t>(s->second))});
         return gate.reachable_faces(key);
     };
     const auto neighbours = [&](const std::string& name) {

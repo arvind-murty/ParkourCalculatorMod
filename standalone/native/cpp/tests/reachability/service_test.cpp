@@ -59,7 +59,7 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
     int checked = 0;
     std::set<std::string> proofs;
     for (const Value& entry : items(key(g, "scenes"))) {
-        InteractionGate gate(key(entry, "scene"));
+        InteractionGate gate(scene_from_value(key(entry, "scene")));
         for (const Value& node : items(key(entry, "nodes"))) {
             const auto program = std::make_shared<const Program>(program_from_value(key(node, "program")));
             GenerationContext context;
@@ -104,7 +104,7 @@ TEST(InteractionGateTests, PreparesAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
     for (const Value& entry : items(key(g, "scenes"))) {
-        InteractionGate gate(key(entry, "scene"));
+        InteractionGate gate(scene_from_value(key(entry, "scene")));
         for (const Value& node : items(key(entry, "nodes"))) {
             const Value* prepared = get(fields(node), "prepared");
             if (!prepared) continue;
@@ -140,7 +140,7 @@ std::int64_t metric(const Object& metrics, const std::string& name) {
 
 // The gate's session cache over the core prepares with the asking program's warm yaw.
 TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     const Value p = test::flight(scene, 0);
     Compiler compiler(false);
     GateCache cache;
@@ -160,7 +160,7 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
 
 // The gate's check_program screens the proposal; the stub compiler's calls are the gate's coefficient misses.
 TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsRealContradiction) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     Object p = fields(test::flight(scene, 0));
     Object profile = fields(at(p, "profile"));
     Array rows = items(at(profile, "positionConstraints")), owners = items(at(profile, "constraintOwners"));
@@ -194,7 +194,7 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 // The decided cache is keyed by content across kinds, so two calls of which one is solved are two calls with one
 // content.
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     Value p = test::flight(scene, 2);
     const Value objective = json(R"({"axis": "X", "sense": "MAX", "customYaw": 30.0})");
     const auto [calls_before, solved_before] = disk_calls();
@@ -240,10 +240,10 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
 
 // expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.
 TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     test::FrontierRun run(scene);
-    Program root = program_from_value(pkc::empty_program(key(scene, "initial"), 0.));
-    root.terminal_support.value = as_text(key(scene, "startBlock"));
+    Program root = program_from_value(pkc::empty_program(to_value(scene.initial), 0.));
+    root.terminal_support.value = scene.start_block;
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
@@ -260,7 +260,7 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
     NodeSearch search = run.node_search();
     search.choices_fn = [&](const std::string&, const GenerationContext&) { return choices; };
-    const Array& position = items(key(key(scene, "initial"), "position"));
+    const Array position = items(key(to_value(scene.initial), "position"));
     const double x = num(position.at(0)).value, z = num(position.at(2)).value;
     const Expansion expansion = expand_type(search, root, "normal", 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
     std::vector<std::int64_t> ordinals;
@@ -281,7 +281,7 @@ struct Coefficients {
 };
 
 TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharingConstraints) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
     InteractionGate gate(scene);
     const Coefficients compiler;
@@ -306,7 +306,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
 
 // The expansion's proposal check (node.cpp): the owned program's screen, then the full program's when that passes.
 TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
-    const Value scene = test::flat_scene();
+    const Scene scene = test::flat_scene();
     const Program arrival = program_from_value(test::flight(scene, 0));
     const std::int64_t n = arrival.profile.duration;
     GenerationContext context;  // at the arrival's boundary state, maxInputs 1, threshold 0, no gate
@@ -363,11 +363,11 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
     const Program p = program_from_value(key(saved, "parent"));
-    const Value scene = prepare_scene(key(data, "request"));
+    const Scene scene = prepare_scene(key(data, "request"));
     const Value& domain = key(data, "domain");
     const Value& policy = key(data, "policy");
     Object plan = fields(build_guides(domain, policy));
-    const Value& domain_scene = key(domain, "scene");
+    const Scene domain_scene = scene_from_value(key(domain, "scene"));
     InteractionGate tables(domain_scene);
     std::vector<std::string> names;
     for (const Value& n : items(at(plan, "anchors"))) names.push_back(as_text(n));

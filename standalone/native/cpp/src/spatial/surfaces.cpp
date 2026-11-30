@@ -214,13 +214,10 @@ Value free_rectangles(const Value& boxes_value) {
     return array(std::move(out));
 }
 
-SceneGeometry::SceneGeometry(const Value& solids) {
-    for (const auto& solid : items(solids)) {
-        const Array& s = items(solid);
-        boxes_.push_back({sub(number_of(s[0]), flt(kHalfWidth)), sub(number_of(s[1]), flt(kBodyHeight)),
-                          sub(number_of(s[2]), flt(kHalfWidth)), add(number_of(s[3]), flt(kHalfWidth)),
-                          number_of(s[4]), add(number_of(s[5]), flt(kHalfWidth))});
-    }
+SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
+    for (const Box& s : solids)
+        boxes_.push_back({sub(s[0], flt(kHalfWidth)), sub(s[1], flt(kBodyHeight)), sub(s[2], flt(kHalfWidth)),
+                          add(s[3], flt(kHalfWidth)), s[4], add(s[5], flt(kHalfWidth))});
 }
 
 std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std::vector<std::int64_t>& indices) const {

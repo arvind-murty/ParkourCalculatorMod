@@ -336,13 +336,16 @@ Value ladder_event_choice(const Value& event_value, std::int64_t start) {
 }
 
 Array ladder_choices(const LadderContext& context, const std::string& kind, LadderPools& pools, Array& records) {
-    const Object& scene = fields(context.scene);
-    const Object& collision = fields(at(scene, "collisionScene"));
-    const Array& solids = items(at(collision, "solids"));
-    const Value* cells = get(scene, "climbableCells");
-    const Value* ladders = get(collision, "ladders");
-    const Value regions = ladder_regions(cells ? *cells : ladders ? *ladders : array({}));
-    const Value settings_value = get(scene, "ladderSearch") ? at(scene, "ladderSearch") : object({});
+    const Scene& scene = *context.scene;
+    const CollisionScene& collision = scene.collision_scene.value();
+    Array solids;
+    for (const Box& solid : collision.solids) solids.push_back(to_value(solid));
+    const std::optional<std::vector<BlockCell>>& cells = scene.climbable_cells ? scene.climbable_cells : collision.ladders;
+    Array cell_values;
+    if (cells)
+        for (const BlockCell& c : *cells) cell_values.push_back(array({integer_value(c[0]), integer_value(c[1]), integer_value(c[2])}));
+    const Value regions = ladder_regions(array(std::move(cell_values)));
+    const Value settings_value = scene.ladder_search.value_or(object({}));
     const Object& settings = fields(settings_value);
     const auto setting = [&](const char* key, std::int64_t fallback) {
         const Value* v = get(settings, key);
@@ -351,16 +354,15 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
     const std::int64_t horizon = std::min(context.max_inputs.value_or(200), setting("maxInputs", 200));
     if (horizon < 1) return {};
     if (kind == "ladder_fall" && setting("minClimbInputs", 0)) return {};
-    const Object* goal = nullptr;
-    for (const Value& b : items(at(scene, "blocks")))
-        if (json_equal(at(fields(b), "id"), at(scene, "goalBlock"))) {
-            goal = &fields(b);
+    const Support* goal = nullptr;
+    for (const Support& b : scene.blocks)
+        if (b.id == scene.goal_block) {
+            goal = &b;
             break;
         }
     if (!goal) fail("No goal block");
-    const Array& bounds = items(at(*goal, "bounds"));
-    const Value toward = array({real((num(bounds[0]).value + num(bounds[1]).value) / 2),
-                                real((num(bounds[2]).value + num(bounds[3]).value) / 2)});
+    const Region& bounds = goal->bounds;
+    const Value toward = array({real((bounds[0].value + bounds[1].value) / 2), real((bounds[2].value + bounds[3].value) / 2)});
     Array out;
     for (const Value& region : items(regions)) {
         if (context.region_allowed && !context.region_allowed(region)) continue;

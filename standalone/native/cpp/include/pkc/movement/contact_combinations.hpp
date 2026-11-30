@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -38,10 +39,10 @@ struct FaceOption {
 using SolidOwners = std::map<std::int64_t, std::set<std::string>>;
 
 // The scene's contact options on `axis` and `sign` (no members: the offered blocks').
-std::vector<FaceOption> scene_contact_options(const Value& scene, const SceneGeometry& geometry, int axis,
+std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeometry& geometry, int axis,
                                               std::int64_t sign,
                                               std::optional<std::vector<std::int64_t>> members = std::nullopt);
-SolidOwners solid_owners(const Value& scene);
+SolidOwners solid_owners(const Scene& scene);
 std::string face_name(const FaceOption& option, const SolidOwners& owners);
 // The owners of the top face `name` (every top face's owners without a name).
 std::set<std::string> face_owners(const std::vector<FaceOption>& top_faces, const SolidOwners& owners,

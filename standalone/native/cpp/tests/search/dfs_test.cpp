@@ -64,20 +64,17 @@ Value anchor_policy_request() {
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
 }
 
-Value scene() { return prepare_scene(anchor_policy_request()); }
+Scene scene() { return prepare_scene(anchor_policy_request()); }
 
 Value filled(const Value& item, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), item)); }
 
-Value solid_of(const Value& s, const std::string& block) {
-    for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == block)
-            return items(key(key(s, "collisionScene"), "solids")).at(static_cast<std::size_t>(as_int(key(b, "solidIndex"))));
-    throw std::out_of_range("no block " + block);
+Value solid_of(const Scene& s, const std::string& block) {
+    return to_value(s.collision_scene.value().solids.at(support_named(s, block).solid_index.value()));
 }
 
 // The empty program on the start block.
-Value empty_history(const Value& s) {
-    Object p = fields(empty_program(key(s, "initial"), 0.));
+Value empty_history(const Scene& s) {
+    Object p = fields(empty_program(to_value(s.initial), 0.));
     Object profile = fields(key(object(p), "profile"));
     put(profile, "duration", integer_value(0));
     put(profile, "position", filled(real(1.), 1));
@@ -88,12 +85,12 @@ Value empty_history(const Value& s) {
     put(profile, "ladderTicks", filled(boolean(false), 1));
     put(profile, "contactEvents", json("[]"));
     put(p, "profile", object(profile));
-    put(p, "terminalSupport", key(s, "startBlock"));
+    put(p, "terminalSupport", text(s.start_block));
     return object(p);
 }
 
 // The parent extended by an n-tick program onto `target`.
-Value extend(const Value& s, const Value& parent, const std::string& target, std::int64_t n, bool extra = false) {
+Value extend(const Scene& s, const Value& parent, const std::string& target, std::int64_t n, bool extra = false) {
     Object p = fields(empty_history(s));
     Object profile = fields(key(object(p), "profile"));
     const std::int64_t start = as_int(key(key(parent, "profile"), "duration"));
@@ -202,7 +199,7 @@ struct Tree {
         evaluate;
     std::function<Value(const Value& saved)> transfer;  // in place of the public transfer_bounds
     // a faked program source in place of the real frontier
-    std::function<DfsHooks::ProgramSource(const Value& target_scene, const std::vector<Value>& parents,
+    std::function<DfsHooks::ProgramSource(const Scene& target_scene, const std::vector<Value>& parents,
                                           Generation& generation, const DfsHooks::NodeEvaluator& evaluate_node)>
         frame_source;
 };
@@ -274,12 +271,13 @@ Value faked_preparation() { return json(R"({"route": {}})"); }
 // The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
 // types, the route domain and graph, and the guide plan with its encounter groups.
 struct Session {
-    Value scene, data, graph, policy, guide_plan;
+    Scene scene;
+    Value data, graph, policy, guide_plan;
 };
 
 Session session_of(const Value& request, const Value& anchor_search, double seconds) {
     Session s;
-    Value scene = prepare_scene(request);
+    Scene scene = prepare_scene(request);
     const Value task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
     Object cfg = fields(movement_settings(scene));
@@ -287,11 +285,12 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     for (const Value& type : items(at(cfg, "types")))
         if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
     put(cfg, "types", array(std::move(types)));
-    s.scene = object(with(fields(scene), "movementSearch", object(std::move(cfg))));
+    s.scene = scene;
+    s.scene.movement_search = object(std::move(cfg));
     s.data = build_route_domain(s.scene, task, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     Object guides = fields(build_guides(s.data, s.policy));
-    const Value& domain_scene = key(s.data, "scene");
+    const Scene domain_scene = scene_from_value(key(s.data, "scene"));
     InteractionGate tables(domain_scene);
     std::vector<std::string> names;
     for (const Value& n : items(at(guides, "anchors"))) names.push_back(as_text(n));
@@ -303,7 +302,7 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
 TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     TreeRun out;
     const Session session = session_of(t.request, t.anchor_search, t.seconds);
-    const Value& scene = session.scene;
+    const Scene& scene = session.scene;
     const Value settings = semantic_settings(session.policy);
     auto anchors = std::make_shared<AnchorScene>(scene);
     auto adapter = std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan,
@@ -312,8 +311,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     out.task_block = as_text(key(key(session.data, "task"), "block"));
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
-    Object seed = fields(empty_program(key(scene, "initial"), 0.));
-    put(seed, "terminalSupport", key(scene, "startBlock"));
+    Object seed = fields(empty_program(to_value(scene.initial), 0.));
+    put(seed, "terminalSupport", text(scene.start_block));
     Object state;
     if (!is_null(resume)) {
         state = fields(resume);
@@ -401,7 +400,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             return prepared(preparation.prepare(program, scene, false));
         };
         h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
-            return prepared(preparation.prepare(program, object(with(fields(scene), "goalBlock", landing)), true));
+            Scene leg = scene;
+            leg.goal_block = as_text(landing);
+            return prepared(preparation.prepare(program, leg, true));
         };
     }
     h.solve_override = stub;
@@ -412,7 +413,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     // DfsOptions as search_goals sets them (application.cpp:745-766), with find_checkpoint_route's defaults.
     DfsOptions o;
     o.scene = scene;
-    o.cfg = key(scene, "movementSearch");
+    o.cfg = scene.movement_search.value();
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
@@ -564,8 +565,9 @@ std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel,
 
 // A setup arrival: on the start block, a hop that lands back on start, then a jump that lands on A, generated with the
 // normal choices (no gate).
-Value setup_arrival(const Value& prepared) {
-    const Value base = object(with(fields(prepared), "goalBlock", text(kAnchor)));
+Value setup_arrival(const Scene& prepared) {
+    Scene base = prepared;
+    base.goal_block = kAnchor;
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, const std::string& support) {
         GenerationContext context;
@@ -583,7 +585,7 @@ Value setup_arrival(const Value& prepared) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program parent = program_from_value(object(with(fields(empty_program(key(base, "initial"), 0.)), "terminalSupport",
+    Program parent = program_from_value(object(with(fields(empty_program(to_value(base.initial), 0.)), "terminalSupport",
                                                     text("start"))));
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
@@ -696,12 +698,13 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     t.seconds = 3;
     t.calls = 20;
     t.minimum_run_pruning = true;
-    const Value s = prepare_scene(t.request);
-    t.frame_source = [s, rule](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+    const Scene s = prepare_scene(t.request);
+    t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Value>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator&) {
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalBlock")) == kAnchor) {
-            const Value base = set_key(s, "goalBlock", text(kAnchor));
+        if (target_scene.goal_block == kAnchor) {
+            Scene base = s;
+            base.goal_block = kAnchor;
             for (std::int64_t r : {0, 1, 2}) choices.push_back(flight(base, r));
             if (rule.include_setup) choices.push_back(setup_arrival(s));
         } else {
@@ -822,7 +825,8 @@ struct NodeCheck {
     OrderedMap<Value> nodes;
 
     Value operator()(const Value& p) {
-        const Value s = object(with(fields(scene()), "goalBlock", text("mid")));
+        Scene s = scene();
+        s.goal_block = "mid";
         Value program = p;
         NodeHooks h;
         h.prepare = [](const Value&) { return faked_preparation(); };
@@ -1032,7 +1036,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
     const Session session = session_of(t.request, t.anchor_search, t.seconds);
-    const Value& s = session.scene;
+    const Scene& s = session.scene;
     const AnchorScene anchors(s);
     InteractionGate gate(s);
     const Program rp = program_from_value(root);
@@ -1046,13 +1050,13 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
     std::vector<std::string> types;
-    for (const Value& type : items(key(key(s, "movementSearch"), "types"))) types.push_back(as_text(type));
+    for (const Value& type : items(key(s.movement_search.value(), "types"))) types.push_back(as_text(type));
     std::vector<std::string> candidate_keys;
     for (const Value& e : advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
         candidate_keys.push_back(as_text(key(e, "key")));
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), R"(["anchor", "mid"])"));
 
-    const Value initial_velocity = key(key(s, "initial"), "velocity");
+    const Value initial_velocity = key(to_value(s.initial), "velocity");
     EXPECT_TRUE(json_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));
     // back(root, hop) and fits(root, hop): the jump back onto start is held, measured against start's top face.
     GenerationContext context;
@@ -1220,7 +1224,7 @@ TEST(AnchorDFSTests, LatchResumeKeepsExactParentAndDoesNotRepeatScoredNodes) {
 // transition in a later session.
 TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) {
     REQUIRE_WORKER();
-    const Value fixture = object({{"request", prepare_scene(object(flat_request()))},
+    const Value fixture = object({{"request", to_value(prepare_scene(object(flat_request())))},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
                                                         "score_call_limit": 4, "max_candidates": 4})")}});
@@ -1258,7 +1262,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
     Object root = fields(stack.at(0));
     Array records;
     for (const Value& r : items(at(root, "records"))) records.push_back(object(with(fields(r), "tried", boolean(true))));
-    const Value s = prepare_scene(scene_f());
+    const Scene s = prepare_scene(scene_f());
     const Value template_record = items(at(root, "records")).at(0);
     for (std::int64_t n = out.q; n < out.q + 3; ++n) {
         const Value p = extend(s, empty_history(s), kAnchor, n);
@@ -1321,7 +1325,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
 // checked == [11] becomes one transfer-bound read and queued-q's candidate as the only new time-bound exclusion.
 TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedArrivalNotOtherQueuedRecords) {
     const LazyQueue r = check_lazy_queue_bound(false, false);
-    const Value s = prepare_scene(scene_f());
+    const Scene s = prepare_scene(scene_f());
     ASSERT_EQ(1u, items(r.excluded).size());
     EXPECT_EQ(candidate_key(extend(s, empty_history(s), kAnchor, r.q)), as_text(key(items(r.excluded)[0], "id")));
     EXPECT_EQ("candidate_exclusion", as_text(key(items(key(r.result.dfs(), "transitions")).back(), "kind")));
@@ -1371,7 +1375,7 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
 // The context digest search_event_routes checks a resumed state against (application.cpp:883-917, with solve_case's
 // filter), rebuilt with anchorPolicy.hardJumpPolicyVersion set to `hard_jump_version`.
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
-    const Value scene = prepare_scene(key(fixture, "request"));
+    const Scene scene = prepare_scene(key(fixture, "request"));
     const Value* search = get(fields(fixture), "anchorSearch");
     const Value policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
     Object cfg = fields(movement_settings(scene));
@@ -1390,7 +1394,7 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"anchorPolicy", object(std::move(anchor))},
                           {"constraintPolicy", integer_value(16)},
                           {"numericalPolicy", integer_value(1)},
-                          {"scene", without_key(scene, "movementSearch")},
+                          {"scene", scene_without_search(scene)},
                           {"task", goal_spec(scene, get_or_null(fields(fixture), "terminalGoal"))},
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull},
@@ -1437,7 +1441,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     Object p = fields(extend(s, empty_history(s), "mid", 10));
     put(p, "decisionNode", text("node:10"));
     Object profile = fields(at(p, "profile"));
@@ -1495,7 +1499,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                                                 array({object({{"branch", text(branch_key({}, {}, {}))}, {"best", winner}}),
                                                        object({{"branch", text("other")}, {"best", other}})})}})}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     const Array& alternatives = items(key(result, "alternatives"));
     ASSERT_EQ(1u, alternatives.size());
@@ -1519,7 +1523,7 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
                                                  {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"repairState", json(R"({"pending": [{"rows": [], "passages": [], "hits": [], "score": 0.0}], "completed": []})")}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
@@ -1539,7 +1543,7 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
                                                  {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"positions", array(std::move(positions))}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value p = extend(s, empty_history(s), "mid", 10);
     const auto variant = [&](const std::string& node, bool forward, std::int64_t t1, const std::string& cmp, double rhs) {
         Object q = fields(p);
@@ -1568,7 +1572,7 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
 }
 
 TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
-    const Value s = scene();
+    const Scene s = scene();
     // The first frame's root (the probe's parent): the empty start program, which the DFS gives no decisionDepth.
     const Value p = extend(s, empty_history(s), "mid", 10);
     Object q = fields(p);
@@ -1576,8 +1580,9 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     put(q, "sideVariant", json(R"({"forward": true, "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"}})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
-    const NodeEvaluation checked =
-        evaluate_node(object(with(fields(s), "goalBlock", text("mid"))), object(q), NodeHooks{}, options);
+    Scene mid = s;
+    mid.goal_block = "mid";
+    const NodeEvaluation checked = evaluate_node(mid, object(q), NodeHooks{}, options);
     EXPECT_TRUE(json_eq(json(R"(["untested", "tight"])"),
                       array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
 }
@@ -1683,7 +1688,7 @@ TEST(AnchorDFSTests, AnAnchorChildFrameStartsFromTheFrameEndAnswer) {
 }
 
 // The parent extended by a `ticks`-tick program onto `block`, sneaking on the `sneaks` ticks.
-Value sneaking(const Value& s, const Value& parent, const std::string& block, std::int64_t ticks,
+Value sneaking(const Scene& s, const Value& parent, const std::string& block, std::int64_t ticks,
                const std::vector<std::int64_t>& sneaks) {
     const Value p = extend(s, parent, block, ticks);
     Array sneak = items(key(key(p, "profile"), "sneak"));
@@ -1701,14 +1706,14 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["mid"], "observability": true, "solveEveryDecisionLevels": 1})");
     t.seconds = 3;
-    const Value s = scene();
+    const Scene s = scene();
     auto generated = std::make_shared<std::vector<std::vector<Value>>>();
-    t.frame_source = [s, generated](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+    t.frame_source = [s, generated](const Scene& target_scene, const std::vector<Value>& parents, Generation& generation,
                                     const DfsHooks::NodeEvaluator&) {
         generated->push_back(parents);
         const Value& parent = parents.at(0);
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalBlock")) == "mid")
+        if (target_scene.goal_block == "mid")
             choices = {sneaking(s, parent, "mid", 10, {0}), sneaking(s, parent, "mid", 10, {})};
         else
             choices = {extend(s, parent, "goal", 20, duration_of(parent) == 11)};
@@ -1964,7 +1969,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     Object request = fields(key(raw, "request"));
     put(request, "initial",
         object(with(with(fields(at(request, "initial")), "position", key(solved, "position")), "velocity", key(solved, "velocity"))));
-    const Value s = prepare_scene(object(std::move(request)));
+    const Scene s = prepare_scene(object(std::move(request)));
     const auto generation_scene = std::make_shared<const GenerationScene>(s);
     const auto context = [&generation_scene](const Program& p, const Value& decision_point) {
         GenerationContext c;
@@ -2016,7 +2021,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     SolveCaseOptions options;
     options.worker = worker();
     options.seconds = 60;
-    options.frame_source = [&](const Value&, const std::vector<Value>& parents, Generation& generation,
+    options.frame_source = [&](const Scene&, const std::vector<Value>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
             for (int k : {3, 5}) {
@@ -2027,7 +2032,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             }
         return cursor_source(generation, {});
     };
-    solve_case(object({{"request", s}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
+    solve_case(object({{"request", to_value(s)}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
     // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
     ASSERT_EQ(2u, found.size());
     EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));

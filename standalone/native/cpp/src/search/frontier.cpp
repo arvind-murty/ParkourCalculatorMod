@@ -110,9 +110,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     const Object& settings = fields(options_.settings);
     // The scene also carries movementSearch. Hash its physical fields here; settings below already owns the domain
     // and deliberately excludes slices.
-    Object scene, hashed_settings;
-    for (const auto& [k, v] : fields(options_.scene))
-        if (k != "movementSearch") scene.emplace_back(k, v);
+    Object hashed_settings;
     for (const auto& [k, v] : settings)
         if (k != "maxPrefixes" && k != "maxQueuedPrefixes" && k != "maxChoicesPerType" && k != "expansionsPerProposal")
             hashed_settings.emplace_back(k, v);
@@ -121,7 +119,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     Object context_value{{"version", integer_value(3)},
                          {"comparisonPolicy", integer_value(options_.comparison_policy)},
                          {"proposalPolicy", integer_value(1)},
-                         {"scene", object(std::move(scene))},
+                         {"scene", scene_without_search(options_.scene)},
                          {"settings", object(std::move(hashed_settings))},
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
@@ -150,14 +148,13 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     if (!state_->succeeded_nodes) state_->succeeded_nodes.emplace();
     if (!state_->side_reserves) state_->side_reserves.emplace();
     seen_.insert(state_->seen.begin(), state_->seen.end());
-    const Array& position = items(at(fields(at(fields(options_.scene), "initial")), "position"));
-    const double x = num(position.at(0)).value, z = num(position.at(2)).value;
+    const double x = options_.scene.initial.position[0].value, z = options_.scene.initial.position[2].value;
     initial_bounds_ = {x, x, z, z};
     for (const Value& t : items(at(settings, "types"))) types_.push_back(as_text(t));
     if (options_.stop_supports && !options_.stop_supports->empty()) {
         goal_blocks_ = *options_.stop_supports;
     } else {
-        goal_blocks_ = {as_text(at(fields(options_.scene), "goalBlock"))};
+        goal_blocks_ = {options_.scene.goal_block};
     }
     max_prefixes_ = as_int(at(settings, "maxPrefixes"));
     max_queued_prefixes_ = as_int(at(settings, "maxQueuedPrefixes"));

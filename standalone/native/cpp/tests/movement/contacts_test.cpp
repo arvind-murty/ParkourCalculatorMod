@@ -66,9 +66,9 @@ AirborneCase airborne_case() {
     put(request, "initial", object({{"position", json("[0.6, 1, -0.2]")},
                                     {"velocity", array({real(.1), real(kRestCarry), real(.3)})}}));
     put(request, "climbableCells", array(cells));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     const Value columns = ladder_columns(array(cells));
-    const Value collision = key(scene, "collisionScene");
+    const Value collision = to_value(scene.collision_scene.value());
     const Value solids = key(collision, "solids");
     Array walls;
     for (const Value& c : items(columns)) {
@@ -102,7 +102,7 @@ AirborneCase airborne_case() {
     EpisodeOptions options;
     options.max_inputs = 60;
     const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
-    return {scene, array(episodes), program};
+    return {to_value(scene), array(episodes), program};
 }
 
 Value ceiling(double x0, double y0, double z0, double x1, double y1, double z1) {

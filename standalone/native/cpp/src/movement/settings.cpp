@@ -8,9 +8,8 @@
 
 namespace pkc {
 
-Value movement_settings(const Value& scene, const std::vector<std::string>& registered) {
-    const Value* declared = get(fields(scene), "movementSearch");
-    Object settings = declared ? fields(*declared) : Object{};
+Value movement_settings(const Scene& scene, const std::vector<std::string>& registered) {
+    Object settings = scene.movement_search ? fields(*scene.movement_search) : Object{};
     Array types;
     for (const auto& name : registered) types.push_back(text(name));
     const std::vector<std::pair<std::string, Value>> defaults = {

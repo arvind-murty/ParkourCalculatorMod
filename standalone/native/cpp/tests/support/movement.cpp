@@ -49,7 +49,7 @@ Value stepping_fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
-std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal,
+std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal,
                                       const std::optional<std::set<std::string>>& cases) {
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     const auto context = [&](const Program& program) {
@@ -64,8 +64,8 @@ std::vector<Program> landing_programs(const Value& scene, const std::string& kin
     const auto landed = [&](const std::optional<Program>& p) {
         return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
     };
-    const Value empty = pkc::empty_program(key(scene, "initial"), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
+    const Value empty = pkc::empty_program(to_value(scene.initial), 0.);
+    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", text(scene.start_block))));
     std::vector<Program> result;
     GenerationContext first_context = context(root);
     first_context.cases = cases;

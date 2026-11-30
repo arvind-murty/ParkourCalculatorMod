@@ -15,7 +15,7 @@ Value free_rectangles(const Value& boxes);  // the same on JSON boxes, rows as l
 
 class SceneGeometry {
 public:
-    explicit SceneGeometry(const Value& solids);  // collision solids; boxes are their expanded boxes
+    explicit SceneGeometry(const std::vector<Box>& solids);  // collision solids; boxes are their expanded boxes
 
     // The clusters of `indices` as sorted member lists, in the order of their minimum members.
     std::vector<std::vector<std::int64_t>> cluster_groups(std::vector<std::int64_t> indices) const;

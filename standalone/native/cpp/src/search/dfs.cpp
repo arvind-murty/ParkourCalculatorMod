@@ -136,7 +136,7 @@ Value commit_arrival(const Value& program_value, const Value& best_value, const 
     return object(std::move(result));
 }
 
-NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const NodeHooks& hooks,
+NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const NodeHooks& hooks,
                              const NodeOptions& options) {
     Object program = fields(program_in);
     const std::string identity = as_text(at(program, "decisionNode"));

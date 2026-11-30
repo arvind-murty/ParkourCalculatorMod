@@ -14,6 +14,7 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
+#include "../codec.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -216,7 +217,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
-    geometry_ = std::make_shared<const SceneGeometry>(at(fields(inputs_.geometry), "solids"));
+    geometry_ = std::make_shared<const SceneGeometry>(
+        codec::from_value<std::vector<Box>>(at(fields(inputs_.geometry), "solids"), "geometry.solids"));
     state_ = std::make_unique<State>();
     State& s = *state_;
     if (!is_null(state)) {

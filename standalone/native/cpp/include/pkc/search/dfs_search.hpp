@@ -78,13 +78,14 @@ struct DfsHooks {
     // references are valid only during that batch.
     using ProgramSource = std::function<std::optional<Value>()>;
     using NodeEvaluator = std::function<Value(Value& program, OrderedMap<Value>& nodes)>;
-    std::function<ProgramSource(const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+    std::function<ProgramSource(const Scene& target_scene, const std::vector<Value>& parents, Generation& generation,
                                 const NodeEvaluator& evaluate_node)>
         frame_source;
 };
 
 struct DfsOptions {
-    Value scene, cfg, motion, guide_plan, anchor_policy;  // anchor_policy: the adapter's
+    Scene scene;
+    Value cfg, motion, guide_plan, anchor_policy;  // anchor_policy: the adapter's
     Value policy_settings;         // the anchor policy's semantic settings
     Value domain_id;               // the adapter domain's domainId
     std::vector<Value> roots;      // the first frame's parents

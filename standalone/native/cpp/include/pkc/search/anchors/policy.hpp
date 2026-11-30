@@ -13,6 +13,7 @@
 
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
@@ -39,7 +40,7 @@ struct Audit {
 
 class AnchorScene {
 public:
-    explicit AnchorScene(Value scene);
+    explicit AnchorScene(Scene scene);
 
     std::string owner(const std::string& block) const;                // owner(scene, block)
     std::optional<std::string> face(const std::vector<Box>& boxes) const;  // face_namer(scene)(boxes)
@@ -68,7 +69,7 @@ public:
         const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
-    Value scene_;
+    Scene scene_;
     SceneGeometry geometry_;
     SolidOwners owners_;
     std::map<std::string, std::string> block_owner_;      // first block of an id: sourceBlock or id
@@ -100,11 +101,11 @@ LegClass leg_class(double dx, double dz);
 Value build_guides(const Value& data, const Value& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
-Value anchor_settings(const Value& value, const Value& scene);
+Value anchor_settings(const Value& value, const Scene& scene);
 // The anchor policy's settings that affect search semantics.
 Value semantic_settings(const Value& policy);
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
-Value encounter_groups(const Value& scene, const std::vector<std::string>& names, InteractionGate& gate,
+Value encounter_groups(const Scene& scene, const std::vector<std::string>& names, InteractionGate& gate,
                        const AnchorScene& anchors);
 
 }  // namespace pkc

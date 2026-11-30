@@ -12,6 +12,7 @@
 
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -28,8 +29,8 @@ struct Forward {  // an ordinary decision's point and the moves its guide leg al
 // The context's scene and what the generators derive from it, built as the gate builds its own; a context without a
 // gate reads it.
 struct GenerationScene {
-    explicit GenerationScene(Value scene);
-    Value scene;
+    explicit GenerationScene(Scene scene);
+    Scene scene;
     SceneGeometry geometry;
     std::vector<FaceOption> top_faces;
     SolidOwners owners;
@@ -62,7 +63,7 @@ struct GenerationContext {
 };
 
 // The context's scene and its derived structures: the gate's when the context has one, else the context's own.
-const Value& context_scene(const GenerationContext& context);
+const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
 const std::vector<FaceOption>& context_top_faces(const GenerationContext& context);
 const SolidOwners& context_owners(const GenerationContext& context);

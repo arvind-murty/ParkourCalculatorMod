@@ -24,7 +24,7 @@ Airborne airborne_case() {
                    {"initial", object({{"position", json("[0.6, 1, -0.2]")},
                                        {"velocity", array({real(.1), real(kRestCarry), real(.3)})}})});
     const Value request_value = object(request);
-    const Value scene = prepare_scene(request_value);
+    const Value scene = to_value(prepare_scene(request_value));
     const Value columns = ladder_columns(key(request_value, "climbableCells"));
     const Value& solids = key(key(scene, "collisionScene"), "solids");
     Array walls;

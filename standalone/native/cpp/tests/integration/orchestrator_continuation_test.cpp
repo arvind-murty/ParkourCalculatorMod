@@ -191,12 +191,12 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
 using test::flat_scene;
 
 // Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
-std::vector<Program> programs(const Value& scene, std::int64_t tick, std::size_t limit = 64) {
+std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t limit = 64) {
     const Value cfg = movement_settings(scene);
     const std::int64_t max_inputs = as_int(key(cfg, "maxInputs"));
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    const Value empty = empty_program(key(scene, "initial"), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
+    const Value empty = empty_program(to_value(scene.initial), 0.);
+    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", text(scene.start_block))));
     std::vector<Program> found, pending{root};
     std::set<std::string> seen;
     while (!pending.empty() && found.size() < limit) {
@@ -238,11 +238,11 @@ Program falling(Program p) {
 }
 
 TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
-    const Value scene = flat_scene();
+    const Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Value p = to_value(found[0]);
-    const Value start = key(scene, "startBlock");
+    const Value start = text(scene.start_block);
     EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledBlocks", array({start})}})),
                  std::invalid_argument);
     const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledBlocks", array({start})}}));
@@ -250,20 +250,18 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
 }
 
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
-    Value scene = flat_scene();
+    Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
     EXPECT_TRUE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
     EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
-    Array blocks = items(key(scene, "blocks"));
-    blocks.push_back(json(R"({"id": "lower", "sourceBlock": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
-    scene = object(with(fields(scene), "blocks", array(blocks)));
+    scene.blocks.push_back({"lower", "lower", 2, {flt(-2.), flt(2.), flt(-2.), flt(2.)}, flt(-4.)});
     EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
 }
 
 TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
-    const Value scene = flat_scene();
+    const Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
@@ -277,7 +275,7 @@ using test::saved_and_resumed;
 // the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
 // child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
 // passes); `choices` replaces generate_choices (empty: generated), `initial` the initial programs.
-Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
+Frontier persistent_programs(Generation& generation, const Scene& scene, const Value& settings, InteractionGate& gate,
                              const AnchorScene& anchors,
                              const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices,
                              const std::function<Value(Program&)>& screen = {},
@@ -285,7 +283,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = initial ? *initial : std::vector<Value>{empty_program(key(scene, "initial"), 0.)};
+    options.initial_programs = initial ? *initial : std::vector<Value>{empty_program(to_value(scene.initial), 0.)};
     options.policy_context = kNull;
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
@@ -304,7 +302,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
-        f.goal_block = as_text(key(scene, "goalBlock"));
+        f.goal_block = scene.goal_block;
         f.goal_blocks = {f.goal_block};
         f.task_block = f.goal_block;
         f.hard_latches = json("{}");
@@ -346,10 +344,10 @@ Value marker(const Value& program) {
 }
 
 TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfterReload) {
-    Value scene = flat_scene();
+    Scene scene = flat_scene();
     Value cfg = with_settings(movement_settings(scene),
                               R"({"maxInputs": 1, "maxPrefixes": 1, "maxQueuedPrefixes": 2, "maxChoicesPerType": 2, "types": ["normal"]})");
-    scene = object(with(fields(scene), "movementSearch", cfg));
+    scene.movement_search = cfg;
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     // The generator yields choices 0..29, each the context's real one-tick run on the floor it stands on (grounded at
@@ -381,7 +379,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     // The automatic route queue shrinks a route's final allocation.
     // Allocation fields can appear in both settings and the scene.
     cfg = with_settings(cfg, R"({"maxPrefixes": 2, "maxQueuedPrefixes": 1, "maxChoicesPerType": 3})");
-    scene = object(with(fields(scene), "movementSearch", cfg));
+    scene.movement_search = cfg;
     Generation resumed;
     resumed.report.emplace().continuation = saved;
     Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
@@ -396,7 +394,8 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     EXPECT_EQ(29u, rest.size());
     EXPECT_EQ(0, resumed.report.value().queue_drops);
     EXPECT_TRUE(resumed.report.value().continuation.exhausted);
-    const Value changed = object(with(fields(scene), "movementSearch", with_settings(cfg, R"({"maxInputs": 2})")));
+    Scene changed = scene;
+    changed.movement_search = with_settings(cfg, R"({"maxInputs": 2})");
     Generation incompatible;
     incompatible.report.emplace().continuation = saved;
     try {
@@ -409,14 +408,14 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
 }
 
 TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
-    const Value scene = flat_scene();
+    const Scene scene = flat_scene();
     // maxPrefixes 4, not 1: with the real gate the root's normal proposals are a hop back onto start and a run tick,
     // and the first goal arrival needs four expansions.
     const Value cfg = with_settings(movement_settings(scene), R"({"maxPrefixes": 4, "types": ["normal"]})");
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    Object root = fields(empty_program(key(scene, "initial"), 0.));
-    put(root, "terminalSupport", key(scene, "startBlock"));
+    Object root = fields(empty_program(to_value(scene.initial), 0.));
+    put(root, "terminalSupport", text(scene.start_block));
     const std::vector<Value> initial{object(root)};
     const auto recording = [](std::vector<std::string>& screened) {
         return [&screened](Program& p) {

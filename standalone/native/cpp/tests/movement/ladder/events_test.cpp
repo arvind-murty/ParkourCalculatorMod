@@ -57,8 +57,9 @@ TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreReject
     EXPECT_THROW(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 201}})"))), std::invalid_argument);
     EXPECT_TRUE(json_eq(integer_value(13),
                       key(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 13}})"))), "maxInteractions")));
-    const Value scene = prepare_scene(r);
-    EXPECT_THROW(prepare_scene(replaced(scene, {"collisionScene", "ladders"}, json("[[9, 9, 9]]"))), std::invalid_argument);
+    const Scene scene = prepare_scene(r);
+    EXPECT_THROW(prepare_scene(replaced(to_value(scene), {"collisionScene", "ladders"}, json("[[9, 9, 9]]"))),
+                 std::invalid_argument);
 }
 
 TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
