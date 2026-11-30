@@ -1,6 +1,5 @@
-// Stepping and ceiling case geometry: movement/cases.py and the generator
-// helpers of movement/contact_combinations.py. Rows, events and region choices
-// are built as dicts, as the Python builds them; choices decode them.
+// Stepping and ceiling case geometry and the generator helpers of movement/contact_combinations.hpp. Rows, events and
+// region choices are built as JSON objects; choices decode them.
 #pragma once
 
 #include <cstdint>

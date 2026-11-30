@@ -54,7 +54,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::almost_equal;
 using test::number;
@@ -66,13 +66,13 @@ using test::file_sha256;
 using test::replaced;
 using test::flags;
 
-// movement/ceiling_profiles.ceiling_options(solids, members) and ceiling_contact(option, tick).
+// The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
 std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return solid_contact_options(solids, 1, -1, real(kSolverMargin), members);
 }
 Value ceiling_contact(const FaceOption& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
 
-// movement/vertical_profiles.trace_ladder_schedule with its keyword defaults.
+// trace_ladder_schedule's arguments, with their defaults.
 struct TraceArgs {
     Value jump, target_top, contacts, occupied_y_bounds;
     Value min_landing_state = integer_value(0);
@@ -84,8 +84,8 @@ Value trace(const Value& initial, const Value& ladder, const Value& sneak, const
                                  a.occupied_y_bounds, a.stop_on_landing, a.threshold);
 }
 
-// movement/program.empty_program(initial) (threshold .005, so no threshold key); the native one is private to
-// search/application.cpp, so the test builds the Python's dict.
+// The empty program at the initial state (threshold .005, so no threshold key); the solve entry's own is private to
+// search/application.cpp.
 Program empty_program(const Value& initial) {
     const Object& i = fields(initial);
     const bool vector = is_list(at(i, "position"));
@@ -110,8 +110,7 @@ Program empty_program(const Value& initial) {
     return program_from_value(object(program));
 }
 
-// tests/support/archived_events.current_events (copied from search/anchors/policy_test.cpp): archived contact and case
-// events get `boxes` (and contacts `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
+// Archived contact and case events get `boxes` (and contacts `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
 Value current_events(const Value& node) {
     if (is_list(node)) {
         Array out;
@@ -371,7 +370,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
                                float_repr(kClimbCarry) + R"(, "onGround": false},
         "region": {"minY": 0, "maxY": 1}, "entries": [{"family": "front", "firstCandidateState": 0}],
         "finishAtExit": true, "entryDelay": 0, "exitKinds": ["top"], "maxInputs": 5,
-        "maxSchedules": 1000, "maxSkeletons": 2000, "maxMaskWork": 30000})");  // tests/support/movement_contacts.small_request
+        "maxSchedules": 1000, "maxSkeletons": 2000, "maxMaskWork": 30000})");
     const Value generated = generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     const Value box = array({integer_value(-1), real(.95 + f32(1.8)), integer_value(-1), integer_value(2), real(3.5),
@@ -487,7 +486,7 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
         EXPECT_FALSE(is_null(choice));
         const Value local_events = key(key(items(key(choice, "ladderEvents")).at(0), "schedule"), "ladderCeilingEvents");
         std::optional<Program> next = append_choice(program, choice_from_value(choice));
-        ASSERT_TRUE(next.has_value());  // assertIsNotNone(program)
+        ASSERT_TRUE(next.has_value());
         program = std::move(*next);
         ASSERT_FALSE(program.ladder_events.empty());
         const Value global_events = key(key(program.ladder_events.back(), "schedule"), "ladderCeilingEvents");
@@ -518,7 +517,7 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
     EXPECT_TRUE(py_eq(json(R"({"hit": 28, "nextClimb": 28})"), key(shifted, "anchors")));
 }
 
-// ---- LadderCeilingNumericalTests (Python skips them without PKC_IPOPT_PYTHON; this one runs no IPOPT)
+// ---- saved ladder ceiling examples (no IPOPT)
 
 TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndSharedSceneAcceptance) {
     for (const char* name : {"continuous", "beginning-stop", "end-stop", "both-stops"}) {

@@ -1,5 +1,5 @@
-// tests/integration/test_orchestrator_continuation's ported tests, across envelopes.cpp, constraints/variants.cpp,
-// search/frontier.cpp and search/comparison.cpp.
+// Orchestrator continuation across envelopes.cpp, constraints/variants.cpp, search/frontier.cpp and
+// search/comparison.cpp: interrupted screens and generators, saved variant sources and queue keys.
 #include <algorithm>
 #include <cstddef>
 #include <functional>
@@ -45,7 +45,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-// reachability/intervals.reachable_envelopes(problem, y): the native result plus the `model` it aliases.
+// reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
 Value envelopes(const Value& model, const Value& y = kNull) {
     Object e = fields(reachable_envelopes(model, y, std::nullopt));
     e.emplace_back("model", model);
@@ -190,8 +190,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
 
 using test::flat_scene;
 
-// tests/support/checkpoint_guidance.programs(scene, tick, limit): up to `limit` distinct ungated programs (a null gate,
-// interactionGate=None) of the scene's movement types that end exactly at `tick`, shortest first.
+// Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
 std::vector<Program> programs(const Value& scene, std::int64_t tick, std::size_t limit = 64) {
     const Value cfg = movement_settings(scene);
     const std::int64_t max_inputs = as_int(key(cfg, "maxInputs"));
@@ -230,7 +229,7 @@ std::vector<Program> programs(const Value& scene, std::int64_t tick, std::size_t
     return found;
 }
 
-// p['profile']['position'][-1] = -3., velocity[-1] = -.5, grounded[-1] = False.
+// The program ending in the air: last position -3., velocity -.5, not grounded.
 Program falling(Program p) {
     p.profile.position.back() = Num{-3., false};
     p.profile.velocity.back() = Num{-.5, false};
@@ -339,7 +338,7 @@ std::vector<Value> drain(Frontier& source) {
     return out;
 }
 
-// The marker the Python's patched append_choice set: the rhs of the child's one position constraint.
+// A program's marker: the rhs of its one position constraint.
 Value marker(const Value& program) {
     const Value rows = key(key(program, "profile"), "positionConstraints");
     if (items(rows).size() != 1) throw std::invalid_argument("expected one marker row");
@@ -353,10 +352,8 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     scene = object(with(fields(scene), "movementSearch", cfg));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    // patch(generate_choices) yields 0..29 and patch(append_choice) makes each a one-tick child on goal marked by its
-    // number; natively append_choice retraces the physics, so each choice is the context's real one-tick run on the
-    // floor it stands on (the fake child's grounded [True, True] at y 1), relabelled as ending on goal, with an
-    // X >= number row.
+    // The generator yields choices 0..29, each the context's real one-tick run on the floor it stands on (grounded at
+    // y 1, since append_choice retraces the physics), relabelled as ending on goal and marked by an X >= number row.
     const auto generated = [](const std::string&, const GenerationContext& context) {
         ChoiceParts floor;
         floor.vertical = {VerticalContact{1, -1, context.state.position, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
@@ -414,7 +411,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
 TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     const Value scene = flat_scene();
     // maxPrefixes 4, not 1: with the real gate the root's normal proposals are a hop back onto start and a run tick,
-    // and the first goal arrival needs four expansions (the Python's gate-free run lands on goal from the root).
+    // and the first goal arrival needs four expansions.
     const Value cfg = with_settings(movement_settings(scene), R"({"maxPrefixes": 4, "types": ["normal"]})");
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
@@ -450,8 +447,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     ASSERT_EQ(1u, interrupted_screened.size());  // the screen was interrupted at its first proposal
     EXPECT_EQ("screen_deadline", report.report.value().termination);
     const Continuation state = saved_and_resumed(report.report.value().continuation);
-    // Python saves the proposal in flight as expansion['choice']; natively the batch commits nothing when its screen
-    // throws, so the root's expansion stays at its first type's cursor 0 and no Python proposal is saved.
+    // The batch commits nothing when its screen throws, so the root's expansion stays at its first type's cursor 0.
     ASSERT_TRUE(state.expansion.value.has_value());
     const ExpansionState& expansion = *state.expansion.value;
     EXPECT_EQ(0, as_int(key(key(expansion.program, "profile"), "duration")));
@@ -480,7 +476,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
         EXPECT_EQ(program_search_key(program_from_value(reference_values[i])), program_search_key(program_from_value(values[i])));
 }
 
-std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // list(itertools.islice(source, n))
+std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n variants
     std::vector<Value> out;
     while (out.size() < n)
         if (std::optional<Value> next = source.next()) out.push_back(*next);
@@ -501,7 +497,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     inputs.scope = json(R"({"through": 4, "solidIndices": [0]})");
     ConstraintVariants source(inputs, std::nullopt, kNull);
     const std::optional<Value> first = source.next();
-    ASSERT_TRUE(first.has_value());  // next(source) raises StopIteration in Python
+    ASSERT_TRUE(first.has_value());
     const Value saved = loads(dumps(source.state(), false, false));
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
@@ -516,7 +512,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
 }
 
 // processing_key(p, identity) is the queue key production builds (DfsSearch::priority): priority_key of the program's
-// comparison_label from tick 0 in ordinary mode. The partial dict becomes a Program with only those profile fields.
+// comparison_label from tick 0 in ordinary mode, on a program with only those profile fields.
 TEST(QueueKeyTests, QueueKeyCountsEffectiveGroundedInputs) {
     Program p;
     p.profile.duration = 4;

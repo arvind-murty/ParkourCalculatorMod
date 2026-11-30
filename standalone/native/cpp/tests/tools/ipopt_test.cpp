@@ -51,7 +51,7 @@ TEST(SolveEntryTests, PkcIpoptReportsWhatThePythonCliReports) {
     }
 }
 
-// ---- tests.unit.numerics.test_solver: python -m parkour_solver.cli.numerical is pkc_ipopt.
+// ---- pkc_ipopt's process behavior
 
 TEST(ProcessTests, CliWritesStructuredErrorAtomically) {
     test::TemporaryDirectory directory;

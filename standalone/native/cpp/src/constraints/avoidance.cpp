@@ -1,4 +1,4 @@
-// Port of constraints/avoidance.py's route validation and rows.
+// Route passage validation and avoidance rows.
 #include "pkc/constraints/avoidance.hpp"
 
 #include <string>

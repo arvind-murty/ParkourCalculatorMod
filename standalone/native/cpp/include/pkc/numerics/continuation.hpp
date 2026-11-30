@@ -1,4 +1,4 @@
-// The worker's phase schedule: numerics/continuation.py.
+// The worker's phase schedule.
 #pragma once
 
 #include <functional>

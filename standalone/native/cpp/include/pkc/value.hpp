@@ -1,6 +1,6 @@
-// JSON-shaped value exchanged with Python and used for canonical identity.
+// JSON-shaped value read from and written to files and used for canonical identity.
 // Integers and floats stay distinct because canonical digests encode 1 and 1.0
-// differently (see parkour_solver/canonical.py).
+// differently (see canonical.hpp).
 #pragma once
 
 #include <cstdint>

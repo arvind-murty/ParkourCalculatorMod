@@ -1,7 +1,7 @@
-// One DFS node expansion per movement type (search/frontier.py's per-proposal
-// loop with search/dfs.py's screen, eligibility and configure), batched: the
-// proposals of one type are generated, screened, accepted and linked natively
-// and returned in order with the state changes the Python applies.
+// One DFS node expansion per movement type (the frontier's per-proposal loop
+// with the DFS's screen, eligibility and configuration), batched: the
+// proposals of one type are generated, screened, accepted and linked, and
+// returned in order with the state changes to apply.
 #pragma once
 
 #include <cstdint>
@@ -18,20 +18,20 @@
 
 namespace pkc {
 
-inline constexpr double kSameFaceFitFactor = .7;  // policy.SAME_FACE_FIT_FACTOR
+inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when the room exceeds this share of its radius
 
-// The frame and search state dfs reads (dfs.node_frame builds it).
+// The frame and search state the node search reads.
 struct NodeFrame {
     Value scene;  // the frame's target scene
     Value frame_id;
     std::string goal_kind, goal_block;
-    std::vector<std::string> goal_blocks;  // f['goal'].get('blocks', [block])
+    std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
     Value comparison_context_id, tick_peers;
-    // Whether f already holds comparisonContextId: run_bound reads f.get(...) before tick_label first sets it.
+    // Whether the frame already holds comparisonContextId: run_bound reads it before tick_label first sets it.
     mutable bool comparison_context_set = false;
     std::int64_t tick_peer_revision = 0;
-    Value incumbent;  // {T} of state['best'], or null
+    Value incumbent;  // {T} of the state's best, or null
     std::optional<std::int64_t> frame_best;  // best_arrival
     Value expanding_node;                    // the decision node of the program the frontier is expanding, or null
     Value hard_latches, transfers;
@@ -61,7 +61,7 @@ struct NodeSearch {
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
     std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)> choices_fn;
     // Test seam: a proposal's screen proof (null passes it) in place of screen's own checks. Setting it also skips the
-    // full program's unused-extension check, as Python's check_child does without a screen and gate; a test with a real
+    // full program's unused-extension check, which needs the screen and gate; a test with a real
     // gate that relies on those exclusions cannot use it. Empty runs both.
     std::function<Value(Program& program, NodeEffects& effects)> screen_fn;
 
@@ -76,10 +76,10 @@ struct NodeSearch {
     Value screen(Program& program, NodeEffects& effects) const;  // check_program may add a walk-off selection
 };
 
-// frontier.minimum_runs(e) without its frontier state changes: the frontier commits `exclusions` (one entry per
+// The expansion's minimum runs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
 // `log` to minimumRunCandidates and holds each reserve [fields, watch]; `effects` are the DFS state changes.
-// `reached` (e['reached']) and `landings` (e['landings']) are null for a held minimum-run search.
+// The expansion's `reached` and `landings` are null for a held minimum-run search.
 struct MinimumRuns {
     Array exclusions;
     NodeEffects effects;
@@ -98,7 +98,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
-// anchors/policy.advantageous_candidates(scene, gate.reachable_faces, launch, top, next_owner, types, threshold):
+// The advantageous candidates from `launch` toward `next_owner`:
 // the entries {key, A, via[, limit]} sorted by key. A null launch is a program on no face.
 Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors, const std::optional<std::string>& launch,
                               const Num& top, const std::string& next_owner, const std::vector<std::string>& types,
@@ -115,13 +115,13 @@ struct ProposalRecord {
     NodeEffects effects;
     std::optional<Value> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: {targets (advantageous keys as JSON), landed (its earliest landing's
-    // ticks after the decision, or null), landings (e['landings'] entries without their node), fit (or null)}.
+    // ticks after the decision, or null), landings (the expansion's landings without their node), fit (or null)}.
     Value ordinary;
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
 // also finds each accepted child's landings, same-face fit and advantageous targets for its minimum-run bookkeeping. `seen` holds the queued search keys; `budget` is called per
-// proposal and may throw (nothing is returned then). Like the Python loop, it stops after a proposal that brings
+// proposal and may throw (nothing is returned then). It stops after a proposal that brings
 // the cursor to a multiple of `choices_per_type` while a complete program is ready, so the frontier can emit it;
 // `finished` says whether the type's proposals ran out instead.
 struct Expansion {

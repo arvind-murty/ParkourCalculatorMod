@@ -1,4 +1,4 @@
-// Port of movement/ladder/events.py.
+// Route movement units, refusing route ladder events.
 #include "pkc/movement/ladder/events.hpp"
 
 #include <optional>

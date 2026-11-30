@@ -1,6 +1,5 @@
-// pkc_solve: cli/solve.py over the native solve entry (search/application.hpp), with no Python. The report is a
-// checkpoint store at --output, read by io/checkpoint_store.read_report as the Python CLI's is; --resume reads either
-// CLI's report (io/store.hpp read_report).
+// pkc_solve: one task through the solve entry (search/application.hpp). The report is a checkpoint store at --output;
+// --resume continues from a report (io/store.hpp read_report).
 #include <atomic>
 #include <csignal>
 #include <cstdint>

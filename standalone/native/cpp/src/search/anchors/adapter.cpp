@@ -1,4 +1,4 @@
-// Port of search/anchors/adapter.py's stage services (and the EventGuideAdapter parts they inherit).
+// The anchor adapter's stage services.
 #include "pkc/search/anchors/adapter.hpp"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 namespace pkc {
 namespace {
 
-Value audit_value(const Audit& a) {  // audit's dict
+Value audit_value(const Audit& a) {  // the audit as JSON
     Array departed, ticks;
     for (const auto& d : a.visits.departed) departed.push_back(text(d));
     for (std::int64_t t : a.ticks) ticks.push_back(integer_value(t));
@@ -24,7 +24,7 @@ Value audit_value(const Audit& a) {  // audit's dict
                    {"reached", integer_value(a.reached)}, {"ticks", array(std::move(ticks))}});
 }
 
-Value goal_blocks(const Object& goal) {  // goal.get('blocks', [goal['block']])
+Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one block
     const Value& block = at(goal, "block");
     const Value* blocks = get(goal, "blocks");
     return blocks ? *blocks : array({block});

@@ -1,6 +1,5 @@
-// tests/unit/numerics/test_worker_bounds.py: the IPOPT worker's Monitor and fixed phase (worker_internal.hpp), which
-// need casadi, so they build only with pkc_numerics_worker. fixed_phase's stdout, where `send` writes, is captured as
-// the Python's patched `send`.
+// The IPOPT worker's Monitor and fixed phase (worker_internal.hpp), which need casadi, so they build only with
+// pkc_numerics_worker. fixed_phase's stdout, where `send` writes, is captured.
 #include <gtest/gtest.h>
 
 #ifdef PKC_NUMERICS_WORKER
@@ -41,7 +40,6 @@ TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector
         return true;
     };
     const Monitor monitor(2, decode, constraints, {.2, .44}, {.2, .44}, false, on_candidate);
-    // Native record(x, f) takes no supplied g (Python's [999., -999.] and [.2, .44]), so that half holds by construction.
     EXPECT_TRUE(monitor.record(DM(std::vector<double>{.2, .4}), -1.));
     EXPECT_FALSE(monitor.record(DM(std::vector<double>{.3, .4}), -2.));
     EXPECT_FALSE(monitor.record(DM(std::vector<double>{std::nan(""), .4}), -2.));
@@ -92,8 +90,8 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     std::istringstream sent(testing::internal::GetCapturedStdout());
     for (std::string line; std::getline(sent, line);) phases.push_back(loads(line));
     // The nlpsol inspection, through the returned cost (f at the best point): X at tick 2 is at least .08 by the walls,
-    // so the configured objective (-X) is never 0 there. Weaker than Python's expression check: a nonzero constant
-    // objective would also pass the configured case.
+    // so the configured objective (-X) is never 0 there. A nonzero constant objective would also pass the configured
+    // case.
     if (pure)
         EXPECT_EQ(0.0, result.cost);
     else

@@ -1,6 +1,5 @@
-// Port of reachability/intervals.reachable_envelopes. Results must equal the
-// Python's, including int/float kinds (positions and planes can be ints), so
-// bounds use Num with Python's max/min tie rules.
+// Reachable interval envelopes. Bounds keep integer and real kinds (canonical digests tell 1 from 1.0), and
+// max/min keep the first operand on ties.
 #include "pkc/envelopes.hpp"
 #include "envelopes_internal.hpp"
 
@@ -30,13 +29,13 @@ using StateBox = std::array<Interval, 3>;  // X, Z, Y
 
 std::int64_t integer_of(const Value& value) { return std::get<std::int64_t>(value.data); }
 
-Num num(const Value& value) {  // a Python int or float operand
+Num num(const Value& value) {  // an integer or real operand
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) return whole(*integer);
     if (auto* real_value = std::get_if<double>(&value.data)) return flt(*real_value);
     fail("expected a number");
 }
 
-Num clamp(const Num& value) { return py_max(flt(-kCap), py_min(flt(kCap), value)); }  // physics/vertical.clamp
+Num clamp(const Num& value) { return py_max(flt(-kCap), py_min(flt(kCap), value)); }  // the vertical clamp
 
 Value interval(const Interval& range) { return array({value(range[0]), value(range[1])}); }
 
@@ -50,7 +49,7 @@ Value reason(std::int64_t state, int axis, const char* why) {
 
 }  // namespace
 
-// reachability/intervals.travel_radii(speed, magnitudes, frictions, margin=margin).
+// The cumulative travel radius after each tick (0 first) from `speed`, each tick's move padded by `margin`.
 std::vector<double> travel_radii(double speed, const Array& magnitudes, const Array& frictions, double margin) {
     std::vector<double> radii = {0.};
     for (std::size_t t = 0; t < std::min(magnitudes.size(), frictions.size()); ++t) {
@@ -90,7 +89,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
             *targets[k] = {num(values.at(0)), num(values.at(1))};
         }
     }
-    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;  // later duplicates win, like the dict
+    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;  // later duplicates win
     if (const Value* listed = get(problem, "contacts"))
         for (const auto& contact : items(*listed))
             contacts[{std::get<std::int64_t>(at(fields(contact), "state").data),

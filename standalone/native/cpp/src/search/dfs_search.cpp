@@ -53,7 +53,7 @@ void annotate(const SharedValue& program, std::string_view key, Value value) {
 const Object& profile_of(const Value& program) { return fields(at(fields(program), "profile")); }
 std::int64_t duration_of(const Value& program) { return as_int(at(profile_of(program), "duration")); }
 
-// f['goal'].get('blocks', [f['goal']['block']])
+// The goal's blocks, else its one block.
 std::vector<std::string> goal_blocks(const Value& goal) {
     std::vector<std::string> out;
     const Object& g = fields(goal);
@@ -78,7 +78,7 @@ Value frame_parent(const Nullable<FrameParent>& parent) {
 
 Value witness_positions(const Value& best) { return at(fields(at(fields(best), "candidate")), "positions"); }
 
-// sum(timings.values()) from the int 0, keeping Python's int/float kinds.
+// The sum of the timings, an integer while every term is one.
 Num sum_values(const Value& timings) {
     std::vector<double> reals;
     std::int64_t whole_sum = 0;
@@ -131,7 +131,7 @@ Snapshot DfsSearch::snapshot(RepairTargets repair) const {
     return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state_), std::move(repair)});
 }
 
-// Every path at which a frame sits: Python's state holds one frame dict in several lists.
+// Every path at which a frame sits: the state holds one frame in several lists.
 std::vector<Array> DfsSearch::frame_paths(const Frame& f) const {
     std::vector<Array> out;
     const std::pair<const char*, const std::vector<FramePtr>*> groups[] = {
@@ -345,7 +345,7 @@ const DfsSearch::Stage& DfsSearch::stage(Frame& f) {
 bool DfsSearch::final_frame(const Frame& f) const { return py_truthy(at(fields(f.goal_request), "terminal")); }
 
 Value DfsSearch::guide_objective(Frame& f) {
-    // The stage's progress objective; a final frame keeps the scene objective (None).
+    // The stage's progress objective; a final frame keeps the scene objective (null).
     if (final_frame(f)) return Value{nullptr};
     return stage(f).objective;
 }
@@ -1222,7 +1222,7 @@ bool DfsSearch::restore_alternatives(Frame& f) {
 // ---- decision checks
 
 Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& f) {
-    // evaluate_node natively (search/dfs.hpp), recording into the frame's continuation and this search's state.
+    // The decision check (search/dfs.hpp), recording into the frame's continuation and this search's state.
     stage(f);  // the check's adapter
     const std::int64_t span = pair_of(program_from_value(program), f), start = span_info(f).second;
     const std::string identity = as_text(at(fields(program), "decisionNode"));

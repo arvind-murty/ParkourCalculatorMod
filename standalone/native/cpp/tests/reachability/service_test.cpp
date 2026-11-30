@@ -38,23 +38,22 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-// The Python result of InteractionGate.analyze for a native analysis (NativeAnalysis.to_python): its envelopes alias
-// the model.
+// A gate analysis as JSON, its envelopes carrying the model.
 Value analysis_value(const GateAnalysis& analysis) {
     const Object envelopes = with(fields(analysis.envelopes), "model", analysis.model);
     return object({{"key", text(analysis.key)}, {"model", analysis.model}, {"envelopes", object(envelopes)},
                    {"coefficient", analysis.coefficient}, {"y", analysis.y}});
 }
 
-// InteractionGate.prepare's dict: the key beside the build.
+// A gate preparation as JSON: the key beside the build.
 Value prepared_value(const GatePrepared& prepared) {
     Object out{{"key", text(prepared.key)}};
     for (const auto& [name, field] : fields(prepared.result)) out.emplace_back(name, field);
     return object(std::move(out));
 }
 
-// The native gate must screen like the Python gate: each choice's sequence proof, and per prefix its required proof,
-// analysis and program check (a run-off's face selection lands on the program); its metrics count the same work.
+// The gate screens as the fixture records: each choice's sequence proof, and per prefix its required proof, analysis
+// and program check (a run-off's face selection lands on the program); its metrics count the same work.
 TEST(GatePreparationTests, GateWithTheNativeCoreScreensLikeThePythonGate) {
     const Value g = expected("gate");
     int checked = 0;
@@ -132,18 +131,14 @@ TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
 }
 
 
-// ---- tests/unit/reachability/test_proposal_analysis.py
-
-// Not ported: test_unprojected_json_resume_screens_identical_model_only_once (assess_proposal on a JSON proposal; native
-// proposals are never serialized).
+// ---- proposal analysis
 
 std::int64_t metric(const Object& metrics, const std::string& name) {
     const Value* n = get(metrics, name);
     return n ? as_int(*n) : 0;
 }
 
-// The Python test's InteractionGate.prepare is the native Gate's: the session cache over the core, with the asking
-// program's warm yaw.
+// The gate's session cache over the core prepares with the asking program's warm yaw.
 TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
     const Value scene = test::flat_scene();
     const Value p = test::flight(scene, 0);
@@ -163,8 +158,7 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
     EXPECT_EQ(1, metric(cache.metrics, "preparationMisses"));
 }
 
-// screen_program(scene, p, compiler, 1., gate=gate) is gate.check_program(p, None); the stub compiler's calls are the
-// gate's coefficient misses.
+// The gate's check_program screens the proposal; the stub compiler's calls are the gate's coefficient misses.
 TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsRealContradiction) {
     const Value scene = test::flat_scene();
     Object p = fields(test::flight(scene, 0));
@@ -185,7 +179,7 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     EXPECT_EQ(1, metric(gate.metrics(), "coefficientMisses"));
 }
 
-// disk.solve's calls: every kind's solved runs and cache hits, and its solved runs alone (one per new content).
+// The disk solves: every kind's solved runs and cache hits, and its solved runs alone (one per new content).
 std::pair<std::int64_t, std::int64_t> disk_calls() {
     std::int64_t calls = 0, solved = 0;
     const Value stats = disk_stats();
@@ -197,8 +191,8 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
     return {calls, solved};
 }
 
-// The Python records disk.solve's contents; the native decided cache is keyed by content across kinds, so two calls
-// of which one is solved are two calls with one content.
+// The decided cache is keyed by content across kinds, so two calls of which one is solved are two calls with one
+// content.
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
     const Value scene = test::flat_scene();
     Value p = test::flight(scene, 2);
@@ -207,7 +201,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
     EXPECT_TRUE(is_null(proof));
-    if (!is_null(selection)) {  // check_program appends a run-off's selection to program['walkOffs']
+    if (!is_null(selection)) {  // a run-off's selection joins the program's walkOffs
         const Value* walk_offs = get(fields(p), "walkOffs");
         Array all = walk_offs ? items(*walk_offs) : Array{};
         all.push_back(selection);
@@ -244,8 +238,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
               (std::pair<std::int64_t, std::int64_t>{calls_after - calls_before, solved_after - solved_before}));
 }
 
-// propose_choices(..., start=3) is expand_type from cursor 3. The Python patches append_choice to count its calls;
-// here choices 0-2 consume a different boundary state, so composing any of them throws.
+// expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.
 TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Value scene = test::flat_scene();
     test::FrontierRun run(scene);
@@ -287,8 +280,6 @@ struct Coefficients {
     }
 };
 
-// The Python test's InteractionGate.condition step is left out: it has no caller in production and no native
-// counterpart.
 TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharingConstraints) {
     const Value scene = test::flat_scene();
     const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
@@ -313,13 +304,12 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     EXPECT_EQ(1, *compiler.calls);
 }
 
-// assess_proposal(dict(program=owned, fullProgram=full, projected=True), gate.check_program, gate) is inlined in the
-// native expansion (node.cpp's check): the owned screen, then the full program's when that passes.
+// The expansion's proposal check (node.cpp): the owned program's screen, then the full program's when that passes.
 TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     const Value scene = test::flat_scene();
     const Program arrival = program_from_value(test::flight(scene, 0));
     const std::int64_t n = arrival.profile.duration;
-    GenerationContext context;  // dict(scene=scene, state=boundary_state(arrival), maxInputs=1, threshold=0., interactionGate=None)
+    GenerationContext context;  // at the arrival's boundary state, maxInputs 1, threshold 0, no gate
     context.program = std::make_shared<const Program>(arrival);
     context.state = boundary_state(arrival);
     context.max_inputs = 1;
@@ -357,7 +347,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     const Coefficients compiler;
     gate.coefficient_compiler = compiler;
     const Value proof = gate.check_program(std::make_shared<const Program>(*owned), kNull).first;
-    Value full_proof = kNull;  // projected=True: the full program is screened when the owned one passes
+    Value full_proof = kNull;  // the full program is screened when the owned one passes
     if (is_null(proof)) full_proof = gate.check_program(std::make_shared<const Program>(full), kNull).first;
     ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
     EXPECT_TRUE(is_null(proof));
@@ -368,7 +358,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
 
 // The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the
 // cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
-// generate_choices('stepping'). The Python's PythonCompiler is the native compile_coefficients.
+// generate_choices('stepping'), compiling with compile_coefficients.
 TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndCornerFanout) {
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
@@ -407,7 +397,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     InteractionGate gate(scene);
     context.gate = &gate;
     const std::vector<MovementChoice> choices = generate_choices("stepping", context);
-    EXPECT_EQ(0, corner_calls);  // patch('...stepping.corner_rows', side_effect=AssertionError('late corner fanout'))
+    EXPECT_EQ(0, corner_calls);  // no late corner fan-out
     EXPECT_TRUE(choices.empty());
     EXPECT_GE(metric(gate.metrics(), "sequenceExclusions"), 2);
 }

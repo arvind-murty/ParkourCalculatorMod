@@ -28,7 +28,7 @@ using test::py_eq;
 
 using test::with_field;
 
-// reachable_envelopes(problem) as the Python returns it: with its `model` entry, which the native result leaves out.
+// reachable_envelopes(problem) with its `model` entry, which reachable_envelopes leaves out.
 Value envelopes(const Value& problem) {
     Object e = fields(reachable_envelopes(problem, kNull, std::nullopt));
     e.emplace_back("model", problem);
@@ -47,7 +47,7 @@ double d(const Value& v) {
     return out;
 }
 
-// random.Random(seed) with the uniforms helper the Python tests build their lists with.
+// The seeded generator with the draws the random travel problems use.
 struct Rng {
     test::PyRandom engine;
     explicit Rng(unsigned seed) : engine(seed) {}
@@ -79,7 +79,7 @@ Value pinned(const Value& p, const Value& witness) {
     return with_field(p, "walls", array(walls));
 }
 
-// The first pair (j, i) whose box gap exceeds the travel between them, as the Python tests scan for it: j over
+// The first pair (j, i) whose box gap exceeds the travel between them: j over
 // [j_from, j_to], i over [i_from, j). Null when none does.
 Value first_travel_contradiction(const Value& envelope, std::int64_t j_from, std::int64_t j_to, std::int64_t i_from) {
     const Array &states = items(key(envelope, "states")), &radii = items(key(envelope, "radii"));
@@ -101,7 +101,7 @@ Value first_travel_contradiction(const Value& envelope, std::int64_t j_from, std
     return kNull;
 }
 
-// One random travel problem as both Python tests draw it: n, magnitudes, frictions, then `wall_count(rng)` wall
+// One random travel problem: n, magnitudes, frictions, then `wall_count(rng)` wall
 // groups at a fraction of the reach.
 Value random_travel_problem(Rng& rng, std::int64_t min_walls, std::int64_t max_walls) {
     const std::int64_t n = rng.randint(2, 40);
@@ -291,7 +291,7 @@ TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
     EXPECT_FALSE(py_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
 }
 
-// disk.STATS[kind][counter], zero when not counted yet.
+// disk_stats' counter of `kind`, zero when not counted yet.
 std::int64_t disk_count(const std::string& kind, const std::string& counter) {
     const Value stats = disk_stats();
     const Value* counters = get(fields(stats), kind);
@@ -299,8 +299,7 @@ std::int64_t disk_count(const std::string& kind, const std::string& counter) {
     return n ? as_int(*n) : 0;
 }
 
-// The Python stubs disk._attempt with a limit outcome and checks its (cap, max_iter) arguments. The native screen
-// takes the limits as a parameter instead: with one iteration each, the first run and its retry both stop at the
+// With one iteration in each limit, the first run and its retry both stop at the
 // iteration limit (a retried run whose status is MaxIterations), and interaction_reachability then reads that verdict
 // from the decided cache, which disk_stats counts.
 TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {

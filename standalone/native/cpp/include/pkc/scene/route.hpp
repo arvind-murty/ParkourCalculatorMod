@@ -1,4 +1,4 @@
-// Routes and their schedules: scene/route.py.
+// Routes and their schedules.
 #pragma once
 
 #include <array>
@@ -11,7 +11,7 @@
 
 namespace pkc {
 
-// prepare_route(request). Routes with passages, wall hits or ladder events throw Unsupported.
+// The prepared route of a request. Routes with passages, wall hits or ladder events throw Unsupported.
 Value prepare_route(const Value& request);
 // schedule(route, allocation, stage)
 Value schedule(const Value& route, const std::vector<std::int64_t>& allocation, const std::string& stage = "jump");

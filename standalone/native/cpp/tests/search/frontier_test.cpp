@@ -1,8 +1,6 @@
-// tests/unit/search/test_anchor_search.py: AnchorSearchTests and SideVariantFrontierTests. The Python state dict
-// becomes the typed Continuation with only the fields restore_alternatives reads. The persistent_programs cases run
-// the native Frontier with the hooks the Python passes and a NodeSearch whose screen is the Python's. Where the Python
-// generates without a gate (interactionGate=None), the native frontier runs the real gate, which prunes choices the
-// gate-free generation proposes; those tests move a block or the start state so the move they test exists.
+// The frontier's held alternatives and persistent continuation, and side-variant expansion. The continuation holds only
+// the fields restore_alternatives reads. The frontier runs with the real gate; where the gate drops the move a test
+// needs, the test moves a block or the start state so the move exists.
 #include "pkc/search/frontier.hpp"
 
 #include <algorithm>
@@ -64,7 +62,7 @@ OrderedMap<Nullable<std::string>> parents(std::initializer_list<std::pair<const 
     return out;
 }
 
-// dict(pending=[], ready=[], expansion=None, nodeInFlight=None, succeededNodes=[], decisionParents=..., alternatives=...).
+// A continuation with nothing pending, ready or in flight, holding `decision_parents` and `alternatives`.
 Continuation state(OrderedMap<Nullable<std::string>> decision_parents, OrderedMap<HeldAlternative> alternatives) {
     Continuation s;
     s.succeeded_nodes.emplace();
@@ -123,7 +121,7 @@ TEST(AnchorSearchTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
         for (std::size_t i = 0; i < all.size() && !wanted; ++i)
             if (is_null(expected) ? i == 0 : py_equal(key(all[i], "id"), expected)) wanted = i;
         ASSERT_TRUE(wanted.has_value());
-        // assertIs: Values have no identity, so the item is matched by value, which no other item in its list shares.
+        // The item is matched by value, which no other item in its list shares.
         for (std::size_t i = 0; i < all.size(); ++i)
             if (i != *wanted) ASSERT_FALSE(py_equal(all[i], all[*wanted]));
         EXPECT_TRUE(py_eq(all[*wanted], taken));
@@ -247,17 +245,17 @@ using test::FrontierRun;
 using test::local_counts;
 using test::number;
 
-// persistent_programs' default seed: empty_program(scene['initial']) on the start block.
+// The frontier's default seed: the empty program at the scene's initial state on the start block.
 Value root(const Value& scene) {
     Object r = fields(empty_program(key(scene, "initial"), 0.));
     put(r, "terminalSupport", key(scene, "startBlock"));
     return object(r);
 }
 
-// AnchorSearchTests.frontier: flat_scene with maxPrefixes=limit, maxInputs=60, policy context {version 1, span 0} and
+// flat_scene with maxPrefixes=limit, maxInputs=60, policy context {version 1, span 0} and
 // a 3 s deadline. The program_filter (at most two run ticks, then the start→goal transfer check once latched) is the
 // frame's maxTotalRunTicks cap and hard latch, which NodeSearch::eligible applies when a child is proposed and, wired
-// as the DFS wires it, when it is taken. The Python drops the gate (interactionGate=None); here the real gate runs.
+// as the DFS wires it, when it is taken. The real gate runs.
 struct AnchorFrontier {
     FrontierRun run;
     Generation generation;
@@ -280,14 +278,14 @@ struct AnchorFrontier {
         source.emplace(run.frontier(generation, object(cfg), {root(run.scene)}));
     }
 
-    std::vector<Value> list() {  // try: list(source) finally: source.close()
+    std::vector<Value> list() {  // every program, closing the frontier also when it throws
         std::vector<Value> out;
         while (std::optional<Value> p = source->next()) out.push_back(*p);
         source->close();
         return out;
     }
 
-    const Continuation& state() const { return generation.report.value().continuation; }  // report['continuation']
+    const Continuation& state() const { return generation.report.value().continuation; }
 };
 
 Value feasible(Value& p) { return object({{"status", text("feasible")}, {"program", p}}); }
@@ -423,9 +421,9 @@ TEST(AnchorSearchTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
-    ASSERT_TRUE(saved.node_in_flight.has_value());  // saved['nodeInFlight'] raises KeyError
+    ASSERT_TRUE(saved.node_in_flight.has_value());
     EXPECT_TRUE(py_eq(text("unfinished"), key(key(*saved.node_in_flight, "repairState"), "marker")));
-    ASSERT_FALSE(calls.empty());  // calls[0] raises IndexError
+    ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
         [&calls, &resumed_calls](Value& p, OrderedMap<Value>&) {
@@ -477,7 +475,7 @@ TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFu
     // The future row belongs to a later event, not the achieved landing.
     choice->profile.constraint_owners = std::vector<std::int64_t>{13};
     FrontierRun run(s);
-    bool generated = false;  // patch(generate_choices, return_value=iter([choice])): one iterator for every call
+    bool generated = false;  // the generator yields `choice` once across every call
     run.choices = [&](const std::string&, const GenerationContext&) {
         if (generated) return std::vector<MovementChoice>{};
         generated = true;
@@ -497,7 +495,7 @@ TEST(AnchorSearchTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFu
     EXPECT_TRUE(py_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
 }
 
-// SideVariantFrontierTests.side: the side a step or slab boost enters by, its last keep-outside row (None: empty).
+// The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
 std::optional<std::string> side(const Program& p) {
     const PositionConstraint* last = nullptr;
     for (const PositionConstraint& r : p.profile.position_constraints)
@@ -533,9 +531,9 @@ Value slice(const Array& values, std::size_t from, std::size_t to) {  // values[
     return array(Array(values.begin() + static_cast<std::ptrdiff_t>(from), values.begin() + static_cast<std::ptrdiff_t>(std::max(from, to))));
 }
 
-enum class Live { none, forwards, alternatives };  // live=False, True, 'alternative'
+enum class Live { none, forwards, alternatives };  // which held programs stay live
 
-struct SideOptions {  // SideVariantFrontierTests.frontier's arguments
+struct SideOptions {  // side_frontier's arguments
     std::string name;
     std::map<std::string, std::string> outcomes;
     std::string movement_case = "slab_boost";
@@ -555,7 +553,7 @@ struct SideRun {
 };
 
 // The fixture's request with the decision start state moved: from the fixture's own start the real gate drops the
-// gate-free one-tick children the Python harness (interactionGate=None) expands, so no side is generated there.
+// one-tick children, so no side is generated there.
 Value moved_request(const std::string& name, const Value& request) {
     if (name == "corridor-long") return test::replaced(request, {"initial", "position", "2"}, real(3.2));
     if (name == "two-forward-plus-side")
@@ -565,10 +563,10 @@ Value moved_request(const std::string& name, const Value& request) {
     return request;
 }
 
-// SideVariantFrontierTests.frontier: the root decision is the null-gate one-tick non-jump child on the start block with
-// the start as its decision point, and only its one-tick step or slab boost children are kept. The Python's
-// context_adapter forward (the fixture leg's moves, margin .3) is expansion_context's forward from a guide leg along
-// that leg; its program_filter `keep` is the NodeSearch screen when a child is proposed and `eligible` when taken.
+// The root decision is the null-gate one-tick non-jump child on the start block with the start as its decision point,
+// and only its one-tick step or slab boost children are kept. expansion_context's forward comes from a guide leg along
+// the fixture's leg (its moves, margin .3); `keep` is the NodeSearch screen when a child is proposed and `eligible` when
+// taken.
 SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
     const Value s = prepare_scene(moved_request(o.name, key(raw, "request")));
@@ -693,13 +691,13 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
     EXPECT_TRUE(py_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
-    ASSERT_TRUE(r.state.side_variants.has_value());  // state['sideVariants'] raises KeyError
+    ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
     for (const Value& v : *r.state.side_variants) record[as_text(key(v, "side"))] = v;
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(py_eq(json(R"(["X+", "X-"])"), array(names)));
-    ASSERT_TRUE(record.count("X-"));  // record['X-'] raises KeyError
+    ASSERT_TRUE(record.count("X-"));
     const Value minus = record.at("X-");
     const Value forwards = key(minus, "forwards");
     ASSERT_EQ(1u, items(forwards).size());  // (forward, side), = ...
@@ -713,7 +711,7 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     ASSERT_FALSE(r.log.empty());  // log[0] raises IndexError
     EXPECT_TRUE(py_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                       array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
-    ASSERT_TRUE(r.state.side_reserves.has_value());  // state['sideReserves'] raises KeyError
+    ASSERT_TRUE(r.state.side_reserves.has_value());
     EXPECT_TRUE(r.state.side_reserves->empty());
 }
 
@@ -780,7 +778,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
             nodes.insert(as_text(items(f).at(0)));
         }
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
-    ASSERT_TRUE(saved.succeeded_nodes.has_value());  // saved['succeededNodes'] raises KeyError
+    ASSERT_TRUE(saved.succeeded_nodes.has_value());
     saved.succeeded_nodes->push_back(*nodes.begin());
     again.continuation = saved;
     const SideRun r = side_frontier(again);
@@ -807,8 +805,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     ASSERT_TRUE(stopped);  // the screen interrupted the expansion
     EXPECT_EQ("deadline", r.termination);
     EXPECT_TRUE(py_eq(json("[]"), array(r.log)));
-    // Python's expansion holds the X sides queued before the interruption; natively the stepping batch commits
-    // nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
+    // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
     ASSERT_TRUE(r.state.expansion.value.has_value());
     EXPECT_EQ(1, r.state.expansion.value->kind);
     EXPECT_EQ(0, r.state.expansion.value->cursor);
@@ -826,14 +823,12 @@ Value sides(const std::vector<Value>& programs) {  // sorted(side(p) for p in pr
 }
 
 TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
-    // Python's first check (without node solves nothing is held, node_evaluator=None) is not ported: the native
-    // frontier always evaluates its decision nodes.
     // With them, the root's expansion reserves its sides behind the queued forward.
     SideOptions o = corridor_long();
     o.max_prefixes = 1;
     SideRun r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
-    ASSERT_EQ(1u, r.state.side_reserves->size());  // (reserve,) = state['sideReserves']
+    ASSERT_EQ(1u, r.state.side_reserves->size());
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
     for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, v);
@@ -850,7 +845,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     o.live = Live::forwards;
     r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
-    // (log, sides(emitted), state['sideReserves']) == ([], ['X+', 'X-', 'Z-'], []), the typed reserves checked apart.
+    // No log, sides X+, X- and Z- emitted, no reserves left.
     EXPECT_TRUE(py_eq(json(R"([[], ["X+", "X-", "Z-"]])"), array({array(r.log), sides(r.emitted)})));
     EXPECT_TRUE(r.state.side_reserves->empty());
 }

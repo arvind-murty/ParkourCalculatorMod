@@ -29,16 +29,15 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kBodyHeight = f32(1.8);     // the player's height
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 Value negated(const Value& v) {
     const Num n = num(v);
     return value(Num{-n.value, n.integral});
 }
 
-// tests/unit/movement/test_contact_combinations.event.
 Object event(const std::string& axis, std::int64_t tick = 0, std::int64_t direction = 1, Value box = kNull,
              const std::string& role = "contact") {
     if (is_null(box))
@@ -314,7 +313,7 @@ TEST(MixedVerticalTests, ProfileRegeneratesAirtimeForWallAndCeilingCombinations)
     EXPECT_TRUE(all_three);
 }
 
-// PythonCompiler.check_scene's sceneCheck message, with the five seconds the tests pass.
+// The compiler's scene check, with a five-second budget.
 Value check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, const Value& contacts) {
     return check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
                                {"movement", movement}, {"expectedGround", ground}, {"contacts", contacts}}),

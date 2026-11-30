@@ -24,7 +24,7 @@ Cell cell(const Value& state) {
             static_cast<std::int64_t>(std::floor(num(pos[2]).value))};
 }
 
-bool flag(const Object& state, std::string_view key) {  // state.get(key, False), checked to be a bool
+bool flag(const Object& state, std::string_view key) {  // false when absent, else checked to be a bool
     const Value* value = get(state, key);
     return value && std::get<bool>(value->data);
 }

@@ -1,6 +1,6 @@
-// io/search_checkpoint.py's SearchCheckpoint for a native search's states: full saves at transitions and repair patches
-// against the last one, written by the native store with no Python call. The saved document is the Python saver's:
-// dict(metadata, windows=[stored windows], searchState=dict(outer, dfs=state with its windows replaced by theirs)).
+// The checkpoint saver for a search's states: full saves at transitions and repair patches against the last one. The
+// saved document is the metadata with `windows` (the stored windows) and `searchState` (the event search's state with
+// the DFS state in its dfs entry, the DFS's windows replaced by the stored ones).
 #pragma once
 
 #include <cstdint>
@@ -16,8 +16,8 @@ namespace pkc {
 
 // Where the program of the repair a checkpoint saver follows sits in a published state (paths from the state's root),
 // and where each extra target sits (a decision check's node entry): until the next full save, the saver writes the
-// program's repairState and each target whole there. Mirrors io/search_checkpoint.py's identity search: the active
-// anchor-leg program by default, the program and targets a repair began with.
+// program's repairState and each target whole there: the active anchor-leg program by default, the program and
+// targets a repair began with.
 struct RepairTargets {
     std::int64_t token = 0;  // the full save these paths belong to
     bool patch = false;      // a repair's progress: patch that save rather than saving in full
@@ -28,13 +28,13 @@ struct RepairTargets {
 class SearchSaver {
 public:
     // `outer` is the event search's state, whose dfs entry the saver fills in place (null when the search state is
-    // saved alone); `windows` the windows the Python saver already stored, in order.
+    // saved alone); `windows` the windows already stored, in order.
     SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer, std::vector<std::string> windows);
 
-    void save(const Value& state, const RepairTargets& repair);      // __call__: a full save
-    void progress(const Value& state, const RepairTargets& repair);  // repair_progress: a patch when it can
-    // finish(result, validation): the final report dict(metadata, windows, result=dict(result, windows, searchState
-    // with its dfs's windows stored), validation), saved, then the store compacted.
+    void save(const Value& state, const RepairTargets& repair);      // a full save
+    void progress(const Value& state, const RepairTargets& repair);  // a repair's progress: a patch when it can
+    // The final report (metadata, windows, the result with its windows and search state, validation), saved, then the
+    // store compacted.
     void finish(const Value& result, const Value& validation);
     const std::vector<std::string>& windows() const { return windows_; }
 
@@ -45,7 +45,7 @@ private:
     void store_windows(const Value& dfs);  // each audit window once, in order
     // The event state `outer` with `dfs` in its dfs entry, the dfs's windows replaced by the stored ones.
     std::string search_state(CheckpointEncoder& e, const Value& outer, const Value& dfs) const;
-    // dict(metadata, **entries): each entry in the metadata's place when it has one, else appended in order.
+    // The metadata with `entries`: each entry in the metadata's place when it has one, else appended in order.
     std::string document(CheckpointEncoder& e, const std::vector<std::pair<std::string, std::string>>& entries) const;
 
     std::shared_ptr<CheckpointStore> store_;

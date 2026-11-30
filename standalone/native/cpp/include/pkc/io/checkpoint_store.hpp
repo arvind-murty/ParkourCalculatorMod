@@ -1,6 +1,5 @@
-// io/checkpoint_store.py's object encoding: CheckpointStore.archive's encode for a value tree, producing the same
-// tagged objects and content keys, so native state shares stored content with what Python writes. The store itself
-// (SQLite, manifest, patches, reading) stays Python.
+// The checkpoint store's object encoding of a value tree: tagged objects with content keys, so equal subtrees are
+// stored once. The store itself (SQLite, manifest, reading) is io/store.hpp.
 #pragma once
 
 #include <cstdint>
@@ -46,12 +45,11 @@ public:
     std::string encode(const Value& value);  // a value's encoding; a reference once it reaches CHUNK_BYTES
     std::string remember(const std::string& data);  // stores `data` unless known; its key
     std::string reference(const std::string& key) const;  // ['r', key]
-    // encode(dict(object, **{key: [StoredValue(k) for k in stored]})): the object with one entry replaced by
-    // references to objects already in the store.
+    // The object with its `key` entry replaced by references to objects already in the store.
     std::string encode_replacing(const Value& object, const std::string& key, const std::vector<std::string>& stored);
-    // A list of stored references, as the Python walk encodes [StoredValue, ...].
+    // A list of references to stored objects.
     std::string references(const std::vector<std::string>& stored);
-    // A dict whose values are already encoded and are not all flat (a saved document's levels).
+    // An object whose values are already encoded and are not all flat (a saved document's levels).
     std::string entries(const std::vector<std::pair<std::string, std::string>>& encoded);
     std::string chunk(std::string data);  // a reference once `data` reaches CHUNK_BYTES
 

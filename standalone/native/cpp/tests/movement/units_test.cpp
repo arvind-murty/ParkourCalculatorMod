@@ -29,7 +29,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::almost_equal;
 using test::is;
@@ -53,7 +53,7 @@ Array types_of(const Array& units) {
 
 using test::first_where;
 
-// compose_ladder_episodes' keyword arguments as the Python binding passes them (initial_velocity=REST_CARRY).
+// compose_ladder_episodes' options with the rest carry as the initial velocity.
 EpisodeOptions episode_options(std::int64_t max_inputs) {
     EpisodeOptions options;
     options.max_inputs = max_inputs;
@@ -78,8 +78,6 @@ Object schedule(std::optional<std::int64_t> first = std::nullopt, std::int64_t e
             {"sneak", array(Array(10, boolean(false)))},
             {"climbWindow", first ? array({integer_value(*first), integer_value(end)}) : kNull}};
 }
-
-// ---- MovementUnitTests (tests/unit/movement/test_movement_units.py)
 
 TEST(MovementUnitTests, ExactlyFivePhaseSequencesAndTopRule) {
     const std::vector<std::pair<std::optional<std::int64_t>, std::int64_t>> cases{
@@ -111,7 +109,7 @@ TEST(MovementUnitTests, AllEndpointVariantsRemainOwnedByClimbing) {
 }
 
 TEST(MovementUnitTests, ExhaustiveHitMasksAllowOneContiguousClimbAndEndpointStops) {
-    for (std::uint32_t bits = 0; bits < (1u << 7); ++bits) {  // itertools.product((False, True), repeat=7)
+    for (std::uint32_t bits = 0; bits < (1u << 7); ++bits) {  // every 7-bit mask
         std::vector<bool> mask(7);
         for (std::size_t i = 0; i < 7; ++i) mask[i] = (bits >> (6 - i)) & 1u;
         Object s = schedule();

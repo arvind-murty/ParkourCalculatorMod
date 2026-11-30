@@ -33,7 +33,7 @@ Object request() {
     return fields(prepare_problem(object(r)));
 }
 
-// prepare(dict(request, **fields)) after the test's update, as the Python updates the prepared dict in place.
+// The prepared request with `changes` set after preparation.
 Object updated(Object r, std::initializer_list<std::pair<const char*, Value>> changes) {
     for (const auto& [name, value] : changes) put(r, name, value);
     return r;

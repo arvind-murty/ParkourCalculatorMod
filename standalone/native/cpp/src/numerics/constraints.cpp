@@ -1,5 +1,4 @@
-// Port of numerics/constraints.py. Group keys compare with Python == (1 == 1.0),
-// in first-seen order like the Python dict.
+// Equivalent numerical rows. Group keys compare numbers by value (1 == 1.0), in first-seen order.
 #include "pkc/numerics/constraints.hpp"
 
 #include <vector>

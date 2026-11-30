@@ -62,7 +62,6 @@ std::int64_t step_kinds(const Object& route) {
 
 }  // namespace
 
-// ranking.objective_seed(problem).
 Value objective_seed(const Object& problem) {
     const Object& objective = fields(at(problem, "objective"));
     const Value& custom = get_or_null(objective, "customYaw");
@@ -74,7 +73,7 @@ Value objective_seed(const Object& problem) {
         const Num yaw = any_num(yaws[t]);
         const double difference = target - d(bases[t]) - radians(yaw.value);
         const double turn = degrees(std::atan2(std::sin(difference), std::cos(difference)));
-        // max(-10, min(10, turn)) keeps the int bound on ties, as Python's do.
+        // max(-10, min(10, turn)) keeps the integer bound on ties.
         const Num offset = py_max(whole(-10), py_min(whole(10), flt(turn)));
         seed.push_back(value(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5))));
     }
@@ -83,7 +82,7 @@ Value objective_seed(const Object& problem) {
 
 namespace {
 
-// scene/route.derive_footprints(route, compiler, seconds).
+// Derives the route's footprints through the compiler.
 void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
     const Value footprints = hooks.derive_footprints(object(route), seconds);
     Array blocks = items(at(route, "blocks"));

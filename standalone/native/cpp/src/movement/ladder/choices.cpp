@@ -19,7 +19,7 @@
 namespace pkc {
 namespace {
 
-const double kBodyHeight = f32(1.8);  // scene/geometry.BODY_HEIGHT
+const double kBodyHeight = f32(1.8);  // the player's height
 
 bool is_text(const Value& value, const char* expected) {
     return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
@@ -69,7 +69,6 @@ std::string event_slot(const Object& event) {  // (offset, axis, plane, directio
     return out;
 }
 
-// program.scalar_initial(initial)
 Value scalar_initial(const Value& initial_value) {
     const Object& initial = fields(initial_value);
     const Value& position = at(initial, "position");
@@ -86,7 +85,7 @@ Value scalar_initial(const Value& initial_value) {
                    {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
 }
 
-// program.boundary_state(program, on_ladder) as its dict.
+// boundary_state (program.hpp) of a JSON program, as JSON.
 Value boundary_value(const Value& program, bool on_ladder) {
     const ScalarState state = boundary_state(program_from_value(program), on_ladder);
     return object({{"position", value(state.position)},
@@ -95,7 +94,6 @@ Value boundary_value(const Value& program, bool on_ladder) {
                    {"previousHorizontalCollision", boolean(state.previous_horizontal_collision)}});
 }
 
-// program.profile_from_trace(trace, contacts=contacts, units=units)
 Object profile_from_trace(const Object& trace, const Array& contacts, const std::optional<Array>& units) {
     const Object& vertical = fields(at(trace, "vertical"));
     Array jump;
@@ -120,7 +118,6 @@ Object profile_from_trace(const Object& trace, const Array& contacts, const std:
 
 }  // namespace
 
-// program.movement_choice(kind, initial, trace, contacts=contacts, units=units, ladder_events=ladder_events)
 Value movement_choice_value(const std::string& kind, const Value& initial, const Object& trace, const Array& contacts,
                             const Array& units, const Array& ladder_events) {
     if (as_text(at(trace, "status")) == "invalid") return kNull;

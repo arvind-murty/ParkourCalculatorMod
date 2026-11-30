@@ -1,5 +1,5 @@
-// pkc_ipopt: cli/numerical.py (parkour-ipopt) over the native numerical solver (numerics/solver.hpp), with no
-// Python: one request, solved by the pkc_numerics_worker beside the executable; the result JSON at --output.
+// pkc_ipopt: one numerical request, solved by the pkc_numerics_worker beside the executable (numerics/solver.hpp); the
+// result JSON at --output.
 #include <atomic>
 #include <csignal>
 #include <filesystem>

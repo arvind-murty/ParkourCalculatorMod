@@ -30,7 +30,7 @@ using test::py_eq;
 
 using test::read_bytes;
 
-// tests/support/paths.AUTONOMY_DATA: 'fixtures/...' is tests/fixtures/movement, 'experiments/...' is research.
+// Recorded paths: movement fixtures under tests/fixtures/movement, experiment files under tests/fixtures.
 std::string movement_fixture(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/movement/" + name; }
 std::string experiment(const std::string& name) { return std::string(PKC_TEST_FIXTURES) + "/" + name; }
 Value read_json(const std::string& path) { return loads(read_bytes(path)); }
@@ -43,7 +43,7 @@ std::vector<std::int64_t> ints(const Value& list) {
 
 double number_at(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
 
-// tests/support/archived_events.current_events: archived contact and case events get `boxes` (contacts also `surface`
+// Archived contact and case events get `boxes` (contacts also `surface`
 // and `regions`), profiles their `duration`, earlier floors their `region`, and landing rows leave positionConstraints.
 Value current_events(const Value& input, const Value& clearance = kNull) {
     if (is_list(input)) {
@@ -107,7 +107,7 @@ bool block_supports(const Value& route, std::int64_t block, const Value& positio
 
 using test::python_compiler;
 
-// {key: checked[key] for key in ('y', 'vy', 'onGround')} plus vertical=request['vertical'].
+// The checked y, vy and onGround with the request's vertical.
 Object vertical_of(const Value& checked, const Value& request) {
     return Object{{"y", key(checked, "y")},
                   {"vy", key(checked, "vy")},
@@ -115,7 +115,7 @@ Object vertical_of(const Value& checked, const Value& request) {
                   {"vertical", key(request, "vertical")}};
 }
 
-Value grounded_and_landing(const Value& plan) {  // plan['grounded'] + [True]
+Value grounded_and_landing(const Value& plan) {  // the plan's grounded flags plus a grounded landing
     Array grounded = items(key(plan, "grounded"));
     grounded.push_back(boolean(true));
     return array(grounded);

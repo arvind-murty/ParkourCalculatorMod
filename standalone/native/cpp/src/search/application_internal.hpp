@@ -35,7 +35,7 @@ namespace pkc {
 
 inline constexpr std::size_t kGateCacheSize = 512;  // InteractionGate._cached's bound
 
-// {k: v for k, v in value.items() if k != key}
+// The object without `key`.
 inline Value without_key(const Value& value, std::string_view key) {
     Object out = fields(value);
     erase(out, key);
@@ -47,7 +47,7 @@ inline Value every_other(const Value& vector3) {  // [x, y, z][::2]
     return array({v.at(0), v.at(2)});
 }
 
-// ---- the compiler: bridge/python_compiler.PythonCompiler under the native core, counted as bridge/counting does
+// ---- the compiler: coefficient tables, scene checks and footprints, with every call counted
 
 class Compiler {
 public:
@@ -100,7 +100,7 @@ public:
     }
 
 private:
-    // bridge/compiler.coefficient_request(route, plan).
+    // The coefficient request of a route and plan.
     static Value coefficient_message(const Value& route_value, const Value& plan_value) {
         const Object &route = fields(route_value), &plan = fields(plan_value);
         Object message{{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
@@ -114,7 +114,7 @@ private:
         return object(std::move(message));
     }
 
-    // PythonCompiler._exchange's budget around one reply, counted as CountingCompiler.invoke counts it.
+    // One compiler call within `seconds`, counted under `name`.
     template <class Call>
     Value invoke(const std::string& name, double seconds, Call&& call) {
         const double started = seconds_now();
@@ -155,7 +155,7 @@ private:
     std::vector<std::pair<std::string, double>> seconds_;
 };
 
-// ---- the interaction gate's Python side: InteractionGate's cache, preparations and analysis over its native core
+// ---- the interaction gate's session: its cache, preparations and analysis over the gate core
 
 // The cache and metrics an event search's gates share (the adapter's interaction_cache and interaction_metrics).
 struct GateCache {
@@ -195,8 +195,8 @@ public:
         return object(with(fields(prepared), "route", object(std::move(route))));
     }
 
-    // InteractionGate.analyze_model(route, plan, vertical, open_terminal=True, initial_intervals=intervals), without a
-    // prepared key, scope or parent ticks: the transfer-time bound's analysis.
+    // The model analysis of an open-terminal route from `intervals`, without a prepared key, scope or parent ticks: the
+    // transfer-time bound's analysis.
     Value analyze_open(const Value& route_value, const Value& plan_value, const Value& vertical_value,
                        const Value& intervals) {
         const Object &route = fields(route_value), &plan = fields(plan_value), &vertical = fields(vertical_value);
@@ -227,7 +227,7 @@ public:
             object({{"model", model_value}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
         return cached("analysis\x1f" + key, "analysis", [&] {
             Object envelope = fields(reachable_envelopes(model_value, y, std::nullopt));
-            envelope.emplace_back("model", model_value);  // the Python result aliases its model
+            envelope.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
             put(envelope, "modelKey", text(digest(coefficient)));
             return object({{"key", text(key)},
                            {"model", model_value},
@@ -317,7 +317,7 @@ struct Run {
     }
 };
 
-// search/engine.find_checkpoint_route's keyword settings.
+// The checkpoint route search's settings.
 struct Settings {
     double seconds = 30, candidate_seconds = 1;
     std::int64_t max_solver_calls = 128, max_candidates = 24;
@@ -326,25 +326,25 @@ struct Settings {
     bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
 };
 
-// movement/program.empty_program(initial, threshold=threshold) for a scene's vector initial state.
+// The empty program at a scene's vector initial state.
 Value empty_program(const Value& initial_value, double threshold);
-// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold): (duration, positions) or none.
+// The ordinary jump from `source_top` to `target_top`: (duration, positions), or nullopt when it never lands.
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
                                                                                   const Num& target_top,
                                                                                   const Num& threshold);
-// The same flight as ordinary_jump_profile's profile dict {duration, landingPhase, position, velocity, grounded,
+// The same flight as a profile {duration, landingPhase, position, velocity, grounded,
 // contacts, jump}, or null.
 Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
-// reachability/service.query_interaction(request, context) without a session or budget.
+// One interaction query without a session or budget.
 Value query_interaction(const Value& request_value, const Value& context);
-// search/bounds/flight.transfer_bound(scene, guides, source, target, motion, service, threshold=0., check=check).
+// The transfer-time bound from anchor `source` to `target` (threshold 0).
 Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,
                      const Object& motion, Gate& gate, const std::function<void()>& check);
-// observability/turns.summary(state), from the state's observations.
+// The summary of the state's decision observations.
 Value turns_summary(const Value& observations);
-// spatial/event_routes.RouteDomain.from_dict(value)'s checks on a saved domain.
+// The checks on a saved route domain.
 void check_route_domain(const Value& domain);
-// search/engine.find_checkpoint_route(request, compiler, ...) for a run with an initial-jump domain.
+// The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const Value& initial_jump_inputs, const Value& checkpoint_identity);
 

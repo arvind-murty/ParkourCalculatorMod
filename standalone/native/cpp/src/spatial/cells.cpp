@@ -1,4 +1,4 @@
-// Port of spatial/cells.subtract_open.
+// The cell decomposition and its box helpers.
 #include "pkc/spatial/cells.hpp"
 
 namespace pkc {
@@ -38,7 +38,7 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 
 }  // namespace pkc
 
-// ---- decompose and the cell helpers it uses (spatial/cells.py)
+// ---- decompose and the cell helpers it uses
 
 #include <chrono>
 #include <cmath>
@@ -54,7 +54,7 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 namespace pkc {
 namespace {
 
-const double kMinFreeWidth = .012;  // scene/geometry.MIN_FREE_WIDTH
+const double kMinFreeWidth = .012;  // the narrowest free gap kept
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
 Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }

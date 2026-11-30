@@ -1,4 +1,4 @@
-// movement/settings.py: the declared movement domain settings.
+// The declared movement domain settings.
 #pragma once
 
 #include <string>
@@ -8,11 +8,11 @@
 
 namespace pkc {
 
-// movement.generation.GENERATORS' names, in registration order.
+// The movement generators' names, in registration order.
 inline const std::vector<std::string> kMovementTypes = {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"};
 
-// movement_settings(scene) with `registered` as GENERATORS' names; invalid settings throw std::invalid_argument with
-// the Python's message.
+// The scene's movement settings, `registered` naming the known generators; invalid settings throw
+// std::invalid_argument.
 Value movement_settings(const Value& scene, const std::vector<std::string>& registered = kMovementTypes);
 
 }  // namespace pkc

@@ -1,8 +1,6 @@
-// The interaction gate (reachability/service.py InteractionGate) for native
-// callers: one session cache of preparations, coefficients and analyses, the
-// generators' approach envelopes and queries, metrics and the exclusion log.
-// It compiles coefficients from the native tables, so it stands in for a
-// gate whose compiler has table_coefficients.
+// The interaction gate: one session cache of preparations, coefficients and
+// analyses, the generators' approach envelopes and queries, metrics and the
+// exclusion log. It compiles coefficients from the coefficient tables.
 #pragma once
 
 #include <any>
@@ -26,7 +24,7 @@
 
 namespace pkc {
 
-struct FaceTable {  // face_table's dict
+struct FaceTable {
     std::set<std::string> blocks, landing, stepping, ceiling;
     std::set<std::int64_t> solids, ceiling_solids;
     std::optional<std::int64_t> ticks;
@@ -48,8 +46,8 @@ public:
     const std::vector<FaceOption>& top_faces() const { return top_faces_; }
     const SolidOwners& owners() const { return owners_; }
 
-    const FaceTable& reachable_faces(const std::optional<std::string>& name);  // nullopt: None, a face of no owners
-    // _prepared / _analysis for the default scene; nullptr when the vertical schedule is infeasible.
+    const FaceTable& reachable_faces(const std::optional<std::string>& name);  // nullopt: a face of no owners
+    // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
     std::shared_ptr<const GateAnalysis> analysis(const std::shared_ptr<const Program>& program);
@@ -57,45 +55,43 @@ public:
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     Value required(const std::shared_ptr<const Program>& program);  // a proof or null
-    // analyze_model(route, plan, vertical, scope=scope) for a node solve's own route: the analysis dict, keyed by its
-    // model's content, with the Python result's model alias in its envelopes.
+    // The analysis of a node solve's own route, keyed by its model's content, with the model in its envelopes.
     Value analyze_model(const Value& route, const Value& plan, const Value& vertical, const Value& scope);
-    // approach's envelopes, or null when unknown.
+    // The approach envelopes at `tick`, or null when unknown.
     Value approach(const GenerationContext& context, std::int64_t tick, bool jumping);
-    // query_many(context, bounds, tick, label=label, jumping=jumping, phases=phases): one proof per box.
+    // One proof (or null) per box of `bounds` at `tick`.
     Array query_many(const GenerationContext& context, const std::vector<Array>& bounds, std::int64_t tick,
                      const Object& label, bool jumping, const std::vector<std::string>& phases);
 
-    // sequence(context, choice): a rejection proof of the choice's shared named outcome, or null.
+    // A rejection proof of the choice's shared named outcome, or null.
     Value sequence(const GenerationContext& context, const MovementChoice& choice);
-    // check_program(program, objective): (proof or null, the run-off's launch-support face selection or
-    // null); the Python appends the selection to program['walkOffs']. A null objective is the scene's.
+    // (proof or null, the run-off's launch-support face selection or null); callers append the selection to the
+    // program's walkOffs. A null objective is the scene's.
     std::pair<Value, Value> check_program(const std::shared_ptr<const Program>& program, const Value& objective);
-    // relaxation(program, analysis, objective, rows): disk.screen's verdict, or null outside its class.
+    // The disk screen's verdict (numerics/disk.hpp), or null outside its class.
     Value relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                      const Value& objective, const Array& rows);
 
-    // walk_off(context, landing_boxes, label=label): whether a no-jump run-off can leave its launch support.
+    // Whether a no-jump run-off can leave its launch support.
     bool walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label);
 
-    // RelaxedDispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache as Python keeps them
-    // in gate.cache under (kind, fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the
-    // next cached lookup.
+    // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
+    // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
     const Value* answer(const std::string& kind, const std::string& fingerprint) const;
     void remember_answer(const std::string& kind, const std::string& fingerprint, const Value& result);
     void count(const std::string& metric, std::int64_t by = 1);
     const Object& metrics() const { return metrics_; }
     std::int64_t checked = 0;
     Array exclusions;
-    // Test seam: builds an approach's choice in place of event_choice(context, 'normal', context.state, inputs,
-    // jumping); empty calls event_choice.
+    // Test seam: builds an approach's choice in place of the normal event choice from the context's state; empty
+    // calls event_choice.
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
     // Test seam: given a query_many or walk_off call's label and jumping flag, a proof answers every box of it in place
     // of the real check; empty, or nullopt, runs the real check.
     std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
-    // Test seam: compiles a preparation's coefficients from its route and plan, as the Python gate's compiler.compile(route,
-    // plan, seconds), in place of compile_coefficients(coefficient_request(...)); empty calls compile_coefficients.
+    // Test seam: compiles a preparation's coefficients from its route and plan in place of
+    // compile_coefficients(coefficient_request(...)); empty calls compile_coefficients.
     std::function<Value(const Value& route, const Value& plan)> coefficient_compiler;
 
 private:
@@ -112,7 +108,7 @@ private:
     Object metrics_;
     std::map<std::optional<std::string>, FaceTable> face_tables_;
     std::map<double, Trace> jump_traces_;
-    // _cached's dict: least recently used first, at most 512 entries of every kind together.
+    // Least recently used first, at most 512 entries of every kind together.
     std::list<std::pair<std::string, std::any>> cache_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> index_;
     // approaches: insertion order, at most 512 (a hit does not refresh).
@@ -120,8 +116,8 @@ private:
     std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> approach_index_;
 };
 
-// The module functions generators call with a context. A null gate is the Python's interactionGate=None: no screen,
-// no exclusion logged, the context's scene; a context with gate_key false is one without the key.
+// The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
+// context's scene; a context with gate_key false is one without the key.
 std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind);
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,

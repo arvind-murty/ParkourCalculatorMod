@@ -1,4 +1,4 @@
-// Port of search/feasibility.policy_spec, node_identity, meaningful_choice, outcome and solve_due.
+// Solve policies, node identity, meaningful choices, solve outcomes and when a solve is due.
 #include "pkc/search/feasibility.hpp"
 
 #include <algorithm>

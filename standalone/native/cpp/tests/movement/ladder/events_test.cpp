@@ -45,7 +45,7 @@ const Value& at_path(const Value& root, const std::vector<std::string>& path) {
 
 using test::compiler;
 
-// ---- ClimbableContractTests (tests/unit/movement/test_climbable_search.py)
+// ---- climbable cell settings
 
 TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreRejected) {
     const Value r = read_json(recorded("fixtures/ladder-top.json"));
@@ -95,7 +95,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         SCOPED_TRACE(name);
         const Value e = read_json(fixture_path("ladder-search/" + name + ".json"));
         const std::string fixture = as_text(key(e, "fixture"));
-        const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // Path(e['fixture']).name
+        const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // the fixture's file name
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
         const Value problem = prepare_problem(key(e, "problem"));
         const Value candidate = validate(problem, key(problem, "yaw"));

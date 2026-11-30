@@ -1,4 +1,4 @@
-// schema.py validators on JSON values, keeping Python's int/float kinds.
+// Validators on JSON values, keeping integer and real kinds (canonical digests tell 1 from 1.0).
 #pragma once
 
 #include <cmath>
@@ -9,13 +9,13 @@
 
 namespace pkc {
 
-inline constexpr double kTolerance = 1e-7;  // schema.TOLERANCE
-// schema.SOLVER_MARGIN: how far inside what they plan the solver's rows keep; schema.REPLAY_TOLERANCE: the slack of
-// every replay comparison against the plan.
+inline constexpr double kTolerance = 1e-7;  // the validators' numeric tolerance
+// kSolverMargin: how far inside what they plan the solver's rows keep; kReplayTolerance: the slack of every replay
+// comparison against the plan.
 inline constexpr double kSolverMargin = 1e-4;
 inline constexpr double kReplayTolerance = 1e-4;
 
-inline Num number(const Value& value, const std::string& name) {  // schema.number
+inline Num number(const Value& value, const std::string& name) {  // a finite number, checked
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) return {static_cast<double>(*integer), true};
     if (auto* real_value = std::get_if<double>(&value.data))
         if (std::isfinite(*real_value)) return {*real_value, false};
@@ -28,7 +28,7 @@ inline std::int64_t integer(const Value& value, const std::string& name, std::in
     return *held;
 }
 
-inline std::int64_t as_int(const Value& value) {  // an index Python reads as an int
+inline std::int64_t as_int(const Value& value) {  // an integer index
     auto* held = std::get_if<std::int64_t>(&value.data);
     if (!held) fail("expected an int");
     return *held;

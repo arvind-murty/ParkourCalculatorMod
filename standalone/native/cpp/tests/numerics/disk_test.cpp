@@ -59,7 +59,7 @@ Value full_controls(const Value& p, const Value& yaw) {
     return array(out);
 }
 
-// relaxed(problem): the strict spec solved at CAP, and its controls' replay (None without controls).
+// The strict spec solved at the cap, and its controls' replay (null without controls).
 std::pair<Value, Value> relaxed(const Value& p) {
     const Value content = disk_spec(p, json("[]"), nullptr, true);
     const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
@@ -87,7 +87,7 @@ Value attempt(const Value& content, const std::vector<DiskCut>& cuts = {},
 }
 
 using test::worker;
-// The IPOPT worker built beside the tests; without it the IPOPT tests skip, as Python's do without PKC_IPOPT_PYTHON.
+// The IPOPT worker built beside the tests; without it the IPOPT tests skip.
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
 
@@ -96,7 +96,7 @@ Value ipopt(const Value& p, double seconds, bool stop_on_feasible,
     return solve_numerical(p, seconds, stop_on_feasible, worker(), {}, on_incumbent);
 }
 
-// RelaxedDispatch(gate=SimpleNamespace(cache={}), post_alarm=...): the gate's cache backs the services.
+// The relaxed dispatch over a stand-in gate cache, which backs the services.
 struct Dispatch {
     std::map<std::pair<std::string, std::string>, Value> cache;
     RelaxedServices services;
@@ -121,7 +121,7 @@ struct Dispatch {
     }
 };
 
-struct WorkOnly {  // work.work_only(True) for the scope
+struct WorkOnly {  // work-only mode for the scope
     WorkOnly() { set_work_only(true); }
     ~WorkOnly() { set_work_only(false); }
 };
@@ -138,7 +138,7 @@ void assert_parity(const Value& p, const Value& yaw) {
         if (name != "yaw" && name != "controls") EXPECT_TRUE(py_eq(key(expected, name), key(actual, name))) << name;
     double worst = 0.;
     const Array &a = items(key(actual, "yaw")), &b = items(key(expected, "yaw"));
-    ASSERT_FALSE(a.empty() || b.empty());  // Python's max() of no yaws raises
+    ASSERT_FALSE(a.empty() || b.empty());
     for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
         worst = std::max(worst, std::fabs(wrap(number(a[i]) - number(b[i]))));
     EXPECT_LE(worst, 1e-9);
@@ -228,8 +228,7 @@ TEST(ArchivedReal11Tests, RequestsIterativeRefinementLeftUndecidedArePrimalInfea
 }
 
 TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
-    // The Python patched clarabel.DefaultSolver to return NumericalError with a finite x; natively that is
-    // disk_outcome, run's decode. run passes the status name through and gives controls only to 'feasible'.
+    // disk_outcome is run's decode of a Clarabel status. run passes the status name through and gives controls only to 'feasible'.
     EXPECT_EQ("infeasible", disk_outcome("NumericalError", true));
 }
 
@@ -312,7 +311,7 @@ TEST(StartAndStatusTests, UnreachableLandingBoxIsPrimalInfeasible) {
 TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsInfeasible) {
     const Value content = spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.3}])")}}));
     DiskLimits one = kDefaults;
-    one.max_iter = 1;  // mock.patch.object(disk, 'MAX_ITER', 1)
+    one.max_iter = 1;
     const Value first = cached_solve(content, kDefaults.cap, one);
     EXPECT_TRUE(py_eq(json(R"(["feasible", true, false])"),
                       array({key(first, "outcome"), key(first, "retried"), key(first, "cached")})));
@@ -330,7 +329,7 @@ TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsIn
 TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) {
     const Value content =
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.31}])")}}));
-    DiskLimits tiny = kDefaults;  // CAP and RETRY_CAP patched to 1e-12; seconds=disk.CAP reads the patched CAP
+    DiskLimits tiny = kDefaults;  // cap and retry cap 1e-12
     tiny.cap = tiny.retry_cap = 1e-12;
     const Value limited = cached_solve(content, tiny.cap, tiny);
     Value lifted, counted;
@@ -462,7 +461,7 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
                                  calls_value(calls)})));
     }
     {
-        // The Python patched disk.solve; natively the candidate solve is the services' candidate_solve.
+        // The services' candidate_solve answers the candidate solve.
         const Value outside = json(R"({"status": "Solved", "outcome": "feasible", "controls": [[0.2, 0.0], [0.0, 0.0]],
                                        "objective": 0.0, "iterations": 1, "cached": false})");
         const auto [result, calls, incumbents] =
@@ -528,7 +527,7 @@ TEST(AlarmTickTests, WithoutAVerticalScheduleNothingAlarms) {
     EXPECT_TRUE(py_eq(json("[]"), alarm_ticks(json(R"({"ticks": 2})"), json("[1.0, 1.0]"), kAlarmFraction)));
 }
 
-// ---- ConfirmationTests: RelaxedDispatch(post_alarm='ipopt') with IPOPT counted.
+// ---- confirmations: the dispatch without the post-alarm pipeline, with IPOPT counted
 
 struct Confirming {
     std::vector<bool> calls;
@@ -637,7 +636,7 @@ TEST(ConfirmationTests, ARepeatedAlarmIsConfirmedOncePerRun) {
     EXPECT_TRUE(py_eq(array({key(second, "candidate")}), array(incumbents)));
 }
 
-// ---- FrameEndTests: RelaxedDispatch(post_alarm='pipeline').full_strength with IPOPT recorded.
+// ---- frame ends: the dispatch's full-strength entry with the post-alarm pipeline, with IPOPT recorded
 
 struct FrameEnd {
     std::vector<Value> requests;

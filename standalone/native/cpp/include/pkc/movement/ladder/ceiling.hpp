@@ -1,4 +1,4 @@
-// Ladder ceiling ownership: movement/ladder/ceiling.py, on JSON values.
+// Ladder ceiling ownership, on JSON values.
 #pragma once
 
 #include <cstdint>

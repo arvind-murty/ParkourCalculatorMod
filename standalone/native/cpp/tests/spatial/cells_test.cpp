@@ -23,8 +23,8 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kBodyHeight = f32(1.8);     // the player's height
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::scene_for;
 using test::decomposed;
@@ -35,7 +35,7 @@ using test::Cell;
 using test::cells;
 using test::locate;
 
-// tests/support/cell_geometry.neighbors: cell id -> adjacent cell ids, from the portals.
+// Cell id -> adjacent cell ids, from the portals.
 std::map<std::int64_t, std::vector<std::int64_t>> neighbors(const Value& d) {
     std::map<std::int64_t, std::vector<std::int64_t>> out;
     for (std::size_t i = 0; i < items(key(d, "cells")).size(); ++i) out[static_cast<std::int64_t>(i)];
@@ -170,7 +170,7 @@ TEST(CellGeometryTests, CornerOnlyFreeConnectionHasAnIncidenceRoute) {
 TEST(CellGeometryTests, GeometryLimitAndDeadlineDoNotSilentlyTruncate) {
     const Value scene = scene_for(items(json("[[0, 0, 0, 1, 1, 1]]")));
     EXPECT_THROW(decompose(scene, 1, std::nullopt, true), std::invalid_argument);
-    EXPECT_THROW(decompose(scene, 20000, -1.0, true), Timeout);  // the Python test's deadline=0 has already passed
+    EXPECT_THROW(decompose(scene, 20000, -1.0, true), Timeout);  // a deadline already past
 }
 
 }  // namespace

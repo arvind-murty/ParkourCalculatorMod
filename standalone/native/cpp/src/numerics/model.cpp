@@ -1,5 +1,4 @@
-// Port of numerics/model.py. prepare fills defaults with setdefault, so new
-// keys land at the end of each dict as in the Python.
+// Continuous request checks. prepare fills missing defaults at the end of each object, so key order is stable.
 #include "pkc/numerics/model.hpp"
 
 #include <algorithm>
@@ -22,7 +21,7 @@ bool is_one_of(const Value& value, std::initializer_list<const char*> options) {
     return std::any_of(options.begin(), options.end(), [&](const char* option) { return is_text(value, option); });
 }
 
-// Python str(value) for the error message; containers keep a plain list/dict layout.
+// The text of a value for an error message.
 std::string py_str(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return *s;
     if (is_null(value)) return "None";
@@ -256,7 +255,7 @@ Value prepare_problem(const Value& request) {
         }
     }
     Value prepared = object(std::move(problem));
-    canonical_json(prepared);  // json.dumps(problem, allow_nan=False)
+    canonical_json(prepared);  // throws on NaN or infinity
     return prepared;
 }
 

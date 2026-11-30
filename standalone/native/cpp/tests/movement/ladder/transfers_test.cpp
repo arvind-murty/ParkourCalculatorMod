@@ -45,7 +45,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::is;
 
@@ -76,8 +76,7 @@ using test::first_where;
 using test::Airborne;
 using test::airborne_case;
 
-// ---- LongLadderChainTests (tests/unit/movement/test_long_ladder_chains.py; Python skips it without PKC_IPOPT_PYTHON,
-// this one runs no IPOPT)
+// ---- long ladder chains (no IPOPT)
 
 TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullScene) {
     const std::vector<std::tuple<std::string, std::size_t, std::int64_t>> cases{{"three-climbing-ladders", 3, 50},
@@ -108,7 +107,7 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
     }
 }
 
-// ---- MovementCompositionTests (tests/unit/movement/test_movement_composition.py)
+// ---- movement composition
 
 TEST(MovementCompositionTests, DirectTransferSeamPreservesBothRegionsAndEntryHit) {
     Array events;
@@ -135,7 +134,7 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     put(request, "finishAtExit", boolean(true));
     put(request, "maxSchedules", integer_value(2000));
     const Value generated = generate_ladder_schedules(object(request));
-    std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // the dict: first-insertion key order, last value
+    std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // first-insertion key order, last value wins
     for (const Value& s : items(key(generated, "schedules"))) {
         if (!py_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
         bool sneaking = false;
@@ -201,9 +200,8 @@ Value chain_programs(const Value& first, const Value& target, const ChainOptions
     return chain_programs(first, {}, target, options, stops);
 }
 
-// The Python test runs the Python chain (PKC_NATIVE_CORE='') and patches its internals for its prefix-cap half; by the
-// user's decision its cancel, deadline and max_pending=0 assertions run on the native iter_chain_programs here, and the
-// patch-dependent rest (from `extension = compose_ladder_episodes(...)` on) waits for the fakes design.
+// Cancellation, the deadline and max_pending=0 on iter_chain_programs; the prefix cap after a composed extension is not
+// covered.
 TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
     const Airborne c = airborne_case();
     const Value first = items(key(c.program, "ladderEvents")).at(0);
@@ -214,7 +212,7 @@ TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
     EXPECT_TRUE(py_eq(text("cancelled"), key(r, "termination")));
     EXPECT_TRUE(py_eq(json("[]"), key(r, "programs")));
     ContactStops expired;
-    expired.deadline_passed = [] { return true; };  // deadline=time.monotonic()-1
+    expired.deadline_passed = [] { return true; };  // a deadline already past
     r = chain_programs(first, target, ChainOptions{}, expired);
     EXPECT_TRUE(py_eq(text("deadline"), key(r, "termination")));
     ChainOptions no_pending;
@@ -222,10 +220,8 @@ TEST(MovementCompositionTests, ChainCancellationAndPrefixCapAreExplicit) {
     EXPECT_THROW(chain_programs(first, target, no_pending, {}), std::invalid_argument);
 }
 
-// The Python test runs the Python chain (PKC_NATIVE_CORE='') with append_ladder_programs replaced by `extend`, which is
-// ChainOptions::append_programs here. It also replaces scene.ladders.movement_contexts with [episodes[0]['wall']]; the
-// fake ignores the wall, so what that patch fixes is one wall per region, which the real movement_contexts gives these
-// columns without solids (checked first).
+// ChainOptions::append_programs replaces the ladder appends with `extend`, which ignores the wall; the real movement
+// contexts give these columns without solids one wall per region (checked first).
 TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
     const Value evidence = read_json(fixture_path("contact-combinations/five-airborne-ladders.json"));
     const Value episodes = key(evidence, "episodes");

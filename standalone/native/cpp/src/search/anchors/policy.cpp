@@ -1,4 +1,4 @@
-// Port of search/anchors/policy.py's program readers.
+// The anchor policy's program readers.
 #include "pkc/search/anchors/policy.hpp"
 #include "policy_internal.hpp"
 
@@ -364,7 +364,7 @@ Value classify(const Value& guides_value, std::int64_t span, const Value& point_
         bool listed = false;
         for (const auto& s : items(at(turn, "spans"))) listed = listed || as_int(s) == span;
         if (!listed) continue;
-        // sum(a*b for a,b in zip(normal, point)) - offset, keeping Python's int/float kinds.
+        // normal . point - offset, keeping integer and real kinds.
         const Array& normal = items(at(turn, "normal"));
         const Num a = mul(num(normal[0]), num(point.at(0))), b = mul(num(normal[1]), num(point.at(1)));
         const Num total = a.integral && b.integral ? add(a, b) : flt(a.value + b.value);
@@ -446,7 +446,7 @@ Value onward_objective(const Value& guides, std::int64_t span, const Value& fall
 namespace pkc {
 namespace {
 
-double dist(const Array& p, const Array& point) {  // math.dist(p, point)
+double dist(const Array& p, const Array& point) {  // Euclidean distance
     const double d[3] = {num(p[0]).value - num(point[0]).value, num(p[1]).value - num(point[1]).value,
                          num(p[2]).value - num(point[2]).value};
     return std::hypot(d[0], d[1], d[2]);
@@ -514,7 +514,7 @@ Value terminal_point(const Object& data) {
     return array(std::move(point));
 }
 
-// anchor_guides.unit(x, z), or nullopt for no length.
+// The unit vector along (x, z), or nullopt for no length.
 std::optional<std::array<double, 2>> unit(double x, double z) {
     const double length = std::hypot(x, z);
     if (length <= 1e-12) return std::nullopt;

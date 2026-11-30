@@ -35,7 +35,7 @@ bool is_text(const Value& value, const char* expected) {
     return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
 }
 
-// A canonical text of a Python tuple key, numbers compared by value (1 == 1.0, as tuple equality does).
+// A canonical text of a tuple key, numbers compared by value (1 == 1.0).
 void key_text(std::string& out, const Value& value) {
     if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
         out += float_repr(static_cast<double>(*integer));
@@ -254,7 +254,7 @@ struct ContactCombinations::State {
         std::size_t size;
         std::vector<std::size_t> chosen;
         bool started = false, done = false;
-        bool next(std::size_t n) {  // itertools.combinations(range(n), size)
+        bool next(std::size_t n) {  // the next `size`-combination of 0..n-1, in lexicographic order
             if (!started) {
                 started = true;
                 if (size > n) return !(done = true);

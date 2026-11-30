@@ -1,5 +1,5 @@
-// Port of search/frontier.py's per-proposal loop (one movement type of an expansion that is not an ordinary
-// decision's) with search/dfs.py's screen, eligible, time_bound, hard_bound, run_bound and configure.
+// One movement type of an expansion that is not an ordinary decision's: the per-proposal loop with the DFS's screen,
+// eligibility, time, hard and run bounds and configuration.
 #include "pkc/search/node.hpp"
 #include "node_internal.hpp"
 
@@ -51,7 +51,6 @@ Value incumbent_proof(const Value& decision, std::int64_t T, const Value* proof 
     return proof ? with_fields(*proof, extra) : object(std::move(extra));
 }
 
-// cases.entry_possible(profile, bounds)
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
     auto apply = [&](const std::string& mode, const std::string& cmp, double rhs) {
@@ -138,7 +137,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Object context{{"purpose", text("hard_anchor")}, {"backend", text("automatic_anchor")},
                          {"localDeferralEnabled", boolean(true)}, {"hardLatched", boolean(true)},
                          {"comparisonContextId", f.comparison_context_set ? f.comparison_context_id : Value{nullptr}}};
-    // tick_label, which sets f['comparisonContextId'] on first use
+    // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
     const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
@@ -327,7 +326,7 @@ std::vector<MovementChoice> choices_of(const NodeSearch& search, const std::stri
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
 
-// dfs.configure and AnchorAdapter.context: `program` is the context's program, `decision` the decision expanding.
+// The generator context of an expansion: `program` is the context's program, `decision` the decision expanding.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
                                     const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
                                     const std::function<void()>& budget) {
@@ -444,7 +443,7 @@ std::optional<std::string> terminal_face(const NodeSearch& search, const Program
     return search.anchors->support_face(*p.terminal_support.value);
 }
 
-// dfs.program_faces: the merged top faces a grounded program stands on at its feet.
+// The merged top faces a grounded program stands on at its feet.
 std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& program) {
     std::vector<FaceOption> out;
     const auto found = search.anchors->launch(program);
@@ -510,7 +509,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     return landings;
 }
 
-// frontier.link: the child's decision fields (set only when absent).
+// Links the child to its decision: its decision fields (set only when absent).
 void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
     auto inherited = [&](const char* key) {
         const Value* v = get(parent.annotations, key);
@@ -596,7 +595,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     for (std::size_t i = 1; i < landings.size(); ++i)
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
-                    // dfs.same_face_fit: None without a guide leg or a physics model.
+                    // the same-face fit: null without a guide leg or a physics model.
                     const std::int64_t k = std::min(search.anchors->audit(*parent, f.anchors).reached, f.group_end);
                     const Array& points = items(at(fields(f.guide_plan), "points"));
                     std::optional<std::array<double, 2>> leg;
@@ -630,7 +629,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
             record.outcome = held ? "held" : "queued";
             if (!held) ready = ready || complete(child);
             if (ordinary) {
-                Array landings_extend;  // e['landings'] entries: landings on other faces than the decision's
+                Array landings_extend;  // the expansion's landings on other faces than the decision's
                 if (lands)
                     for (const auto& l : landed) {
                         const Value& owner = items(l)[0];
@@ -796,7 +795,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                 add_jump("slab_boost", text(anchors.support_face(b)), 2);
                 add_jump("corner_jump_cancel", text(anchors.support_face(b)), corner_airtime(b));
             }
-    std::map<std::string, Object> entries;  // sorted by key, as the Python returns them
+    std::map<std::string, Object> entries;  // sorted by key
     auto add = [&](const Value& key_list, std::int64_t airtime, Value via, Object bound) {
         const std::string key = dumps(key_list, false, false);
         auto it = entries.find(key);
@@ -863,7 +862,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         MovementChoice choice;
         Composed proposal;
         bool checked = false, has_child = false;
-        std::string reason;  // "" is None
+        std::string reason;  // "": no reason
         std::optional<std::set<std::string>> keys;
     };
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};

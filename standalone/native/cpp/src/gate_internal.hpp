@@ -6,7 +6,7 @@
 
 namespace pkc {
 
-// movement/program.compile_program(scene, program, require_complete=...): {status, route, profiles}.
+// The program's route and profiles on `scene`: {status, route, profiles}.
 Value compile_program(const Value& scene_value, const Program& program, bool require_complete);
 
 }  // namespace pkc

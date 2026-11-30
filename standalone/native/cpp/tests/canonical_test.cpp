@@ -17,7 +17,7 @@ namespace {
 using test::expected;
 using test::key;
 
-// Python's str of these code points, as UTF-8.
+// The code point as UTF-8.
 std::string utf8(std::uint32_t c) {
     std::string out;
     if (c < 0x80) {
@@ -46,7 +46,7 @@ void walk(const Value& value, std::vector<std::string>& out) {
         for (const Value& child : items(value)) walk(child, out);
 }
 
-// The native encoder must reproduce parkour_solver.canonical byte for byte: search order ties break on it.
+// The encoder must reproduce the recorded canonical bytes exactly: search order ties break on them.
 TEST(CanonicalIdentityTests, EdgeValuesMatchPythonBytes) {
     const Value g = expected("canonical");
     for (const Value& row : items(key(g, "edge"))) {
@@ -101,7 +101,6 @@ TEST(CanonicalIdentityTests, EveryValueInTheReal11RequestsMatches) {
     EXPECT_EQ(expected.size(), files);
 }
 
-// The Python test's TypeError cases (non-string keys, 2**64, objects, sets) are pybind conversions: no Value holds them.
 TEST(CanonicalIdentityTests, RejectsWhatJsonRejectsOrIdentityNeverUses) {
     for (const Value& value : {real(std::nan("")), array({real(INFINITY)}), object({{"a", real(-INFINITY)}})})
         EXPECT_THROW(digest(value), std::invalid_argument);

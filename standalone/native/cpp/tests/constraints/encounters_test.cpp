@@ -60,7 +60,7 @@ struct Args {
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;
     std::optional<Obstacles> obstacles;
     Array walk_offs;
-    std::function<void()> check;  // the Python's owner.check replacement
+    std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
     std::optional<Value> envelopes;  // the owner's envelopes instead of the model's
 };
@@ -70,7 +70,7 @@ Args with_box(Args a, const Box6& box) {
     return a;
 }
 
-// reachable_envelopes(model, y) as the Python returns it: with its `model` entry, which the native result leaves out.
+// reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
 Value envelopes(const Value& model, const Value& y) {
     Object e = fields(reachable_envelopes(model, y, std::nullopt));
     e.emplace_back("model", model);
@@ -82,7 +82,7 @@ struct Source {
     Value envelopes;
 };
 
-// The Python test's source(): one ConstraintVariants over a straight-line model.
+// One ConstraintVariants over a straight-line model.
 Source source(const Args& a) {
     const std::vector<double> y = a.y.value_or(std::vector<double>(a.n + 1, 1.));
     const Value model = object({{"ticks", integer_value(a.n)},
@@ -129,7 +129,7 @@ double d(const Value& v) {
     return out;
 }
 
-// tests/support/obstacle_faces.faces: the six expanded faces of one box.
+// The six expanded faces of one box.
 struct Face {
     char axis;
     int direction;
@@ -190,7 +190,7 @@ int assert_paths_covered(const std::vector<Value>& variants, const std::vector<B
         for (int second = 0; second < 360; second += 45) {
             std::vector<Point> positions{initial};
             for (int angle : {first, second}) {
-                const double r = angle * (M_PI / 180.0);  // math.radians
+                const double r = angle * (M_PI / 180.0);
                 positions.push_back({positions.back()[0] + 2 * std::cos(r), positions.back()[1] + 2 * std::sin(r)});
             }
             if (clear(boxes, y, positions)) {
@@ -224,7 +224,7 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
     EXPECT_TRUE(py_eq(json("[[[], []]]"), variants({east, north}, 2)));
 }
 
-// A landing contact event on `support` with its expanded face region, as the Python profile literal gives it.
+// A landing contact event on `support` with its expanded face region.
 Value landing_on(const Box6& support) {
     return object({{"contactEvents",
                     array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
@@ -247,7 +247,7 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     a.profile = fields(landing_on(support));
     a.magnitude = 2.;
     Source s = source(a);
-    // prepare_item returns the prepared item; the Python prepares it in place.
+    // prepare_item returns the prepared item.
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
     EXPECT_TRUE(py_eq(json("1"), key(item, "begin")));
     Array entry;
@@ -341,9 +341,8 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     a.n = 2;
     a.profile = fields(json(R"({"caseEvents": [{"input": 0, "case": "grind"}]})"));
     a.y = std::vector<double>(3, 1.);
-    // The Python reassigns owner.envelopes after construction to envelopes over the model with a vertical grind
-    // probe; the native owner has no setter, so it is built with them (its constructor reads envelopes only for the
-    // context digest).
+    // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only
+    // for the context digest).
     a.model_extra = {{"vertical", json(R"({"contacts": [{"state": 1, "case": "grind"}]})")}};
     Source s = source(a);
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
@@ -365,8 +364,8 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     std::vector<Value> prepared;
     std::vector<Source> preparers;
     for (const Value* analysis : {&av, &bv}) {
-        // The Python sets owner._active_envelopes, which the native owner keeps private; an owner built over the
-        // conditioned envelopes prepares from the same envelopes (prepare_item reads the active ones, else the base).
+        // An owner built over the conditioned envelopes prepares from them (prepare_item reads the active envelopes,
+        // else the base).
         Args conditioned = a;
         conditioned.envelopes = key(*analysis, "envelopes");
         preparers.push_back(source(conditioned));
@@ -406,7 +405,7 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     EXPECT_TRUE(py_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
-    s.owner->mutable_state().items = replaced;  // owner.items[:] = ...
+    s.owner->mutable_state().items = replaced;
     EXPECT_TRUE(drain(*s.owner).empty());
     EXPECT_TRUE(py_truthy(key(s.owner->state(), "screenExclusions")));
 }
@@ -428,7 +427,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
         if (!region_index && py_equal(get_or_null(fields(all[k]), "role"), text("contact_region"))) region_index = k;
         if (has(all[k], "clusterId")) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
     }
-    ASSERT_TRUE(region_index && first_cluster);  // next() and min() raise in Python otherwise
+    ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
     EXPECT_FALSE(py_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
     Array replaced{all[*region_index]};
@@ -657,7 +656,7 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
     item = s.owner->prepare_item(item);
     std::vector<double> plain;
     for (const Value& p : items(key(item, "phases")))
-        for (const auto& [index, rows] : fields(key(p, "options"))) {  // a dict keyed by side index strings
+        for (const auto& [index, rows] : fields(key(p, "options"))) {  // keyed by side index strings
             const Value& side = items(key(item, "sides")).at(std::stoul(index));
             Array kinds;
             for (const Value& b : items(key(side, "bounds"))) kinds.push_back(array({key(b, "axis"), key(b, "direction")}));
@@ -803,7 +802,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
         std::optional<std::size_t> pick;
         for (std::size_t i = 0; i < rectangles.size() && !pick; ++i)
             if (implies(key(v, "rows"), items(rectangles[i]).at(0))) pick = i;
-        ASSERT_TRUE(pick.has_value());  // next() raises in Python otherwise
+        ASSERT_TRUE(pick.has_value());
         chosen.push_back(*pick);
     }
     EXPECT_EQ((std::set<std::size_t>{0, 1}), std::set<std::size_t>(chosen.begin(), chosen.end()));

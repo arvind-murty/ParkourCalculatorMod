@@ -1,4 +1,4 @@
-// Scene normalization: scene/normalize.py.
+// Scene normalization.
 #pragma once
 
 #include "pkc/value.hpp"

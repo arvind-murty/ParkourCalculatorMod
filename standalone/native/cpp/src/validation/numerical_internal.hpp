@@ -3,6 +3,6 @@
 
 namespace pkc {
 
-double wrap(double value);  // physics/angles.wrap(value)
+double wrap(double value);  // into (-180, 180]
 
 }  // namespace pkc

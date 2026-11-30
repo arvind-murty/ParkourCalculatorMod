@@ -49,7 +49,7 @@ set_target_properties(clarabel_c PROPERTIES IMPORTED_LOCATION "${CLARABEL_LIBRAR
                       INTERFACE_INCLUDE_DIRECTORIES "${clarabel_cpp_SOURCE_DIR}/include")
 add_dependencies(clarabel_c clarabel_build)
 target_link_libraries(pkc_core PUBLIC clarabel_c)
-# The checkpoint store (io/store.hpp) writes the same SQLite database and zlib objects as io/checkpoint_store.py.
+# The checkpoint store (io/store.hpp) keeps its objects zlib-compressed in a SQLite database.
 find_package(SQLite3 REQUIRED)
 find_package(ZLIB REQUIRED)
 target_link_libraries(pkc_core PUBLIC SQLite::SQLite3 ZLIB::ZLIB)

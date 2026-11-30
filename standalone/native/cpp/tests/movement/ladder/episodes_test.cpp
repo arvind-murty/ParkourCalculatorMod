@@ -64,7 +64,7 @@ using test::first_where;
 TEST(LadderRegionTests, ExpiredGenerationBudgetRetainsUnknownStatus) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
     ScheduleStops stops;
-    stops.deadline_passed = [] { return true; };  // deadline=time.monotonic()-1
+    stops.deadline_passed = [] { return true; };  // a deadline already past
     const Value result = generate_ladder_schedules(config, stops);
     EXPECT_TRUE(py_eq(text("deadline"), key(result, "termination")));
     EXPECT_FALSE(py_truthy(key(result, "generationComplete")));
@@ -109,8 +109,7 @@ TEST(LadderRegionTests, HorizontalVerticalStripsMergeWithoutDiagonalOrHoleFillin
     }
 }
 
-// Fails in Python too (both modes; its module is outside the Python suite): kept as the Python contract states and
-// disabled, so ctest stays green on known behavior. Ladders are not wired into the search (deferred item M6).
+// A known failure, disabled so ctest stays green: ladders are not wired into the search (deferred item M6).
 TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
     const Value generated = generate_ladder_schedules(config);
@@ -132,7 +131,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Array contacts = ceiling_sequence(fields(s), ceiling_options({ceiling}).at(0));
     EXPECT_GT(contacts.size(), 1u);
     const Value changed = with_contacts(s, contacts, fields(col), fields(wall), integer_value(0), 40);
-    ASSERT_FALSE(is_null(changed));  // assertIsNotNone; the lines below index it
+    ASSERT_FALSE(is_null(changed));  // the lines below index it
     EXPECT_FALSE(py_equal(key(key(s, "trace"), "position"), key(key(changed, "trace"), "position")));
     for (const Value& e : items(key(changed, "contactEvents"))) {
         const std::int64_t state = as_int(key(e, "offset")) + 1;
@@ -158,7 +157,7 @@ TEST(LadderRegionTests, GeneratorMarksUnprobedTransferEntriesWithoutClaimingVali
     EXPECT_TRUE(py_truthy(key(generated, "schedules")));
 }
 
-// ---- CompositionEvidenceTests (Python skips it without PKC_IPOPT_PYTHON; it runs no IPOPT)
+// ---- saved composition evidence (no IPOPT)
 
 TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlockageContracts) {
     for (const std::string name :
@@ -167,7 +166,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         const Value e = read_json(fixture_path("contact-combinations/" + name + ".json"));
         if (get(fields(e), "fixtureSha256")) {
             const std::string fixture = as_text(key(e, "fixture"));
-            const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // Path(e['fixture']).name
+            const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // the fixture's file name
             EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
         }
         const Value p = prepare_problem(key(e, "problem"));

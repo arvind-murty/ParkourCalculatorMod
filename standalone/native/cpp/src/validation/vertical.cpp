@@ -1,5 +1,4 @@
-// Port of validation/vertical.py: the plan's vertical schedule replayed through
-// numerics.prepare and validation.numerical.validate on a synthetic horizontal
+// The plan's vertical schedule replayed through the request checks and the numerical replay on a synthetic horizontal
 // problem (x advances .1 per tick, .05 into each hit state).
 #include "pkc/validation/vertical.hpp"
 
@@ -106,7 +105,7 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
     const Object& checked = fields(checked_value);
     bool terminal_ground = true;
     if (!profiles.empty() && as_text(at(plan, "stage")) == "jump") {
-        // profiles[len(plan['events']) - 1]: no events reads the last profile.
+        // the profile of the plan's last event; no events reads the last profile.
         const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
         const Object& last_profile = fields(profiles.at(last));
         if (is_program(last_profile)) terminal_ground = py_truthy(items(at(last_profile, "grounded")).back());

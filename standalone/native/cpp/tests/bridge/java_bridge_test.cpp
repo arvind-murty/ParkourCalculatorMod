@@ -116,10 +116,10 @@ TEST(JavaBridgeTests, StandingFootprintsReplyLikeJava) {
 }
 
 
-// ---- tests/unit/bridge/test_python_compiler.py: PythonBridgeTests (the Python bridge's services are the native ones)
+// ---- the compiler services: support edges and request dispatch
 
 TEST(PythonBridgeTests, SupportEdgesAreTheExactStrictOverlapLimits) {
-    const double half = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+    const double half = f32(0.6) / 2;  // half the player's width
     for (const auto& [lo, hi] : std::vector<std::pair<double, double>>{{0, 1}, {half, 2}, {-1, -half}, {-half, half},
                                                                         {729, 730}, {-1095.5, -1093}, {1e9, 1e9 + 1},
                                                                         {-2.5e-17, 3e-17}}) {
@@ -132,8 +132,8 @@ TEST(PythonBridgeTests, SupportEdgesAreTheExactStrictOverlapLimits) {
     }
 }
 
-// PythonCompiler._exchange sends a footprints message to route_footprints, a sceneCheck to check_scene and any other
-// message to the coefficient compiler.
+// A footprints message goes to route_footprints, a sceneCheck to check_scene and any other message to the coefficient
+// compiler.
 TEST(PythonBridgeTests, MalformedRequestsAreValueErrors) {
     const Value scene = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -4, -5, 5, 7, 5],
                                  "solids": [[-4, -1, -4, 4, 0, 4]]})");

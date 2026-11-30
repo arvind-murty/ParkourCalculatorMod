@@ -19,7 +19,7 @@ bool any_record_with_frame_end(const Value& state) {
     return false;
 }
 
-// The states a real (Python-mode) search published: the recorded corpus must still cover frame-end records and
+// The states a real search published: the recorded corpus must still cover frame-end records and
 // frontier generations, and each round-trips through the typed state.
 TEST(ProgramModelTests, PublishedDfsStatesRoundTrip) {
     const Value g = expected("programs");

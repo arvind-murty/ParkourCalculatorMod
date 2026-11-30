@@ -1,4 +1,4 @@
-// Port of constraints/contacts.py's run-off faces.
+// Run-off faces and floor requirements.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@ Box box_of(const Value& value) {
     return box;
 }
 
-// block_interaction(envelopes, box, tick, phases)['ruledOut'] for a collision box.
+// Whether the envelopes rule out the collision box at `tick` in `phases`.
 bool ruled_out(const Value& envelopes, const Value& solid, std::int64_t tick, const std::vector<const char*>& phases) {
     Array bounds;
     for (const Num& n : expanded_box(box_of(solid))) bounds.push_back(value(n));
@@ -97,7 +97,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         return exposed_tops(*geometry, block);
     };
     auto block_by_id = [&](const std::string& id) -> const Object& {
-        const Object* found = nullptr;  // {b['id']: b}: the last block with the id
+        const Object* found = nullptr;  // the last block with the id
         for (const auto& b : blocks)
             if (as_text(at(fields(b), "id")) == id) found = &fields(b);
         if (!found) fail("KeyError: '" + id + "'");
@@ -146,7 +146,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
             for (const auto& b : blocks) {
                 const Object& block = fields(b);
                 const Value& top = at(block, "top");
-                // Looked up only where used, as the Python reads solidIndex lazily.
+                // Looked up only where used: solidIndex is read lazily.
                 auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
                 if (!(next_y <= n(top) && n(top) <= y) || (offset + 1 == duration && n(top) == target_top)) continue;
                 bool planned_floor = false;
@@ -220,7 +220,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
             const double dz = std::min(n(a[3]), n(b[3])) - std::max(n(a[1]), n(b[1]));
             if (dx >= -1e-9 && dz >= -1e-9 && std::max(dx, dz) > 1e-9) parent[root(i)] = root(j);
         }
-    std::vector<std::pair<std::size_t, std::vector<std::size_t>>> groups;  // dict insertion order
+    std::vector<std::pair<std::size_t, std::vector<std::size_t>>> groups;  // in first-seen order
     for (std::size_t i = 0; i < regions.size(); ++i) {
         const std::size_t r = root(i);
         auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == r; });
@@ -344,7 +344,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
             cluster = std::move(group);
             break;
         }
-    std::vector<std::int64_t> active;  // geometry.active(cluster, y0 - 1e-6, y0)
+    std::vector<std::int64_t> active;  // the cluster's members active in [y0 - 1e-6, y0]
     for (std::size_t k = 0; k < cluster.size(); ++k) {
         const NumBox& b = geometry.boxes()[cluster[k]];
         if (b[1].value < y0 && y0 - 1e-6 < b[4].value) active.push_back(static_cast<std::int64_t>(k));

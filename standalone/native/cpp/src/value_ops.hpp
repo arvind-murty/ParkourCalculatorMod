@@ -1,5 +1,5 @@
-// JSON-shaped values with Python dict/list semantics, shared by the native
-// units that port Python code operating on dicts and lists.
+// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, numbers that keep their
+// integer or real kind, and truthiness.
 #pragma once
 
 #include <algorithm>
@@ -47,7 +47,7 @@ inline const Value* get(const Object& object, std::string_view key) {
     return nullptr;
 }
 
-// dict.get(key) where an absent key reads as None.
+// The value at `key`, or null when absent.
 inline const Value& get_or_null(const Object& object, std::string_view key) {
     const Value* value = get(object, key);
     return value ? *value : kNull;
@@ -78,7 +78,7 @@ inline void erase(Object& object, std::string_view key) {
                  object.end());
 }
 
-inline Object with(Object object, std::string_view key, Value value) {  // dict(row, key=value)
+inline Object with(Object object, std::string_view key, Value value) {  // a copy with `key` set
     put(object, key, std::move(value));
     return object;
 }
@@ -102,7 +102,7 @@ inline bool numeric(const Value& value, double& out) {
     return true;
 }
 
-// Python ==: numbers compare by value (1 == 1.0 == True), containers elementwise.
+// Value equality: numbers compare by value (1 == 1.0 == true), containers elementwise.
 inline bool py_equal(const Array& left, const Array& right);
 
 inline bool py_equal(const Value& a, const Value& b) {
@@ -132,7 +132,7 @@ inline bool contains(const Array& values, const Value& value) {
     return std::any_of(values.begin(), values.end(), [&](const Value& item) { return py_equal(item, value); });
 }
 
-// Python ordering of JSON scalars and lists as tuple members: numbers by value, strings bytewise.
+// Ordering of JSON scalars and lists: numbers by value, strings bytewise, lists lexicographically.
 inline int py_compare(const Value& a, const Value& b) {
     double x, y;
     if (numeric(a, x) && numeric(b, y)) return x < y ? -1 : y < x ? 1 : 0;
@@ -150,7 +150,7 @@ inline int py_compare(const Value& a, const Value& b) {
     fail("TypeError: unorderable values");
 }
 
-// ---- numbers with Python int/float kinds: int op int stays int, anything else is float.
+// ---- numbers with integer or real kinds: integer op integer stays an integer, anything else is real.
 
 inline Value value(const Num& num) {
     if (num.integral) return integer_value(static_cast<std::int64_t>(num.value));
@@ -163,11 +163,11 @@ inline Num mul(const Num& a, const Num& b) { return {a.value * b.value, a.integr
 inline Num whole(std::int64_t v) { return {static_cast<double>(v), true}; }
 inline Num flt(double v) { return {v, false}; }
 
-// Python max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
+// max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
 inline Num py_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
 inline Num py_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
 
-// Python truthiness: None, False, 0, 0.0 and empty str/list/dict are false.
+// Truthiness: null, false, 0, 0.0 and empty strings, lists and objects are false.
 inline bool py_truthy(const Value& value) {
     double number;
     if (numeric(value, number)) return number != 0;

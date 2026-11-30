@@ -1,8 +1,6 @@
-// Port of search/application.run, search/engine.find_checkpoint_route, search/events/engine.search_event_routes and
-// search/dfs.search_goals' native branch, with the Python services a native search calls: work.py, the Python
-// bridge's compiler and bridge/counting, reachability/service.InteractionGate's preparation cache and analysis,
-// search/engine.solve_services, search/bounds/flight, reachability/intervals.motion_bound, observability/turns.summary
-// and validation/witness.replay_witness.
+// The solve entry: the task, the checkpoint route, the event search's sessions and the anchor DFS, with the services
+// the search calls: the work budget, the counted compiler, the interaction gate's preparation cache and analysis, the
+// node solve services, the flight bounds, the motion bound, the observations summary and the witness replay.
 #include "pkc/search/application.hpp"
 #include "application_internal.hpp"
 
@@ -48,17 +46,17 @@
 namespace pkc {
 namespace {
 
-constexpr std::int64_t kComparisonPolicy = 1;  // search/comparison.POLICY_VERSION
-constexpr std::int64_t kMinimumRunPolicy = 3;  // search/deferrals.POLICY_VERSION
+constexpr std::int64_t kComparisonPolicy = 1;  // the comparison policy version
+constexpr std::int64_t kMinimumRunPolicy = 3;  // the minimum-run deferral policy version
 
-// physics/vertical.REST_CARRY; a function, since kYDrag is initialized dynamically in another translation unit.
+// The vertical carry at rest; a function, since kYDrag is initialized dynamically in another translation unit.
 double rest_carry() { return -kGravity * kYDrag; }
 
-// search/events/engine.NUMERICAL_COUNTS.
+// The numerical counters the event search reports.
 const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns", "conicCandidates", "relaxedFallbacks",
                                         "confirmations", "confirmationIpoptCalls", "confirmationClarabelSolves",
                                         "materialGaps", "frameEnds", "frameEndRejections", "frameEndIpoptCalls"};
-// search/application.RETIRED_SETTINGS.
+// Settings no longer used, dropped from a task's settings.
 const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_slots", "objective_gap", "score_seconds",
                                         "score_call_limit", "final_call_limit", "spatial_seconds", "spatial_calls",
                                         "spatial_candidates", "spatial_prefixes"};
@@ -69,7 +67,7 @@ Value list_of(const Array& values) { return array(values); }
 
 // ---- movement and bounds helpers
 
-// movement/program.empty_program(initial, threshold=threshold) for a scene's vector initial state.
+// The empty program at a scene's vector initial state.
 Value empty_program(const Value& initial_value, double threshold) {
     const Object& initial = fields(initial_value);
     const Array &position = items(at(initial, "position")), &velocity = items(at(initial, "velocity"));
@@ -114,7 +112,7 @@ ScalarState scalar_state(const Value& program) {
                        py_truthy(at(initial, "previousHorizontalCollision")), num(at(initial, "velocity"))};
 }
 
-// reachability/intervals.motion_bound(scene, compiler, seconds).
+// The scene's motion bound, from a sampled coefficient compile.
 Value motion_bound(const Value& scene, Compiler& compiler, double seconds) {
     const Value sample_value = compiler.compile(
         object(with(fields(scene), "sharedMovement", boolean(true))),
@@ -136,7 +134,7 @@ Value motion_bound(const Value& scene, Compiler& compiler, double seconds) {
                    {"groundMagnitude", magnitude.at(0)}});
 }
 
-// movement/profiles.ordinary_jump_profile's landed flight: its duration, per-state Y position, carry and ground flag,
+// An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
 // and the target contact.
 struct OrdinaryJump {
     std::int64_t duration = 0;
@@ -145,8 +143,7 @@ struct OrdinaryJump {
     std::vector<VerticalContactRow> contacts;
 };
 
-// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold), or nullopt when the jump never
-// lands.
+// The ordinary jump from `source_top` to `target_top`, or nullopt when it never lands.
 std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& target_top, const Num& threshold) {
     constexpr std::int64_t kMaxInputs = 200;
     std::vector<std::optional<Num>> jumps(kMaxInputs);
@@ -186,8 +183,7 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
 
 }  // namespace
 
-// movement/profiles.ordinary_jump_profile(source_top, target_top, threshold=threshold): its duration and positions,
-// or nullopt when the jump never lands.
+// The ordinary jump's duration and positions, or nullopt when it never lands.
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
                                                                                   const Num& target_top,
                                                                                   const Num& threshold) {
@@ -215,7 +211,7 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
                    {"jump", array(std::move(jumps))}});
 }
 
-// reachability/service.query_interaction(request, context) without a session or budget.
+// One interaction query without a session or budget.
 Value query_interaction(const Value& request_value, const Value& context) {
     const Object& request = fields(request_value);
     const std::string& role = as_text(at(request, "role"));
@@ -282,7 +278,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
 
 namespace {
 
-// search/bounds/flight.state_covers(guides, name, motion).
+// The flight bound's state covers of guide `name`.
 Array state_covers(const Object& guides, const std::string& name, const Object& motion) {
     const Value* covers = get(fields(at(guides, "covers")), name);
     if (!covers || items(*covers).empty()) return {};
@@ -306,7 +302,7 @@ Array state_covers(const Object& guides, const std::string& name, const Object& 
 
 }  // namespace
 
-// search/bounds/flight.transfer_bound(scene, guides, source, target, motion, service, threshold=0., check=check).
+// The transfer-time bound from anchor `source` to `target` (threshold 0).
 Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,
                      const Object& motion, Gate& gate, const std::function<void()>& check) {
     const Object& scene = fields(scene_value);
@@ -336,7 +332,7 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
     if (!profile) return with_reason("no_ordinary_profile");
     const auto& [duration, positions] = *profile;
     put(record, "ordinaryTicks", integer_value(duration));
-    const double body = f32(1.8);  // scene/geometry.BODY_HEIGHT
+    const double body = f32(1.8);  // the player's height
     struct Possible {
         std::int64_t solid;
         Value box;
@@ -435,7 +431,7 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
 
 namespace {
 
-// search/bounds/flight.transfer_bounds(scene, guides, motion, service, saved=saved, threshold=0., check=check).
+// The transfer-time bounds of the guide plan, continuing from the `saved` records (threshold 0).
 Value transfer_bounds(const Value& scene, const Value& guides_value, const Value& motion, Gate& gate, const Value& saved,
                       const std::function<void()>& check) {
     Object out = is_null(saved) ? Object{} : fields(saved);
@@ -455,7 +451,7 @@ Value transfer_bounds(const Value& scene, const Value& guides_value, const Value
 
 }  // namespace
 
-// observability/turns.summary(state).
+// The summary of the decision observations.
 Value turns_summary(const Value& observations) {
     Object result;
     const Value* decisions = get(fields(observations), "decisions");
@@ -516,7 +512,7 @@ namespace {
 
 // ---- the run
 
-// work.work_only(enabled) for a scope: set, then restored however the scope ends.
+// Work-only mode for a scope: set, then restored however the scope ends.
 struct WorkOnlyMode {
     bool previous = work_only();
     explicit WorkOnlyMode(bool enabled) { set_work_only(enabled); }
@@ -538,8 +534,7 @@ void check_route_domain(const Value& domain) {
 
 namespace {
 
-// search/engine.solve_services(None, program, work, gate, numerical, seconds=seconds, cancel_event=...) as the native
-// search's node solve: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
+// A node solve's services: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
 NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, const std::string& numerical,
                          double seconds) {
     const double now = seconds_now();
@@ -595,7 +590,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         for (std::int64_t solid : table.solids) solids.push_back(Value{solid});
         return object({{"ticks", table.ticks ? Value{*table.ticks} : kNull}, {"solids", array(std::move(solids))}});
     };
-    h.check_generation = [&run, scoped, deadline] {  // variants.check_generation(cancel_event, work.check, deadline)
+    h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout("cancelled");
         scoped->check();
         if (deadline && seconds_now() >= *deadline) throw Timeout("constraint_generation_deadline");
@@ -630,7 +625,7 @@ struct Session {
     Object request;
 };
 
-// search/dfs.search_goals' native branch for one session of the event search.
+// The anchor DFS for one session of the event search.
 Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Value& resume_state,
                    const Value& outer_state) {
     const Object& scene = fields(s.scene);
@@ -892,7 +887,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                             {"certifiedDominance", boolean(false)}})}});
 }
 
-// search/events/engine.discovery_settings(settings).
+// The event search's discovery settings.
 Object discovery_settings(const Value& settings) {
     Object limits{{"version", integer_value(1)},
                   {"maxGraphExpansions", integer_value(5000)},
@@ -918,7 +913,7 @@ std::int64_t max_index(const Array& frames) {
     return out;
 }
 
-// One between-search save of the event state, as SearchCheckpoint.__call__ saves it: a full save with no repair.
+// One between-search save of the event state: a full save with no repair.
 void save_state(Run& run, const Object& state) {
     const Value& dfs = at(state, "dfs");
     if (is_null(dfs)) throw std::logic_error("a between-search save follows a search");
@@ -927,7 +922,7 @@ void save_state(Run& run, const Object& state) {
     run.windows = saver.windows();
 }
 
-// search/events/engine.search_event_routes(request, compiler, ...).
+// The event route search over the request's sessions.
 Value search_event_routes(Run& run, const Value& fixture_request, const Value& task_goal, const Value& discovery,
                           const Value& anchor_search, const Settings& settings, const Value& initial_jump_inputs,
                           const Value& checkpoint_identity) {
@@ -1235,7 +1230,7 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
 
 }  // namespace
 
-// search/engine.find_checkpoint_route(request, compiler, ...) for a run with an initial-jump domain.
+// The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const Value& initial_jump_inputs, const Value& checkpoint_identity) {
     const double started = seconds_now();
@@ -1289,7 +1284,7 @@ Value transfer_bounds(const Value& scene, const Value& guides, const Value& moti
 
 namespace {
 
-// validation/witness.replay_witness(scene, best, compiler).
+// The best candidate's witness replayed on the scene.
 Value replay_witness(const Value& scene_value, const Value& best_value, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
     const Object &scene = fields(scene_value), &best = fields(best_value);
@@ -1343,7 +1338,7 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
                     &base = items(at(problem, "base")), &magnitude = items(at(problem, "magnitude"));
         Array raw;
         for (std::size_t t = 0; t < yaw.size(); ++t) {
-            const double angle = num(base[t]).value + num(yaw[t]).value * (M_PI / 180.0);  // math.radians
+            const double angle = num(base[t]).value + num(yaw[t]).value * (M_PI / 180.0);
             const double q[2] = {std::cos(angle), std::sin(angle)};
             const Array& v = items(velocity[t]);
             Array row;
@@ -1396,7 +1391,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Value& request = at(fixture, "request");
     const Value cfg = movement_settings(prepare_scene(request));
     const std::int64_t max_inputs = as_int(at(fields(cfg), "maxInputs"));
-    // search/domain.InitialJumpDomain(fixture.get('initialJumpInputs'), max_inputs=...).
+    // The initial-jump domain from the fixture's initialJumpInputs.
     Value inputs = get_or_null(fixture, "initialJumpInputs");
     if (!is_null(inputs)) {
         std::vector<std::int64_t> sorted;

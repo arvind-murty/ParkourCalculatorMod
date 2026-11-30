@@ -32,13 +32,12 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::almost_equal;
 using test::number;
 using test::flags;
-// A list of bools compared as Python compares them in tuples: a bool, or an int equal to one (True == 1); anything
-// else (2, a string) is not equal to any bool, so it fails here.
+// A list of booleans, where 0 and 1 count as false and true; anything else (2, a string) fails.
 std::vector<bool> bools(const Value& list) {
     std::vector<bool> out;
     for (const Value& v : items(list)) {
@@ -87,19 +86,18 @@ const Value& py_index(const Value& list, std::int64_t i) {  // list[i], negative
 }
 using test::any_of;
 
-// dict.update on a copy.
+// A copy of `base` with `changes` set.
 Value updated(const Value& base, std::initializer_list<std::pair<const char*, Value>> changes) {
     Object out = fields(base);
     for (const auto& [name, v] : changes) put(out, name, v);
     return object(out);
 }
-Value with_entry(const Value& config, std::size_t index, const char* name, const Value& v) {  // config['entries'][i][k] = v
+Value with_entry(const Value& config, std::size_t index, const char* name, const Value& v) {  // entry `index`'s `name` set to v
     Array entries = items(key(config, "entries"));
     entries.at(index) = updated(entries.at(index), {{name, v}});
     return updated(config, {{"entries", array(entries)}});
 }
 
-// tests/support/ladder_schedules.request.
 Value request() {
     Object r = fields(json(R"({"version": 1, "region": {"minY": 0, "maxY": 5},
         "entries": [{"family": "front", "firstValidatedState": 1, "unresolvedStates": [0]}],
@@ -151,7 +149,7 @@ Reference reference_y(double y, double vy, const std::vector<bool>& ladder, cons
     return r;
 }
 
-std::vector<std::vector<bool>> all_masks(std::size_t n) {  // itertools.product((False, True), repeat=n)
+std::vector<std::vector<bool>> all_masks(std::size_t n) {  // every n-bit mask, false first
     std::vector<std::vector<bool>> out;
     for (std::uint32_t bits = 0; bits < (1u << n); ++bits) {
         std::vector<bool> mask(n);
@@ -225,7 +223,7 @@ TEST(ClimbPatternTests, All256SneakMasksIncludeEveryFourSneakArrangement) {
     EXPECT_EQ(256u, patterns.size());
     std::size_t four = 0;
     for (const auto& v : patterns) four += std::count(v.begin(), v.end(), true) == 4;
-    EXPECT_EQ(70u, four);  // math.comb(8, 4)
+    EXPECT_EQ(70u, four);  // C(8, 4)
     const std::vector<bool> even{true, false, true, false, true, false, true, false};
     const std::vector<bool> odd{false, true, false, true, false, true, false, true};
     EXPECT_EQ(1u, actual.count(even));
@@ -247,7 +245,6 @@ TEST(ClimbPatternTests, CapPriorityChangesOrderWithoutLosingMasks) {
 }
 
 TEST(ClimbPatternTests, InvalidSneakDomainsAndReturnedMasksAreIndependent) {
-    // The Python's [True] case is not ported: the native stream takes int64 inputs, where True is 1, a valid input.
     const std::vector<std::vector<std::int64_t>> invalid{{0, 0}, {-1}, {3}};
     for (const auto& eligible : invalid) {
         SCOPED_TRACE(eligible.size() == 2 ? "[0, 0]" : std::to_string(eligible[0]));
@@ -530,8 +527,6 @@ TEST(LadderGeneratorTests, FirstHitReachBoundPreservesEveryRemainingSmallFamilyW
 }
 
 TEST(LadderGeneratorTests, MalformedFirstHitBoundsAreRejected) {
-    // The Python's {1: 2} has no Value form (object keys are strings); under the native core the binding rejects it
-    // before the native code runs (native/cpp/python/module.cpp:262-270), so it is not ported.
     const Value cases = json(R"([[], null, {"x": 2}, {"1": true}, {"1": 26}])");
     for (const Value& bounds : items(cases)) {
         SCOPED_TRACE(canonical_json(bounds));

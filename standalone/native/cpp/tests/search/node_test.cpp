@@ -1,7 +1,5 @@
-// tests/unit/search/test_anchor_search.py: MinimumRunTickTests, the minimum-run bookkeeping of an ordinary decision
-// (minimum_runs, expand_type) through the native Frontier. The Python harness generates without a gate
-// (interactionGate=None) and stands in its run_policy; natively the real gate prunes the choices that gate-free
-// generation proposes, so the tests whose move the gate drops move a block or the start state until it exists.
+// The minimum-run bookkeeping of an ordinary decision (minimum_runs, expand_type) through the Frontier with the real
+// gate. Where the gate drops the move a test needs, the test moves a block or the start state until the move exists.
 #include "pkc/search/node.hpp"
 
 #include <algorithm>
@@ -87,7 +85,7 @@ Value ceiling_request(double low, std::optional<double> lid = std::nullopt, std:
 }
 
 // ceiling_scene(-2., lid, ledge) with the goal at x 3.5 and the start moving at .25: with the real gate the jump-now
-// reaches the goal (on the Python scene it reaches nothing, so there is no N).
+// reaches the goal.
 Value ceil35(std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
     const Value raw = with_block(ceiling_request(-2., lid, ledge), "goal", box({3.5, 2, 0, 4.5, 3, 2}));
     return prepare_scene(test::replaced(raw, {"initial", "velocity", "0"}, real(.25)));
@@ -114,7 +112,7 @@ Value stepup2(double goal = 2) {
 
 using Screen = std::function<Value(const Program&)>;
 
-enum class Policy { ground, none, turnaround };  // ordinary=True, policy=False, and ordinary=False (see :547)
+enum class Policy { ground, none, turnaround };  // ordinary decisions, no run policy, turnaround roots (see :547)
 
 struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     Screen screen;
@@ -123,7 +121,7 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     std::vector<Value> live;
     bool keep_emitted = false;
     std::optional<std::vector<Value>> initial;
-    Array guide;  // a guide leg, which gives the native same-face fit (the Python's `fits`)
+    Array guide;  // a guide leg, which gives the same-face fit
     std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
 };
 
@@ -196,7 +194,7 @@ Options screened(Screen screen) {
     return o;
 }
 
-std::string support(const Program& p) { return p.terminal_support.value.value_or(""); }  // p.get('terminalSupport')
+std::string support(const Program& p) { return p.terminal_support.value.value_or(""); }
 std::string support(const Value& p) {
     const Value& s = get_or_null(fields(p), "terminalSupport");
     return is_null(s) ? "" : as_text(s);
@@ -216,19 +214,19 @@ Value ints(std::vector<std::int64_t> values) {
     return array(out);
 }
 
-Value runs(const std::vector<Value>& programs) {  // sorted(local_counts(p)['R'] for p in programs)
+Value runs(const std::vector<Value>& programs) {  // the programs' R counts, sorted
     std::vector<std::int64_t> out;
     for (const Value& p : programs) out.push_back(local_counts(p).R);
     return ints(out);
 }
 
-std::string repr(const Value& v) {  // str() of the reserves tuple's members: str, int or None
+std::string repr(const Value& v) {  // a reserve member's sort text
     if (is_null(v)) return "None";
     if (std::holds_alternative<std::string>(v.data)) return "'" + as_text(v) + "'";
     return dumps(v, false, true);
 }
 
-// Waiting reserves registered for the root decision (its node is None): (kind, entry key or scan target, start).
+// Waiting reserves registered for the root decision (its node is null): (kind, entry key or scan target, start).
 Value reserves(const Continuation& state, const Value& node = kNull) {
     std::vector<std::pair<std::string, Value>> found;
     for (const auto& [name, h] : state.alternatives.value().items) {
@@ -295,7 +293,7 @@ Screen late(std::int64_t minimum) {
 }
 
 // {block: duration} of the earliest landing on each block among the generators' choices after program that pass
-// screen, with interactionGate=None: a context with no gate and the scene's own geometry.
+// screen, with no gate: the scene's own geometry.
 std::map<std::string, std::int64_t> landings(const Value& s, const Value& program_value, const Screen& screen = {}) {
     const Program program = program_from_value(program_value);
     const Value settings = movement_settings(s);
@@ -325,7 +323,7 @@ bool hits(const Program& p) {
 }
 bool hits(const Value& p) { return hits(program_from_value(p)); }
 
-std::int64_t min_of(const std::vector<std::int64_t>& values) {  // min() raises ValueError on an empty sequence
+std::int64_t min_of(const std::vector<std::int64_t>& values) {  // fails on an empty list
     if (values.empty()) throw std::invalid_argument("ValueError: min() arg is an empty sequence");
     return *std::min_element(values.begin(), values.end());
 }
@@ -342,7 +340,7 @@ const Value& only(const Value& list) {  // (x,) = list
     return items(list).at(0);
 }
 
-// (child,) = [p for p in programs if p.get('decisionNode') == node]
+// The one program whose decisionNode is `node`.
 Value only_node(const std::vector<Value>& programs, const Value& node) {
     Array found;
     for (const Value& p : programs)
@@ -409,7 +407,7 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
 
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
     const Value s = step35();
-    // Python stubs the fit (room 1., jump 2., fits False); natively a guide leg toward the goal gives the real fit.
+    // A guide leg toward the goal gives the real fit.
     const Array guide{json("[0.5, 1, 0.5]"), json("[4, 2, 0]")};
     const char* search_key = R"(["same_face", "start"])";
     const auto hops = [](const std::vector<Value>& programs) {
@@ -512,8 +510,7 @@ Value search_keys(const std::vector<Value>& programs) {  // sorted(program_searc
 
 TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     const Value s = step35();
-    // Python's ordinary=False keeps the run policy but makes no decision ordinary; natively that is the DFS's hook on a
-    // root annotated as a turnaround decision.
+    // The run policy stays but no decision is ordinary: the DFS's hook on a root annotated as a turnaround decision.
     Options turnaround;
     turnaround.policy = Policy::turnaround;
     const Outcome turned = frontier(s, turnaround);
@@ -525,7 +522,7 @@ TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     EXPECT_TRUE(py_eq(json("[0, 1]"), runs(plain.state.pending)));
     EXPECT_TRUE(py_eq(array({search_keys(plain.emitted), search_keys(plain.state.pending)}),
                       array({search_keys(turned.emitted), search_keys(turned.state.pending)})));
-    ASSERT_TRUE(turned.state.alternatives.has_value());  // state['alternatives'] raises KeyError
+    ASSERT_TRUE(turned.state.alternatives.has_value());
     EXPECT_TRUE(turned.state.alternatives->items.empty());
 }
 
@@ -542,7 +539,7 @@ TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     const std::vector<std::int64_t> runoffs =
         durations(r.state.pending, [](const Value& p) { return support(p) == "middle" && !local_counts(p).J; });
     EXPECT_FALSE(runoffs.empty());
-    ASSERT_FALSE(runoffs.empty());  // max() raises ValueError
+    ASSERT_FALSE(runoffs.empty());
     EXPECT_LT(*std::max_element(runoffs.begin(), runoffs.end()), jumped);
     // Without a reachability gate in this test a run-off onto goal is built too; middle is the point.
     Array kept;
@@ -566,8 +563,8 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     Outcome r = frontier(s);
     const std::int64_t N = min_of(durations(r.emitted, [](const Value&) { return true; }));
     const std::int64_t jumped = as_int(items(only(lands(r.state, true))).at(1));
-    // Falling onto deep low takes longer than N but less than jumping onto it. Python walks off at once (R 1); with
-    // the real gate the walk-off from this start takes the record's k run ticks.
+    // Falling onto deep low takes longer than N but less than jumping onto it. With the real gate the walk-off from this
+    // start takes the record's k run ticks.
     const std::int64_t fell = as_int(items(only(lands(r.state, false))).at(1));
     const Value record = only(with_key(r.state, R"(["landing", "low"])"));
     const Value k = key(record, "k");
@@ -584,8 +581,8 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     }));
     EXPECT_TRUE(py_eq(array({json("[]"), array({array({search_key, kNull, text("unreached")})}), json("[]")}),
                       array({lands(r.state, false), candidates(r.state, kNull, search_key), reserves(r.state)})));
-    // A block no jump-now reaches is not run off onto either. Python patches service.bounds_allowed; natively the
-    // gate's query hook rules out the jumping queries on low.
+    // A block no jump-now reaches is not run off onto either. The gate's query hook rules out the jumping queries on
+    // low.
     Options o;
     o.answer_query = [](const Object& label, bool jumping) -> std::optional<Value> {
         const Value* owner = get(label, "owner");
@@ -632,7 +629,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
     // lid's underside is .5 above head height over start: a ceiling jump now, or after run ticks. low is
     // too deep for its run-off to beat N.
     const Value s = ceil35(4.3);
-    const auto airborne = [](const Value& p) { return !grounded_end(p); };  // the Python's hits
+    const auto airborne = [](const Value& p) { return !grounded_end(p); };
     Outcome r = frontier(s);
     const std::int64_t N = min_of(durations(r.emitted, [](const Value&) { return true; }));
     const Value lid = text(R"(["ceiling", "lid"])");
@@ -735,8 +732,8 @@ TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
 
 TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     // A jump-now lid hit lands on low before the unhit jump would; a run-off must land before it.
-    // Started at x 1.2 moving at .25: with the real gate a run-off from the Python's start (x 1, at rest) lands on low
-    // too late for any run count.
+    // Started at x 1.2 moving at .25: with the real gate a run-off from x 1 at rest lands on low too late for any run
+    // count.
     const Value s =
         prepare_scene(test::replaced(test::replaced(covered_request(4.3), {"initial", "position", "0"}, real(1.2)),
                                      {"initial", "velocity", "0"}, real(.25)));
@@ -811,7 +808,7 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
                       array({text(interrupted.termination), array(Array(interrupted.emitted.begin(), interrupted.emitted.end())),
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.value.has_value());
-    // Natively the minimum-run step runs after the expansion's types (kind == len(types)), from cursor 0.
+    // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.
     EXPECT_EQ(static_cast<std::int64_t>(items(key(movement_settings(s), "types")).size()), interrupted.state.expansion.value->kind);
     EXPECT_EQ(0, interrupted.state.expansion.value->cursor);
     // The resumed call also expands one more queued program; arrivals stay alive so no reserve fires.

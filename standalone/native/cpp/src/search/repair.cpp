@@ -56,7 +56,7 @@ Array joined(Array a, const Array& b) {
     return a;
 }
 
-Value sorted_keys(const Value& value) {  // json.loads(json.dumps(value, sort_keys=True))
+Value sorted_keys(const Value& value) {  // every object's keys sorted, recursively
     if (is_object(value)) {
         Object out;
         for (const auto& [k, v] : fields(value)) out.emplace_back(k, sorted_keys(v));
@@ -80,7 +80,7 @@ Value sorted_set(std::vector<Value> tuples) {
     return array(std::move(unique));
 }
 
-// repair_state.context(route, profiles, geometry, scope).
+// The repair's resume context of a route, its profiles, geometry and scope.
 const char* kVariableRouteFields[] = {"airtimes", "constraints", "objective", "guideObjective", "warmYaw",
                                       "verticalProfiles", "movementUnits", "contactEvents", "ceilingEvents",
                                       "terminalSupportRequired", "profileDerivation"};
@@ -111,7 +111,7 @@ Value repair_context(const Object& route, const Value& profiles, const Value& ge
                                {"probeConstraints", array(std::move(probes))}}));
 }
 
-std::set<std::string> row_keys(const Array& rows) {  // repair_state._rows
+std::set<std::string> row_keys(const Array& rows) {  // the rows' canonical keys
     std::set<std::string> out;
     for (const auto& r : rows) {
         if (probe_row(r)) continue;
@@ -143,7 +143,7 @@ Array without_anchors(const Array& events, const char* time_key, std::int64_t n,
     return out;
 }
 
-// repair_state.compatible(previous, current).
+// Whether a saved repair context can resume under the current one.
 bool compatible(const Value& previous_value, const Value& current_value) {
     if (!is_object(previous_value)) return false;
     const Object &previous = fields(previous_value), &current = fields(current_value);
@@ -177,7 +177,7 @@ bool compatible(const Value& previous_value, const Value& current_value) {
 
 }  // namespace
 
-// constraints/contacts.contact_conflicts(checks, plan, candidate).
+// The contact conflicts of the candidate against the plan's checks.
 Array contact_conflicts(const Array& checks, const Object& plan, const Object& candidate) {
     Array conflicts;
     const Array& events = items(at(plan, "events"));
@@ -294,12 +294,12 @@ Array blockage_usage(const Array& passages) {
     return out;
 }
 
-// physics/vertical.clamp.
+// The vertical clamp.
 Value clamp(const Value& v) { return pkc::value(py_max(flt(-kCap), py_min(flt(kCap), any_num(v)))); }
 
 }  // namespace
 
-// validation/scene.check_geometry(geometry, plan, candidate, vertical, compiler, seconds).
+// The candidate's geometry check on the scene.
 Value check_geometry(const Value& geometry_value, const Object& plan, const Object& candidate, const Object& vertical,
                      const SolveHooks& hooks, double seconds) {
     const Object& geometry = fields(geometry_value);
@@ -373,7 +373,7 @@ Value save_branch(const Value& score, const Array& rows, const Array& passages, 
     return object(std::move(out));
 }
 
-// Python heapq on (score, serial, ...) entries; serials are unique, so the rest never decides.
+// A binary min-heap on (score, serial, ...) entries; serials are unique, so the rest never decides.
 struct Entry {
     Value score;
     std::int64_t serial;
@@ -386,7 +386,7 @@ bool entry_less(const Entry& a, const Entry& b) {
     return a.serial < b.serial;
 }
 
-void sift_down(std::vector<Entry>& heap, std::size_t start, std::size_t pos) {  // heapq._siftdown
+void sift_down(std::vector<Entry>& heap, std::size_t start, std::size_t pos) {  // moves the entry at `pos` up toward `start`
     Entry item = std::move(heap[pos]);
     while (pos > start) {
         const std::size_t parent = (pos - 1) >> 1;
@@ -400,7 +400,7 @@ void sift_down(std::vector<Entry>& heap, std::size_t start, std::size_t pos) {  
     heap[pos] = std::move(item);
 }
 
-void sift_up(std::vector<Entry>& heap, std::size_t pos) {  // heapq._siftup
+void sift_up(std::vector<Entry>& heap, std::size_t pos) {  // moves the entry at `pos` down to a leaf, then up
     const std::size_t end = heap.size(), start = pos;
     Entry item = std::move(heap[pos]);
     std::size_t child = 2 * pos + 1;
@@ -495,7 +495,7 @@ std::unique_ptr<Family> family_of(const Value& value) {
 
 std::string switches_name(const Value& switches) { return dumps(switches, false, false); }
 
-// search/repair.usable(accepted).
+// The accepted results a repair can use.
 std::vector<Value> usable(const std::vector<Object>& accepted) {
     std::vector<Value> out;
     for (const auto& v : accepted) {
@@ -506,7 +506,7 @@ std::vector<Value> usable(const std::vector<Object>& accepted) {
     return out;
 }
 
-// search/repair.alarmed(result).
+// The alarm ticks of the result's relaxed-disk best answer (empty for any other best).
 Value alarmed(const Object& result) {
     const Object& best = fields(at(result, "best"));
     if (!py_equal(get_or_null(fields(at(best, "candidate")), "model"), text("relaxed_disk"))) return array({});
@@ -557,7 +557,7 @@ private:
     void walk();
     void grow(const Object& collision);
     Object best_result_fields() const;  // best_result with its aliased attempt lists materialized
-    // best_result.update(**fields, attempts=inner_attempts, contactAttempts=attempts), then finish(best_result).
+    // The best result with `updates`, its attempts and contact attempts, finished.
     Value finish_best(const Object& updates);
     std::unique_ptr<ConstraintVariants> for_plan(const Object& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
@@ -1280,7 +1280,7 @@ Value RepairLoop::run() {
         if (py_truthy(get_or_null(r, "inFlight"))) deferred.push_back(at(r, "inFlight"));
         // Unresolved branches are infeasible: a log, never retried (user, 2026-11-23).
         for (const auto& u : listed(r, "unresolved")) unresolved_.push_back(u);
-        // max([scores] + [0.]) + 1: Python's max keeps the first maximal value.
+        // max(scores, 0.) + 1, keeping the first maximal value.
         Num floor = pending.empty() ? flt(0.) : any_num(at(fields(pending[0]), "score"));
         for (const auto& b : pending) floor = py_max(floor, any_num(at(fields(b), "score")));
         if (!pending.empty()) floor = py_max(floor, flt(0.));

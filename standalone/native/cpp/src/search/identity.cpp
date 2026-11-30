@@ -1,4 +1,4 @@
-// Port of search/identity.solve_scope, solve_identity and validation_prefix.
+// Solve scope, solve identity and validation prefixes.
 #include "pkc/search/identity.hpp"
 
 #include <algorithm>
@@ -15,8 +15,8 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
+const double kBodyHeight = f32(1.8);     // the player's height
 
 Array listed(const Object& object, const char* key) {
     const Value* value = get(object, key);

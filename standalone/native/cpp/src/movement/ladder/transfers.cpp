@@ -34,7 +34,7 @@ std::int64_t truthy_count(const Array& values) {
 
 const Value& last(const Array& values) { return values.at(values.size() - 1); }
 
-// contact_signature(events) as the Python tuple: per-event tuples, sorted.
+// The contact signature of `events` as JSON: per-event lists, sorted.
 Value signature_value(const Array& events) {
     Array parts;
     for (const Value& e : events) {
@@ -92,7 +92,7 @@ Value episode_from_event(const Value& event_value, std::int64_t offset) {
     const Value* generated = get(s, "generatedUnits");
     const Value* movement = get(s, "movementUnits");
     if ((generated && !is_null(*generated)) || (movement && !is_null(*movement))) {
-        const Value& units = generated ? *generated : *movement;  // s.get('generatedUnits', s.get('movementUnits'))
+        const Value& units = generated ? *generated : *movement;  // generatedUnits, else movementUnits
         const Value& region = at(fields(at(event, "column")), "id");
         Array ladder_units_out;
         for (const Value& u : items(units))

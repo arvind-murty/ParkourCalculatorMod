@@ -1,4 +1,4 @@
-// Ladder columns, regions and climb constraints: scene/ladders.py, on JSON values.
+// Ladder columns, regions and climb constraints, on JSON values.
 #pragma once
 
 #include "pkc/value.hpp"

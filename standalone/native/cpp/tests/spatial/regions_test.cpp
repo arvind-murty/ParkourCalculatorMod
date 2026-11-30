@@ -25,7 +25,6 @@ using test::py_eq;
 
 using test::scene_for;
 
-// tests/support/route_regions.task_scene.
 Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {},
                  const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
     const Array& solids = items(solids_value);
@@ -128,7 +127,7 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
                          (c.bounds[5].value - c.bounds[2].value);
         return total;
     };
-    // assertAlmostEqual: round(a - b, 7) == 0.
+    // Equal to 7 decimal places.
     EXPECT_LT(std::abs(volume(before) - volume(after)), 0.5e-7);
     const std::vector<Cell> before_cells = cells(before), after_cells = cells(after);
     EXPECT_GT(after_cells.size(), before_cells.size());

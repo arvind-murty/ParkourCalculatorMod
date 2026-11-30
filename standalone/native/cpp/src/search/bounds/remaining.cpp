@@ -1,4 +1,4 @@
-// Port of search/bounds/remaining.py with bounds/flight.state_covers.
+// Optimistic remaining time between anchor landing regions, with the flight bound's state covers.
 #include "pkc/search/bounds/remaining.hpp"
 #include "remaining_internal.hpp"
 

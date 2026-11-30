@@ -48,14 +48,13 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::almost_equal;
 
-// Python round(x, 6) for the rhs values these tests print.
+// The rhs rounded to 6 decimals, as these tests compare it.
 double round6(double x) { return std::round(x * 1e6) / 1e6; }
 
-// tests/support/stepping_cases.fixture.
 Value fixture(const std::string& name) {
     static const std::map<std::string, std::string> files{{"corner_blip", "corner_blip_up"},
                                                           {"corner_blip_up", "corner_blip_up-low"}};
@@ -64,8 +63,8 @@ Value fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
-// movement/program.empty_program(initial, threshold=0.) for a scene's vector initial state; the native one is private
-// to search/application.cpp, so the test builds the Python's dict.
+// The empty program at a scene's vector initial state (threshold 0); the solve entry's own is private to
+// search/application.cpp.
 Program empty_program(const Value& initial) {
     const Object& i = fields(initial);
     const Value* ground = get(i, "onGround");
@@ -90,7 +89,7 @@ Program empty_program(const Value& initial) {
 
 using test::context;
 
-// The same context with interactionGate=None: no gate, the context's own scene.
+// The same context with no gate: the context's own scene.
 GenerationContext ungated_context(const Program& program, const Value& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
@@ -107,7 +106,7 @@ bool has_case(const Program& p, const std::string& kind) {
     return false;
 }
 
-// tests/support/stepping_cases._case_programs: InteractionGate.check_program appends a run-off's selection to the
+// The case programs. The gate's check_program appends a run-off's selection to the
 // program's walkOffs, so `landed` edits the program it checks.
 std::vector<std::pair<Program, Program>> case_programs(const Value& scene, const std::string& kind) {
     InteractionGate gate(scene);
@@ -158,7 +157,6 @@ bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp
     return rows == std::map<std::string, std::string>{{"X", x_cmp}, {"Z", z_cmp}};
 }
 
-// tests/support/stepping_cases.VARIANTS.
 bool variant(const std::string& name, const Program& p) {
     if (name == "blip_up-jump") return p.profile.jump.at(hit_of(p, "blip_up"));
     if (name == "blip_up") return !p.profile.jump.at(hit_of(p, "blip_up"));
@@ -168,7 +166,7 @@ bool variant(const std::string& name, const Program& p) {
     return true;
 }
 
-// tests/support/stepping_cases.fixture_program: the program of the fixture's named variant.
+// The program of the fixture's named variant.
 Program fixture_program(const std::string& name) {
     const Value data = fixture(name);
     const Value scene = prepare_scene(key(data, "request"));
@@ -187,7 +185,7 @@ using test::scalar_program;
 using Row = std::tuple<std::string, std::string, double>;
 using Side = std::vector<Row>;
 
-// ExposureTests.sides (interactionGate=None).
+// The sides each choice of `kind` enters by (no gate).
 std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
     Array blocks;
     for (std::size_t i = 0; i < items(solids).size(); ++i)
@@ -228,9 +226,7 @@ std::vector<Side> sorted(std::vector<Side> v) {
 
 Forward forward_of(double x, double z, double dx, double dz) { return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3, false}}; }
 
-// The Python test's step-height half went through case_profile(..., finish_at=1, jump_at_start=False), a form
-// production never calls (native inlines only the production durations, node.cpp); the rule it reached is
-// vertical_step's normal_step height check, asserted here directly.
+// The step-height rule is vertical_step's normal_step height check, asserted here directly.
 TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
     const double jump_rise = f32(.42);
     // kind, y, vy, ground, jumps, plane, metadata, expected y, expected ground
@@ -312,7 +308,7 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
     }
 }
 
-// tests/support/stepping_cases.fixture_names: every stepping fixture production still generates.
+// Every stepping fixture production still generates.
 std::vector<std::string> fixture_names() {
     const std::set<std::string> retired{"blip-wall", "corner_blip_up", "corner_blip_up-low"};
     std::vector<std::string> out{"corner_blip", "corner_blip_up"};
@@ -332,9 +328,6 @@ Value head(const Value& list, std::size_t to) {  // list[:to]
     const Array& all = items(list);
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(to, all.size()))));
 }
-
-// Not ported: test_a_profile_without_landing_phase_compiles_with_pre_landing_timing. The typed Program requires
-// landingPhase (src/program.cpp:173), so native compile_program has no 'pre' default (src/gate.cpp:45).
 
 TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneContacts) {
     for (const std::string& name : fixture_names()) {
@@ -484,7 +477,7 @@ Value solve(const Value& scene, const Program& program, const SolveHooks& compil
     return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
 }
 
-// {'vertical': best['vertical'], 'y', 'vy', 'onGround' of best['candidate']}.
+// The best's vertical with the candidate's y, vy and onGround.
 Object vertical_of(const Value& best) {
     const Value candidate = key(best, "candidate");
     return Object{{"vertical", key(best, "vertical")},
@@ -516,7 +509,7 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         const Value scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
         const Value result = solve(scene, program, compiler);
-        if (!py_equal(text("feasible"), key(result, "status"))) {  // assertEqual ends the subTest
+        if (!py_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
             ADD_FAILURE() << canonical_json(result);
             continue;
         }
@@ -611,7 +604,7 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
     const Value data = fixture("grind");
     Object request = fields(key(data, "request"));
     Array blocks = items(at(request, "blocks"));
-    const auto edit_box = [](const Value& block, std::size_t i, const Value& v) {  // block['boxes'][0][i] = v
+    const auto edit_box = [](const Value& block, std::size_t i, const Value& v) {  // the first box's coordinate i
         Array boxes = items(key(block, "boxes"));
         Array box = items(boxes.at(0));
         box.at(i) = v;
@@ -671,7 +664,7 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     EXPECT_TRUE(py_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
-// clears(solids, case): each stepping choice's ceiling_clear rows (interactionGate=None).
+// Each stepping choice's ceiling_clear rows (no gate).
 std::vector<Side> clears(const Value& solids, const std::string& kind) {
     Array blocks;
     for (std::size_t i = 0; i < items(solids).size(); ++i)
@@ -783,7 +776,7 @@ TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
 }
 
 TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
-    // The Python duck-typed Gate is a real gate whose query hook answers every query allowed and records its owner.
+    // A real gate whose query hook answers every query allowed and records its owner.
     auto run = [](const std::string& name, const std::string& block, bool reject) {
         const Value scene = prepare_scene(key(fixture(name), "request"));
         const Program program = empty_program(key(scene, "initial"));
@@ -881,7 +874,7 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
 
 
 // grind_options is inlined in the native ceiling generator, so the grind rows are read from its choices on the ground
-// at feet 1. (interactionGate=None).
+// at feet 1 (no gate).
 TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     // Two ceiling boxes make one underside; their Z sides share planes, so each is one entry, not one per box.
     const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 2]]");
@@ -907,7 +900,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
 }
 
-// SideVariantTests.choices: the stepping choices of a side-variants fixture (interactionGate=None).
+// The stepping choices of a side-variants fixture (no gate).
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");
     const Value meta = key(raw, "sideVariant");

@@ -1,7 +1,6 @@
-// Port of numerics/disk.py's spec, _solve/_cost, deficits, ipopt_seed,
-// alarm_ticks and RelaxedDispatch. The constraint matrix is built in scipy's coo -> csc layout
-// (column-major, rows ascending, explicit zeros kept) so Clarabel factors the
-// same pattern.
+// The acceleration-disk relaxation: its spec, Clarabel solve and cost, deficits, the IPOPT seed, alarm ticks and the
+// relaxed dispatch. The constraint matrix is built in CSC layout (column-major, rows ascending, explicit zeros kept),
+// so its sparsity pattern, and with it Clarabel's factorization, does not depend on the values.
 #include "pkc/numerics/disk.hpp"
 
 #include <algorithm>
@@ -42,7 +41,7 @@ bool is_one(const Value& value, std::string_view expected) {
     return held && *held == expected;
 }
 
-// str() of a row tuple, the Python's sort key for the deduplicated rows.
+// The text of a row, the sort key of the deduplicated rows.
 std::string py_repr(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
     if (is_null(value)) return "None";
@@ -57,14 +56,14 @@ std::string row_key(const Array& row) {
     return out + ")";
 }
 
-// -x with Python's kinds: -0 of an int is 0, of a float -0.0.
+// -x keeping its kind: -0 of an integer is 0, of a real -0.0.
 double negated(const Num& x) { return x.integral ? static_cast<double>(-static_cast<std::int64_t>(x.value)) : -x.value; }
 
 struct Block {  // rows, columns, values, rhs
     std::vector<std::size_t> rows, columns;
     std::vector<double> values, rhs;
 
-    // `entries` in the Python dict's insertion order; the csc build sorts them anyway.
+    // `entries` in insertion order; the csc build sorts them anyway.
     void row(const std::vector<std::pair<std::size_t, double>>& entries, double value) {
         const std::size_t index = rhs.size();
         for (const auto& [column, coefficient] : entries) {
@@ -357,7 +356,7 @@ Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value
     if (get(problem, "inertiaPattern")) return {nullptr};
     const std::int64_t n = as_int(at(problem, "ticks"));
     auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
-    std::vector<std::pair<std::string, Array>> rows;  // (str(row), row)
+    std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
     std::set<std::string> seen;  // value identities: set(rows) drops a row equal to an earlier one (1 == 1.0)
     auto identity = [](const Array& row) {
         std::string out;

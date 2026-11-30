@@ -142,7 +142,7 @@ void decode(const Value& value, std::array<T, N>& out, const Path& path) {
     for (std::size_t i = 0; i < N; ++i) decode(items[i], out[i], element(path, i));
 }
 
-// A shared object decodes fresh, as Python objects come back from JSON unaliased.
+// A shared object decodes fresh: decoded objects are never shared, as after a JSON round trip.
 template <class T>
 void decode(const Value& value, std::shared_ptr<T>& out, const Path& path) {
     auto decoded = std::make_shared<T>();

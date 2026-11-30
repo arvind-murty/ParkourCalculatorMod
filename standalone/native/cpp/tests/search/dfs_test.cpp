@@ -1,9 +1,7 @@
-// search/dfs.evaluate_node and search/dfs_search.DfsSearch: tests/unit/search/test_anchor_dfs.py's AnchorDFSTests and
-// SideOutcomeNodeSolveTests.
-// The Python tests ran search_goals on a faked movement generator and a patched evaluate_program. Here the decision
-// checks call evaluate_node directly, and the DFS tests run the real DfsSearch, Frontier and gate on a small physical
-// scene, with only the solves stubbed (DfsHooks::solve_override). The tests whose precondition no real scene
-// gives keep the Python's faked generator as DfsHooks::frame_source in place of the Frontier.
+// The decision check (search/dfs.hpp) and the anchor DFS (search/dfs_search.hpp). The decision checks call
+// evaluate_node directly, and the DFS tests run the real DfsSearch, Frontier and gate on a small physical scene, with
+// only the solves stubbed (DfsHooks::solve_override). The tests whose precondition no real scene gives use a faked
+// program source (DfsHooks::frame_source) in place of the Frontier.
 #include "pkc/search/dfs.hpp"
 
 #include <algorithm>
@@ -56,7 +54,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-// tests/support/anchor_policy.scene()'s request.
+// The anchor policy scene's request.
 Value anchor_policy_request() {
     return json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
@@ -66,7 +64,6 @@ Value anchor_policy_request() {
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
 }
 
-// tests/support/anchor_policy.scene().
 Value scene() { return prepare_scene(anchor_policy_request()); }
 
 Value filled(const Value& item, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), item)); }
@@ -78,7 +75,7 @@ Value solid_of(const Value& s, const std::string& block) {
     throw std::out_of_range("StopIteration: no block " + block);
 }
 
-// tests/support/anchor_policy.history(s, []): the empty program on the start block.
+// The empty program on the start block.
 Value empty_history(const Value& s) {
     Object p = fields(empty_program(key(s, "initial"), 0.));
     Object profile = fields(key(object(p), "profile"));
@@ -95,7 +92,7 @@ Value empty_history(const Value& s) {
     return object(p);
 }
 
-// test_anchor_dfs.extend(s, parent, target, n, extra).
+// The parent extended by an n-tick program onto `target`.
 Value extend(const Value& s, const Value& parent, const std::string& target, std::int64_t n, bool extra = false) {
     Object p = fields(empty_history(s));
     Object profile = fields(key(object(p), "profile"));
@@ -123,10 +120,9 @@ Value extend(const Value& s, const Value& parent, const std::string& target, std
     return object(p);
 }
 
-// ---- H-D: test_anchor_dfs.run_tree / run_recovery_tree on the real DfsSearch, Frontier and gate. The patched
-// evaluate_program is DfsHooks::solve_override (legs, frame ends and decision checks), reached after the real gate
-// preparation; the real frontier's arrivals replace the faked generator's programs unless Tree::frame_source keeps
-// them, which get a faked preparation.
+// ---- run_tree and run_recovery_tree on the real DfsSearch, Frontier and gate. DfsHooks::solve_override answers the
+// solves (legs, frame ends and decision checks), reached after the real gate preparation; the real frontier supplies
+// the arrivals unless Tree::frame_source fakes them, and faked programs get a faked preparation.
 
 using test::flat_request;
 
@@ -153,8 +149,8 @@ Value scene_rest() {
     return object(std::move(request));
 }
 
-constexpr const char* kAnchor = "goal";   // A: the declared anchor block (Python run_tree's mid)
-constexpr const char* kFinish = "finish";  // G: the task block (Python run_tree's goal)
+constexpr const char* kAnchor = "goal";   // A: the declared anchor block
+constexpr const char* kFinish = "finish";  // G: the task block
 
 std::int64_t duration_of(const Value& program) { return as_int(key(key(program, "profile"), "duration")); }
 
@@ -169,7 +165,7 @@ std::string support_of(const Value& program) {
     return is_null(s) ? "" : as_text(s);
 }
 
-Value round_trip(const Value& v) { return json(dumps(v, false, false)); }  // json.loads(json.dumps(v))
+Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
 Value set_key(const Value& base, std::string_view name, Value value) { return object(with(fields(base), name, std::move(value))); }
 
@@ -192,7 +188,7 @@ struct Tree {
     bool minimum_run_pruning = false;
     Value motion = json("{}");
     std::int64_t requests_per_evaluation = 1;
-    std::shared_ptr<double> clock;  // patch('time.monotonic'); null: the real clock
+    std::shared_ptr<double> clock;  // a fake clock; null: the real clock
     double advance = 0;
     std::shared_ptr<bool> cancel = std::make_shared<bool>(false);
     std::function<void(const Value& state)> on_progress;
@@ -205,7 +201,7 @@ struct Tree {
                         TreeRun& out)>
         evaluate;
     std::function<Value(const Value& saved)> transfer;  // in place of the public transfer_bounds
-    // patch('parkour_solver.search.dfs.iter_movement_programs'): the faked generator in place of the real frontier
+    // a faked program source in place of the real frontier
     std::function<DfsHooks::ProgramSource(const Value& target_scene, const std::vector<Value>& parents,
                                           Generation& generation, const DfsHooks::NodeEvaluator& evaluate_node)>
         frame_source;
@@ -228,7 +224,7 @@ struct TreeRun {
 
 Value filled_value(const Value& item, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), item)); }
 
-// The faked evaluate_program's best for program `p` (test_anchor_dfs.py:68-89): the witness point, plus the hook's walls,
+// The faked node solve's best for program `p`: the witness point, plus the hook's walls,
 // events, alternatives and positions. `repair` gets the hook's repairState.
 Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool node,
                 bool relaxed_model, Value* repair) {
@@ -242,7 +238,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
         put(candidate, "controls", filled_value(json("[0.0, 0.0]"), n));
     }
     Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-    // A native decision check reads the plan's events (dfs.cpp:267); the Python stub's node answers always had them.
+    // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
     if (node && !hook)
         put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
                                            {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
@@ -272,7 +268,7 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
     return object(std::move(result));
 }
 
-// A preparation for the faked programs (test_anchor_dfs.extend), which the real gate rejects as incomplete.
+// A preparation for the faked programs (extend), which the real gate rejects as incomplete.
 Value faked_preparation() { return json(R"({"route": {}})"); }
 
 // The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
@@ -504,7 +500,7 @@ testing::AssertionResult anchors_before_finishes(const std::vector<Leg>& legs) {
 
 double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")).value; }
 
-// test_anchor_dfs.physical(p, objective).
+// A node solve's best for `p`: a physical witness with `objective`.
 Value physical(const Value& p, double objective) {
     const std::int64_t n = duration_of(p);
     return object({{"candidate", object({{"yaw", filled_value(real(1.), n)},
@@ -516,7 +512,7 @@ Value physical(const Value& p, double objective) {
                    {"cost", integer_value(0)}});
 }
 
-// test_anchor_dfs.frame_ends(result): the (kind, depth) of every frame-end transition.
+// The (kind, depth) of every frame-end transition.
 Value frame_end_kinds(const TreeRun& r) {
     Array out;
     for (const Value& t : items(key(r.dfs(), "transitions")))
@@ -524,7 +520,7 @@ Value frame_end_kinds(const TreeRun& r) {
     return array(std::move(out));
 }
 
-// The run_tree objective rule for equally timed finishes (test_anchor_dfs.sneaking): in each frame the first finish
+// The run_tree objective rule for equally timed finishes (sneaking): in each frame the first finish
 // dispatched scores 0 and every other finish -1; anchors score 0.
 std::function<double(const Value&, std::int64_t)> first_finish_rule() {
     auto first = std::make_shared<std::map<std::int64_t, std::string>>();
@@ -545,7 +541,7 @@ std::vector<Value> frame_best_reserves(const TreeRun& r) {
 }
 
 // The precondition of the equally-timed-finish rows: a frame_best_reached reserve already as slow as the frame's best
-// finish (a prefix the frame holds back; the Python's equally timed second finish).
+// finish (a prefix the frame holds back).
 bool equally_timed_reserve(const TreeRun& r) {
     for (const Value& e : frame_best_reserves(r)) {
         const Value& proof = key(e, "proof");
@@ -566,8 +562,8 @@ std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel,
     };
 }
 
-// tests/support/minimum_runs-style setup arrival (test_anchor_dfs.py:451-457): on the start block, a hop that lands back
-// on start, then a jump that lands on A, generated with movement/normal's choices (interactionGate=None).
+// A setup arrival: on the start block, a hop that lands back on start, then a jump that lands on A, generated with the
+// normal choices (no gate).
 Value setup_arrival(const Value& prepared) {
     const Value base = object(with(fields(prepared), "goalBlock", text(kAnchor)));
     auto scene = std::make_shared<const GenerationScene>(base);
@@ -593,7 +589,7 @@ Value setup_arrival(const Value& prepared) {
     return to_value(step(parent, kAnchor));
 }
 
-// test_anchor_dfs.run_recovery_tree's evaluate: a finish rejected when `reject_first` holds (in the first finish frame
+// run_recovery_tree's node solve: a finish rejected when `reject_first` holds (in the first finish frame
 // the stub sees, or with `reject_all` whenever its program has no fallback row), fallbacks on anchor solves.
 struct Recovery {
     bool reject_first = true, oracle = true, fallbacks = false, reject_all = false;
@@ -621,7 +617,7 @@ Tree recovery_tree(const Recovery& rule) {
         const bool rejected = rule.reject_first && finish && (rule.reject_all ? !fallback_row : frame == **first_frame);
         Value best = kNull;
         Object plan{{"ticks", integer_value(n)}, {"walls", key(key(p, "profile"), "positionConstraints")}};
-        // A native decision check reads the plan's events (dfs.cpp:267); the Python run never node-solved.
+        // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
         if (node)
             put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
                                                {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
@@ -635,7 +631,7 @@ Tree recovery_tree(const Recovery& rule) {
                            {"cost", integer_value(0)},
                            {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
-        // Fallbacks on anchor-leg solves only: the real frontier's decision checks (which the Python run never made)
+        // Fallbacks on anchor-leg solves only: the real frontier's decision checks
         // would otherwise hold fallback-row branches as node alternatives.
         if (rule.fallbacks && support_of(p) == kAnchor && !node) {
             Array alternatives;
@@ -665,8 +661,7 @@ using test::flight;
 // The logged (terminalSupport, duration) of every evaluate_program call that is not a frame-end re-solve.
 using Calls = std::vector<std::pair<std::string, std::int64_t>>;
 
-// A frame source that yields `choices` from the cursor the frame's continuation keeps, as the Python generators do with
-// their saved dict(expanded=1, cursor=0, exhausted=False); the typed continuation holds the cursor as `emitted`.
+// A frame source that yields `choices` from the cursor the frame's continuation keeps (`emitted`).
 DfsHooks::ProgramSource cursor_source(Generation& generation, std::vector<Value> choices) {
     if (!generation.report) {
         generation.report.emplace();
@@ -680,14 +675,14 @@ DfsHooks::ProgramSource cursor_source(Generation& generation, std::vector<Value>
     };
 }
 
-// test_anchor_dfs.run_recovery_tree(...)'s arguments.
+// run_recovery_tree's arguments.
 struct RecoveryRun {
     bool reject_first = true, oracle = true, include_setup = false;
     std::int64_t finish_tick = 30;
     bool fallbacks = false, reject_all = false;
 };
 
-// test_anchor_dfs.run_recovery_tree with its faked generator and evaluate_program: frame 0 (goal) yields flight(r) for
+// run_recovery_tree with a faked program source and node solve: frame 0 (goal) yields flight(r) for
 // r = 0, 1, 2 (and the setup arrival), a finish frame extend(parent, finish, finish_tick, plus one under a restored
 // fallback); a finish of finish_tick ticks is rejected when reject_first holds and (reject_all or it jumps at tick 12).
 Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>& calls) {
@@ -762,7 +757,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     return t;
 }
 
-Value call_list(const Calls& calls) {  // Python's (support, ticks) tuples as [support, ticks] arrays
+Value call_list(const Calls& calls) {  // [support, ticks] pairs
     Array out;
     for (const auto& [support, ticks] : calls) out.push_back(array({text(support), integer_value(ticks)}));
     return array(std::move(out));
@@ -773,8 +768,7 @@ std::int64_t count_of(const Calls& calls, const std::string& support, std::int64
 }
 
 // A run whose frame 0 gets `extra` appended to its queue after its first batch: the first run stops at that batch's
-// published transition, the injected program joins the saved queue and the run resumes (the Python generator yielded it
-// from the frame's own choices).
+// published transition, the injected program joins the saved queue and the run resumes.
 std::pair<TreeRun, TreeRun> with_injected(const Tree& t, const Value& extra) {
     Tree first = t;
     first.cancel = std::make_shared<bool>(false);
@@ -816,13 +810,12 @@ bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
     return std::any_of(legs.begin(), legs.end(), [&](const Leg& l) { return l.candidate() == candidate; });
 }
 
-// tests/support/anchor_policy.scene()'s guide plan with anchors ["mid"], as the run_tree session builds it.
+// The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
 Value anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
 }
 
-// H-N: run_tree(node_probe=...)'s node_evaluator(p, nodes, None) as evaluate_node with the faked node solve, on faked
-// programs.
+// The decision check with the faked node solve, on faked programs.
 struct NodeCheck {
     Value guide_plan = anchor_policy_guides();
     std::function<Value(std::int64_t n)> node_best;
@@ -931,7 +924,7 @@ TEST(AnchorDFSTests, TouchingGoalMakesOneGroupWithoutAnAnchorSolve) {
     EXPECT_EQ(min_ticks(finishes), duration_of(program));
 }
 
-// run_tree's scene: tests/support/anchor_policy.scene(extra=extra_blocks) with the run caps at 60.
+// run_tree's scene: the anchor policy scene plus `extra_blocks`, with the run caps at 60.
 Value anchor_tree_request(const Array& extra_blocks = {}) {
     Object request = fields(anchor_policy_request());
     Array blocks = items(at(request, "blocks"));
@@ -988,7 +981,7 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
     return std::any_of(entries.begin(), entries.end(), [&](const Value& e) { return py_equal(key(e, "node"), node); });
 }
 
-// max(r[2] for r in top.regions) of the one merged top face named `name`.
+// The largest x_hi of the regions of the one merged top face named `name`.
 double top_face_far_edge(InteractionGate& gate, const std::string& name) {
     std::vector<const FaceOption*> found;
     for (const FaceOption& o : gate.top_faces())
@@ -1009,8 +1002,7 @@ std::function<Value(std::int64_t)> best_at(const char* point) {
     };
 }
 
-// Python reads the run_policy closures dfs.py passes its frontier; natively they are inline in the frontier and
-// expand_type, so `ordinary`, `back` and `fits` are read from the minimum-run log of a real-frontier run, and `targets`,
+// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the minimum-run log of a real-frontier run, and `targets`,
 // `next`, `face` and `candidates` are their public parts on the frame root.
 TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) {
     Tree t;
@@ -1022,7 +1014,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     // ordinary(root): the minimum-run search ran for the root's decision.
     const std::vector<Value> frame0 = minimum_run_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
-    // ordinary(dict(root, decisionTurnaround=True)) is False: an anchor child frame whose root lies in mid's turnaround
+    // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
     // gets no minimum-run search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
     ASSERT_TRUE(py_eq(boolean(false), key(a_child, "decisionTurnaround")));
@@ -1085,7 +1077,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_TRUE(py_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
     EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)).value, num(key(held[0], "room")).value);
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
-    // back with terminalSupport=None on both: the face comes from the visited owner.
+    // back with no terminalSupport on either: the face comes from the visited owner.
     Program bare_root = rp, bare_hop = *hop;
     bare_root.terminal_support.value.reset();
     bare_hop.terminal_support.value.reset();
@@ -1100,7 +1092,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
 }
 
 // The decision point comes from the node solves' witness positions instead of by hand. Production only asks `back`
-// about jumps (frontier.py:752, node.cpp:582), so the port asserts the jump back onto pad+rest, not a one-tick walk.
+// about jumps (node.cpp:582), so the test asserts the jump back onto pad+rest, not a one-tick walk.
 TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) {
     Tree t;
     t.request = anchor_tree_request({json(R"({"id": "pad", "boxes": [[2, 0, 0, 3, 1, 1]]})"),
@@ -1213,8 +1205,7 @@ TEST(AnchorDFSTests, LoggingDoesNotChangeSolverAllocationAndAnchorsForceQueries)
     }));
 }
 
-// calls 3 (Python's dispatch count) becomes the reference run's call count; the literal list becomes the uninterrupted
-// run's dispatches.
+// The run is cut after the reference run's call count; resumed, its dispatches add up to the uninterrupted run's.
 TEST(AnchorDFSTests, LatchResumeKeepsExactParentAndDoesNotRepeatScoredNodes) {
     const TreeRun reference = run_tree(Tree{});
     Tree t;
@@ -1225,9 +1216,8 @@ TEST(AnchorDFSTests, LatchResumeKeepsExactParentAndDoesNotRepeatScoredNodes) {
     EXPECT_TRUE(py_eq(key(first.dfs(), "hardLatches"), key(second.dfs(), "hardLatches")));
 }
 
-// The event search's resume (solve_case with real relaxed solves) on the ColdFiniteLanding fixture; "no call" becomes "no
-// dispatch transition in a later session"; the caller's-dict check (saved['best'] stays None) is dropped: solve_case
-// takes a const Value.
+// The event search's resume (solve_case with real relaxed solves) on the ColdFiniteLanding fixture: no dispatch
+// transition in a later session.
 TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) {
     REQUIRE_WORKER();
     const Value fixture = object({{"request", prepare_scene(object(flat_request()))},
@@ -1247,8 +1237,8 @@ TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) 
         EXPECT_FALSE(as_text(key(t, "kind")) == "dispatch" && as_int(key(t, "session")) > session);
 }
 
-// test_anchor_dfs.queued_tree and check_lazy_queue_bound on Scene F: the saved state is a real run cancelled at its first
-// incumbent; the queued records clone a real anchor record at 1 + its fewest ticks; the patched remaining_bound is the
+// A lazy queue on Scene F: the saved state is a real run cancelled at its first incumbent; the queued records clone a
+// real anchor record at 1 + its fewest ticks; the faked remaining bound is the
 // transfer bound record its vertical term reads.
 struct LazyQueue {
     TreeRun result;
@@ -1410,9 +1400,8 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
 
-// The Python patches the runner to policy version 1 against a state saved at the current one; here the saved state's
-// context is the one made at version 1, resumed by the current runner. It runs a real solve_case (hence REQUIRE_WORKER
-// and 30 s) where the Python stubbed the solves; neither seconds nor max_solver_calls enter the context digest.
+// The saved state's context is the one made at policy version 1, resumed by the current runner. It runs a real
+// solve_case (hence REQUIRE_WORKER and 30 s); neither seconds nor max_solver_calls enter the context digest.
 TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
     REQUIRE_WORKER();
     const Value fixture =
@@ -1693,7 +1682,7 @@ TEST(AnchorDFSTests, AnAnchorChildFrameStartsFromTheFrameEndAnswer) {
     EXPECT_TRUE(py_eq(filled_value(real(1.), duration_of(goal)), key(goal, "guideSeedYaw")));
 }
 
-// test_anchor_dfs.sneaking(s, parent, block, ticks, sneaks).
+// The parent extended by a `ticks`-tick program onto `block`, sneaking on the `sneaks` ticks.
 Value sneaking(const Value& s, const Value& parent, const std::string& block, std::int64_t ticks,
                const std::vector<std::int64_t>& sneaks) {
     const Value p = extend(s, parent, block, ticks);
@@ -1702,7 +1691,7 @@ Value sneaking(const Value& s, const Value& parent, const std::string& block, st
     return set_key(p, "profile", set_key(key(p, "profile"), "sneak", array(std::move(sneak))));
 }
 
-// run_tree(generated=..., mid_choices=...) on the Python's scene with its faked generator: mid frames yield both
+// run_tree with a faked program source: mid frames yield both
 // equally timed mid arrivals, goal frames the 20-tick finish.
 TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestObjective) {
     Tree t;
@@ -1726,7 +1715,7 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
         return cursor_source(generation, std::move(choices));
     };
     const TreeRun r = run_tree(t);
-    // Python's calls also held node solves; the faked source makes none.
+    // The faked source makes no node solves.
     ASSERT_TRUE(r.nodes.empty());
     Calls calls;
     for (const Leg& l : r.legs) calls.emplace_back(l.support, l.ticks);
@@ -1739,7 +1728,7 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
 }
 
 // The equally timed finishes of each finish frame are the scored one and its frame_best_reached reserve; the first
-// dispatched finish scores 0 (Python's unsneaking one), the reserve -1; frameBestTick 20 becomes the shortest finish.
+// dispatched finish scores 0, the reserve -1; frameBestTick 20 is the shortest finish.
 TEST(AnchorDFSTests, AConfirmedFinalFinishNeverRestoresAnEquallyTimedReserve) {
     Tree t;
     t.relaxed = true;
@@ -1783,7 +1772,7 @@ TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
     EXPECT_TRUE(py_eq(json(R"(["frame_end_confirmed", 1])"), kinds.back()));
 }
 
-// Python's two listed finishes become the scored finish and its equally timed reserve; the frame-end sequence is
+// The two finishes are the scored finish and its equally timed reserve; the frame-end sequence is
 // checked from the first frame end on, later kinds all confirmed.
 TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     Tree t;
@@ -1964,11 +1953,9 @@ TEST(AnchorDFSTests, EveryFailedRecordKeepsItsFallbacks) {
     EXPECT_EQ(accepted.back().ticks, as_int(key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
-// Not ported: test_external_resume_is_isolated_from_owned_internal_service pins copy.deepcopy; Values are immutable.
+// ---- side outcomes in node solves
 
-// ---- tests/unit/search/test_anchor_dfs.py's SideOutcomeNodeSolveTests.
-
-// The faked iter_movement_programs is SolveCaseOptions::frame_source, handed the frame's real node evaluator.
+// A faked program source (SolveCaseOptions::frame_source), handed the frame's real node evaluator.
 TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksAndTightAfterFive) {
     REQUIRE_WORKER();
     // corridor-diagonal's measured state: on the start block's X- edge, moving -X+Z, before the target's Z- side.
@@ -2048,11 +2035,10 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
 }
 
 
-// ---- tests/unit/search/test_event_search.py's EventSearchTests case that drives the DFS (its other cases test the
-// Python-only EventGuideAdapter).
+// ---- the event search driving the DFS
 
-// The real frontier's arrivals replace the faked one: "dispatched == [(mid, 10)]" becomes every dispatch an index-0 mid
-// arrival, 10 becomes the choose transition's arrival, and max_solver_calls 2 becomes 100.
+// Every dispatch is an index-0 mid arrival of the real frontier, the choose transition's arrival among them, within
+// 100 solver calls.
 TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomically) {
     Tree t;
     t.request = json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
@@ -2072,7 +2058,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
             (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         }
         Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-        // A native decision check reads the plan's events (dfs.cpp:267); the Python run never node-solved.
+        // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
         if (node)
             put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
                                                {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));

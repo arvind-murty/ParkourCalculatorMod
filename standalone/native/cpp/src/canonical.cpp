@@ -12,7 +12,7 @@ namespace pkc {
 namespace {
 
 void append_string(std::string& out, std::string_view text) {
-    // json.dumps ensure_ascii: escape quote, backslash and every character
+    // ASCII-only output: escape quote, backslash and every character
     // outside ' '..'~'; code points above U+FFFF become surrogate pairs.
     static const char* hex = "0123456789abcdef";
     auto escape = [&](unsigned unit) {
@@ -94,8 +94,8 @@ void append(std::string& out, const Value& value, bool sort_keys, bool compact) 
 }
 
 
-// json.loads for the JSON json.dumps writes: insertion-ordered objects (a repeated
-// key keeps its first position and last value, like a dict), int literals as int.
+// A JSON parser: insertion-ordered objects (a repeated key keeps its first position
+// and last value), integer literals as integers.
 class Parser {
 public:
     explicit Parser(std::string_view text) : text_(text) {}
@@ -284,7 +284,7 @@ std::string float_repr(double value) {
     if (!std::isfinite(value))
         throw std::invalid_argument(std::string("Out of range float values are not JSON compliant: ") +
                                     (std::isnan(value) ? "nan" : value > 0 ? "inf" : "-inf"));
-    // Shortest round-trip digits, then CPython's repr layout: scientific when
+    // Shortest round-trip digits, laid out scientific when
     // the decimal point position is <= -4 or > 16, otherwise fixed with ".0".
     char buffer[32];
     auto result = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::scientific);

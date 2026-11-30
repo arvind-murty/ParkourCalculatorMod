@@ -1,4 +1,4 @@
-// Planar covers and geometry keys of spatial/regions.py.
+// Planar covers and geometry keys.
 #pragma once
 
 #include <string>
@@ -20,10 +20,10 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& boxes);
 // [[key, owner, height, cover, cells, solids, patches], ...].
 Value support_components(const Value& decomposition);
 
-// build_geometry_graph(scene, decomposition, supports, task_goal) on decompose() and
+// The geometry graph of decompose() and
 // support_components() rows, as {regions: [[key, kind, cover, cells, owners, solids,
 // transit_key]], transitions: [[key, source, target, kind, cover, portals, patches,
-// movement_families]], starts, goals, context}. A null task_goal is None.
+// movement_families]], starts, goals, context}. `task_goal` may be null.
 Value build_geometry_graph(const Value& scene, const Value& decomposition, const Value& supports, const Value& task_goal);
 
 }  // namespace pkc

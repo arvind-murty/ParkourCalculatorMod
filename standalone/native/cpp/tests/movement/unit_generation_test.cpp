@@ -30,9 +30,6 @@ Object context(const Object& options = {}) {
     return c;
 }
 
-// ---- MovementGenerationTests (tests/unit/movement/test_movement_generation.py)
-
-// The Python test also checked that each registered generator was called; native has no registry.
 TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveGrammars) {
     const Array choices = generate_unit_programs(context());
     std::set<std::vector<std::string>> grammars;
@@ -137,7 +134,7 @@ TEST(MovementGenerationTests, SneakDomainKeepsFallingAndEndpointStopAndFirstClam
             found = c;
     ASSERT_TRUE(found) << "StopIteration";
     const Value& choice = *found;
-    std::vector<std::int64_t> primary;  // sorted(set of hit inputs), as movement/generation.sneak_domain passes it
+    std::vector<std::int64_t> primary;  // the distinct hit inputs, sorted, as sneak_domain takes them
     const Array& hit = items(key(choice, "hit"));
     for (std::size_t t = 0; t < hit.size(); ++t)
         if (py_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));

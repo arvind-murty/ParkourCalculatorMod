@@ -1,4 +1,4 @@
-// Obstacle passage helpers and the route passages refusal: constraints/avoidance.py.
+// Obstacle passage helpers and the refusal of routes with passages.
 #pragma once
 
 #include <cstdint>

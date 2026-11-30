@@ -1,4 +1,4 @@
-// A string-keyed dict that keeps Python's insertion order, for state whose iteration order decides what runs next.
+// A string-keyed map that keeps insertion order, for state whose iteration order decides what runs next.
 #pragma once
 
 #include <string>

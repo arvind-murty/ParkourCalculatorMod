@@ -1,5 +1,5 @@
-// movement/ladder/transfers.py on JSON values (the paths without an entry probe, which no caller passes), with
-// movement/contacts.program_seed.
+// Ladder transfers on JSON values (the paths without an entry probe, which no caller passes), with the program seed of
+// movement/contacts.hpp.
 #pragma once
 
 #include <cstdint>
@@ -16,7 +16,7 @@ Value open_program(const Value& event);
 // prefix's.
 Value recompose(const Value& prefix, const Value& episodes, const Value& target_top, std::int64_t max_inputs,
                 const Value& sneak, const Value& contacts);
-// contacts.program_seed(program, horizon).
+// The program's contact seed within `horizon` (movement/contacts.hpp).
 Value program_seed(const Value& program, std::int64_t horizon);
 
 struct AppendOptions {  // append_ladder_programs' keyword arguments

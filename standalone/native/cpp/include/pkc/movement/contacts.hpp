@@ -1,4 +1,4 @@
-// movement/contacts.py on JSON values: contact signatures, family interleaving, contact variants and the mixed ladder
+// Contact signatures, family interleaving, contact variants and the mixed ladder
 // schedule pool.
 #pragma once
 
@@ -13,15 +13,16 @@
 
 namespace pkc {
 
-// contact_signature(events) as a canonical text: equal exactly when the Python tuples are equal.
+// The contact signature of `events` as a canonical text: equal exactly when the signatures are equal (numbers by
+// value).
 std::string contact_signature(const Array& events);
 // interleave_families(values, key, within=within): every value, round robin over the key's families.
 Array interleave_families(const Array& values, const std::function<std::string(const Value&)>& key,
                           const std::function<std::string(const Value&)>& within = {});
 
 struct ContactStops {
-    std::function<bool()> deadline_passed;              // time.monotonic() >= deadline; empty: no deadline
-    std::function<bool()> cancelled;                    // cancel_event.is_set(); empty: never
+    std::function<bool()> deadline_passed;              // empty: no deadline
+    std::function<bool()> cancelled;                    // empty: never
     std::function<bool(const Array& box)> box_allowed;  // box_allowed(box); empty: every box
 };
 

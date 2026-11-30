@@ -10,7 +10,7 @@ namespace pkc {
 
 namespace {
 
-// `item in rows`, by Python equality.
+// Whether `item` is in `rows`.
 template <class T>
 bool listed(const std::vector<T>& rows, const T& item) {
     const Value encoded = to_value(item);

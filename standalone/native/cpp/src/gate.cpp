@@ -1,6 +1,5 @@
-// Port of InteractionGate.prepare's build. Each function names the Python it
-// mirrors; results must equal Python's canonical JSON, including int/float
-// kinds, so arithmetic on values that reach the output uses Num.
+// The interaction gate's preparation build. Values that reach the output keep integer and real kinds (canonical digests tell 1 from 1.0),
+// so arithmetic on them uses Num.
 #include "pkc/gate.hpp"
 #include "gate_internal.hpp"
 
@@ -20,12 +19,12 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    // movement/program.compile_program's one-leg route from the start support to the goal support
+    // the one-leg route from the start support to the goal support
     const std::string& start_id = as_text(at(scene, "startBlock"));
     Array blocks;
     std::size_t index = 0;
     for (const std::string* id : {&start_id, &goal}) {
-        const Object* found = nullptr;  // {b['id']: b} keeps the last block with an id
+        const Object* found = nullptr;  // the last block with the id
         for (const auto& block : items(at(scene, "blocks")))
             if (py_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
         if (!found) fail("KeyError: '" + *id + "'");

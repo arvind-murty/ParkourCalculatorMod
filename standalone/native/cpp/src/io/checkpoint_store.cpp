@@ -9,11 +9,11 @@
 namespace pkc {
 namespace {
 
-constexpr std::size_t kChunkBytes = 2048;  // checkpoint_store.CHUNK_BYTES
+constexpr std::size_t kChunkBytes = 2048;  // an encoding this long is stored as its own object
 
 std::string json(const Value& value) { return dumps(value, false, true); }
 
-// len(str) in Python: code points.
+// A string's length in code points.
 std::size_t code_points(const std::string& text) {
     std::size_t n = 0;
     for (unsigned char c : text) n += (c & 0xC0) != 0x80;

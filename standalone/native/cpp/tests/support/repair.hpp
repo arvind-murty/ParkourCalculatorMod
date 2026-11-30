@@ -1,5 +1,5 @@
-// tests/support/repair_resume: RepairHarness and its builders. The Python's find_route and validate_vertical_schedule
-// patches are RepairOptions::route_search and vertical_check.
+// The repair harness and its builders. RepairOptions::route_search and vertical_check stand in for the route search
+// and the vertical schedule check.
 #pragma once
 
 #include <functional>
@@ -12,25 +12,25 @@
 
 namespace pkc::test::repair_resume {
 
-Value route();                                           // tests/support/repair_resume.route
-Value best(const Value& value);                          // tests/support/repair_resume.best(value)
-Value outcome(const Value& value = integer_value(1));    // tests/support/repair_resume.outcome(value)
-Value vertical();                                        // tests/support/repair_resume.VERTICAL
+Value route();
+Value best(const Value& value);
+Value outcome(const Value& value = integer_value(1));
+Value vertical();
 
 using Find = std::function<Value(const Value& request, const RouteSearch& search)>;
 using Filter = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)>;
 
 Filter accepts(bool accepted);
 
-// The keyword arguments the tests give RepairHarness.invoke.
+// The optional arguments the tests give invoke.
 struct Extra {
-    std::shared_ptr<SearchWork> work;  // None: SearchWork(1)
+    std::shared_ptr<SearchWork> work;  // null: SearchWork(1)
     Value resume_state, repair_scope;
     std::function<void(const Value&)> on_progress;
-    std::function<bool()> cancelled;  // cancel_event
+    std::function<bool()> cancelled;
 };
 
-// tests/support/repair_resume.RepairHarness.invoke(request, find, filter_candidate, **kwargs).
+// Runs the repair loop on `request` with `find` as its route search and `filter_candidate` as its candidate check.
 Value invoke(const Value& request, const Find& find, const Filter& filter_candidate, Extra extra = {});
 
 }  // namespace pkc::test::repair_resume

@@ -16,25 +16,24 @@
 
 namespace pkc::test {
 
-Value route(int jumps = 2);  // tests/support/ordered_route.route
-Object flat_request();       // tests/support/checkpoint_guidance.flat_scene(), unprepared
-Value flat_scene();          // tests/support/checkpoint_guidance.flat_scene()
-// tests/support/minimum_runs.flight(scene, runs): `runs` run choices that stay on start, then a jump onto the goal block,
-// from movement/normal's choices (interactionGate=None).
+Value route(int jumps = 2);  // a scheduled route of `jumps` jumps over equal blocks
+Object flat_request();       // flat_scene's request, unprepared
+Value flat_scene();
+// `runs` run choices that stay on start, then a jump onto the goal block, from the normal choices (no gate).
 Value flight(const Value& base, std::int64_t runs);
-// json.loads(json.dumps(continuation)): saved and read back inside a DfsState, the only codec the headers expose.
+// The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
 
-struct Counts {  // search/anchors/policy.local_counts
+struct Counts {  // a program's local T, J, R and A counts
     std::int64_t T = 0, J = 0, R = 0, A = 0;
 };
 Counts local_counts(const Program& program);
 Counts local_counts(const Value& program);
 
-// persistent_programs(scene, settings, report, initial_programs, threshold=0., ...) on the native Frontier with a real
-// InteractionGate and AnchorScene. The Python's screen is the NodeSearch screen, its program_filter the frame's caps
-// and hard latch (NodeSearch::eligible at proposal time) plus `eligible` at take time, its run_policy['ordinary']
-// `ordinary`, and a guide leg in `guide_points` gives expansion_context's forward and the same-face fit. Unset hooks
+// The Frontier over `scene` (threshold 0) with a real InteractionGate and AnchorScene. The screen is the NodeSearch
+// screen, the program filter the frame's caps and hard latch (NodeSearch::eligible at proposal time) plus `eligible` at
+// take time, the run policy's ordinary test `ordinary`, and a guide leg in `guide_points` gives expansion_context's
+// forward and the same-face fit. Unset hooks
 // are the defaults: every proposal passes, every program is eligible, nothing is live, no decision is ordinary.
 struct FrontierRun {
     Value scene;

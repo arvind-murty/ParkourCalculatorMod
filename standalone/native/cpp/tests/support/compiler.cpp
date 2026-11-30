@@ -108,7 +108,7 @@ SolveHooks compiler() {
         if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
         return result;
     };
-    // numerics.solver.solve with python_executable=PKC_IPOPT_PYTHON: the IPOPT worker built beside the tests.
+    // The numerical solve on the IPOPT worker built beside the tests.
     h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Value&)>& on_incumbent) {
         return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);

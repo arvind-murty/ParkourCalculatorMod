@@ -1,4 +1,4 @@
-// Normal landings and the traces every open generator builds on: movement/normal.py.
+// Normal landings and the traces every open generator builds on.
 #pragma once
 
 #include <cstdint>

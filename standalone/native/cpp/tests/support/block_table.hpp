@@ -15,18 +15,17 @@
 
 namespace pkc::test {
 
-// tools/paths.STANDALONE_ROOT / relative, read as JSON (plain or gzipped).
+// A file under standalone/, read as JSON (plain or gzipped).
 Value standalone_json(const std::string& relative);
-// movement/program.empty_program(initial, threshold=...) for a scene's vector initial state (threshold 0. unless
-// `zero_threshold` is false, the default .005); the native one is private to search/application.cpp, so the test
-// builds the Python's dict.
+// The empty program at a scene's vector initial state (threshold 0. unless `zero_threshold` is false, the default
+// .005); the solve entry's own is private to search/application.cpp.
 Program empty_program(const Value& initial, bool zero_threshold = true);
-// tests/support/block_table.generated: the choices of each open generator, with the launch face when given.
+// The choices of each open generator, with the launch face when given.
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
                                                    const std::optional<std::string>& face);
-std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);  // tests/support/block_table.nodes
-std::vector<std::pair<Value, std::vector<Program>>> real11_inputs();  // tests/support/block_table.real11_inputs
-// tests/support/block_table.random_box_request, drawing what the Python draws.
+std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
+std::vector<std::pair<Value, std::vector<Program>>> real11_inputs();
+// A random box request drawn from `rng`.
 Value random_box_request(PyRandom& rng);
 
 }  // namespace pkc::test

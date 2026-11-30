@@ -1,9 +1,5 @@
-// Port of numerics/worker.py: the IPOPT worker process, speaking the same
-// JSON-lines protocol on stdin/stdout. The casadi graph is built with the
-// Python's operations in the Python's operand order (`float + SX` is
-// plus(SX(float), SX) in both), so IPOPT sees the same functions and
-// derivatives; the Python's DM constants are SX constants here, which casadi
-// folds to the same values.
+// The IPOPT worker process: one JSON-lines request per problem on stdin, its answers on stdout, solved with casadi's
+// IPOPT interface.
 #include "worker_internal.hpp"
 
 #include <casadi/casadi.hpp>
@@ -131,7 +127,7 @@ Replay forward(const Problem& problem, const std::vector<double>& yaw, double th
             for (int a = 0; a < 2; ++a) {
                 r.caps[t][a] = move[a] < -kCap ? -1 : move[a] > kCap ? 1 : 0;
                 if (!cap_pattern) {
-                    move[a] = std::fmin(std::fmax(move[a], -kCap), kCap);  // np.clip
+                    move[a] = std::fmin(std::fmax(move[a], -kCap), kCap);
                 } else if ((*cap_pattern)[t][a] != 0) {
                     move[a] = static_cast<double>((*cap_pattern)[t][a]) * kCap;
                 }
@@ -183,7 +179,7 @@ bool Monitor::record(const DM& x, double f) const {
     for (double v : values)
         if (!std::isfinite(v)) return false;
     if (!std::isfinite(f)) return false;
-    double below = 0, above = 0;  // np.max(..., initial=0)
+    double below = 0, above = 0;  // maxima, 0 when empty
     for (std::size_t i = 0; i < values.size(); ++i) {
         below = std::fmax(below, lower_[i] - values[i]);
         above = std::fmax(above, values[i] - upper_[i]);

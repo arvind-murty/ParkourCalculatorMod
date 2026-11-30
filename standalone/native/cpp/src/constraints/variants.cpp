@@ -22,7 +22,7 @@ namespace pkc {
 namespace {
 
 constexpr std::size_t kAnalysisCache = 128, kPreparationCache = 256;
-constexpr std::int64_t kProofPolicy = 5;  // reachability/service.PROOF_POLICY
+constexpr std::int64_t kProofPolicy = 5;  // the policy version in proof ids
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 double d(const Value& v) {
@@ -68,7 +68,7 @@ Array listed(const Object& object, const char* key) {
 
 bool ruled_out(const Value& proof) { return py_truthy(at(fields(proof), "ruledOut")); }
 
-// Adds the elapsed seconds to a timing on scope exit, as the Python finally blocks do.
+// Adds the elapsed seconds to a timing on scope exit, also when the scope throws.
 class Timed {
 public:
     explicit Timed(double& total) : total_(total), started_(std::chrono::steady_clock::now()) {}
@@ -107,7 +107,7 @@ Obstacles obstacles_of(const Value& value) {
     return out;
 }
 
-// ---- state <-> the Python dict
+// ---- state <-> its JSON form
 
 Value walk_value(const EncounterWalk& walk) {
     return object({{"at", integer_value(walk.at)}, {"rows", array(walk.rows)}, {"history", ints(walk.history)},

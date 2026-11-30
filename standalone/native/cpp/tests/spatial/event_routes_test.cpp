@@ -27,11 +27,10 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::scene_for;
 
-// tests/support/route_regions.task_scene.
 Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
     const Array& solids = items(solids_value);
     const Value base = scene_for(solids);
@@ -58,7 +57,6 @@ Value domain_of(const Value& scene, const Value& task) {
 
 using test::decomposed;
 
-// spatial/cells.contains(box, point).
 bool contains_point(const Value& box, const std::array<double, 3>& point) {
     const Array& b = items(box);
     for (std::size_t a = 0; a < 3; ++a)
@@ -89,13 +87,12 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     for (const Value& t : items(key(graph, "transitions")))
         if (as_text(items(t).at(3)) == "open_portal") ++open_portals;
     EXPECT_EQ(2 * items(key(d, "portals")).size(), open_portals);
-    // The native graph has no supports field; Python's graph.supports is the support_components(d) it was given.
     EXPECT_TRUE(py_eq(support_components(d), supports));
     for (const Value& t : items(key(graph, "transitions")))
         if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(py_truthy(items(t).at(6)));
 }
 
-// RouteDomain.from_dict(saved) is check_route_domain(saved) and the saved dict; RouteDomain equality is canonical JSON.
+// A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
     const Value domain = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
@@ -118,7 +115,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("domainId")) << error.what();
     }
     EXPECT_EQ("unknown", as_text(key(key(domain, "coverage"), "enclosure")));
-    // deadline=0 is the monotonic clock's zero: the native call gets deadline - time.monotonic() as its budget.
+    // A deadline at the monotonic clock's zero: the call gets a negative budget.
     const double monotonic =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     EXPECT_THROW(build_route_domain(scene, kNull, 0 - monotonic, 20000, kMovementTypes), Timeout);

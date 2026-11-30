@@ -1,5 +1,4 @@
-// Optimistic remaining time between anchor landing regions: search/bounds/remaining.py
-// with bounds/flight.state_covers.
+// Optimistic remaining time between anchor landing regions, with the flight bound's state covers.
 #pragma once
 
 #include <cstdint>
@@ -9,8 +8,8 @@
 
 namespace pkc {
 
-// remaining_bound(guides, span, program, motion, transfers=..., hard_latches=...); null transfers or
-// hard_latches are None. `hard_latches` is read for its keys.
+// The optimistic remaining time of `program` from guide span `span`; `transfers` and `hard_latches` may be null.
+// `hard_latches` is read for its keys.
 Value remaining_bound(const Value& guides, std::int64_t span, const Program& program, const Value& motion,
                       const Value& transfers, const Value& hard_latches);
 

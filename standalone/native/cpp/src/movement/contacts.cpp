@@ -16,7 +16,7 @@
 namespace pkc {
 namespace {
 
-// A canonical text of a Python value inside a tuple key: numbers by value (1 == 1.0), lists and tuples alike.
+// A canonical text of a value inside a tuple key: numbers by value (1 == 1.0).
 void key_text(std::string& out, const Value& value) {
     if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
         out += float_repr(static_cast<double>(*integer));
@@ -34,7 +34,7 @@ void key_text(std::string& out, const Value& value) {
     }
 }
 
-Array without_state(const Array& events) {  // [{k: v for k, v in e.items() if k != 'state'} for e in events]
+Array without_state(const Array& events) {  // each event without its state key
     Array out;
     for (const Value& e : events) {
         Object event;
@@ -45,7 +45,7 @@ Array without_state(const Array& events) {  // [{k: v for k, v in e.items() if k
     return out;
 }
 
-Array stated(const Array& events) {  // [dict(e, state=e['offset'] + 1) for e in events]
+Array stated(const Array& events) {  // each event with state = offset + 1
     Array out;
     for (const Value& e : events) out.push_back(object(with(fields(e), "state", integer_value(as_int(at(fields(e), "offset")) + 1))));
     return out;
@@ -74,7 +74,7 @@ Array unique_by(const Array& values, const std::function<std::string(const Value
     return out;
 }
 
-// math.comb sums, saturated once past `cap` (only `<= cap` is read).
+// The sum of binomial coefficients C(n, k) for k up to `largest`, saturated once past `cap` (only `<= cap` is read).
 std::int64_t combinations_up_to(std::int64_t n, std::int64_t largest, std::int64_t cap) {
     long double total = 0;
     for (std::int64_t k = 1; k <= largest; ++k) {

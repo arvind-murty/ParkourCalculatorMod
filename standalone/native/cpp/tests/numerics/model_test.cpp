@@ -21,9 +21,9 @@ using test::problem;
 using test::py_eq;
 using test::repeated;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY, which has no native constant
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
-// dict.update on a copy of a nested object.
+// A copy of the object with `changes` set.
 Value updated(const Value& row, std::initializer_list<std::pair<const char*, Value>> changes) {
     Object out = fields(row);
     for (const auto& [name, v] : changes) put(out, name, v);

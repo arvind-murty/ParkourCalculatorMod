@@ -227,7 +227,7 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const Arr
 }
 
 void Frontier::minimum_runs(ExpansionState& e) {
-    // minimum_runs(e) through the native node search (search/node.hpp), applied in the same order.
+    // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
     const Value& search = get_or_null(fields(e.program), "minimumRunSearch");
     const Value node = py_truthy(search) ? at(fields(search), "node") : node_of(e.program);
     Value reached{nullptr}, landings{nullptr};
@@ -396,8 +396,8 @@ void Frontier::settle_sides(const Value& node, const Value* result) {
 }
 
 void Frontier::expand(ExpansionState& e) {
-    // One native batch per movement type (search/node.hpp): it commits nothing when the budget stops it. Like the
-    // Python loop, it stops where a ready program is emitted (the cursor check in run()).
+    // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it. It stops where a
+    // ready program is emitted (the cursor check in run()).
     Value context_id;
     const NodeSearch search = hooks_.node_search(context_id);
     const Expansion batch =
@@ -507,7 +507,7 @@ std::optional<Value> Frontier::run() {
                 const bool in_flight = s.node_in_flight && py_truthy(*s.node_in_flight);
                 Value program = in_flight ? *s.node_in_flight : take(s.pending);
                 const bool allowed = hooks_.eligible(program);
-                if (in_flight) *s.node_in_flight = program;  // the same dict in Python
+                if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
                 if (!allowed) {
                     ++s.policy_rejections;
                     s.node_in_flight.reset();

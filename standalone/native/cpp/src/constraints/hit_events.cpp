@@ -1,4 +1,4 @@
-// Port of constraints/hit_events.py's route validation and rows.
+// Route hit-event validation and compiled hit rows.
 #include "pkc/constraints/hit_events.hpp"
 
 #include "../schema.hpp"

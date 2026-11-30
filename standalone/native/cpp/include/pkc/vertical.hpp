@@ -1,4 +1,4 @@
-// Vertical movement: physics/vertical.py and movement/vertical_profiles.py.
+// Vertical movement: per-tick vertical physics and the vertical profiles of movement traces.
 #pragma once
 
 #include <cstdint>
@@ -33,8 +33,8 @@ struct StepResult {
     bool failed;
 };
 
-// vertical_step for one tick; jumps[t] is config['jumpVelocity'][t]. `failures`, when given, receives the
-// itemized failures the Python returns.
+// One tick's vertical step; jumps[t] is the config's jumpVelocity[t]. `failures`, when given, receives the
+// itemized failures.
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
                          const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
                          const Num& velocity, bool on_ladder, bool grounded, double tolerance,
@@ -49,9 +49,8 @@ Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal
 // key, else `step`); callers have checked them.
 std::vector<VerticalContactRow> vertical_rows(const Array& contacts);
 
-// trace_ladder_schedule(initial, ladder, sneak, hit, jump=[f32(.42) if j else None], contacts=contacts,
-// stop_on_landing=False, threshold=threshold): the form append_choice traces, without target_top or
-// occupied_y_bounds. Failures are not itemized; callers read only the status.
+// A ladder schedule's vertical trace with a 0.42 (f32) jump on each jump tick, not stopping on landing: the form
+// append_choice traces, without a target top or occupied y bounds. Failures are not itemized; callers read only the status.
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
                             const std::vector<bool>& jump, const std::vector<VerticalContact>& contacts,

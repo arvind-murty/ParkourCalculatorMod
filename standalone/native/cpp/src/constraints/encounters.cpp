@@ -1,5 +1,4 @@
-// Lazy phase covers for one obstacle-cluster encounter in a selected landing
-// segment: constraints/encounters.py (see its module docstring).
+// Lazy phase covers for one obstacle-cluster encounter in a selected landing segment.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -223,7 +222,7 @@ bool ruled_out(const Value& proof) { return py_truthy(at(fields(proof), "ruledOu
 
 Value describe(const Object& item, const Array& spans);
 
-// One encounter follows a simple side walk, with its entry allowed as exit (encounters._continuation).
+// One encounter follows a simple side walk, with its entry allowed as exit.
 std::optional<std::vector<std::int64_t>> continuation(const Object& item, const std::vector<std::int64_t>& history,
                                                       std::int64_t face) {
     if (history.empty()) return std::vector<std::int64_t>{face};

@@ -41,7 +41,7 @@ using Ids = std::vector<std::int64_t>;
 // SceneGeometry.clusters(indices): each cluster's members.
 std::vector<Ids> clusters(const SceneGeometry& geometry, const Ids& indices) { return geometry.cluster_groups(indices); }
 
-// SceneGeometry.active(cluster, y_lo, y_hi), which the Python sides() helper uses to pick its boxes: Python-only.
+// The cluster members active in [y_lo, y_hi], which sides() uses to pick its boxes.
 Ids active(const SceneGeometry& geometry, const Ids& members, double y_lo, double y_hi) {
     Ids out;
     for (std::size_t k = 0; k < members.size(); ++k) {
@@ -51,7 +51,7 @@ Ids active(const SceneGeometry& geometry, const Ids& members, double y_lo, doubl
     return out;
 }
 
-// spatial/surfaces.nested(a, b) on two (x_lo, z_lo, x_hi, z_hi) regions; the native one is private to encounters.cpp.
+// Whether region `a` lies inside `b`, both (x_lo, z_lo, x_hi, z_hi); the solver's own is private to encounters.cpp.
 bool nested(const Value& a, const Value& b) {
     auto contains = [](const Value& outer, const Value& inner) {
         auto v = [](const Value& r, std::size_t i) {
@@ -82,7 +82,7 @@ std::vector<std::pair<Value, Value>> sides(const SceneGeometry& geometry, const 
     return out;
 }
 
-// Python dict == on (key, value) pairs whose keys are distinct.
+// Map equality on (key, value) pairs whose keys are distinct.
 testing::AssertionResult dict_eq(const std::vector<std::pair<Value, Value>>& expected,
                                  const std::vector<std::pair<Value, Value>>& actual) {
     if (expected.size() != actual.size())
@@ -139,7 +139,6 @@ TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
                          {array({bound("X", -1, e(e6, 0))}), json("[1]")},
                          {array({bound("Z", 1, e(e6, 5))}), json("[1]")}},
                         sides(geometry, cluster, 7.5)));
-    // The Python test also checks SceneGeometry.active, a Python-only one-line method (dropped, user 2026-11-25).
 }
 
 TEST(ClusterTests, LowerAndUpperSidesOnOneSideAreNested) {
@@ -289,7 +288,7 @@ TEST(ClusterTests, NearMatchesAScanOnCellBordersAndLongBoxes) {
                                     integer_value(6), integer_value(z + dz)}));
         }
         const SceneGeometry geometry(array(solids));
-        // Python evaluates every element of a choice's list before drawing the choice.
+        // Every element of a choice's list is drawn before the choice itself.
         auto corner = [&]() {
             const double a = rng.uniform(-30, 30);
             const double b = 4. * static_cast<double>(rng.randint(-8, 8));

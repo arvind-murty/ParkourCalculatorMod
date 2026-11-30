@@ -1,4 +1,4 @@
-// Port of io/search_checkpoint.py's SearchCheckpoint for native states (its snapshot branch).
+// The search checkpoint saver: full saves and repair patches.
 #include "pkc/io/search_checkpoint.hpp"
 
 #include <algorithm>
@@ -90,7 +90,7 @@ void SearchSaver::save(const Value& state, const RepairTargets& repair) {
     Timer timer{seconds, max_seconds};
     ++saves;
     store_windows(state);
-    // dict(metadata, windows=windows, searchState=dict(outer, dfs=stored)): existing keys keep their place.
+    // The metadata with windows and searchState (the outer state with the stored dfs): existing keys keep their place.
     const std::string root = store_->archive([&](CheckpointEncoder& e) {
         return document(e, {{"windows", e.references(windows_)}, {"searchState", search_state(e, outer_, state)}});
     }).root;

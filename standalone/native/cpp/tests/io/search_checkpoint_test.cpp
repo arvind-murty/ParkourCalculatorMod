@@ -1,8 +1,6 @@
-// tests/unit/io/test_checkpoint_store.py's SearchCheckpointTests on the native saver (io/search_checkpoint.hpp). The
-// Python saver finds the repair's program and extra targets by object identity; a native state names them as explicit
-// paths (RepairTargets), so each test passes every path at which the Python object occurs. Python's
-// patch.object(SearchCheckpoint, '__call__', side_effect=AssertionError) (no full save during repair progress) is
-// the saver's `saves` counter staying put while `patches` counts the publication.
+// The search checkpoint saver (io/search_checkpoint.hpp). A state names the repair's program and extra targets as
+// explicit paths (RepairTargets), so each test passes every path at which they occur. During repair progress the
+// saver's `saves` counter stays put while `patches` counts the publication.
 #include "pkc/io/search_checkpoint.hpp"
 
 #include <algorithm>
@@ -127,7 +125,7 @@ using test::repair_resume::outcome;
 
 using Find = std::function<Value(const Value& request)>;
 
-// RepairHarness.invoke(request, find, lambda *a: dict(accepted=True), resume_state=..., on_progress=...).
+// The repair harness on `request` with every candidate accepted.
 Value invoke(const Value& request, const Find& find, const Value& resume_state = kNull,
              const std::function<void(const Value&)>& on_progress = {}) {
     test::repair_resume::Extra extra;
@@ -146,7 +144,7 @@ RepairTargets state_targets() {
     return repair;
 }
 
-const Value& stack_repair(const Value& search_state) {  // searchState['stack'][-1]['inFlight']['program']['repairState']
+const Value& stack_repair(const Value& search_state) {  // the stack top's in-flight program's repairState
     const Array& stack = items(key(search_state, "stack"));
     if (stack.empty()) throw std::out_of_range("IndexError: list index out of range");
     return key(key(key(stack.back(), "inFlight"), "program"), "repairState");
@@ -203,11 +201,9 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
     EXPECT_TRUE(py_eq(text("feasible"), key(second, "status")));
 }
 
-// NativeCheckpointTests: find_checkpoint_route(scene, compiler, anchor_search={}, seconds=8, max_solver_calls=20,
-// program_filter=InitialJumpDomain([0], max_inputs=28)) on flat_scene with maxInputs 28 and maxPrefixes 64 is solve_case
-// on that fixture, saving progress into the store. Python's CheckedWriter reads the store back after each repair
-// publication; SolveCaseOptions::observe_publication sees each publication of the search's saver, and every one is
-// read back here. The Python test's mirror half (the native saver against the Python one) goes with Python.
+// solve_case on flat_scene (maxInputs 28, maxPrefixes 64, an empty anchor search, 8 s, 20 solver calls, initial jump
+// inputs [0]), saving progress into the store. SolveCaseOptions::observe_publication sees each publication of the
+// search's saver, and every one is read back here.
 using NativeCheckpointTests = StoreCase;
 
 TEST_F(NativeCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {

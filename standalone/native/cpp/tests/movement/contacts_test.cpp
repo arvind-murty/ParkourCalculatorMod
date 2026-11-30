@@ -31,10 +31,9 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kBodyHeight = f32(1.8);           // scene/geometry.BODY_HEIGHT
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY, which has no native constant
+const double kBodyHeight = f32(1.8);           // the player's height
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
-// tests/support/movement_contacts.small_request.
 Value small_request() {
     Object request = fields(json(R"({"version": 1, "region": {"minY": 0, "maxY": 1},
         "entries": [{"family": "front", "firstCandidateState": 0}], "finishAtExit": true, "entryDelay": 0,
@@ -51,7 +50,7 @@ const Value& first_where(const Value& rows, const std::function<bool(const Value
     throw std::out_of_range("StopIteration");
 }
 
-// tests/support/ladder_composition.airborne_case: (scene, episodes, program).
+// An airborne ladder composition case: (scene, episodes, program).
 struct AirborneCase {
     Value scene, episodes, program;
 };
@@ -122,7 +121,7 @@ Value variants(const Array& solids, std::int64_t horizon, std::int64_t max_varia
 
 using test::number;
 
-Value event_axes(const Value& schedule) {  // [(e['offset'], e['axis']) for e in s['contactEvents']]
+Value event_axes(const Value& schedule) {  // [offset, axis] of each contact event
     Array out;
     for (const Value& e : items(key(schedule, "contactEvents"))) out.push_back(array({key(e, "offset"), key(e, "axis")}));
     return array(out);
@@ -133,7 +132,7 @@ Value prefix(const Value& list, std::size_t n) {
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
 }
 
-// assertAlmostEqual: round(a - b, 7) == 0.
+// Equal to 7 decimal places.
 bool almost_equal(double a, double b) { return std::abs(a - b) < 0.5e-7; }
 
 TEST(MovementContactTests, CeilingRegeneratesExitTimeInsteadOfRequiringOldExitToWork) {
@@ -251,7 +250,7 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
                                  {"plane", integer_value(0)}, {"direction", integer_value(1)}, {"boxes", array({box})},
                                  {"surface", kNull}, {"regions", array({expanded_face(items(box), index, flt(1e-6))})}}));
     }
-    auto has_pair = [&](bool independent) {  // any(len(v) == 2 for v in contact_combinations(events, max_events=2, ...))
+    auto has_pair = [&](bool independent) {  // some combination of at most two events has two
         ContactCombinations combinations(events, 2, 1000, {}, {}, independent);
         bool found = false;
         while (std::optional<Array> chosen = combinations.next()) found = found || chosen->size() == 2;
@@ -327,7 +326,7 @@ TEST(MovementContactTests, DisabledCancelledAndDeadlineGenerationAreExplicit) {
     cancelled.cancelled = [] { return true; };
     EXPECT_TRUE(py_eq(json(R"("cancelled")"), key(variants({}, 3, 16, 3, {}, cancelled), "termination")));
     ContactStops late;
-    late.deadline_passed = [] { return true; };  // deadline=time.monotonic()-1 has passed
+    late.deadline_passed = [] { return true; };  // a deadline already past
     EXPECT_TRUE(py_eq(json(R"("deadline")"), key(variants({}, 3, 16, 3, {}, late), "termination")));
     const Value request = small_request();
     const Value saved = request;

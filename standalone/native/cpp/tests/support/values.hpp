@@ -1,5 +1,5 @@
-// Shared helpers for the solver tests: JSON literals and fixtures as Values, and Python == with the first differing
-// path, so a port of an assertEqual compares what the Python test compared.
+// Shared helpers for the solver tests: JSON literals and fixtures as Values, and value equality with the first differing
+// path.
 #pragma once
 
 #include <cstddef>
@@ -19,41 +19,41 @@ namespace pkc::test {
 
 Value json(std::string_view text);                // a JSON literal, ints and floats kept apart
 Value fixture(const std::string& relative_path);  // a file under standalone/tests/fixtures
-// Python ==: numbers by value (1 == 1.0), dict keys unordered, lists elementwise.
+// Value equality: numbers by value (1 == 1.0), object keys unordered, lists elementwise.
 testing::AssertionResult py_eq(const Value& expected, const Value& actual);
 const Value& key(const Value& object, std::string_view name);  // object[name], throwing when absent
-bool is(const Value& v, const char* expected);                 // Python v == expected, expected a str
-double number(const Value& v);                                 // float(v)
-Value with_field(const Value& row, std::string_view name, Value value);  // dict(row, name=value)
-bool almost_equal(double first, double second);                // assertAlmostEqual(first, second), places=7
-// tests/support/checkpoint_guidance.timeless: the value without wall-clock fields (keys holding "econds", "timings").
+bool is(const Value& v, const char* expected);                 // v is the string `expected`
+double number(const Value& v);                                 // v as a double
+Value with_field(const Value& row, std::string_view name, Value value);  // a copy with `name` set
+bool almost_equal(double first, double second);                // equal to 7 decimal places
+// The value without wall-clock fields (keys holding "econds", "timings").
 Value timeless(const Value& value);
 
 // tests/fixtures/expected/<name>.json.gz, an expected-output fixture, with its {"$float": ...} tags decoded.
 Value expected(const std::string& name);
-// The same canonical JSON (what test_native_core compared): int and float distinct, floats bit for bit, dict keys
+// The same canonical JSON: integers and reals distinct, floats bit for bit, object keys
 // unordered; names the first differing path.
 testing::AssertionResult identical(const Value& expected, const Value& actual);
-// tests/support/archived_events.current_events: archived contact and case events get `boxes` (and contacts
+// Archived contact and case events get `boxes` (and contacts
 // `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
 Value current_events(const Value& node);
-using Named = std::vector<std::pair<std::string, Value>>;  // keyword arguments in call order
-// tests/unit/movement/test_block_contacts.boxes_request(initial, velocity, yaw, **blocks).
+using Named = std::vector<std::pair<std::string, Value>>;  // named blocks in order
+// A box-scene request from `initial` with `velocity` and `yaw` over the named blocks.
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
 // A path a saved candidate names: fixtures/ under tests/fixtures/movement.
 std::string recorded(const std::string& relative);
 std::string fixture_path(const std::string& relative);  // tests/fixtures/<relative>
-std::string read_bytes(const std::string& path);   // open(path, 'rb').read()
-std::string file_sha256(const std::string& path);  // hashlib.sha256(open(path, 'rb').read()).hexdigest()
-// copy.deepcopy(value) with value[path...] = replacement; a segment of digits indexes a list.
+std::string read_bytes(const std::string& path);
+std::string file_sha256(const std::string& path);  // lowercase hex
+// A copy of `root` with the value at `path` replaced; a segment of digits indexes a list.
 Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement);
 Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement);
-Value head(const Value& list, std::size_t n);  // list[:n]
-// next(x for x in list if ...)
+Value head(const Value& list, std::size_t n);  // the first n items
+// The first item that matches, failing when none does.
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match);
-bool any_of(const Value& list);                      // any(list)
-Array flags(const std::vector<bool>& values);        // a list of Python bools
-// assertRaisesRegex(ValueError, pattern): re.search on the message.
+bool any_of(const Value& list);                      // any item is truthy
+Array flags(const std::vector<bool>& values);        // a list of JSON booleans
+// The call throws std::invalid_argument with a message `pattern` matches somewhere.
 void expect_invalid(const std::function<void()>& call, const std::string& pattern);
 // SplitMix64: the fuzz input stream behind the expected-output fixtures.
 class SplitMix {

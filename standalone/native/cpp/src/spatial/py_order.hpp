@@ -1,4 +1,4 @@
-// Python's sorted(set(...)) on number tuples: value-equal items (1 == 1.0) keep the
+// Sorted distinct number tuples: value-equal items (1 == 1.0) keep the
 // first one seen, then the rest sort by value.
 #pragma once
 

@@ -1,4 +1,4 @@
-// Running the native executables as the Python tests did: no Python and no PKC_* variables reach them.
+// Running the executables with no PKC_* variables in their environment.
 #pragma once
 
 #include <filesystem>
@@ -17,7 +17,7 @@ struct Completed {
 };
 
 // The program with these arguments under PATH=/usr/bin:/bin only; stdout and stderr captured. With a timeout, the
-// program is killed once it has run that many seconds (subprocess.run's timeout).
+// program is killed once it has run that many seconds.
 Completed run(const std::string& program, const std::vector<std::string>& arguments,
               std::optional<double> timeout_seconds = std::nullopt);
 

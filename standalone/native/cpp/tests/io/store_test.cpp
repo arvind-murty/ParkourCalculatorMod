@@ -1,6 +1,5 @@
-// tests/unit/io/test_checkpoint_store.py's CheckpointStoreTests: the native store (io/store.hpp), which under the native
-// core is every write of the Python store. Python's store.save(report) is archive(encode(report)) then publish, and
-// store.patch(base, changes) is archive(encode(changes)) then publish_patch (io/checkpoint_store.py).
+// The checkpoint store (io/store.hpp): save is archive(encode(report)) then publish, and patch is
+// archive(encode(changes)) then publish_patch.
 #include "pkc/io/store.hpp"
 
 #include <filesystem>
@@ -31,7 +30,7 @@ CheckpointStore::Archived archive(CheckpointStore& store, const Value& report) {
     return store.archive([&](CheckpointEncoder& e) { return e.encode(report); });
 }
 
-// store.save(report)'s statistics: the new objects it stored.
+// Saves `report`; the number of new objects it stored.
 std::int64_t save(CheckpointStore& store, const Value& report) {
     const CheckpointStore::Archived a = archive(store, report);
     store.publish(a.root);
@@ -44,7 +43,7 @@ void patch(CheckpointStore& store, const std::string& base, const Value& changes
 
 std::string database(const std::filesystem::path& path) { return path.string() + ".store.sqlite3"; }
 
-std::string gzip_compress(const std::string& data) {  // gzip.compress(data)
+std::string gzip_compress(const std::string& data) {
     z_stream z{};
     if (deflateInit2(&z, 9, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK) throw std::runtime_error("deflateInit2");
     std::string out(deflateBound(&z, static_cast<uLong>(data.size())) + 32, '\0');
@@ -62,7 +61,7 @@ void write_bytes(const std::filesystem::path& path, const std::string& bytes) {
     std::ofstream(path, std::ios::binary) << bytes;
 }
 
-// value with the item at `path` replaced (Python's in-place assignment through nested containers).
+// value with the item at `path` replaced.
 Value replaced(const Value& value, const Array& path, std::size_t depth, const Value& item) {
     if (depth == path.size()) return item;
     const Value& part = path[depth];
@@ -92,7 +91,7 @@ TEST_F(CheckpointStoreTests, LosslessSharingWithoutMutableAliases) {
     }
     Value restored = read_report(path.string());
     EXPECT_TRUE(py_eq(report, restored));
-    // restored['a']['array'][0][0] = 999: Values are immutable, so no decoded container is aliased (passes by construction).
+    // Decoded containers are never shared, so changing one leaves the other untouched.
     restored = replaced(restored, items(json(R"(["a", "array", 0, 0])")), 0, integer_value(999));
     EXPECT_TRUE(py_eq(shared, key(restored, "b")));
     EXPECT_TRUE(py_eq(json("0.1"), items(items(key(key(restored, "a"), "array")).at(1)).at(0)));
@@ -119,7 +118,7 @@ TEST_F(CheckpointStoreTests, FailedManifestPublicationPreservesPreviousCommitted
         // The manifest's temporary file cannot be written: the publication fails after its objects commit.
         const std::filesystem::path temporary = path.string() + ".tmp";
         std::filesystem::create_directory(temporary);
-        EXPECT_THROW(save(store, json(R"({"accepted": "new"})")), std::filesystem::filesystem_error);  // OSError
+        EXPECT_THROW(save(store, json(R"({"accepted": "new"})")), std::filesystem::filesystem_error);
         std::filesystem::remove(temporary);
         EXPECT_TRUE(py_eq(json(R"({"accepted": "old"})"), read_report(path.string())));
         save(store, json(R"({"accepted": "new"})"));

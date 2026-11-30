@@ -1,5 +1,4 @@
-// search/feasibility's outcome and solve_due, from tests/unit/search/test_anchor_search.py (AnchorSearchTests) and
-// tests/unit/search/test_anchor_dfs.py (AnchorDFSTests).
+// Solve outcomes and when a decision solve is due (search/feasibility.hpp).
 #include "pkc/search/feasibility.hpp"
 
 #include <cstdint>
@@ -50,7 +49,6 @@ TEST(AnchorDFSTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {
         }
         EXPECT_EQ(expected, solved);
     }
-    // solve_due(..., forced=True) is not ported: the native solve_due has no `forced` (its callers decide that).
     EXPECT_FALSE(solve_due(json(R"({"decisionDepth": 1, "lastSolvedDepth": 1})"), 1));
 }
 

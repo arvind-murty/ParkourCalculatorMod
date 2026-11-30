@@ -1,4 +1,4 @@
-// Declared scene objective: scene/objectives.py.
+// Declared scene objective.
 #pragma once
 
 #include "pkc/value.hpp"

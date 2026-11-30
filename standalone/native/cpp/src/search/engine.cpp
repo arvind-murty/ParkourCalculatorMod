@@ -1,4 +1,4 @@
-// Port of search/engine.evaluate_program after the gate's preparation, segment_solids and numerical_counts.
+// One node solve after the gate's preparation, segment solids and numerical counts.
 #include "pkc/search/engine.hpp"
 #include "engine_internal.hpp"
 

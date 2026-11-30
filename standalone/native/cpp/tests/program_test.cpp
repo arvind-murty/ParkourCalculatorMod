@@ -25,8 +25,8 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-// Typed native programs must hold everything Python's program dicts hold, and reject what they don't know.
-// Opaque search data may hold tuples, so the JSON form is the contract, as for identity.
+// Typed programs hold everything their JSON form holds, and reject what they don't know. The JSON form is the
+// contract, as for identity.
 TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
     const Value g = expected("programs");
     for (const Value& program : items(key(g, "programs"))) EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
@@ -108,14 +108,13 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
     }
 }
 
-// ---- tests/unit/movement/test_block_contacts.py: ParentExtensionTests
+// ---- parent extension
 
 using test::boxes_request;
 
 Value program_or_none(const std::optional<Program>& program) { return program ? to_value(*program) : kNull; }
 
-// Python's patch.object(module, '_extend', module._rebuild) is append_choice_rebuilt; the context's
-// interactionGate=None is the native null gate (GenerationContext::gate unset, the context's own scene).
+// append_choice_rebuilt traces the whole program again; the context has no gate (the context's own scene).
 TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltAndKeepsItsKey) {
     Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},

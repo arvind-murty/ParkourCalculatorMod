@@ -1,4 +1,4 @@
-// Port of io/checkpoint_store.py's CheckpointStore and read_report.
+// The checkpoint store (manifest and SQLite objects) and the report reader.
 #include "pkc/io/store.hpp"
 
 #include <sqlite3.h>
@@ -20,7 +20,7 @@
 namespace pkc {
 namespace {
 
-constexpr std::int64_t kVersion = 1;  // checkpoint_store.VERSION
+constexpr std::int64_t kVersion = 1;  // the checkpoint store format version
 
 [[noreturn]] void sqlite_fail(sqlite3* db, const std::string& what) {
     throw std::runtime_error(what + ": " + (db ? sqlite3_errmsg(db) : "no database"));
@@ -34,7 +34,7 @@ struct Statement {
     ~Statement() { sqlite3_finalize(stmt); }
 };
 
-std::string uuid4_hex() {  // uuid.uuid4().hex
+std::string uuid4_hex() {  // a random version 4 UUID as 32 hex digits
     std::random_device device;
     unsigned char bytes[16];
     for (auto& b : bytes) b = static_cast<unsigned char>(device() & 0xFF);
@@ -91,7 +91,7 @@ void put_le32(std::string& out, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) out += static_cast<char>((v >> (8 * i)) & 0xFF);
 }
 
-// gzip.compress(data, mtime=0): its header (level 9, unknown OS), raw deflate, CRC-32 and size.
+// A gzip member with mtime 0: its header (level 9, unknown OS), raw deflate, CRC-32 and size.
 std::string gzip(const std::string& data) {
     std::string out("\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff", 10);
     out += deflate(data, 9, -15);
@@ -125,7 +125,7 @@ std::string gunzip(const std::string& data) {
 
 bool gz(const std::string& path) { return std::filesystem::path(path).extension() == ".gz"; }
 
-// A file operation's failure, raised in Python as the OSError its own file operations raise (python/module.cpp).
+// A file operation's failure, with the errno it set.
 [[noreturn]] void file_fail(const char* what, const std::string& path) {
     throw std::filesystem::filesystem_error(what, path, std::error_code(errno, std::generic_category()));
 }

@@ -1,4 +1,4 @@
-// Equivalent numerical rows: numerics/constraints.py.
+// Equivalent numerical rows.
 #pragma once
 
 #include "pkc/value.hpp"

@@ -52,7 +52,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY, which has no native constant
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 // The test's initial(y=1).
 ScalarState initial(std::int64_t y = 1) {
@@ -69,8 +69,8 @@ Value scalar_value(const ScalarState& s) {
                    {"previousHorizontalCollision", boolean(s.previous_horizontal_collision)}});
 }
 
-// movement/program.empty_program(initial) with its default threshold; the native one is private to
-// search/application.cpp, so the test builds the Python's dict (scalar_initial included).
+// The empty program at the initial state with the default threshold; the solve entry's own is private to
+// search/application.cpp.
 Program empty_program(const Value& initial_value) {
     const Object& i = fields(initial_value);
     const Value* ground = get(i, "onGround");
@@ -94,13 +94,13 @@ Program empty_program(const Value& initial_value) {
     return program_from_value(object(program));
 }
 
-GenerationContext state_context(const Program& program) {  // dict(state=boundary_state(program))
+GenerationContext state_context(const Program& program) {  // at the program's boundary state
     GenerationContext c;
     c.state = boundary_state(program);
     return c;
 }
 
-std::vector<VerticalContact> floor_contact() {  // vertical=[dict(state=1, plane=1, direction=-1)]
+std::vector<VerticalContact> floor_contact() {  // state 1, plane 1, direction -1
     VerticalContact c;
     c.state = 1;
     c.plane = whole(1);
@@ -205,7 +205,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
     program = *child;
-    // assertAlmostEqual: round(a - b, 7) == 0.
+    // equal to 7 decimal places
     EXPECT_LT(std::abs(program.profile.position.back().value - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(py_eq(json("[true, false, true]"), profile_field(program, "jump")));
     const Value p = to_value(program);
@@ -229,7 +229,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
 
 using test::stepping_fixture;
 
-// movement/program.empty_program(scene['initial']) with its default threshold.
+// The empty program at the scene's initial state with the default threshold.
 Program default_program(const Value& scene) { return program_from_value(pkc::empty_program(key(scene, "initial"), .005)); }
 
 TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
@@ -240,7 +240,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         const Value scene = prepare_scene(key(data, "request"));
         const Program program = default_program(scene);
         const std::string kind_case = as_text(key(data, "case"));
-        GenerationContext context;  // interactionGate=None: the context's own scene
+        GenerationContext context;  // no gate: the context's own scene
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 40;
@@ -320,7 +320,7 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     std::int64_t cut = 0;
     for (const Value& event : items(key(route, "ladderEvents"))) {
         const Value choice = ladder_event_choice(event, cut);
-        ASSERT_FALSE(is_null(choice));  // append_choice(program, None) raises in Python
+        ASSERT_FALSE(is_null(choice));
         auto child = append_choice(program, choice_from_value(choice));
         ASSERT_TRUE(child.has_value());
         program = *child;
@@ -334,10 +334,9 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     EXPECT_FALSE(program.profile.grounded.back());
 }
 
-// persistent_programs(scene, settings=..., report=..., context_adapter=<interactionGate=None>) with no node evaluator,
-// screen, filter or run policy, and the budget closure Python builds from cancel_event and deadline (as DfsSearch
-// builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the generators (Python's registered
-// test generator).
+// The Frontier over `scene` with no gate, node evaluator, screen, filter or run policy, and a budget from cancellation
+// and the deadline (as DfsSearch builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the
+// generators.
 using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
 Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
@@ -392,8 +391,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
-// The Python test registered a new movement type; native types are a closed set, so the same out-of-order generator
-// runs as the one existing type the settings allow.
+// Movement types are a closed set, so an out-of-order generator runs as the one existing type the settings allow.
 TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLogic) {
     const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
@@ -424,7 +422,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     EXPECT_TRUE(report.report->continuation.exhausted);
 }
 
-double monotonic() {  // time.monotonic()
+double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
@@ -432,7 +430,7 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
     const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    bool cancel = true;  // cancel.set()
+    bool cancel = true;
     const double deadline = monotonic() - 1;
     const std::vector<std::pair<std::function<void()>, std::string>> cases = {
         {[cancel] {
@@ -450,7 +448,7 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
         std::vector<Value> emitted;
         while (std::optional<Value> p = source.next()) emitted.push_back(*p);
         EXPECT_TRUE(emitted.empty());
-        ASSERT_TRUE(report.report.has_value());  // report['termination'] raises KeyError on an empty report
+        ASSERT_TRUE(report.report.has_value());
         EXPECT_EQ(expected, report.report->termination);
         EXPECT_FALSE(report.report->minimum_ticks_proven);
         EXPECT_FALSE(report.report->continuation.exhausted);
@@ -461,8 +459,8 @@ using test::worker;
 using test::coefficient_request;
 using test::python_compiler;
 
-// select(program, scene, kind, predicate): the first generated choice (interactionGate=None) the predicate accepts,
-// appended to the program; the predicate reads the choice dict.
+// The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
+// choice's JSON.
 Program select(const Program& program, const Value& scene, const std::string& kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
@@ -494,7 +492,7 @@ Value numerical_solve(const Value& scene, const Program& program) {
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), python_compiler(), options, nullptr);
     if (!py_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
-        throw std::runtime_error("status is not feasible");  // assertEqual ends the test
+        throw std::runtime_error("status is not feasible");
     }
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");

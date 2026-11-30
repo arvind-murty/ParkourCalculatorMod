@@ -1,5 +1,5 @@
-// Port of scene/ladders.py. Ids keep the Python's tuple reprs; numbers keep their
-// int/float kinds (columns are integer cells, planes come from solids).
+// Ladder columns, regions and climb constraints. Ids are tuple texts such as "(1, 2, 3)"; numbers keep their
+// integer and real kinds (canonical digests tell 1 from 1.0): columns are integer cells, planes come from solids.
 #include "pkc/scene/ladders.hpp"
 
 #include <algorithm>
@@ -22,7 +22,7 @@ Num n_of(const Value& v) {
     fail("expected a number");
 }
 
-std::string tuple_repr(std::initializer_list<std::int64_t> values) {  // str((a, b, ...)) of ints
+std::string tuple_repr(std::initializer_list<std::int64_t> values) {  // "(a, b, ...)"
     std::string out = "(";
     bool first = true;
     for (auto v : values) {

@@ -5,7 +5,7 @@
 
 namespace pkc::test {
 
-// tests/support/ladder_composition.airborne_case: (scene, episodes, program).
+// An airborne ladder composition case: (scene, episodes, program).
 struct Airborne {
     Value scene, episodes, program;
 };

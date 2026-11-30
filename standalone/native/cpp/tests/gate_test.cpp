@@ -15,7 +15,7 @@ using test::identical;
 using test::json;
 using test::key;
 
-// Native InteractionGate.prepare's build must return exactly what the Python gate prepares (without its key).
+// The gate's preparation build returns exactly the recorded preparation (without its key).
 TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
     const Value g = expected("gate");
     int checked = 0;

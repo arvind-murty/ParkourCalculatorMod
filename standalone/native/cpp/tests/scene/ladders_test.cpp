@@ -52,7 +52,7 @@ using test::first_where;
 using test::Airborne;
 using test::airborne_case;
 
-// ---- LadderGeometryTests (tests/unit/movement/test_ladder_bridge.py)
+// ---- ladder geometry
 
 TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
     const Value columns = ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
@@ -67,7 +67,7 @@ TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
     EXPECT_TRUE(py_eq(json(R"([["front", "X", -1], ["side", "Z", -1], ["side", "Z", 1]])"), array(labels)));
 }
 
-// ---- HangingVineTests (tests/unit/movement/test_hanging_vines.py)
+// ---- hanging vines
 
 std::pair<Value, Value> falling_context() {
     const Value column = json(R"({"id": "vines", "x": 0, "z": 0, "minY": 0, "maxY": 5})");
@@ -111,7 +111,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     std::set<std::vector<bool>> masks;
     for (const Value& s : items(schedules)) {
         std::vector<bool> mask;
-        for (const Value& v : items(key(s, "sneak"))) {  // compared as Python compares tuples: True == 1, never 2
+        for (const Value& v : items(key(s, "sneak"))) {  // true or 1 counts as true, never 2
             const bool* b = std::get_if<bool>(&v.data);
             const std::int64_t* i = std::get_if<std::int64_t>(&v.data);
             ASSERT_TRUE(b || (i && (*i == 0 || *i == 1))) << dumps(v, true, true);
@@ -205,7 +205,7 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     }
 }
 
-// ---- HangingVineIntegrationTests (Python skips it without PKC_IPOPT_PYTHON; it runs no IPOPT)
+// ---- a saved hanging-vine candidate (no IPOPT)
 
 TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysicsAndScene) {
     const Value e = read_json(fixture_path("contact-combinations/hanging-vines.json"));

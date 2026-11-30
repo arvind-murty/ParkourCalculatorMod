@@ -1,5 +1,5 @@
-// Port of numerics/solver.py's solve. The worker's stdout and stderr are read on their own threads and the request
-// is written on a third, as the Python does, so a full pipe never stalls the loop; the threads never touch Python.
+// The numerical solve through the IPOPT worker process. The worker's stdout and stderr are read on their own threads and
+// the request is written on a third, so a full pipe never stalls the loop.
 #include "pkc/numerics/solver.hpp"
 
 #include <fcntl.h>
@@ -79,7 +79,7 @@ struct Worker {
     bool reaped = false;
     int returncode = 0;
 
-    bool poll() {  // Popen.poll() is None
+    bool poll() {  // still running
         if (reaped) return false;
         int status = 0;
         const pid_t done = waitpid(pid, &status, WNOHANG);
@@ -98,8 +98,8 @@ struct Worker {
     }
 };
 
-// subprocess.Popen(worker, stdin/stdout/stderr=PIPE) with OPENBLAS_NUM_THREADS and OMP_NUM_THREADS at 1; the child
-// keeps only its three standard streams. Throws the Popen OSError's message.
+// Starts the worker with piped stdin, stdout and stderr and OPENBLAS_NUM_THREADS and OMP_NUM_THREADS at 1; the child
+// keeps only its three standard streams. A failed start throws std::runtime_error.
 Worker spawn(const std::string& path) {
     int in[2], out[2], err[2];
     if (pipe(in) != 0) throw std::runtime_error(os_error(errno));
@@ -124,7 +124,7 @@ Worker spawn(const std::string& path) {
     posix_spawn_file_actions_adddup2(&actions, err[1], 2);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);  // close_fds=True
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);  // no other descriptors reach the child
     std::string program = path;
     char* argv[] = {program.data(), nullptr};
     pid_t pid = -1;
@@ -274,8 +274,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
             });
             const std::string payload = dumps(problem, false, true) + "\n";
             writer = std::thread([&, payload] {
-                // A worker killed at the deadline closes the pipe: get EPIPE (Python's BrokenPipeError, as CPython
-                // ignores SIGPIPE) instead of the process-killing signal. macOS raises it on the process, Linux on
+                // A worker killed at the deadline closes the pipe: get EPIPE instead of the process-killing SIGPIPE. macOS raises it on the process, Linux on
                 // the writing thread.
 #ifdef F_SETNOSIGPIPE
                 fcntl(worker.in, F_SETNOSIGPIPE, 1);
@@ -378,14 +377,14 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                     break;
                 }
             }
-            const double until = seconds_now() + 0.1;  // errors.join(timeout=0.1)
+            const double until = seconds_now() + 0.1;  // wait up to 0.1 s for the stderr reader
             while (errors_alive && seconds_now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             if (!worker.poll() && worker.returncode != 0 && termination == "worker_finished") {
                 error = text("Worker exited with code " + std::to_string(worker.returncode));
                 termination = "worker_error";
             }
         }
-    } catch (const std::runtime_error& failure) {  // Popen's OSError
+    } catch (const std::runtime_error& failure) {  // the worker did not start
         error = text(failure.what());
         termination = "runtime_error";
     } catch (...) {

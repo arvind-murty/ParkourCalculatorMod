@@ -1,6 +1,6 @@
-// movement/generation.py's timeline generators (the normal, ladder_fall and ladder_climb generators outside open mode),
-// generate_unit_programs, materialize_generated_units and sneak_domain, plus ladder/schedules.climb_variants, on JSON
-// contexts (the context keys these generators read).
+// The timeline generators (the normal, ladder_fall and ladder_climb generators outside open mode), the unit programs,
+// their materialization and the sneak domain, plus the ladder climb variants, on JSON contexts (the context keys these
+// generators read).
 #pragma once
 
 #include <cstdint>
@@ -13,21 +13,21 @@
 
 namespace pkc {
 
-struct UnitOptions {  // generate_choices(kind, context, **options)
-    std::optional<std::int64_t> start;  // absent or None: the generator's default (0, or every first climb input)
+struct UnitOptions {
+    std::optional<std::int64_t> start;  // unset: the generator's default (0, or every first climb input)
     std::optional<Array> ends;
     bool contact_only = false;
 };
 
-// GENERATORS[kind].generate(context, **options) outside open mode, each choice checked to be of `kind`.
+// The choices of generator `kind` outside open mode, each checked to be of `kind`.
 Array generate_unit_choices(const std::string& kind, const Object& context, const UnitOptions& options);
-// ladder/schedules.climb_variants(first, end, ticks); the Value overload checks its arguments as the Python does (a
-// bool is not an int).
+// The climb variants from `first` to `end` over `ticks`; the Value overload checks that its arguments are integers (a
+// bool is not one).
 Array climb_variants(std::int64_t first, std::int64_t end, std::int64_t ticks);
 Array climb_variants(const Value& first, const Value& end, const Value& ticks);
-// generate_unit_programs(context): every variant, in the Python's order.
+// Every unit program variant of `context`, in generation order.
 Array generate_unit_programs(const Object& context);
-// The same variants as a lazy stream, built as the Python generator is consumed.
+// The same variants as a lazy stream, built as it is consumed.
 class UnitPrograms {
 public:
     explicit UnitPrograms(Object context);

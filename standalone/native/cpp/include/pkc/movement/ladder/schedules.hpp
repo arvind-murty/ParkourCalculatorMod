@@ -1,6 +1,6 @@
-// movement/ladder/schedules.py on JSON values: prepare_ladder_request and generate_ladder_schedules (climb_variants is
-// in movement/unit_generation.hpp). The schedule streams stay lazy as in the Python, so the stats count only the
-// skeletons and mask work consumed before a limit stops the run.
+// Ladder requests and schedule generation on JSON values (the climb variants are in movement/unit_generation.hpp). The
+// schedule streams are lazy, so the stats count only the skeletons and mask work consumed before a limit stops the
+// run.
 #pragma once
 
 #include <functional>
@@ -9,13 +9,12 @@
 
 namespace pkc {
 
-// prepare_ladder_request(request): the checked request with its defaults; std::invalid_argument with the Python's
-// messages.
+// The checked request with its defaults; an invalid request throws std::invalid_argument.
 Value prepare_ladder_request(const Value& request);
 
 struct ScheduleStops {
-    std::function<bool()> deadline_passed;  // time.monotonic() >= deadline; empty: no deadline
-    std::function<bool()> cancelled;        // cancel_event.is_set(); empty: never
+    std::function<bool()> deadline_passed;  // empty: no deadline
+    std::function<bool()> cancelled;        // empty: never
 };
 
 // generate_ladder_schedules(request, cancel_event=..., deadline=...).

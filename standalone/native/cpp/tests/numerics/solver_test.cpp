@@ -47,7 +47,7 @@ Value solve(const Value& request, double seconds) {
 }
 
 using test::number;
-bool almost_equal(double a, double b, int places) {  // assertAlmostEqual(a, b, places)
+bool almost_equal(double a, double b, int places) {  // equal to `places` decimal places
     return std::round((a - b) * std::pow(10., places)) == 0;
 }
 
@@ -219,7 +219,7 @@ TEST(IntegrationTests, Real11LaddersAndVerticalReplay) {
 
 TEST(IntegrationTests, CliAttachesLadderCapture) {
     REQUIRE_WORKER();
-    // cli/numerical's native port is pkc_ipopt, which runs the worker beside it (no --python).
+    // pkc_ipopt runs the worker beside it.
     test::TemporaryDirectory target;
     const std::string output = (target.path() / "result.json").string();
     const std::string fixtures = std::string(PKC_TEST_FIXTURES) + "/numerics/";
@@ -234,8 +234,7 @@ TEST(IntegrationTests, CliAttachesLadderCapture) {
     EXPECT_TRUE(py_eq(json("[]"), key(key(result, "candidate"), "verticalFailures")));
 }
 
-// ---- tests.unit.numerics.test_solver: the worker process protocol. A shell script in a temporary directory stands
-// in for each Python worker program (`_command` patched to `python -u -c code`).
+// ---- the worker process protocol. A shell script in a temporary directory stands in for the worker.
 
 const char* const kCandidateThenSleep = "echo '{\"type\":\"candidate\",\"yaw\":[0,0]}'\nexec sleep 30\n";
 
@@ -334,7 +333,7 @@ TEST(ProcessTests, FirstFeasibleStopAndCallback) {
                                     [&](const Value& c) { seen.push_back(c); });
     EXPECT_TRUE(py_eq(text("first_feasible"), key(result, "termination")));
     ASSERT_EQ(1u, seen.size());
-    // seen[0]['yaw'][0] = 90: Values are immutable, so the callback's copy cannot alias the result (passes by construction).
+    // The callback's copy is not shared with the result: changing it leaves the result as it was.
     Array yaw = items(key(seen[0], "yaw"));
     yaw[0] = integer_value(90);
     seen[0] = object(with(fields(seen[0]), "yaw", array(yaw)));
@@ -343,7 +342,7 @@ TEST(ProcessTests, FirstFeasibleStopAndCallback) {
 
 TEST(ProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
     // The script answers with the request's raw "seconds" JSON as the done status; solve_numerical reports a null
-    // status as 'None', the Python worker's repr(None).
+    // status as 'None'.
     const char* echo =
         "IFS= read -r line\n"
         "seconds=$(printf '%s\\n' \"$line\" | sed -e 's/.*\"seconds\": *\\([^,}]*\\).*/\\1/')\n"
@@ -364,7 +363,7 @@ TEST(ProcessTests, ValidSeedSurvivesTimeoutWithoutWorkerCandidates) {
 }
 
 TEST(ProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
-    // Popen patched to assert it is never called: workerLaunched stays false, and the worker script would leave a marker.
+    // The worker is never started: workerLaunched stays false, and the worker script would leave a marker.
     test::TemporaryDirectory directory;
     const std::filesystem::path marker = directory.path() / "started";
     const ScriptWorker script("touch '" + marker.string() + "'\n");

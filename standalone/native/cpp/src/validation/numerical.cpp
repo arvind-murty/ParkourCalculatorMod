@@ -1,6 +1,5 @@
-// Port of validation/numerical.py. Positions, velocities and residuals are Num
-// so the returned int/float kinds match the Python's (a request's integer start
-// or contact plane stays an int).
+// Scalar replay of a fixed continuous request. Positions, velocities and residuals are Num, so a request's integer
+// start or contact plane stays an integer.
 #include "pkc/validation/numerical.hpp"
 #include "numerical_internal.hpp"
 
@@ -27,7 +26,7 @@ void finite(const Num& value, const std::string& name) {
 
 }  // namespace
 
-double wrap(double value) {  // physics/angles.wrap
+double wrap(double value) {  // into (-180, 180]
     value = std::fmod(value, 360);
     if (value > 180) value -= 360;
     if (value <= -180) value += 360;
@@ -36,7 +35,7 @@ double wrap(double value) {  // physics/angles.wrap
 
 namespace {
 
-std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // physics/vertical.branch
+std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
 std::vector<Num> nums(const Value& values) {
     std::vector<Num> out;

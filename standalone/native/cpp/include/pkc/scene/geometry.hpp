@@ -1,4 +1,4 @@
-// Scene geometry: scene/geometry.py.
+// Scene geometry.
 #pragma once
 
 #include <array>
@@ -9,9 +9,8 @@
 
 namespace pkc {
 
-// normalize_geometry(scene): the scene with derived collision supports and a
-// validated collisionScene. Errors throw std::invalid_argument with the Python's
-// message.
+// The scene with derived collision supports and a validated collisionScene. An
+// invalid scene throws std::invalid_argument.
 Value normalize_geometry(const Value& scene);
 
 // support_center_interval(lo, hi): first and last player centre strictly

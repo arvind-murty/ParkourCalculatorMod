@@ -12,7 +12,8 @@
 
 namespace pkc {
 
-// numerics/continuation.Incumbent(problem, emit); named apart from search/dfs_state.hpp's pkc::Incumbent.
+// The continuation's incumbent of `problem`, emitted on improvement; named apart from search/dfs_state.hpp's
+// pkc::Incumbent.
 class ContinuationIncumbent {
 public:
     ContinuationIncumbent(const Value& problem, const std::function<void(const Value&)>& emit) : problem_(problem), emit_(emit) {}

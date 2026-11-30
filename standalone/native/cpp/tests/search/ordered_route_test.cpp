@@ -39,7 +39,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 Value filled(double v, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), real(v))); }
 
@@ -60,7 +60,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
          {"airtimes", json("[12]")}, {"runBounds", json("[[0, 0]]")}, {"maxTotalRunTicks", integer_value(0)}});
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
-    // patch('parkour_solver.search.ordered_route.solve', return_value=...): every numerical solve returns this.
+    // Every numerical solve returns this.
     hooks.solve = [](const Value&, double, bool, const std::function<void(const Value&)>&) {
         return object({{"status", text("feasible")}, {"feasible", boolean(true)},
                        {"candidate", object({{"yaw", filled(0.0, 12)}})}});
@@ -89,7 +89,7 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
     EXPECT_NE(std::string::npos, as_text(key(items(attempts).at(0), "error")).find("test compiler failed"));
 }
 
-// ---- tests.integration.test_integration
+// ---- integration: routes of the recorded movement fixtures
 
 using test::worker;
 using test::coefficient_request;
@@ -97,7 +97,7 @@ using test::check_budget;
 using test::deadline_after;
 using test::compile;
 
-// PythonCompiler.derive_footprints / derive_standing_footprints under PKC_NATIVE_CORE.
+// The route's footprints (standing or not) within `seconds`.
 Value footprints(const Value& route, double seconds, bool standing) {
     const auto deadline = deadline_after(seconds);
     const Value result = route_footprints(key(route, "blocks"), standing);
@@ -247,7 +247,7 @@ TEST(IntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRecordedFacings
     EXPECT_TRUE(py_eq(json(R"("not_run")"), key(result, "gameReplay")));
 }
 
-// PythonCompiler.check_scene with the scene contract, as validation/scene.check_geometry calls it.
+// The compiler with check_scene taking the scene contract, as check_geometry calls it.
 SolveHooks geometry_compiler() {
     SolveHooks hooks = python_compiler();
     hooks.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
@@ -267,8 +267,8 @@ SolveHooks geometry_compiler() {
     return hooks;
 }
 
-// anchor_route(name, compiler, **changes): find_checkpoint_route(request, compiler, anchor_search={}, seconds=60,
-// python_executable=RUNTIME) with ceiling hits and intentional wall hits off.
+// The checkpoint route of the named movement fixture (empty anchor search, 60 s, the IPOPT worker) with ceiling hits
+// and intentional wall hits off.
 Value anchor_route(const std::string& name, const std::function<Value(const Value&)>& change = nullptr) {
     Object request = fields(movement_fixture(name));
     put(request, "ceilingHits", boolean(false));
@@ -327,7 +327,7 @@ TEST(IntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndChecksBothMod
     for (const auto& [fixture, change] : cases) {
         SCOPED_TRACE(fixture);
         const Value result = anchor_route(fixture, change);
-        // assertEqual ends the subTest: the next fixture still runs.
+        // the next fixture still runs
         if (!py_equal(text("feasible"), key(result, "status"))) {
             ADD_FAILURE() << "status " << canonical_json(key(result, "status")) << ": "
                           << canonical_json(key(result, "termination"));
@@ -374,14 +374,13 @@ TEST(IntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverAccepted) {
     EXPECT_TRUE(is_null(key(blocked, "best")));
 }
 
-// ---- tests.unit.search.test_search (SearchTests; ScheduleTests are in scene/route_test.cpp)
+// ---- the run-allocation search (the schedule tests are in scene/route_test.cpp)
 
 using test::route;
 
 using Allocation = std::vector<std::int64_t>;
 using Evaluate = std::function<Value(const Allocation&, const std::string&, const Value&, double)>;
 
-// test_search.outcome(status).
 Value outcome(const std::string& status) {
     return object({{"status", text(status)}, {"candidate", json(R"({"yaw": [], "positions": [[0.5, 0.5]]})")}});
 }
@@ -490,10 +489,10 @@ TEST(SearchTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
     EXPECT_TRUE(py_eq(json("[]"), key(result, "unresolved")));
 }
 
-// ---- tests.unit.search.test_search_fixes: find_route publishes only complete plans.
+// ---- find_route publishes only complete plans
 
 TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
-    // tests/support/ordered_route.route(2), with three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
+    // route(2): three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
     const Value request = json(R"({"version": 1, "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90},
                                    "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [0, 1, 0, 1], "top": 1},
                                               {"bounds": [0, 1, 0, 1], "top": 1}],
@@ -501,7 +500,6 @@ TEST(SearchFixTests, OnlyCompletePlansPublishOuterIncumbents) {
     std::vector<Value> seen;
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
-    // patch('parkour_solver.search.ordered_route.solve', side_effect=solve).
     hooks.solve = [](const Value& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
         const Value candidate = validate(problem, key(problem, "yaw"));
         on_incumbent(candidate);

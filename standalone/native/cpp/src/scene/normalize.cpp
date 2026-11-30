@@ -1,4 +1,4 @@
-// Port of scene/normalize.py.
+// Scene normalization.
 #include "pkc/scene/normalize.hpp"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-// Port of spatial/regions.geometry_key and canonical_cover.
+// Geometry keys, canonical covers, support components and the geometry graph.
 #include "pkc/spatial/regions.hpp"
 
 #include <stdexcept>
@@ -11,7 +11,7 @@
 namespace pkc {
 namespace {
 
-const double kMinFreeWidth = .012;  // scene/geometry.MIN_FREE_WIDTH
+const double kMinFreeWidth = .012;  // the narrowest free gap kept
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 
 }  // namespace
@@ -77,7 +77,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
 
 }  // namespace pkc
 
-// ---- support_components and build_geometry_graph (spatial/regions.py)
+// ---- support_components and build_geometry_graph
 
 #include <map>
 #include <set>
@@ -117,7 +117,7 @@ Value ints(const std::vector<std::int64_t>& v) {
     return array(std::move(out));
 }
 
-bool contains(const NumBox& box, const Array& point) {  // cells.contains(box, point), tolerance 0
+bool contains(const NumBox& box, const Array& point) {  // tolerance 0
     for (int a = 0; a < 3; ++a) {
         const double p = num_of(point[a]).value;
         if (!(box[a].value <= p && p <= box[a + 3].value)) return false;
@@ -344,7 +344,7 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
         if (py_equal(s[1], goal_owner) && py_equal(s[2], at(*goal_block, "top")) && contains(items(s[5]), at(*goal_block, "solidIndex")))
             goals.push_back(s[0]);
     }
-    // geometry_key(dict(schema, bounds, regions=[asdict(r)], transitions=[asdict(t)], starts, goals, taskGoal))
+    // the geometry key over schema, bounds, regions, transitions, starts, goals and taskGoal
     Array region_dicts, transition_dicts;
     for (const auto& r_value : regions) {
         const Array& r = items(r_value);

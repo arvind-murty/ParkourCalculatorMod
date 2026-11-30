@@ -76,7 +76,7 @@ private:
         seeds_.push_back(where([&](std::int64_t t) { return upper.count(t) > 0; }));
     }
 
-    bool advance() {  // itertools.combinations' next index tuple
+    bool advance() {  // the next combination's indices, in lexicographic order
         std::vector<std::size_t>& c = *chosen_;
         std::size_t i = count_;
         while (i > 0 && c[i - 1] == i - 1 + size_ - count_) --i;

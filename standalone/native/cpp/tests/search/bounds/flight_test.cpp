@@ -30,7 +30,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::with_field;
 using test::current_events;
@@ -55,7 +55,7 @@ Real11 real11() {
     return {s, g, transfer_bounds(s, g, key(x, "motion"), kNull)};
 }
 
-// The partial program dict of the Python, as the typed fields remaining_bound reads.
+// A partial program with only the fields remaining_bound reads.
 Program partial(const std::string& support, double position) {
     Program p;
     p.terminal_support.value = support;
@@ -76,7 +76,7 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     }
     EXPECT_TRUE(py_eq(json("[9, 9, 10, 15, 9]"), array(ticks)));
     EXPECT_TRUE(all_hard);
-    // c.calls == 0: the public transfer_bounds builds its own compiler, so the same pairs run through transfer_bound
+    // The public transfer_bounds builds its own compiler, so the same pairs run through transfer_bound
     // (the per-pair bound transfer_bounds calls) on one gate over a counted Compiler.
     Compiler compiler(true);
     GateCache cache;
@@ -106,7 +106,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
     const Real11 r = real11();
     const Program parent = program_from_value(key(key(key(data(), "contexts"), "b3->b4"), "parent"));
-    GenerationContext ctx;  // dict(scene=s, program=parent, maxInputs=3, threshold=0.); event_choice reads the threshold
+    GenerationContext ctx;  // maxInputs 3, threshold 0 (event_choice reads it)
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
     ctx.max_inputs = 3;
@@ -137,7 +137,7 @@ TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {
 
 using test::flat_scene;
 
-// tests/support/checkpoint_guidance.transfer_ceiling_scene(x): the flat scene with a ceiling block at `x` over the
+// The flat scene with a ceiling block at `x` over the
 // start-to-goal jump, and guides for that transfer.
 std::pair<Value, Value> transfer_ceiling_scene(double x) {
     Object s = fields(flat_scene());
@@ -157,7 +157,7 @@ std::pair<Value, Value> transfer_ceiling_scene(double x) {
     return {object(std::move(s)), g};
 }
 
-// One transfer_bound call on a fresh gate, with the compiler's compile calls (the Python's Coefficients().calls).
+// One transfer_bound call on a fresh gate, with the compiler's compile calls.
 struct Bound {
     Value result;
     std::int64_t compile_calls;

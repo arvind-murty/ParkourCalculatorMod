@@ -1,7 +1,5 @@
-// Port of scene/static_collision.py: one sweep per tick, Y then X then Z
-// clipping in solid order, sneak edge reduction, the two step-up alternatives
-// and ladder carry. Every replayed quantity is a Python float, so plain doubles
-// match it.
+// Finite-scene collision replay: one sweep per tick, Y then X then Z clipping in solid order, sneak edge reduction, the
+// two step-up alternatives and ladder carry, all in doubles.
 #include "pkc/scene/static_collision.hpp"
 #include "static_collision_internal.hpp"
 
@@ -21,9 +19,9 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
-constexpr double kReplayTolerance = 1e-4;  // schema.REPLAY_TOLERANCE
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
+const double kBodyHeight = f32(1.8);     // the player's height
+constexpr double kReplayTolerance = 1e-4;  // the slack of a replay comparison
 const char* const kSceneFields[] = {"version", "profile", "bounds", "solids", "ladders", "surfaces", "stepHeight",
                                     "metadata"};
 
@@ -62,7 +60,7 @@ Aabb offset(const Aabb& b, double x, double y, double z) {
     return {b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z};
 }
 
-// min(0., v) / max(0., v) keep 0. on ties, as Python's do.
+// min(0., v) / max(0., v) keep 0. on ties.
 double lower(double v) { return v < 0. ? v : 0.; }
 double upper(double v) { return v > 0. ? v : 0.; }
 
@@ -241,7 +239,7 @@ double num(const Value& value) {
     return out;
 }
 
-double field(const Object& event, const char* key, double fallback) {  // event.get(key, fallback)
+double field(const Object& event, const char* key, double fallback) {  // `fallback` when absent
     const Value* value = get(event, key);
     return value ? num(*value) : fallback;
 }
@@ -286,12 +284,12 @@ bool matches_face(const StaticScene& scene, const Aabb& box, const Object& conta
     return false;
 }
 
-bool has(const Object& event, const char* key) {  // event.get(key) is not None
+bool has(const Object& event, const char* key) {  // present and not null
     const Value* value = get(event, key);
     return value && !is_null(*value);
 }
 
-bool truthy(const Object& event, const char* key) {  // event.get(key, False)
+bool truthy(const Object& event, const char* key) {  // false when absent
     const Value* value = get(event, key);
     return value && py_truthy(*value);
 }

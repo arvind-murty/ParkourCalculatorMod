@@ -31,8 +31,8 @@ using test::expected;
 using test::identical;
 using test::key;
 
-// transfer_bounds over a fresh native gate equals the Python on two ceiling scenes (a ceiling the launch can reach,
-// and one it cannot) and the archived Real11 anchor contexts.
+// transfer_bounds over a fresh gate reproduces the expected bounds on two ceiling scenes (a ceiling the launch can
+// reach, and one it cannot) and the archived Real11 anchor contexts.
 TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
     for (const Value& row : items(key(g, "cases")))
@@ -40,9 +40,8 @@ TEST(SolveEntryTests, TransferBoundsMatchPythonOnCeilingScenesAndReal11) {
     EXPECT_EQ(3u, items(key(g, "cases")).size());
 }
 
-// ---- tests.unit.search.test_anchor_search: the whole-run cases (AnchorNativeTests, RelaxedAutomaticSearchTests).
-// The Python find_checkpoint_route(scene, compiler, **settings) calls are solve_case fixtures with the same request,
-// settings and initial-jump domain; solve_case also replays the incumbent, which the Python search left to the test.
+// ---- whole runs: solve_case on a request, its settings and initial-jump domain; solve_case also replays the
+// incumbent.
 
 using test::json;
 using test::py_eq;
@@ -153,12 +152,12 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyRunDoesNotReadTheClockIntoItsOutcome)
     EXPECT_THROW(search({{"work_only", integer_value(1)}}), std::invalid_argument);
 }
 
-struct WorkOnly {  // work.work_only(True) for the scope
+struct WorkOnly {  // work-only mode for the scope
     WorkOnly() { set_work_only(true); }
     ~WorkOnly() { set_work_only(false); }
 };
 
-// Only the work-only half: the timed replay's TimeoutError needs the 5 s compile budget inside replay_witness
+// Only the work-only half: the timed replay's Timeout needs the 5 s compile budget inside replay_witness
 // (application.cpp:1253) to expire, which no test can make happen without a clock seam.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
@@ -169,8 +168,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     EXPECT_TRUE(py_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
 }
 
-// The Python forces Python mode to record engine.solve_contact_branches and patches disk.ALARM_FRACTION to 1.0;
-// natively SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the fraction.
+// SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the alarm fraction.
 TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndAnswers) {
     REQUIRE_WORKER();
     struct Repair {
@@ -343,8 +341,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
     EXPECT_GT(number(items(items(positions).back()).at(1)), 4.2);
 }
 
-// The Python test forces Python mode to patch ConstraintVariants.__init__; natively the solve's variant observer sees
-// each generator a node solve builds, with its checks (inputs) and items (state).
+// The solve's variant observer sees each generator a node solve builds, with its checks (inputs) and items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
     std::vector<std::pair<Array, Value>> built;
@@ -359,7 +356,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     const Array& grounded = items(key(plan, "grounded"));
     const Array& jump = items(key(plan, "jump"));
     const auto airborne = std::find_if(grounded.begin(), grounded.end(), [](const Value& g) { return !py_truthy(g); });
-    ASSERT_NE(grounded.end(), airborne);  // grounded.index(False)
+    ASSERT_NE(grounded.end(), airborne);  // the first airborne tick
     const std::int64_t left = airborne - grounded.begin();
     const auto before = jump.begin() + std::min<std::int64_t>(left, static_cast<std::int64_t>(jump.size()));
     EXPECT_FALSE(std::any_of(jump.begin(), before, [](const Value& j) { return py_truthy(j); }));
@@ -387,8 +384,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     EXPECT_TRUE(py_eq(json("[]"), array(start_checks)));
 }
 
-// The Python patched RelaxedDispatch.solve and .full_strength and, under the native core, set the request observer;
-// natively every leg solve dispatches natively, so SolveCaseOptions::request_observer sees every request.
+// SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.
 TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNothingElseIs) {
     REQUIRE_WORKER();
     const Value fixture =

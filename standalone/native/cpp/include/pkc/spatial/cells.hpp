@@ -1,5 +1,4 @@
-// Box helpers of spatial/cells.py, on boxes whose coordinates keep Python's
-// int/float kinds.
+// Box helpers on boxes whose coordinates keep their integer or real kinds.
 #pragma once
 
 #include <array>
@@ -25,7 +24,7 @@ int dimension(const NumBox& box);
 // {bounds, cells: [[bounds, dimension]], portals: [[cells, bounds, dimension]],
 //  contacts: [[cell, solid, owner, axis, side, kind, bounds]], climbable: [[cell, [ladder...]]],
 //  statistics (without elapsedSeconds), parents: [[cell, [parent...]]]}. `seconds` is the
-// deadline's remaining budget; running past it throws Timeout with the Python's message.
+// deadline's remaining budget; running past it throws Timeout.
 Value decompose(const Value& scene, std::int64_t max_cells, std::optional<double> seconds, bool refine_support);
 
 }  // namespace pkc

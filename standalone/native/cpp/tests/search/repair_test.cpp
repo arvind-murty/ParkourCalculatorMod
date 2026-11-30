@@ -1,8 +1,6 @@
-// search/repair: tests/integration/test_repair_resume.py's cases (those whose Python fed a hand-written variant source
-// run on a real ConstraintVariants), and the repair cases of tests/unit/search/test_search_fixes.py and
-// tests/unit/search/test_anchor_search.py. The Python patches of repair.find_route and
-// repair.validate_vertical_schedule are RepairOptions::route_search and vertical_check; the Python's `work` keyword is
-// the SolveHooks work hooks over a SearchWork, as solve_case wires them.
+// The repair loop (search/repair.hpp): resume, climbing and walks on a real ConstraintVariants source, the incumbent
+// fixes and the anchor search's repair cases. RepairOptions::route_search and vertical_check stand in for the route
+// search and the vertical schedule check; the work hooks run over a SearchWork, as solve_case wires them.
 #include "pkc/search/repair.hpp"
 
 #include <algorithm>
@@ -42,12 +40,12 @@ using test::repair_resume::vertical;
 
 const char* const kUnknown = R"({"status": "unknown", "termination": "done", "best": null, "attempts": []})";
 
-Value round_trip(const Value& v) { return json(dumps(v, false, false)); }  // json.loads(json.dumps(v))
+Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
 using test::repair_resume::Find;
 using test::repair_resume::Filter;
 
-// self.fail(message) inside a patched find_route: an AssertionError that leaves the loop.
+// A route search that fails the test with `message`, leaving the loop.
 Find fail(const std::string& message) {
     return [message](const Value&, const RouteSearch&) -> Value {
         ADD_FAILURE() << message;
@@ -81,7 +79,7 @@ Value rows_x_ge(std::initializer_list<int> values) {
     return array(rows);
 }
 
-// filter_candidate returning dict(accepted=False, alternatives=[[r] for r in rows]).
+// A candidate check that rejects with one alternative per row.
 Filter alternatives(const Value& rows) {
     return [rows](const Value&, const Value&, const Value&) {
         Array alternatives;
@@ -92,13 +90,12 @@ Filter alternatives(const Value& rows) {
 
 std::size_t length(const Value& list) { return items(list).size(); }
 
-const Value& first_of(const Value& list) {  // list[0], failing on an empty list as Python's IndexError
+const Value& first_of(const Value& list) {  // the first item, failing on an empty list
     if (items(list).empty()) throw std::out_of_range("IndexError: list index out of range");
     return items(list)[0];
 }
 
-// ---- H-P: the cases whose Python fed solve_contact_branches a hand-written variant source run on a real
-// ConstraintVariants (tests/support/variants.hpp's option_source). A twin source drained to the end names each request:
+// ---- repair on a real ConstraintVariants (tests/support/variants.hpp's option_source). A twin source drained to the end names each request:
 // effective rows are distinct per variant, so a request's constraints identify the variant it solves.
 
 struct Twin {
@@ -199,7 +196,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     return solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants);
 }
 
-// RepairResumeTests.climb(order, value, solves=..., **kwargs) on option_source(n): value(i) answers twin variant i
+// A climbing repair on option_source(n): value(i) answers twin variant i
 // (nullopt: an unknown point); the requests are twin indices.
 struct Climb {
     Value result;
@@ -276,7 +273,7 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
     return out;
 }
 
-Value objectives(const Value& variants) {  // [v['best']['candidate']['objective'] for v in variants]
+Value objectives(const Value& variants) {  // each variant's best candidate objective
     Array out;
     for (const Value& v : items(variants)) out.push_back(key(key(key(v, "best"), "candidate"), "objective"));
     return array(std::move(out));
@@ -354,17 +351,16 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
     EXPECT_TRUE(py_eq(json("[]"), key(second, "attempts")));
 }
 
-// VERTICAL with the vertical-schedule config the native check_geometry reads to rebuild the movement (the Python patched
-// check_geometry whole, so its VERTICAL needed none): threshold, no jumps, no sneak over the plan's two ticks.
+// vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
+// sneak over the plan's two ticks.
 Value checked_vertical() {
     return object(with(fields(vertical()), "vertical",
                        json(R"({"threshold": 0.005, "jumpVelocity": [null, null], "sneak": [false, false]})")));
 }
 
-// The real RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall) in place of the
-// patched factory; the wall moves from [0,0,0,1,3,1] to [1.5,0,0,2.5,3,1], because the Python one contains the route's
-// start, where the real source yields no variant; SolveHooks::check_scene answers as the patched check_geometry and SolveHooks::compile gives the
-// coefficients for_plan reads. The fake source's cursor == 1 becomes a third resume whose one request is a new variant.
+// RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
+// of the route's start, where the source would yield no variant); SolveHooks::check_scene answers the geometry check
+// and SolveHooks::compile gives the coefficients for_plan reads. A third resume's one request is a new variant.
 TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingCompletedRoot) {
     Object response = fields(outcome());
     Object response_best = fields(at(response, "best"));
@@ -447,10 +443,9 @@ std::size_t first_new(const Twin& restarted, const Value& solved) {
     throw std::out_of_range("StopIteration: the restarted generator emits nothing new");
 }
 
-// The whole request list once the restarted generator runs out (budget 1000, seconds 30; Python's 10 was not binding
-// either; the restarted generator emits 164 variants):
-// [old V0] then the restarted generator's variants, its re-emitted bare branch skipped as seen. Python's best (the one
-// solve after the restart, 10 - 1) becomes the best over the solves after the restart (fewest rows).
+// The whole request list once the restarted generator runs out (budget 1000, seconds 30; the restarted generator emits
+// 164 variants): [old V0] then the restarted generator's variants, its re-emitted bare branch skipped as seen. The best
+// is the best over the solves after the restart (fewest rows).
 std::vector<Value> after_restart(const Twin& restarted, const Value& solved) {
     std::vector<Value> out{solved};
     for (std::size_t i = first_new(restarted, solved); i < restarted.variants.size(); ++i)
@@ -479,7 +474,7 @@ TEST(RepairResumeTests, AHitObstacleRestartsGenerationWithItAndTheOldBranchesAre
 }
 
 // As above with every request hitting wall 1: after the restart every hit is on an enumerated obstacle, so no further
-// repair ever happens (Python's restarted source had one branch, so its list ended there).
+// repair ever happens.
 TEST(RepairResumeTests, AHitOnAnEnumeratedObstacleHasNoRepair) {
     const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0),
                                       wall1 = two_walls(4, std::nullopt)->obstacle_key(1, 0);
@@ -575,7 +570,7 @@ TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
     for (const std::string change : {"start", "scope"}) {
         SCOPED_TRACE(change);
         Value request = route();
-        if (change == "start") {  // request['initial']['velocity'][0] = .1
+        if (change == "start") {  // the initial velocity's x becomes .1
             const Object initial = with(fields(key(request, "initial")), "velocity", json("[0.1, 0, 0]"));
             request = object(with(fields(request), "initial", object(initial)));
         }
@@ -646,8 +641,8 @@ std::function<std::optional<double>(std::size_t)> peak_at_first(const Twin& twin
     };
 }
 
-// Python's first point 2 had both neighbours held; the real first point t0 is its family's top tick, so only t0 - 1 is
-// solved and heldUnsolved is |F| - 2 (Python 6 - 3); requests are restricted to F.
+// The first point t0 is its family's top tick, so only t0 - 1 is solved and heldUnsolved is |F| - 2; requests are
+// restricted to F.
 TEST(RepairResumeTests, SwitchTickFamilyClimbsFromItsFirstPointToThePeak) {
     const Twin twin(test::option_source(kClimbTicks));
     const std::vector<std::size_t> family = twin.points(single_switch_family(twin));
@@ -684,8 +679,7 @@ TEST(RepairResumeTests, UnknownPointCountsAsInfeasibleAndTheClimbMovesOn) {
 }
 
 // A two-switch family: its first point p = [5, 5], then a non-neighbour [4, 4], then p's only neighbour q = [4, 5]. Values
-// peak at q. Python's "q's next point in the same direction" becomes q's held neighbours in emission order ([4, 4],
-// then [3, 5]); requests are restricted to the family.
+// peak at q. q's held neighbours follow in emission order ([4, 4], then [3, 5]); requests are restricted to the family.
 TEST(RepairResumeTests, ClimbWaitsForANeighbourTheGeneratorEmitsLater) {
     const Twin twin(test::option_source(kClimbTicks));
     std::vector<std::size_t> family;
@@ -726,7 +720,7 @@ TEST(RepairResumeTests, ClimbWaitsForANeighbourTheGeneratorEmitsLater) {
 }
 
 // The two single-switch families of option_source(6); each first point is its family's top tick, so each family climbs
-// to t0 - 1 only (Python's 1, 2, 3 of each); requests are restricted to the two families.
+// to t0 - 1 only; requests are restricted to the two families.
 TEST(RepairResumeTests, EveryFamilyIsClimbedAndTheBestAcrossFamiliesWins) {
     const Twin twin(test::option_source(kClimbTicks));
     const std::vector<std::string> names = single_switch_families(twin);
@@ -781,7 +775,6 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
 }
 
 TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) {
-    // outcome(value)['best'] is best(value).
     const auto variant = [](const std::string& name, const char* choice, const Value& value) {
         return object({{"branch", text(name)}, {"best", object(with(fields(best(value)), "alternativeBranchKey", text(choice)))}});
     };
@@ -832,7 +825,7 @@ TEST(RepairResumeTests, WalkAcceptsAnUnalarmedBestWithoutIpopt) {
     EXPECT_EQ(10., objective_of(w.result));
 }
 
-// The incumbent's rows are role 0's rows instead of Python's rhs 0.
+// The incumbent's rows are role 0's rows.
 TEST(RepairResumeTests, WalkStopsWhenTheConfirmedPointBeatsTheNextRelaxedOne) {
     const Twin twin(test::option_source(kWalkTicks));
     const std::vector<std::size_t> roles = twin.first_points(3);
@@ -901,8 +894,8 @@ TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
     EXPECT_TRUE(py_eq(text("oracle_rejected"), key(outcome(w.result, "node", policy), "status")));
 }
 
-// Python's budget 2 (its two loop solves) becomes the loop request count L of the uninterrupted run (roles and unknown
-// variants), so the walk's first confirmation is the solve cut; the resume source is option_source(4, saved
+// The budget is the loop request count L of the uninterrupted run (roles and unknown variants), so the walk's first
+// confirmation is the solve cut; the resume source is option_source(4, saved
 // constraintGeneration), and "no loop request" covers every variant.
 TEST(RepairResumeTests, InterruptedWalkResumesWithoutRepeatingASolve) {
     const Twin twin(test::option_source(kWalkTicks));
@@ -923,7 +916,7 @@ TEST(RepairResumeTests, InterruptedWalkResumesWithoutRepeatingASolve) {
     EXPECT_EQ(9.5, objective_of(second.result));
 }
 
-// Python's literal list was its source's whole emission: here every twin variant, in emission order.
+// Every twin variant is solved, in emission order.
 TEST(RepairResumeTests, WithoutClimbingEveryAlternativeIsSolved) {
     const Twin twin(test::option_source(kClimbTicks));
     const std::vector<std::size_t> family = twin.points(single_switch_family(twin));
@@ -934,9 +927,9 @@ TEST(RepairResumeTests, WithoutClimbingEveryAlternativeIsSolved) {
     EXPECT_EQ(expected, c.requests);
 }
 
-// ---- tests/unit/search/test_search_fixes.py: SearchFixTests
+// ---- incumbent fixes
 
-// SearchFixTests.exercise_incumbent: the Python passes no `work`, so no work hook is set.
+// One repair with an incumbent seed, without work hooks.
 Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error = false, bool cancel = false) {
     const Value request = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
                                    "objective": {"axis": "X", "sense": "MAX"}})");
@@ -985,10 +978,10 @@ TEST(SearchFixTests, OuterIncumbentSurvivesLaterSolverError) { exercise_incumben
 
 TEST(SearchFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incumbent(true, false, false, true); }
 
-// ---- tests/unit/search/test_anchor_search.py: AnchorSearchTests' repair cases
+// ---- the anchor search's repair cases
 
-// solve_contact_branches(route(), [], [], object(), seconds=1, candidate_seconds=.1, retries=0, ...) with find_route
-// patched; vertical_check is set only where the Python patched validate_vertical_schedule too.
+// The repair of route() (seconds 1, candidate seconds .1, no retries) with `find` as its route search; vertical_check
+// is set only when `patch_vertical`.
 RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     RepairOptions o;
     o.seconds = 1;

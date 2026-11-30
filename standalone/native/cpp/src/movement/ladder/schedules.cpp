@@ -68,7 +68,7 @@ struct Stats {
     }
 };
 
-// _context_skeletons(context, stats): dict(context, **variant) for each variant with a new hit mask.
+// The context merged with each variant that has a new hit mask.
 class ContextSkeletons {
 public:
     ContextSkeletons(Object context, Stats& stats) : context_(std::move(context)), stats_(stats) {}
@@ -110,7 +110,7 @@ public:
 
     std::optional<MaskItem> next() {
         if (!started_) start();
-        // A trace was the last item: the Python generator resumes in the tail half of that loop pass.
+        // A trace was the last item: resume in the tail half of that loop pass.
         bool resume_tail = tail_due_;
         tail_due_ = false;
         while (true) {
@@ -318,7 +318,7 @@ Value prepare_ladder_request(const Value& request) {
     const Object& region = fields(region_value);
     integer(at(region, "minY"), "region minY", -30000000, 30000000);
     integer(at(region, "maxY"), "region maxY", as_int(at(region, "minY")) + 1, 30000001);
-    const Value initial = get_or_null(config, "initial");  // a copy: the setdefaults below grow `config`
+    const Value initial = get_or_null(config, "initial");  // a copy: the defaults filled below grow `config`
     if (!is_object(initial)) fail("Supply an initial scalar Y state");
     trace_ladder_schedule(initial, array({boolean(false), boolean(false)}), array({boolean(false)}),
                           array({boolean(false)}), kNull, kNull, integer_value(0), kNull, kNull, true, real(.005));
@@ -339,7 +339,7 @@ Value prepare_ladder_request(const Value& request) {
                         [](const auto& kv) { return !entry_keys.count(kv.first); }))
             fail("Invalid entry window");
         Object entry = fields(entry_value);
-        const Value family = get_or_null(entry, "family");  // copies: the setdefaults grow `entry`
+        const Value family = get_or_null(entry, "family");  // copies: the defaults filled below grow `entry`
         if (!is_text(family, "front") && !is_text(family, "side")) fail("Entry family must be front or side");
         const Value channel = setdefault(entry, "channel", family);
         if (!std::holds_alternative<std::string>(channel.data) || as_text(channel).empty() ||

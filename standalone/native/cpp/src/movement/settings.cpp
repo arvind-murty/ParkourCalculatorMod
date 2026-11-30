@@ -1,4 +1,4 @@
-// Port of movement/settings.py.
+// The declared movement domain settings.
 #include "pkc/movement/settings.hpp"
 
 #include <algorithm>

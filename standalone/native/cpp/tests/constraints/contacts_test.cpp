@@ -50,12 +50,11 @@ using test::random_box_request;
 using test::real11_inputs;
 using test::standalone_json;
 
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kBodyHeight = f32(1.8);     // the player's height
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using Named = std::vector<std::pair<std::string, Value>>;
 
-// tests/unit/movement/test_block_contacts.box_scene.
 Value box_scene(const Value& solids, const Named& tops) {
     Array blocks;
     for (std::size_t i = 0; i < tops.size(); ++i)
@@ -66,7 +65,6 @@ Value box_scene(const Value& solids, const Named& tops) {
 
 // ---- FloorContactTests
 
-// test_block_contacts.descending_scene().
 Value descending_scene() {
     return json(R"({"version": 1, "sceneModel": "support_planes",
         "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0]},
@@ -74,13 +72,13 @@ Value descending_scene() {
         "blocks": [{"id": "start", "bounds": [0, 1, 0, 1], "top": 2}, {"id": "goal", "bounds": [2, 3, 0, 1], "top": 1}]})");
 }
 
-// movement/profiles.ordinary_jump_profile(source_top, target_top) with its default threshold.
+// The ordinary jump profile between the two tops with the default threshold.
 Value ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
     return ordinary_jump_profile_value(Num{static_cast<double>(source_top), true},
                                        Num{static_cast<double>(target_top), true}, Num{.005, false});
 }
 
-std::vector<std::string> check_blocks(const Array& checks) {  // [c['block']['id'] for c in checks]
+std::vector<std::string> check_blocks(const Array& checks) {  // each check's block id
     std::vector<std::string> out;
     for (const Value& c : checks) out.push_back(as_text(key(key(c, "block"), "id")));
     return out;
@@ -92,7 +90,7 @@ TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute)
     blocks.push_back(json(R"({"id": "unselected", "bounds": [5, 6, 0, 1], "top": 2.5})"));
     put(scene, "blocks", array(blocks));
     const Value profile = ordinary_jump_profile(2, 1);
-    ASSERT_FALSE(is_null(profile));  // a None profile raises in floor_checks
+    ASSERT_FALSE(is_null(profile));
     const std::vector<std::string> ids = check_blocks(floor_checks(object(scene), {"start", "goal"}, {profile}, nullptr));
     EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
     EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
@@ -104,17 +102,16 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     blocks.at(1) = object(with(fields(blocks.at(1)), "top", integer_value(2)));
     put(request, "blocks", array(blocks));
     const Value scene = prepare_scene(object(request));
-    const Value original = scene;  // copy.deepcopy(scene)
+    const Value original = scene;
     const Value profile = ordinary_jump_profile(2, 2);
     ASSERT_FALSE(is_null(profile));
     EXPECT_TRUE(py_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
     EXPECT_TRUE(py_eq(original, scene));  // floor_checks takes the scene by const reference
 }
 
-// ---- FloorContactTests: the four tests the Python file indents after box_scene's return, so unittest never
-// collects them; their bodies run as FloorContactTests methods.
+// ---- floor contacts
 
-// test_block_contacts.descending_collision_scene(goal_top, extra): descending_scene as collision boxes.
+// The descending scene as collision boxes.
 Value descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
     Array blocks{json(R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]})"),
                  object({{"id", text("goal")},
@@ -173,7 +170,7 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
     scene = object(with(fields(scene), "stairBoost", boolean(false)));
     EXPECT_TRUE(py_eq(array(checks), array(floor_checks(scene, {"start", "goal"}, ordinary, nullptr))));
     const std::vector<Program> stairs = test::landing_programs(scene, "stepping", "goal", std::set<std::string>{"slab_boost"});
-    ASSERT_FALSE(stairs.empty());  // next() raises in Python otherwise
+    ASSERT_FALSE(stairs.empty());
     EXPECT_TRUE(py_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr))));
 }
 
@@ -212,7 +209,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     EXPECT_TRUE(contact_conflicts(checks, fields(plan), {{"positions", array(positions)}}).empty());
 }
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 // ExposedTopTests' state: position 1.2, REST_CARRY, on the ground.
 const Value& landing_state() {
@@ -223,7 +220,7 @@ const Value& landing_state() {
 
 using test::scalar_program;
 
-// normal_choices(dict(scene=scene, state=state, maxInputs=30, threshold=0., interactionGate=None)).
+// A context for the normal choices (maxInputs 30, threshold 0, no gate).
 GenerationContext landing_context(const Value& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
@@ -341,7 +338,7 @@ TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
     EXPECT_FALSE(floor_landings(no_pillar).empty());
 }
 
-// A context at the program's boundary state; a null `gate` is interactionGate=None, reading `scene`.
+// A context at the program's boundary state; a null `gate` means no gate, reading `scene`.
 GenerationContext program_context(const Program& program, InteractionGate* gate, const Value& scene, std::int64_t max_inputs) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(program);
@@ -431,7 +428,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const GenerationContext other = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(py_truthy(key(gate.query_many(other, {far}, 5, label, true, phases).at(0), "ruledOut")));
     EXPECT_TRUE(py_eq(builds, at(gate.metrics(), "approachBuilds")));
-    // patch('normal.event_choice', side_effect=no_long) is the gate's approach-choice seam.
+    // The gate's approach-choice seam refuses long approaches.
     InteractionGate fresh_gate(scene);
     fresh_gate.approach_choice = [](const GenerationContext& context, std::int64_t inputs, bool jumping) {
         return inputs == 4 ? event_choice(context, "normal", context.state, inputs, jumping, {}) : std::nullopt;
@@ -494,9 +491,8 @@ struct Faces {
     std::vector<std::string> ids;
 };
 
-// WalkOffFaceTests.faces: walk_off_faces at tick 1 after landing on `start` (top 1) at tick 0, under a box envelope
-// at state 1; `blocks` follow start and goal in the Python's keyword order. The Python's program is a partial dict,
-// so the test builds the typed program with only the fields walk_off_faces reads.
+// walk_off_faces at tick 1 after landing on `start` (top 1) at tick 0, under a box envelope at state 1; `blocks`
+// follow start and goal in order. The program has only the fields walk_off_faces reads.
 std::optional<Faces> faces(const std::string& landing, const Named& blocks, std::pair<double, double> x = {-9., 9.},
                            std::pair<double, double> z = {-9., 9.}) {
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
@@ -583,8 +579,7 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
     EXPECT_FALSE(faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).has_value());
 }
 
-// gate.check_program(program): the proof, appending a run-off's launch-support selection to the program's walkOffs as
-// the Python gate does.
+// The gate's proof for the program, appending a run-off's launch-support selection to the program's walkOffs.
 Value check_program(InteractionGate& gate, Program& program) {
     auto [proof, selection] = gate.check_program(std::make_shared<const Program>(program), kNull);
     if (!is_null(selection)) {
@@ -760,7 +755,6 @@ TEST(BlockTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
     EXPECT_EQ((std::set<std::int64_t>{0, 1}), table.solids);
 }
 
-// reachability/service.face_table(scene, name, {}) is the native gate's reachable_faces(name).
 TEST(BlockTableTests, AFaceTableMeasuresFromEveryBlockOfTheFace) {
     const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 8, 1, 1], [10, 0, 0, 11, 1, 1]]"),
                                   {{"A", integer_value(1)}, {"B", integer_value(1)}, {"far", integer_value(1)}});
@@ -905,7 +899,7 @@ TEST(RunTickChoiceTests, AdvantageousRunTicksStopBeforeAFlatJumpCouldLand) {
     rest.velocity = flt(kRestCarry);
     rest.on_ground = true;
     const std::optional<std::int64_t> descent = first_descent(replay(rest, 30, true, {}, {}, flt(0.)), 0.);
-    ASSERT_TRUE(descent.has_value());  // None + 1 raises
+    ASSERT_TRUE(descent.has_value());
     EXPECT_EQ(flat_jump_ticks(), *descent + 1);
     EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_advantageous_run_ticks()}));
 }

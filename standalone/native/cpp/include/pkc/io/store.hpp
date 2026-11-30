@@ -1,7 +1,6 @@
-// io/checkpoint_store.py's CheckpointStore for native callers: the same manifest, SQLite companion database and
-// objects (keys are the SHA-256 of an object's uncompressed encoding, data zlib level 1), so either side reads the
-// other's reports. Objects commit in one transaction before the manifest is replaced, which a failed save leaves as it
-// was. read_report reads either side's reports.
+// The checkpoint store: a manifest and its SQLite companion database of objects (keys are the SHA-256 of an object's
+// uncompressed encoding, data zlib level 1). Objects commit in one transaction before the manifest is replaced, which
+// a failed save leaves as it was.
 #pragma once
 
 #include <cstdint>
@@ -57,11 +56,11 @@ private:
     std::shared_ptr<EncodeCache> cache_ = std::make_shared<EncodeCache>();
 };
 
-// cli/numerical.read_json(path): a plain or gzipped JSON file.
+// A plain or gzipped JSON file.
 Value read_json(const std::string& path);
 
 // read_report(path): a manifest's report decoded from its companion database (read only), or a legacy plain or
-// gzipped JSON report as it is; the Python reader's checks and messages (std::invalid_argument).
+// gzipped JSON report as it is. A malformed report throws std::invalid_argument.
 Value read_report(const std::string& path);
 
 }  // namespace pkc

@@ -37,7 +37,7 @@ using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 Value seq(std::initializer_list<Value> values) { return array(Array(values)); }
 
-// RelaxedDispatch(gate=SimpleNamespace(cache={}), post_alarm='pipeline') with numerics.solver.solve patched to fail.
+// The relaxed dispatch with the post-alarm pipeline, an empty answer cache and a full solve that fails if called.
 struct Gate {
     std::map<std::pair<std::string, std::string>, Value> cache;
     RelaxedServices services;
@@ -152,8 +152,8 @@ TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
 }
 
 TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
-    // The Python test passes only after test_a_sector_certificate_rejects_and_is_cached has put this request's relaxed
-    // solve in the process-wide decided cache (alone it ends 'disk_finished'); ctest runs each test alone, so prime it.
+    // The pipeline needs this request's relaxed solve in the process-wide decided cache (without it it ends
+    // 'disk_finished'); ctest runs each test alone, so prime it.
     disk_cached_solve(disk_spec(alarmed("quadrant"), json("[]"), nullptr, true), 20., "candidate", DiskLimits{});
     Gate gate;
     const Value result = confirm(alarmed("quadrant"), gate, 1e-3).first;
@@ -162,7 +162,7 @@ TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
 }
 
 TEST(PipelineTests, TheDeadlineKeepsTheAnswerFoundBeforeIt) {
-    // The Python patched _Pipeline.probes to raise _Stop('time_limit'); natively the deadline passes on entering probes.
+    // The deadline passes on entering the probes step.
     Gate gate;
     gate.services.deadline_at = [](const std::string& step) { return step == "probes"; };
     const Value result = confirm(alarmed("probe"), gate).first;

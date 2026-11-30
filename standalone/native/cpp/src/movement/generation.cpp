@@ -1,5 +1,4 @@
-// Port of the open generators: movement/normal.normal_choices, movement/stepping.open_stepping_choices and
-// movement/ceiling_generation.open_ceiling_choices, with generation.generate_choices.
+// The open generators (normal, stepping and ceiling choices) and generate_choices.
 #include "pkc/movement/generation.hpp"
 
 #include <algorithm>
@@ -22,7 +21,7 @@ Object label(const std::string& owner, const std::string& role) { return {{"owne
 
 double n(const Value& v) { return num(v).value; }
 
-// named_choice on a dict event, rows, finite events and region choices.
+// The named choice of a JSON event, rows, finite events and region choices.
 std::optional<MovementChoice> named(const GenerationContext& context, const std::string& kind, const Object& event,
                                     bool jumping, const Array& rows, const Array& finite,
                                     std::optional<std::string> support, const Array& regions) {
@@ -99,7 +98,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             const std::string key = dumps(array({at(event, "case"), array(rows)}), true, false);
             auto found = sequenced.find(key);
             if (found == sequenced.end()) {
-                // stepping._sequence_allowed: no gate, no screen.
+                // the stepping sequence check: no gate, no screen.
                 bool allowed = true;
                 if (context.gate) {
                     auto common = named(context, "stepping", event, jumping, rows, {}, support, {});

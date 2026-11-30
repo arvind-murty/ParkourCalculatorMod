@@ -11,7 +11,7 @@
 
 namespace pkc {
 
-// ranking.objective_seed(problem).
+// The objective's seed for a numerical problem.
 Value objective_seed(const Object& problem);
 
 // search_allocations(route, evaluate, seconds=, improve=, rank_equal_cost=); evaluate(allocation, stage, parent, s).

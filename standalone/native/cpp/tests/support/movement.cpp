@@ -10,7 +10,7 @@
 namespace pkc::test {
 
 const Value& rest_state() {
-    const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY, read after static initialization
+    const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest, read after static initialization
     static const Value state = object({{"position", real(1.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
                                        {"previousHorizontalCollision", boolean(false)}});
     return state;

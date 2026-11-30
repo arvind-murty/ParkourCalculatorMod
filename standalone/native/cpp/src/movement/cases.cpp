@@ -1,4 +1,4 @@
-// Port of movement/cases.py and contact_combinations' generator helpers.
+// Stepping and ceiling case geometry and the contact generators' helpers.
 #include "pkc/movement/cases.hpp"
 
 #include <algorithm>
@@ -16,7 +16,7 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 const Array& solid_of(const GenerationContext& context, const Object& block) {
     return items(items(at(fields(at(fields(context_scene(context)), "collisionScene")), "solids"))
@@ -192,7 +192,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
                     }
         choices.push_back(std::move(rows));
     }
-    // itertools.product(*choices): one row from each ceiling's set, the last ceiling varying fastest.
+    // The cartesian product of the choices: one row from each ceiling's set, the last ceiling varying fastest.
     std::vector<Array> product{Array{}};
     for (const Array& rows : choices) {
         std::vector<Array> next;
@@ -258,7 +258,7 @@ std::optional<FaceOption> reachable_option(const GenerationContext& context, con
                                            std::int64_t tick, bool jumping, const Object& label) {
     FaceOption kept = option;
     kept.regions.clear();
-    for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check, as the Python
+    for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check
         const Array& r = items(rv);
         const Array bounds{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]};
         if (bounds_allowed_many(context, {bounds}, tick, label, jumping, {"Y"})[0] &&

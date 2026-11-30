@@ -1,5 +1,4 @@
-// Port of scene/geometry.py. normalize_geometry rebuilds the dicts the Python
-// mutates in place, keeping their key order.
+// Scene geometry. normalize_geometry rebuilds the scene's objects, keeping their key order.
 #include "pkc/scene/geometry.hpp"
 
 #include <algorithm>
@@ -18,9 +17,9 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
-double finite_number(const Value& value, const std::string& name) {  // schema.number
+double finite_number(const Value& value, const std::string& name) {  // a finite number, checked
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return static_cast<double>(*i);
     if (auto* d = std::get_if<double>(&value.data))
         if (std::isfinite(*d)) return *d;
@@ -43,7 +42,7 @@ std::int64_t int_of(const Value& value) {  // type(value) is int
     return *i;
 }
 
-// scene/ladders.ladder_columns, for its checks: normalize_geometry ignores the columns.
+// The ladder columns' cells, for their checks: normalize_geometry ignores the columns.
 std::set<std::array<std::int64_t, 3>> ladder_cells(const Value& cells) {
     if (!is_list(cells)) fail("Climbable cells require a list of integer X/Y/Z cells");
     std::set<std::array<std::int64_t, 3>> found;
@@ -82,7 +81,7 @@ std::optional<double> first(const std::function<bool(double)>& predicate, double
     std::int64_t lo = ordered(-DBL_MAX), hi = ordered(DBL_MAX);
     if (!predicate(unordered(hi))) return std::nullopt;
     while (lo < hi) {
-        __int128 sum = static_cast<__int128>(lo) + hi;  // Python's (lo + hi) // 2: floored, no overflow
+        __int128 sum = static_cast<__int128>(lo) + hi;  // (lo + hi) / 2 floored, without overflow
         auto middle = static_cast<std::int64_t>(sum >= 0 ? sum / 2 : -((-sum + 1) / 2));
         if (predicate(unordered(middle))) {
             hi = middle;
@@ -173,7 +172,7 @@ Value normalize_geometry(const Value& scene_value) {
         geometry = {{"version", integer_value(1)}, {"profile", text("minecraft-1.8.9")}, {"bounds", bounds},
                     {"solids", array(solids)}, {"stepHeight", real(.6)}};
     }
-    put(scene, "collisionScene", object(geometry));  // where the Python's dict sits; ladders update it below
+    put(scene, "collisionScene", object(geometry));  // at its key position; ladders update it below
     const Array& box = box_bounds(&bounds, "geometryBounds");
     double limits[6];
     for (int i = 0; i < 6; ++i) limits[i] = finite_number(box[i], "geometryBounds");

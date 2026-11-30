@@ -22,7 +22,7 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::deadline_after;
 using test::check_budget;
@@ -113,10 +113,10 @@ using test::almost_equal;
 using test::replaced;
 using test::coefficient_request;
 
-// bridge/python_compiler.PythonCompiler.compile under the native core: the coefficient compile of the request.
+// The coefficient compile of a route and plan.
 Value compile(const Value& route, const Value& plan) { return compile_coefficients(coefficient_request(route, plan)); }
 
-// PythonCompiler.check_scene(scene, positions, movement, ground, 5, contacts=..., **contract).
+// The compiler's scene check (5 s budget) with `contract`.
 Value check(const Value& scene, const Value& positions, const Value& movement, const Value& ground,
             const Value& contacts, const Object& contract = {}) {
     for (const auto& [name, _] : contract)
@@ -128,8 +128,7 @@ Value check(const Value& scene, const Value& positions, const Value& movement, c
     return check_scene(object(message), 5.);
 }
 
-// ---- LadderBridgeTests (tests/unit/movement/test_ladder_bridge.py). The coefficient compile check lives here with the
-// scene checks of its class; tests/coefficients_test.cpp holds the recorded-reply parity tests.
+// ---- ladder scene checks and the ladder coefficient compile; tests/coefficients_test.cpp holds the recorded replies.
 
 TEST(LadderBridgeTests, SharedCompilerRealizesSneakAndRepeatedWallSprintLoss) {
     const Value route = json(R"({"sharedMovement": true, "inputs": {"forward": 0.98, "strafe": 0, "sprint": true,

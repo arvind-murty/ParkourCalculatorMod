@@ -1,4 +1,4 @@
-// The acceleration-disk relaxation: numerics/disk.py's model and Clarabel solve,
+// The acceleration-disk relaxation: its model and Clarabel solve,
 // with its process-wide decided-result cache and STATS counters, and the relaxed
 // dispatch that sends a request to Clarabel unless IPOPT must decide.
 #pragma once
@@ -82,10 +82,10 @@ std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content,
                                                            const std::vector<DiskCut>& cuts = {},
                                                            const std::optional<DiskLevel>& level = std::nullopt);
 
-// solve(content, seconds=..., kind=...): a feasible or infeasible verdict (a limit hit twice is infeasible), cached
-// process-wide by json.dumps(content, sort_keys=True), with STATS counted per kind ('screen', 'candidate').
+// A feasible or infeasible verdict on `content` (a limit hit twice is infeasible), cached process-wide by its
+// canonical JSON, with stats counted per kind ('screen', 'candidate').
 Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits);
-Value disk_stats();  // STATS: {kind: {counter: count}}
+Value disk_stats();  // {kind: {counter: count}}
 void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
 
 // screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}.
@@ -95,19 +95,18 @@ Value disk_screen(const Value& model, const Value& extra_rows, const Value* obje
 Value disk_deficits(const Value& problem, const Value& controls);
 
 Value ipopt_seed(const Value& yaw);
-// alarm_ticks(problem, shortfall) with disk.ALARM_FRACTION as `fraction`.
+// The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
 Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction);
 
 
-// RelaxedDispatch's services for one call. Python keeps confirmations and frame-end answers in the gate's cache
-// (gate.cache, keyed by kind and fingerprint), so these read and write the gate's.
+// The relaxed dispatch's services for one call. Confirmations and frame-end answers live in the gate's cache (keyed by
+// kind and fingerprint), so these read and write the gate's.
 struct RelaxedServices {
-    // numerics.solver.solve(problem, seconds=..., stop_on_feasible=..., on_incumbent=...) with the call's
-    // python_executable and cancel event; an empty on_incumbent is None.
+    // The full IPOPT solve (numerics/solver.hpp) with the call's worker and cancellation; on_incumbent may be empty.
     std::function<Value(const Value& problem, double seconds, bool stop_on_feasible,
                         const std::function<void(const Value& candidate)>& on_incumbent)>
         full;
-    std::function<bool()> cancelled;  // cancel_event.is_set(); empty never cancels
+    std::function<bool()> cancelled;  // empty never cancels
     // The cached answer of a kind ('confirmation', 'frameEnd') for a fingerprint, or null.
     std::function<const Value*(const std::string& kind, const std::string& fingerprint)> answer;
     std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
@@ -118,20 +117,20 @@ struct RelaxedServices {
     // the deadline to the clock.
     std::function<bool(const std::string& step)> deadline_at;
     DiskLimits limits;
-    double alarm_fraction = 0.1, material_gap = 1e-4;  // the module's ALARM_FRACTION and MATERIAL_GAP in force
-    bool pipeline = true;  // RelaxedDispatch(post_alarm='pipeline'); false is post_alarm='ipopt'
+    double alarm_fraction = 0.1, material_gap = 1e-4;  // the alarm fraction and material gap in force
+    bool pipeline = true;  // an alarm runs the post-alarm pipeline; false sends it to IPOPT
 };
 
-enum class DispatchMode { solve, confirmed, full_strength };  // RelaxedDispatch.solve, .confirmed, .full_strength
+enum class DispatchMode { solve, confirmed, full_strength };
 
-// RelaxedDispatch's entry point `mode` for one request; an empty on_incumbent is None.
+// The relaxed dispatch's entry point `mode` for one request; on_incumbent may be empty.
 Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
                        const std::function<void(const Value& candidate)>& on_incumbent,
                        const RelaxedServices& services);
 
-// _result: a numerics.solver.solve-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
+// A solve_numerical-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
 Value decided_result(const Value& problem, double started, const char* status, const Value& candidate,
                      const std::string& termination, const Value& solver_status, const Value& relaxed);
-double seconds_now();  // time.monotonic()
+double seconds_now();  // a monotonic clock
 
 }  // namespace pkc

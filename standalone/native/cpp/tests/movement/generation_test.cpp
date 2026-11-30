@@ -41,12 +41,11 @@ using test::json;
 using test::key;
 using test::py_eq;
 
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::rest_state;
 
-// The native context needs a typed program where the Python passes none or dict(profile=dict(duration=0)): the
-// empty program (movement/program.empty_program) at the context's scalar state.
+// The empty program at the context's scalar state, which a context needs as its program.
 Program empty_program(const Value& scalar) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
@@ -62,8 +61,7 @@ Program empty_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// open_ceiling_choices(dict(scene=scene, state=state, maxInputs=20, threshold=0., interactionGate=None, ...)): a
-// context with no gate reads its own scene.
+// The open ceiling choices (maxInputs 20, threshold 0, no gate): a context with no gate reads its own scene.
 struct Ceiling {
     std::shared_ptr<const GenerationScene> scene;
     explicit Ceiling(const Value& solids) : scene(std::make_shared<const GenerationScene>(scene_of(solids))) {}
@@ -88,7 +86,7 @@ struct Ceiling {
 
 using test::landing_programs;
 
-bool has_ceiling_event(const Program& p) {  // any(e.get('role') == 'ceiling' for e in p['profile']['contactEvents'])
+bool has_ceiling_event(const Program& p) {  // a contact event with role ceiling
     const Value events = key(to_value(p.profile), "contactEvents");
     for (const Value& e : items(events))
         if (py_equal(get_or_null(fields(e), "role"), text("ceiling"))) return true;
@@ -129,7 +127,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         ASSERT_TRUE(found.has_value());  // next(...) of nothing raises
         const std::size_t hit = static_cast<std::size_t>(*found);
         const auto ordinary = ordinary_jump_profile(whole(1), whole(1), flt(.005));
-        ASSERT_TRUE(ordinary.has_value());  // None['duration'] raises
+        ASSERT_TRUE(ordinary.has_value());
         EXPECT_LT(as_int(key(profile, "duration")), ordinary->first);
         const Array& velocity = items(key(profile, "velocity"));
         const Array& position = items(key(profile, "position"));
@@ -219,7 +217,7 @@ std::vector<MovementChoice> choices(const Value& solids, bool region_items = fal
     return out;
 }
 
-// leg(degrees) = leg_class((cos(radians(d)), sin(radians(d))))[1]; math.radians is d * (pi / 180).
+// The moves leg_class allows along the heading `degrees`.
 std::set<Move> leg(double degrees) {
     const double r = degrees * (3.141592653589793 / 180.0);
     return leg_class(std::cos(r), std::sin(r)).allowed;

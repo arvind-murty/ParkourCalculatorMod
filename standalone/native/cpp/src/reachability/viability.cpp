@@ -1,4 +1,4 @@
-// Port of reachability/viability.prefix_viability.
+// Dead airborne prefixes.
 #include "pkc/reachability/viability.hpp"
 
 #include <algorithm>

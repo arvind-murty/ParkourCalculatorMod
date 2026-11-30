@@ -1,4 +1,4 @@
-// Independent check of a selected vertical/contact schedule: validation/vertical.py.
+// Independent check of a selected vertical/contact schedule.
 #pragma once
 
 #include "pkc/value.hpp"

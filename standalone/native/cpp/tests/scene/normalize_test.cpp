@@ -22,7 +22,7 @@ using test::py_eq;
 
 using Step = std::variant<std::string, std::size_t>;
 
-// root with the value at `path` replaced, as Python's in-place item assignment.
+// root with the value at `path` replaced.
 Value assign(const Value& root, const std::vector<Step>& path, const Value& replacement, std::size_t depth = 0) {
     if (depth == path.size()) return replacement;
     if (const auto* name = std::get_if<std::string>(&path[depth])) {
@@ -44,7 +44,6 @@ const Value& path_of(const Value& root, const std::vector<Step>& path) {
     return *v;
 }
 
-// tests/unit/movement/test_obstacles.scene.
 Value scene() { return test::fixture("movement/obstacle-wide-neo.json"); }
 
 TEST(ObstacleGeometryTests, CollisionBoxesDeriveSupportsAndSurviveNormalizationWithoutMutation) {

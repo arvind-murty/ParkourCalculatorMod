@@ -1,4 +1,4 @@
-// Port of numerics/continuation.py.
+// The worker's phase schedule.
 #include "pkc/numerics/continuation.hpp"
 #include "continuation_internal.hpp"
 
@@ -12,7 +12,7 @@
 namespace pkc {
 namespace {
 
-// tuple(yaw) as a set key: Python compares the floats by value.
+// The yaw list as a set key, its floats compared by value.
 std::vector<double> key(const Value& yaw) {
     std::vector<double> out;
     for (const auto& v : items(yaw)) out.push_back(num(v).value);

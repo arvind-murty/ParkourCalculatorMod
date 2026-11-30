@@ -36,7 +36,7 @@ using test::reals;
 using test::drain;
 using test::list_of;
 
-Value round_trip(const Value& v) { return json(dumps(v, false, false)); }  // json.loads(json.dumps(v, allow_nan=False))
+Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
 using test::expect_invalid;
 
@@ -59,7 +59,7 @@ std::int64_t analyses(ConstraintVariants& owner) {
     return total;
 }
 
-// The Python replaces owner.analyze to raise on its second call. analyze begins with check() and counts its
+// The check interrupts the owner's second analyze. analyze begins with check() and counts its
 // analysis before any other check, so a dry run that records the completed analyses at each check finds the check
 // call that opens the second analyze: the one right before the first check that sees two.
 TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
@@ -129,7 +129,6 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
             return json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{"diagnostics": [{
                 "status": "unknown", "termination": "worker_finished", "workerStatus": "Infeasible_Problem_Detected"}]}]})");
         };
-        // tests/support/repair_resume.route().
         const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
         return solve_contact_branches(route, json("[]"), json("[]"), hooks, o, variants);
@@ -146,15 +145,15 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
     EXPECT_EQ(145u, items(key(key(second, "repairState"), "completed")).size());
 }
 
-// test_interaction_normalization.context()['envelopes'].
+// The normalization context's envelopes.
 Value context_envelopes() {
     return envelopes(json(R"({"ticks": 3, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [1.0, 1.0, 1.0],
                               "friction": [0.9, 0.9, 0.9], "walls": []})"),
                      reals({1., 1., 1., 1.}));
 }
 
-// test_interaction_normalization.source(state); `check` is the Python's current.check replacement, `observe_option`
-// sees the items a patch.object(owner, 'option', side_effect=...) would.
+// A variant source from `state`; `check` replaces the owner's check, `observe_option` sees each item the owner asks
+// for an option.
 std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kNull, std::function<void()> check = {},
                                                          std::function<void(const Value&)> observe_option = {}) {
     VariantInputs inputs;
@@ -183,13 +182,13 @@ std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Valu
     return owner;
 }
 
-// leg 0, offset `offset`, `axis` GE `value`: the Python tests' row(axis, value).
+// A row on leg 0 at `offset`: `axis` GE `value`.
 Value ge_row(const char* axis, std::int64_t offset, double value) {
     return object({{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"mode", text(axis)},
                    {"cmp", text("GE")}, {"rhs", real(value)}});
 }
 
-// set(actual) == set(expected) under Python ==.
+// The same items, ignoring order and repeats, under value equality.
 bool same_set(const Array& expected, const Array& actual) {
     const auto within = [](const Value& v, const Array& among) {
         return std::any_of(among.begin(), among.end(), [&](const Value& o) { return py_equal(v, o); });
@@ -202,7 +201,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     const Value bad = array({ge_row("X", 1, .8), ge_row("Z", 1, .8)});
     const Value good = array({ge_row("X", 1, -.1)});
     const Value suffix = array({ge_row("Z", 1, .2)});
-    const Value downstream_rows = array({suffix});  // owner.items[1]['rows']
+    const Value downstream_rows = array({suffix});  // the second item's rows
     int downstream = 0;
     auto owner = staged(array({bad, good}), suffix, [&](const Value& item) {
         const Value* rows = get(fields(item), "rows");
@@ -225,7 +224,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
 
 // staged([rows], suffix, saved) sets the source's state to a copy of the staged source's own state with a legacy
 // pending node {item: 1, rows, passages: [], cursor: {index: 0}} (no remaining, no choices); the typed state takes that
-// node directly, as the Python assigns the state without the constructor.
+// node directly, without the constructor.
 TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingNextObstacle) {
     const Value rows = array({ge_row("X", 1, .8), ge_row("Z", 1, .8)});
     const Value suffix = array({ge_row("Z", 2, .1)});
@@ -258,7 +257,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     Value envelope = context_envelopes();
     const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
                                    [{"mode": "X", "t1": 0, "cmp": "GE", "rhs": 100.0}], {}])");
-    const Value before = array({envelope, queries});  // copy.deepcopy: Values are immutable
+    const Value before = array({envelope, queries});
     auto singly = [&](const Value& e) {
         Array out;
         for (const Value& q : items(queries)) out.push_back(interaction_reachability(e, q));
@@ -268,7 +267,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     EXPECT_TRUE(py_eq(singly(envelope), first));
     EXPECT_TRUE(py_eq(json("[true, true, false]"), ruled_out_flags(first)));
     EXPECT_TRUE(py_eq(before, array({envelope, queries})));
-    // envelope['phases'][0]['X']['X'] = [-1000., 1000.]; ...['Y'] = [-inf, inf], on a copy since Values are immutable.
+    // Phase 0's X window: X [-1000., 1000.] and Y [-inf, inf], on a copy.
     Array phases = items(key(envelope, "phases"));
     const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
                                 reals({-INFINITY, INFINITY})));
@@ -280,8 +279,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     EXPECT_TRUE(py_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
 }
 
-// The context envelopes with phase 0's X window widened: ['phases'][0]['X']['X'] = [-1000., 1000.] and its 'Y'
-// [-inf, inf], on a copy since Values are immutable.
+// The context envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf], on a copy.
 Value widened(const Value& envelope) {
     Array phases = items(key(envelope, "phases"));
     const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",

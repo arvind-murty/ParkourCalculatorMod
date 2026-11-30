@@ -1,4 +1,4 @@
-// Port of movement/ladder/ceiling.py: own_ceiling_contacts, own_schedule_ceilings and predict_ceiling_sequences.
+// Ladder ceiling ownership: own ceiling contacts, schedule ceilings and predicted ceiling sequences.
 #include "pkc/movement/ladder/ceiling.hpp"
 
 #include "../../schema.hpp"

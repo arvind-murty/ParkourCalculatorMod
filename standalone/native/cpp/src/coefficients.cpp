@@ -1,5 +1,4 @@
-// Port of physics/coefficients.py. Replies must equal the Python bridge's
-// canonical JSON; every coefficient is a float from the generated tables.
+// Movement coefficients from the generated tables; every coefficient is a float.
 #include "pkc/coefficients.hpp"
 
 #include <algorithm>
@@ -31,7 +30,7 @@ struct LegacyRow {
 
 #include "coefficient_tables.inc"
 
-// The ValueError PythonCompiler._exchange makes from a table KeyError.
+// A lookup the coefficient tables do not cover; the message names the missing key.
 template <std::size_t N>
 [[noreturn]] void missing_row(const std::array<bool, N>& key, std::optional<std::uint32_t> bits = std::nullopt) {
     std::string text = "KeyError: (";

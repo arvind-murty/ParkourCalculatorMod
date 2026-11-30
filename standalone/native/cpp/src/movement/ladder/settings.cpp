@@ -1,4 +1,4 @@
-// Port of movement/ladder/settings.ladder_settings.
+// Declared ladder search domain.
 #include "pkc/movement/ladder/settings.hpp"
 
 #include <string>

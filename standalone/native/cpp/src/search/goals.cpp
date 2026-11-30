@@ -1,4 +1,4 @@
-// Port of search/goals.goal_spec, landing_satisfied and _landing_prefixes.
+// Goal specs and keys, landing checks and landing prefixes.
 #include "pkc/search/goals.hpp"
 
 #include <cmath>
@@ -10,7 +10,7 @@
 namespace pkc {
 namespace {
 
-bool holds(const std::vector<Box>& boxes, const Array& box) {  // box in e['boxes']
+bool holds(const std::vector<Box>& boxes, const Array& box) {  // `box` is one of `boxes`
     for (const auto& b : boxes) {
         bool equal = true;
         for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k].value == num(box[k]).value;

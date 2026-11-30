@@ -13,9 +13,8 @@ using test::expected;
 using test::identical;
 using test::key;
 
-// Native compile_coefficients must reply exactly like the Python bridge's coefficient compile: the recorded requests
-// are test_native_core's random shared requests (seed 7), its legacy requests around the forward tolerance (seed 3)
-// and its invalid requests, each with the Python reply or error message.
+// compile_coefficients replies exactly as recorded: random shared requests (seed 7), legacy requests around the forward
+// tolerance (seed 3) and invalid requests, each with its reply or error message.
 TEST(CoefficientCompilerTests, RequestsReplyLikePython) {
     const Value g = expected("coefficients");
     int replies = 0, errors = 0, index = 0;

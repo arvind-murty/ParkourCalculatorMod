@@ -1,4 +1,4 @@
-// Dead airborne prefixes: reachability/viability.py.
+// Dead airborne prefixes.
 #pragma once
 
 #include <cstdint>
@@ -11,7 +11,8 @@
 
 namespace pkc {
 
-// prefix_viability(scene, program, required_contacts=..., terminal_tick=..., enabled_types=...); nullopt types are None.
+// The viability verdict of the program's airborne prefix for `required_contacts` by `terminal_tick`; nullopt or empty
+// types mean normal, stepping and ceiling.
 Value prefix_viability(const Value& scene, const Program& program, const std::vector<std::string>& required_contacts,
                        std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types);
 

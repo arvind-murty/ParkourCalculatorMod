@@ -1,4 +1,4 @@
-// Port of movement/contact_combinations.py's route contact events.
+// Route contact events.
 #include "pkc/movement/contact_combinations.hpp"
 
 #include <array>
@@ -13,9 +13,9 @@
 namespace pkc {
 namespace {
 
-const double kHalfWidth = f32(0.6) / 2;  // scene/route.HALF_WIDTH
-const double kBodyHeight = f32(1.8);     // scene/geometry.BODY_HEIGHT
-constexpr int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};  // spatial/surfaces.TANGENT_AXES
+const double kHalfWidth = f32(0.6) / 2;  // half the player's width
+const double kBodyHeight = f32(1.8);     // the player's height
+constexpr int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};  // each axis's two tangent axes
 
 int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
 
@@ -43,7 +43,7 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
         Value first;
         std::optional<Object> merged;  // first's fields once a scene union extends them
     };
-    // Keyed by (state, axis) as the Python dict is: the axis is a number (route contacts) or a name (contact events).
+    // Keyed by (state, axis): the axis is a number (route contacts) or a name (contact events).
     struct KeyLess {
         bool operator()(const std::pair<std::int64_t, Value>& a, const std::pair<std::int64_t, Value>& b) const {
             if (a.first != b.first) return a.first < b.first;
@@ -287,7 +287,7 @@ SolidOwners solid_owners(const Value& scene) {
 }
 
 std::string face_name(const FaceOption& option, const SolidOwners& owners) {
-    std::set<std::string> names;  // byte order is code-point order for UTF-8, as Python's sorted()
+    std::set<std::string> names;  // byte order is code-point order for UTF-8
     for (auto member : option.members)
         if (auto found = owners.find(member); found != owners.end()) names.insert(found->second.begin(), found->second.end());
     std::string joined;

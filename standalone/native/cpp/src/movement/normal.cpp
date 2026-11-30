@@ -1,4 +1,4 @@
-// Port of movement/normal.py's traces and choice builders.
+// Normal-landing traces and choice builders.
 #include "pkc/movement/normal.hpp"
 
 #include <algorithm>
@@ -26,7 +26,7 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
 
 namespace {
 
-ScalarState rest(double position) {  // dict(position=..., velocity=REST_CARRY, onGround=True, ...)
+ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity
     return {true, Num{position, false}, false, Num{-kGravity * kYDrag, false}};
 }
 

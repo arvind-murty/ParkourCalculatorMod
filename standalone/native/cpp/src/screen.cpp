@@ -1,7 +1,5 @@
-// Port of InteractionGate.analyze_model's build and InteractionGate.required
-// with query_interaction/block_interaction/interaction_reachability for the
-// single-region alternatives it asks. Proofs must equal the Python's,
-// including their digests and int/float kinds.
+// The gate's model analysis and required-contact proof, with the interaction queries for the single-region
+// alternatives it asks. Proofs keep integer and real kinds (canonical digests tell 1 from 1.0), which reach their digests.
 #include "pkc/screen.hpp"
 
 
@@ -55,7 +53,7 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
             entry = {{"tick", integer_value(tick)}, {"phase", text(phases[k])}, {"ruledOut", boolean(false)},
                      {"reason", text("window_outside_context")}};
         } else {
-            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // dict(checked, **window)
+            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // the check extended by the window
             put(entry, "tick", integer_value(tick));
             put(entry, "phase", text(phases[k]));
         }
@@ -110,7 +108,7 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
         Array flags(ticks + 1, boolean(false));
         ladder = array(std::move(flags));
     }
-    Object model = fields(coefficient);  // dict(coefficient, ticks=..., ...)
+    Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
     put(model, "ticks", integer_value(ticks));
     put(model, "walls", array(std::move(rows)));
     put(model, "contacts", at(plan, "contacts"));

@@ -1,6 +1,5 @@
-// Port of scene/route.py. Routes stay JSON values: their output must equal the
-// Python's, key order and int/float kinds included, so arithmetic on values
-// that reach a plan uses Num.
+// Routes and their schedules. Routes stay JSON values whose key order and integer and real kinds (canonical digests tell 1 from 1.0) reach
+// plans, so arithmetic on values that reach a plan uses Num.
 #include "pkc/scene/route.hpp"
 
 #include <algorithm>
@@ -21,7 +20,7 @@ namespace pkc {
 namespace {
 
 const double kHalfWidth = f32(0.6) / 2;  // HALF_WIDTH
-const double kRadToDeg = 180.0 / M_PI;   // CPython math.degrees
+const double kRadToDeg = 180.0 / M_PI;
 
 bool is_bool(const Value& value) { return std::holds_alternative<bool>(value.data); }
 bool is_text(const Value& value, std::initializer_list<const char*> allowed) {

@@ -67,7 +67,6 @@ int index_of(const Value& list, std::int64_t wanted) {
 
 double rhs(const Value& wall) { return num(key(wall, "rhs")).value; }
 
-// tests/unit/movement/test_contacts.FULL_ROUTE.
 Value full_route() { return prepare_route(test::fixture("movement/linkcraft11-j0-j16.json")); }
 
 Value recorded(const Value& r) { return schedule(r, allocation(key(key(r, "source"), "recordedAllocation"))); }
@@ -141,7 +140,6 @@ Array walls_starting(const Value& plan, const std::string& prefix) {
 
 using test::almost_equal;
 
-// tests/unit/movement/test_runoff.runoff_route.
 Value runoff_route() {
     return prepare_route(json(R"({"version": 1,
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0.2, -0.0784, 0]},
@@ -260,7 +258,7 @@ TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
     const Value original = test::json(dumps(source, false, false));
     const Value r = prepare_route(source);
     const Value first = schedule(r, {0}), second = schedule(r, {1});
-    // Values are immutable in C++, so the Python's in-place edits of `first` edit copies of its arrays.
+    // The edits of `first` go to copies of its arrays.
     Array grounded = items(key(first, "grounded"));
     grounded[0] = boolean(false);
     Array walls = items(key(first, "walls"));

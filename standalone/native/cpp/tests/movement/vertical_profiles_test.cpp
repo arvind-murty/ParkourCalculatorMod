@@ -36,12 +36,7 @@ Value prefix(const Value& list, std::size_t n) {
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
 }
 
-// ---- LadderGenerationSpeedTests (tests/unit/movement/test_ladder_generation_speed.py). Dropped: the first two
-// tests' call counts of the Python vertical_move inside the Python trace (their values are checked here), and
-// test_generator_emits_identical_candidates_with_full_or_short_circuit_validation, whose inputs never reach the
-// occupied-height short-circuit.
-
-const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY
+const double kRestCarry = -kGravity * kYDrag;
 
 TEST(LadderGenerationSpeedTests, OpenTraceSkipsTheExtraFloorPrediction) {
     const Value result = trace(object({{"position", integer_value(2)}, {"velocity", real(kRestCarry)}}),

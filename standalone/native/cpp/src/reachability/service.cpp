@@ -1,4 +1,4 @@
-// Port of reachability/service.py's InteractionGate for native callers.
+// The interaction gate: its session cache, approach envelopes, queries and screens.
 #include "pkc/reachability/service.hpp"
 
 #include <algorithm>
@@ -23,7 +23,7 @@
 namespace pkc {
 namespace {
 
-const double kBodyHeight = f32(1.8);  // scene/geometry.BODY_HEIGHT
+const double kBodyHeight = f32(1.8);  // the player's height
 
 Value scene_without_search(const Value& scene) {
     Object kept;
@@ -69,7 +69,7 @@ Value landing_boxes(const Program& program, std::int64_t cut) {
     return first ? first->second : Value{nullptr};
 }
 
-// compiler.compile(route, plan, seconds) for a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
+// The coefficients of a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
 // compile_coefficients of its coefficient request.
 Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Value& prepared,
                const Value& request) {
@@ -222,7 +222,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string physics = program_physics_key(*program);
-    // digest(dict(scene=..., program=..., complete=...)), with the scene's canonical JSON computed once.
+    // The digest of {complete, program, scene}, with the scene's canonical JSON computed once.
     const std::string key = sha256_hex(std::string("{\"complete\": ") + (require_complete ? "true" : "false") +
                                        ", \"program\": \"" + physics + "\", \"scene\": " + scene_json_ + "}");
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
@@ -274,7 +274,7 @@ Value InteractionGate::analyze_model(const Value& route, const Value& plan, cons
         object({{"model", model}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
     return *cached<Value>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const Value> {
         Object envelopes = fields(reachable_envelopes(model, y, std::nullopt));
-        envelopes.emplace_back("model", model);  // the Python result aliases its model
+        envelopes.emplace_back("model", model);  // the analysis result carries its model in the envelopes
         envelopes.emplace_back("modelKey", text(digest(*coefficient)));
         return std::make_shared<const Value>(object({{"key", text(key)}, {"model", model},
                                                      {"envelopes", object(std::move(envelopes))},
@@ -529,13 +529,13 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
 
 namespace {
 
-// context['interactionGate']: the gate, or nullptr for None; a context without the key raises `missing`.
+// The context's gate (nullptr: none); a context without the gate key fails with `missing`.
 InteractionGate* gate_of(const GenerationContext& context, const char* missing = "KeyError: 'interactionGate'") {
     if (!context.gate_key) fail(missing);
     return context.gate;
 }
 
-// bounds_allowed / walk_off_allowed's error for a context without the key (reachability/service.py:85-86, 134-135).
+// bounds_allowed and walk_off_allowed's error for a context without the gate key.
 constexpr const char* kNoGateKey = "Generation needs an interactionGate; set it to None to run without reachability";
 
 }  // namespace

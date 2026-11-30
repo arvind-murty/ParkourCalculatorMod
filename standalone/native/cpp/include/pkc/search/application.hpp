@@ -1,10 +1,8 @@
-// The native solve entry: search/application.run(fixture, compiler) with the Python bridge's compiler, through
-// find_checkpoint_route, the event search's sessions (search/events/engine.search_event_routes) and the native
-// anchor search, with no Python. The services Python gives a Python-hosted native search run natively here: the work
-// budget (work.hpp), the compiler (the coefficient tables, scene checks and footprints, counted), the interaction
-// gate's preparation cache, the node solves' services, the transfer-time bounds and the final replay.
-// Routes with wall hits or ladder events, which the native solves leave to Python, are rejected (neither occurs:
-// the search forces maxWallHits=0 and runs without ladders).
+// The solve entry: one task through the checkpoint route, the event search's sessions and the anchor search. It
+// provides the search's services: the work budget (work.hpp), the compiler (the coefficient tables, scene checks and
+// footprints, counted), the interaction gate's preparation cache, the node solves' services, the transfer-time bounds
+// and the final replay. Routes with wall hits or ladder events are rejected (neither occurs: the search forces
+// maxWallHits=0 and runs without ladders).
 #pragma once
 
 #include <functional>
@@ -32,7 +30,7 @@ struct SolveCaseOptions {
     Value metadata;
     bool save_progress = false;
     Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
-    // Test seam, the Python binding's set_request_observer: called before (result null) and after each relaxed request a
+    // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Value& problem, double seconds, bool stop_on_feasible,
                        const Value* result)>
@@ -51,14 +49,14 @@ struct SolveCaseOptions {
     std::function<void(const std::string& hook, const Value& outer, const DfsSnapshot& snapshot)> observe_publication;
 };
 
-// application.run(fixture): {result, validation}. Raises std::invalid_argument as the Python raises ValueError.
+// Solves the task `fixture` describes: {result, validation}. An invalid task throws std::invalid_argument.
 Value solve_case(const Value& fixture, const SolveCaseOptions& options);
 
-// validation/witness.replay_witness(scene, best, compiler) with the native compiler.
+// The best candidate's witness replayed on the scene.
 Value replay_witness(const Value& scene, const Value& best);
 
-// search/bounds/flight.transfer_bounds(scene, guides, motion, InteractionGate(scene, compiler), saved=saved) on a fresh
-// gate over the native compiler: the port the entry's searches run.
+// The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
+// searches compute them.
 Value transfer_bounds(const Value& scene, const Value& guides, const Value& motion, const Value& saved);
 
 }  // namespace pkc

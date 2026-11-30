@@ -1,4 +1,4 @@
-// Selected ceilings on routes, which refuse wall hits: constraints/hit_events.py.
+// Selected ceilings on routes, which refuse wall hits.
 #pragma once
 
 #include "pkc/value.hpp"

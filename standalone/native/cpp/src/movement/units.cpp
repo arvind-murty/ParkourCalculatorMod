@@ -1,4 +1,4 @@
-// Port of movement/units.py for units held as JSON values.
+// Movement units held as JSON values.
 #include "pkc/movement/units.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@ Array ints(const Array& values, std::int64_t offset) {
 Array inputs_where(const Object& profile, const char* mask, std::int64_t start, std::int64_t end, bool optional) {
     Array out;
     const Value* flags = get(profile, mask);
-    if (!flags && optional) return out;  // profile.get('sneak', [False]*n)
+    if (!flags && optional) return out;  // no sneak flags: none of the n ticks sneaks
     const Array& values = items(flags ? *flags : at(profile, mask));
     for (std::int64_t t = start; t < end; ++t)
         if (py_truthy(values.at(t))) out.push_back(integer_value(t));
@@ -310,7 +310,7 @@ Array profile_program(const Object& profile) {
             taken = taken || py_equal(at(fields(cases[i]), "input"), at(fields(c), "input"));
         if (!taken) cases.push_back(c);
     }
-    std::map<std::int64_t, const Object*> spans;  // {c['input']: c}: the last case at an input wins
+    std::map<std::int64_t, const Object*> spans;  // by input: the last case at an input wins
     for (const auto& c : cases) spans[as_int(at(fields(c), "input"))] = &fields(c);
     std::vector<Object> units;
     for (std::int64_t t = 0; t < n; ++t) {

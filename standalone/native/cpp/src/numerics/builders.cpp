@@ -1,4 +1,4 @@
-// Port of numerics/builders.numerical_problem.
+// The numerical problem of a scheduled route.
 #include "pkc/numerics/builders.hpp"
 
 #include <algorithm>
@@ -19,7 +19,7 @@ Value numerical_problem(const Value& route_value, const Value& plan_value, const
     const Value* guide = get(route, "guideObjective");
     const Value* threshold = get(route, "physicsThreshold");
     const Value* contacts = get(plan, "contacts");
-    Object problem = fields(coefficients);  // dict(coefficients, ...): existing keys keep their place
+    Object problem = fields(coefficients);  // the coefficients extended: existing keys keep their place
     put(problem, "version", integer_value(1));
     put(problem, "ticks", at(plan, "ticks"));
     put(problem, "position", array({position[0], position[2]}));

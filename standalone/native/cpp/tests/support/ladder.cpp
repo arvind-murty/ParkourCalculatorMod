@@ -14,7 +14,7 @@
 namespace pkc::test {
 
 Airborne airborne_case() {
-    const double kRestCarry = -kGravity * kYDrag;  // physics/vertical.REST_CARRY, read after static initialization
+    const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest, read after static initialization
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-8, -5, -8, 8, 12, 8],
         "blocks": [{"id": "start", "boxes": [[-1, 0, -1, 1, 1, 0]]}, {"id": "a", "boxes": [[1, 0, 0, 2, 2, 1]]},
                    {"id": "b", "boxes": [[1, 0, 2, 2, 3, 3]]}], "startBlock": "start", "goalBlock": "b",

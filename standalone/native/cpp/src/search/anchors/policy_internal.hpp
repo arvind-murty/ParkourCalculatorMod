@@ -5,7 +5,7 @@
 
 namespace pkc {
 
-Value direction_objective(double x, double z);  // spatial/checkpoints.direction_objective((x, z)) for a unit direction
-Value nearest(const Array& cover, const Value& point_value);  // spatial/anchor_guides.nearest(cover, point)
+Value direction_objective(double x, double z);  // the objective of moving along the unit direction (x, z)
+Value nearest(const Array& cover, const Value& point_value);  // the cover's point nearest to `point`
 
 }  // namespace pkc

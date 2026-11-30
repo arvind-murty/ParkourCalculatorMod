@@ -1,4 +1,4 @@
-// Native InteractionGate model preparation (reachability/service.py).
+// The interaction gate's model preparation for a program prefix (used by reachability/service.hpp).
 #pragma once
 
 #include <optional>
@@ -13,7 +13,7 @@ namespace pkc {
 // Returns {route, profiles, plan, vertical}, or nullopt when the vertical
 // schedule is infeasible. Supports the routes compile_program builds on a
 // collision_boxes scene without ladder events (production never builds those);
-// anything else throws std::invalid_argument, as do the Python validators.
+// anything else throws std::invalid_argument.
 std::optional<Value> gate_prepare(const Value& scene, const Program& program, bool require_complete);
 
 }  // namespace pkc

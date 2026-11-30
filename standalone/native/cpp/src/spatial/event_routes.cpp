@@ -1,4 +1,4 @@
-// Port of spatial/event_routes.py's program readers and cursor.
+// The event route domain's program readers and cursor.
 #include "pkc/spatial/event_routes.hpp"
 
 #include <algorithm>
@@ -24,7 +24,7 @@ std::vector<double> key_of(const Value& box) {
     return out;
 }
 
-bool inside(const Value& box_value, const Array& point) {  // cells.contains(box, point), tolerance 0
+bool inside(const Value& box_value, const Array& point) {  // the box contains the point, tolerance 0
     const Array& box = items(box_value);
     for (std::size_t a = 0; a < 3; ++a) {
         const double p = num(point[a]).value;
@@ -33,7 +33,7 @@ bool inside(const Value& box_value, const Array& point) {  // cells.contains(box
     return true;
 }
 
-// sorted() of distinct values, kept as Python sorts them.
+// The distinct values, sorted.
 Value sorted_unique(std::vector<Value> values) {
     std::sort(values.begin(), values.end(), [](const Value& a, const Value& b) { return py_compare(a, b) < 0; });
     values.erase(std::unique(values.begin(), values.end(), [](const Value& a, const Value& b) { return py_equal(a, b); }),
@@ -280,7 +280,7 @@ Value support_episodes(const Value& data_value, const Value& profile_value, cons
                     current.insert(as_text(at(fields(s), "id")));
                     break;
                 }
-    // (tick, named, json.dumps(event, sort_keys=True, separators=(',', ':'))), sorted.
+    // (tick, named, the event's compact sorted-key JSON), sorted.
     std::vector<std::tuple<std::int64_t, int, std::string, const Value*>> events;
     if (const Value* contacts = get(profile, "contactEvents"))
         for (const auto& e : items(*contacts)) {

@@ -287,7 +287,7 @@ std::vector<RegionChoice> region_choices_from_value(const Value& value) {
     return records<RegionChoice>(value, "regionChoices");
 }
 
-// ---- movement/program.py: append_choice and the physics key ---------------
+// ---- append_choice and the physics key ---------------
 
 namespace {
 
@@ -324,7 +324,7 @@ bool same_numbers(const std::vector<Num>& a, const std::vector<Num>& b) {
     return true;
 }
 
-std::optional<std::string> surface_of(const ContactEvent& event) {  // event.get('surface')
+std::optional<std::string> surface_of(const ContactEvent& event) {  // the event's surface, if any
     return event.surface ? event.surface->value : std::nullopt;
 }
 
@@ -332,7 +332,7 @@ bool same_plane(const std::optional<Num>& a, const std::optional<Num>& b) {
     return a.has_value() == b.has_value() && (!a || a->value == b->value);
 }
 
-// _contacts: merge_contacts([dict(e, state=e['offset'] + 1)]) without the state key.
+// The contact events merged by state (offset + 1) and surface, without a state key.
 std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     std::map<std::pair<std::int64_t, std::string>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
@@ -352,7 +352,6 @@ std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     return result;
 }
 
-// movement/units.py shifted_unit
 MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
     unit.start += offset;
     unit.end += offset;
@@ -368,7 +367,7 @@ MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
     return unit;
 }
 
-// movement/units.py compile_units, for its checks.
+// The movement units' checks over `ticks`.
 void compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units) {
     static const std::map<std::string, bool> kTypes = {{"normal", false},     {"ladder_climb", true},
                                                        {"ladder_fall", true}, {"ceiling", false},
@@ -403,7 +402,7 @@ const MovementUnit* unit_at(const std::vector<MovementUnit>& units, std::int64_t
     return nullptr;
 }
 
-// movement/ladder/ceiling.py own_ceiling_contacts for units without ladder ticks:
+// Ceiling contact ownership for units without ladder ticks:
 // no unit climbs, so it only strips ladder-ceiling effects and checks that no
 // contact claims one. A climbing owner would need the ladder rebuild.
 void own_ceiling_contacts(const std::vector<ContactEvent>& contacts, std::vector<MovementUnit>& units) {
@@ -811,7 +810,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     }
     std::vector<PositionConstraint> constraints = old.position_constraints;
     for (PositionConstraint row : tail.position_constraints) {
-        row.t1 += cut;  // t2 is not shifted, as in the Python
+        row.t1 += cut;  // only t1 is shifted; t2 keeps the tail's value
         constraints.push_back(std::move(row));
     }
     std::vector<RegionChoice> region_choices = old.region_choices.value_or(std::vector<RegionChoice>{});

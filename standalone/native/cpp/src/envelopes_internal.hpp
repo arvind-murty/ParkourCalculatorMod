@@ -8,9 +8,9 @@
 
 namespace pkc {
 
-inline constexpr std::int64_t kParentWindow = 10;  // intervals.PARENT_WINDOW
+inline constexpr std::int64_t kParentWindow = 10;  // ticks before the parent's end its envelopes reach back
 
-// reachability/intervals.travel_radii(speed, magnitudes, frictions, margin=margin).
+// The cumulative travel radius after each tick (0 first) from `speed`, each tick's move padded by `margin`.
 std::vector<double> travel_radii(double speed, const Array& magnitudes, const Array& frictions, double margin);
 
 }  // namespace pkc

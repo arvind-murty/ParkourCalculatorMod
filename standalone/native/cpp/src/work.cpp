@@ -1,4 +1,4 @@
-// Port of work.py's SearchWork and search/engine.py's ScopedWork.
+// The search work budget and a node solve's scoped budget.
 #include "pkc/work.hpp"
 
 #include <algorithm>
@@ -74,7 +74,7 @@ Value SearchWork::summary() const {
     const auto seconds = [](const std::optional<double>& v) { return v ? real(*v) : kNull; };
     Object out;
     for (const auto& [key, value] : counts_) out.emplace_back(key, integer_value(value));
-    // dict(self.counts, ...): a counter named like a summary field takes the field's value in the counter's place.
+    // The counts, then the summary fields: a counter named like a summary field takes the field's value in its place.
     put(out, "uniqueCompletePrograms", integer_value(0));
     put(out, "unitsByType", object({}));
     put(out, "firstProposalSeconds", seconds(first_proposal_));

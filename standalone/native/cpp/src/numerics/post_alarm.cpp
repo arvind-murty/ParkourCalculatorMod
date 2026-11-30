@@ -1,4 +1,4 @@
-// Port of numerics/post_alarm.py. Every constant is the module's (measured in research/post-alarm/README.md).
+// The post-alarm pipeline. Its constants were measured in research/post-alarm/README.md.
 #include "pkc/numerics/post_alarm.hpp"
 
 #include <algorithm>
@@ -72,7 +72,7 @@ struct PushState {  // (y, w, last_full, best, history)
     std::vector<std::optional<double>> history;
 };
 
-struct Pushed {  // (best accepted or None, last iterate, steps, state)
+struct Pushed {  // (best accepted or null, last iterate, steps, state)
     Value best{nullptr};
     std::optional<Controls> last;
     int steps = 0;
@@ -177,7 +177,7 @@ private:
         return num(items(disk_deficits(problem_, controls_value(controls)))[0]).value;
     }
 
-    // The validated candidate of a full-strength point, else None.
+    // The validated candidate of a full-strength point, else null.
     Value accept(const Controls& controls) const {
         if (peak(controls) >= kPostAlarmFull) return kNull;
         Value candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
@@ -352,7 +352,7 @@ private:
     std::string step_;  // the step deadline_at is asked about
 };
 
-// The best accepted candidate or None, and the termination.
+// The best accepted candidate or null, and the termination.
 std::pair<Value, std::string> Pipeline::answer() {
     const std::pair<double, Controls> alarmed_point{num(at(fields(relaxed_), "objective")).value,
                                                     controls_of(at(fields(relaxed_candidate_), "controls"))};
@@ -425,7 +425,7 @@ Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const
     const char* status = cancelled ? "cancelled" : !is_null(found) ? "feasible" : "unknown";
     const Object& r = fields(relaxed);
     Object result = fields(decided_result(problem, pipeline.started, status, found, termination, at(r, "status"), relaxed));
-    // search.engine.numerical_counts counts a confirmation without ipoptCalls as one IPOPT call.
+    // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
     const Value& disk_objective = at(fields(relaxed_candidate), "objective");
     Object confirmation{{"peak", at(r, "peakRelativeDeficit")},
                         {"tick", at(r, "peakTick")},

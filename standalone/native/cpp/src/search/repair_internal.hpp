@@ -5,9 +5,9 @@
 
 namespace pkc {
 
-// constraints/contacts.contact_conflicts(checks, plan, candidate).
+// The contact conflicts of the candidate against the plan's checks.
 Array contact_conflicts(const Array& checks, const Object& plan, const Object& candidate);
-// constraints/avoidance.gate_timeline(passages, events).
+// The timeline of the passages' gates over the events.
 Array gate_timeline(const Array& passages, const Array& events);
 
 }  // namespace pkc
