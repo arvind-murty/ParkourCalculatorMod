@@ -65,11 +65,10 @@ Value landing_boxes(const Program& program, std::int64_t cut) {
 
 // The coefficients of a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
 // compile_coefficients of its coefficient request.
-Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Value& prepared,
+Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Preparation& prepared,
                const Value& request) {
     if (!compiler) return compile_coefficients(request);
-    const Object& p = fields(prepared);
-    return compiler(at(p, "route"), at(p, "plan"));
+    return compiler(to_value(prepared.route), prepared.plan);
 }
 
 }  // namespace
@@ -208,7 +207,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
 }
 
 // Keyed by physics, so the cached route's warmYaw is the seed of the program that built it; a caller that solves
-// from the route sets the asking program's own, as InteractionGate.prepare does.
+// from the route sets the asking program's own, as the search's gate session does.
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string physics = program_physics_key(*program);
@@ -250,9 +249,9 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-Value InteractionGate::analyze_model(const Value& route, const Value& plan, const Value& vertical,
+Value InteractionGate::analyze_model(const Route& route, const Value& plan, const Value& vertical,
                                      const Value& scope) {
-    const Value prepared = object({{"route", route}, {"plan", plan}, {"vertical", vertical}});
+    const Preparation prepared{"", route, {}, plan, vertical};
     const Value request = coefficient_request(prepared);
     auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
                                      [&]() -> std::shared_ptr<const Value> {
@@ -433,7 +432,7 @@ Value InteractionGate::sequence(const GenerationContext& context, const Movement
 Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                   const Value& objective, const Array& rows) {
     auto prepared = this->prepared(program);
-    Route route = route_from_value(at(fields(prepared->result), "route"));
+    Route route = prepared->result.route;
     route.objective = {"X", "MAX"};
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
@@ -453,7 +452,7 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
                 codec::from_value<Region>(items(standing_footprints).at(i), "standing footprint");
     }
     Object plan = fields(schedule(route, {0}));
-    put(plan, "vertical", at(fields(at(fields(prepared->result), "plan")), "vertical"));
+    put(plan, "vertical", at(fields(prepared->result.plan), "vertical"));
     const Value problem = numerical_problem(route, object(std::move(plan)), analysis.coefficient, nullptr);
     return disk_screen(problem, array({}), nullptr, DiskLimits{});
 }

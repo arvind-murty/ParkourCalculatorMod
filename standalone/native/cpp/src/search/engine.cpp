@@ -94,7 +94,7 @@ Value numerical_counts(const Array& diagnostics) {
     return object(std::move(counts));
 }
 
-Value evaluate_prepared(const Scene& scene, const Value& program_value, const Value& route_value,
+Value evaluate_prepared(const Scene& scene, const Value& program_value, const Route& route,
                         const Value& profiles, const Value& vertical_value, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
@@ -105,7 +105,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
         marked = now;
     };
     const Object& program = fields(program_value);
-    const Route route = route_from_value(route_value);
+    const Value route_value = to_value(route);
     const Object& vertical = fields(vertical_value);
     const Value& policy = options.policy;
     const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
@@ -123,7 +123,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
                                       "referenceVelocity", at(vertical, "vy"))));
     const Value plan_value = object(plan);
     mark("scopeAndVerticalPreparation");
-    const Value analysis = hooks.analyze_model(route_value, plan_value, vertical_value, scope_value);
+    const Value analysis = hooks.analyze_model(route, plan_value, vertical_value, scope_value);
     const Value& coefficients = at(fields(analysis), "coefficient");
     mark("coefficientCompilation");
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);

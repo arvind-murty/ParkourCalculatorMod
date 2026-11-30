@@ -4,9 +4,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "pkc/gate.hpp"
 #include "pkc/search/engine.hpp"
 #include "pkc/value.hpp"
 
@@ -27,7 +29,7 @@ struct NodeSolve {
 
 struct NodeHooks {
     // The gate's preparation of the program (open prefixes allowed) for this scene, or null.
-    std::function<Value(const Value& program)> prepare;
+    std::function<std::shared_ptr<const Preparation>(const Value& program)> prepare;
     std::function<void()> begin;  // records the node entry and starts the repair's progress
     std::function<NodeSolve()> begin_solve;
     std::function<void(const Value& repair)> assign;    // sets the program's repairState

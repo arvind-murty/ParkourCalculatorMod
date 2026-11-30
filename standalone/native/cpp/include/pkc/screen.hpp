@@ -1,12 +1,12 @@
-// The interaction gate's screen on a prepared program (reachability/service.hpp):
-// coefficient request, model, envelopes and the required-contact proof, kept
-// native so a screen returns only its proof.
+// The interaction gate's screen on a prepared program (reachability/service.hpp): the coefficient request, the
+// analysis model, its envelopes and the required-contact proof.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
 
+#include "pkc/gate.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
@@ -14,23 +14,21 @@ namespace pkc {
 
 inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate proofs
 
-// The coefficient request of a gate_prepare result.
-Value coefficient_request(const Value& prepared);
+// The coefficient request of a preparation.
+Value coefficient_request(const Preparation& prepared);
 
-// InteractionGate.analyze_model's model for a preparation ({route, plan, vertical}) and its coefficients.
-Value analysis_model(const Value& prepared, const Value& coefficient, bool open_terminal);
-// InteractionGate.analyze_model's build for a prepared program: `key` is the
-// analysis key the gate computed from the preparation key.
+// The analysis model of a preparation with its coefficients; an open terminal drops the goal's landing rows.
+Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal);
+// A prepared program's analysis: `key` is the analysis key the gate derived from the preparation key.
 struct GateAnalysis {
     std::string key;
     Value model, envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
 };
 
-GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key);
 
-// InteractionGate.required for the program the analysis was prepared from: a
-// rejection proof, or null.
+// The rejection proof of the contacts the analysed program still requires, or null.
 Value required_proof(const GateAnalysis& analysis, const Program& program);
 
 }  // namespace pkc

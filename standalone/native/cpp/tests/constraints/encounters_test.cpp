@@ -833,11 +833,11 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
     const std::vector<NumBox>& boxes = core->geometry().boxes();
     for (const Program& node : test::nodes(roots, *core)) {
         const Value node_value = to_value(node);
-        const Value prepared = node.profile.duration ? gate.prepare(node_value, scene, false) : kNull;
-        if (is_null(prepared)) continue;
-        const Value &route = key(prepared, "route"), &profile = items(key(prepared, "profiles")).at(0),
-                    &plan = key(prepared, "plan");
-        const Value envelopes = key(core->analyze_model(route, plan, key(prepared, "vertical"), kNull), "envelopes");
+        const std::shared_ptr<const Preparation> prepared =
+            node.profile.duration ? gate.prepare(node_value, scene, false) : nullptr;
+        if (!prepared) continue;
+        const Value &profile = prepared->profiles.at(0), &plan = prepared->plan;
+        const Value envelopes = key(core->analyze_model(prepared->route, plan, prepared->vertical, kNull), "envelopes");
         const std::int64_t through = as_int(key(plan, "ticks"));
         Array indices;
         for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
@@ -845,7 +845,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         std::map<std::int64_t, std::set<std::int64_t>> reached;
         for (const auto& [begin, members] : reachable) reached[begin] = std::set<std::int64_t>(members.begin(), members.end());
         VariantInputs inputs;
-        inputs.route = route;
+        inputs.route = to_value(prepared->route);
         inputs.profile = profile;
         inputs.geometry = collision;
         inputs.envelopes = envelopes;

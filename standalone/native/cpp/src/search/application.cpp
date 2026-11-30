@@ -390,12 +390,11 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         if (!choice) return with_reason("unknown_scalar_approach");
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
-        const Value prepared = gate.prepare(to_value(*program), family_scene, false);
-        if (is_null(prepared)) return with_reason("unknown_scalar_approach");
-        const Object& p = fields(prepared);
+        const std::shared_ptr<const Preparation> prepared = gate.prepare(to_value(*program), family_scene, false);
+        if (!prepared) return with_reason("unknown_scalar_approach");
         const Value intervals = array({array({cover[0], cover[2]}), array({cover[3], cover[5]}),
                                        array({real(-speed), real(-speed)}), array({real(speed), real(speed)})});
-        const Value analysis = gate.analyze_open(at(p, "route"), at(p, "plan"), at(p, "vertical"), intervals);
+        const Value analysis = gate.analyze_open(*prepared, intervals);
         const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
         for (const Possible& c : possible) {
             if (check) check();
@@ -575,7 +574,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Value& route, const Value& plan, const Value& vertical, const Value& scope) {
+    h.analyze_model = [core](const Route& route, const Value& plan, const Value& vertical, const Value& scope) {
         return core->analyze_model(route, plan, vertical, scope);
     };
     h.reachable_faces = [core](const std::string& face) {

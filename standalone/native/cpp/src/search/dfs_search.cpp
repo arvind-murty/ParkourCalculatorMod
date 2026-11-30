@@ -752,20 +752,19 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     const Value& landing = at(a, "landing");
     const double started = hooks_.monotonic();
     const Value policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
-    const Value prepared = hooks_.prepare_leg(program, landing);
-    if (is_null(prepared))
+    const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, landing);
+    if (!prepared)
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                        {"attempts", array({})}, {"contactAttempts", array({})},
                        {"work", object({{"solverCalls", integer_value(0)}})}, {"fullSceneValidated", boolean(false)}});
-    Object route = fields(at(fields(prepared), "route"));
+    Route route = prepared->route;
     const Value& final_route = get_or_null(a, "finalRoute");
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
-    if (!get(route, "constraints")) put(route, "constraints", array({}));
     const double prepared_at = hooks_.monotonic();
     const Value& guide = get_or_null(a, "guideObjective");
     if (!is_null(guide)) {
-        put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
-        put(route, "guideObjective", guide);
+        route.objective = {"X", "MAX"};
+        route.guide_objective = guide;
     }
     const double seconds = budget(at(a, "seconds"));
     const bool own_work = is_truthy(get_or_null(a, "ownWork"));
@@ -784,8 +783,8 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(with_goal(options_.scene, landing), program, object(std::move(route)),
-                             at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
+    return evaluate_prepared(with_goal(options_.scene, landing), program, route, array(prepared->profiles),
+                             prepared->vertical, evaluate, eo);
 }
 
 void DfsSearch::score_progress(const Value& repair) {

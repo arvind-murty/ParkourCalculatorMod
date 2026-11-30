@@ -71,7 +71,7 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
                    {"profiles", array({object(std::move(profile))})}});
 }
 
-std::optional<Value> gate_prepare(const Scene& scene, const Program& program, bool require_complete) {
+std::optional<Preparation> gate_prepare(const Scene& scene, const Program& program, bool require_complete) {
     const Value compiled_value = compile_program(scene, program, require_complete);
     const Object& compiled = fields(compiled_value);
     Object profile = fields(items(at(compiled, "profiles")).at(0));
@@ -84,10 +84,17 @@ std::optional<Value> gate_prepare(const Scene& scene, const Program& program, bo
     put(plan_vertical, "referencePosition", at(vertical, "y"));
     put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
     put(plan, "vertical", object(std::move(plan_vertical)));
-    return object({{"route", to_value(route)},
-                   {"profiles", array({object(std::move(profile))})},
-                   {"plan", object(std::move(plan))},
-                   {"vertical", object(std::move(vertical))}});
+    return Preparation{"", route, {object(std::move(profile))}, object(std::move(plan)), object(std::move(vertical))};
+}
+
+Value to_value(const Preparation& p) {
+    Object out;
+    if (!p.key.empty()) out.emplace_back("key", text(p.key));
+    out.emplace_back("route", to_value(p.route));
+    out.emplace_back("profiles", array(p.profiles));
+    out.emplace_back("plan", p.plan);
+    out.emplace_back("vertical", p.vertical);
+    return object(std::move(out));
 }
 
 }  // namespace pkc

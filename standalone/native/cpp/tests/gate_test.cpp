@@ -23,9 +23,10 @@ TEST(GatePreparationTests, Real11PrefixesPrepareAsRecorded) {
         for (const Value& node : items(key(scene, "nodes"))) {
             const Value* build = get(fields(node), "build");
             if (!build) continue;
-            const std::optional<Value> prepared = gate_prepare(scene_from_value(key(scene, "scene")), program_from_value(key(node, "program")), false);
+            const std::optional<Preparation> prepared =
+                gate_prepare(scene_from_value(key(scene, "scene")), program_from_value(key(node, "program")), false);
             ASSERT_TRUE(prepared.has_value());
-            EXPECT_TRUE(identical(*build, *prepared));
+            EXPECT_TRUE(identical(*build, to_value(*prepared)));
             ++checked;
         }
     EXPECT_GT(checked, 0);

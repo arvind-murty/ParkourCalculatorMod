@@ -174,7 +174,7 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
                                              {"numerical", text(options.numerical)}}),
                                      true);
     const double t = monotonic();
-    const Value prepared = hooks.prepare(object(program));
+    const std::shared_ptr<const Preparation> prepared = hooks.prepare(object(program));
     const double prepared_at = monotonic();
     hooks.begin();
     std::function<void(const Value&)> on_progress;
@@ -184,18 +184,18 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
             hooks.progress(repair);
         };
     Value result_value;
-    if (hooks.solve_override && !is_null(prepared)) {
+    if (hooks.solve_override && prepared) {
         result_value = hooks.solve_override(object(program));
-    } else if (NodeSolve solve = hooks.begin_solve(); is_null(prepared)) {
+    } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
         result_value = object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                                {"attempts", array({})}, {"contactAttempts", array({})},
                                {"work", object({{"solverCalls", integer_value(0)}})},
                                {"fullSceneValidated", boolean(false)}});
     } else {
-        Object route = fields(at(fields(prepared), "route"));
+        Route route = prepared->route;
         if (!is_null(solve.objective)) {
-            put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
-            put(route, "guideObjective", solve.objective);
+            route.objective = {"X", "MAX"};
+            route.guide_objective = solve.objective;
         }
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
@@ -207,8 +207,8 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
         eo.node_query = true;
         eo.climb_families = true;
         eo.timings = {{"programCompilation", real(prepared_at - t)}};
-        result_value = evaluate_prepared(scene, object(program), object(std::move(route)),
-                                         at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
+        result_value = evaluate_prepared(scene, object(program), route, array(prepared->profiles), prepared->vertical,
+                                         evaluate, eo);
     }
     const Object& result = fields(result_value);
     const Value& result_repair = get_or_null(result, "repairState");

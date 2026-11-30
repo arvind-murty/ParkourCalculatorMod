@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <any>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -33,7 +34,7 @@
 
 namespace pkc {
 
-inline constexpr std::size_t kGateCacheSize = 512;  // InteractionGate._cached's bound
+inline constexpr std::size_t kGateCacheSize = 512;  // the interaction gate's own cache bound
 
 // The object without `key`.
 inline Value without_key(const Value& value, std::string_view key) {
@@ -159,7 +160,7 @@ private:
 
 // The cache and metrics an event search's gates share (the adapter's interaction_cache and interaction_metrics).
 struct GateCache {
-    std::vector<std::pair<std::string, Value>> entries;  // least recently used first
+    std::vector<std::pair<std::string, std::any>> entries;  // least recently used first; each a shared_ptr<const T>
     Object metrics;
 };
 
@@ -170,9 +171,9 @@ public:
           core_checked_(this->core->checked), core_excluded_(static_cast<std::int64_t>(this->core->exclusions.size())),
           relaxation_start_(disk_stats()) {}
 
-    // InteractionGate.prepare(program, scene=scene, require_complete=...): the preparation with this program's own
-    // warm yaw, or null.
-    Value prepare(const Value& program_value, const Scene& scene, bool require_complete) {
+    // The preparation of the program on `scene` with the program's own warm yaw, or null when its vertical schedule
+    // is infeasible.
+    std::shared_ptr<const Preparation> prepare(const Value& program_value, const Scene& scene, bool require_complete) {
         const Object& program = fields(program_value);
         if (is_truthy(get_or_null(program, "ladderEvents")))
             throw Unsupported("a ladder program is not supported (deprecated; see "
@@ -181,63 +182,44 @@ public:
         const std::string key = digest(object({{"scene", scene_without_search(scene)},
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
-        const Value prepared = cached("prepared\x1f" + key, "preparation", [&] {
-            const std::optional<Value> result = gate_prepare(scene, typed, require_complete);
-            if (!result) return Value{nullptr};
-            Object out{{"key", text(key)}};
-            for (const auto& [name, field] : fields(*result)) out.emplace_back(name, field);
-            return object(std::move(out));
+        const auto prepared = cached<Preparation>("prepared\x1f" + key, "preparation", [&] {
+            std::optional<Preparation> result = gate_prepare(scene, typed, require_complete);
+            if (!result) return std::shared_ptr<const Preparation>();
+            result->key = key;
+            return std::make_shared<const Preparation>(std::move(*result));
         });
-        if (is_null(prepared)) return prepared;
-        Object route = fields(at(fields(prepared), "route"));
-        erase(route, "warmYaw");
-        if (const Value* yaw = get(program, "guideSeedYaw")) put(route, "warmYaw", *yaw);
-        return object(with(fields(prepared), "route", object(std::move(route))));
+        if (!prepared) return prepared;
+        auto own = std::make_shared<Preparation>(*prepared);
+        own->route.warm_yaw = typed.guide_seed_yaw;
+        return own;
     }
 
-    // The model analysis of an open-terminal route from `intervals`, without a prepared key, scope or parent ticks: the
-    // transfer-time bound's analysis.
-    Value analyze_open(const Value& route_value, const Value& plan_value, const Value& vertical_value,
-                       const Value& intervals) {
-        const Object &route = fields(route_value), &plan = fields(plan_value), &vertical = fields(vertical_value);
-        const Value request = coefficient_request(object({{"route", route_value}, {"plan", plan_value}}));
-        const Value coefficient = cached("coefficients\x1f" + digest(request), "coefficient",
-                                         [&] { return compiler_.compile(route_value, plan_value, seconds_); });
-        Array rows;
-        for (const Value& row : items(at(plan, "walls"))) {
-            const Value* name = get(fields(row), "name");
-            if (!(name && as_text(*name).rfind("landing:1:", 0) == 0)) rows.push_back(row);
-        }
-        const std::int64_t ticks = as_int(at(plan, "ticks"));
-        Object model = fields(coefficient);
-        put(model, "ticks", at(plan, "ticks"));
-        put(model, "walls", array(std::move(rows)));
-        put(model, "contacts", at(plan, "contacts"));
-        put(model, "position", every_other(at(fields(at(route, "initial")), "position")));
-        put(model, "velocity", every_other(at(fields(at(route, "initial")), "velocity")));
-        const Value* threshold = get(route, "physicsThreshold");
-        put(model, "threshold", threshold ? *threshold : real(.005));
-        put(model, "vertical", at(vertical, "vertical"));
-        const Value* ladder = get(plan, "ladderTicks");
-        put(model, "ladderTicks", ladder ? *ladder : array(Array(static_cast<std::size_t>(ticks + 1), boolean(false))));
+    // The model analysis of an open-terminal preparation from `intervals`, without a prepared key, scope or parent
+    // ticks: the transfer-time bound's analysis.
+    Value analyze_open(const Preparation& prepared, const Value& intervals) {
+        const Value request = coefficient_request(prepared);
+        const Value coefficient = *cached<Value>("coefficients\x1f" + digest(request), "coefficient", [&] {
+            return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), prepared.plan, seconds_));
+        });
+        Object model = fields(analysis_model(prepared, coefficient, true));
         put(model, "initialIntervals", intervals);
         const Value model_value = object(std::move(model));
-        const Value& y = at(vertical, "y");
+        const Value& y = at(fields(prepared.vertical), "y");
         const std::string key = interaction_context_key(
             object({{"model", model_value}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
-        return cached("analysis\x1f" + key, "analysis", [&] {
+        return *cached<Value>("analysis\x1f" + key, "analysis", [&] {
             Object envelope = fields(reachable_envelopes(model_value, y, std::nullopt));
             envelope.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
             put(envelope, "modelKey", text(digest(coefficient)));
-            return object({{"key", text(key)},
-                           {"model", model_value},
-                           {"envelopes", object(std::move(envelope))},
-                           {"coefficient", coefficient},
-                           {"y", y}});
+            return std::make_shared<const Value>(object({{"key", text(key)},
+                                                         {"model", model_value},
+                                                         {"envelopes", object(std::move(envelope))},
+                                                         {"coefficient", coefficient},
+                                                         {"y", y}}));
         });
     }
 
-    // InteractionGate.summary(): this gate's share of the core's query log and the relaxation counts since it began.
+    // This gate's share of the core's query log and the relaxation counts since it began.
     Value summary() const {
         Object metrics = cache_.metrics;
         for (const auto& [name, value] : core->metrics()) {
@@ -270,19 +252,19 @@ public:
     std::shared_ptr<InteractionGate> core;
 
 private:
-    // InteractionGate._cached: a hit moves to the end, a miss builds (a failed build commits nothing), and the oldest
-    // entries go past the bound.
-    template <class Build>
-    Value cached(const std::string& key, const std::string& kind, Build&& build) {
+    // The shared cache: a hit moves to the end, a miss builds (a failed build commits nothing), and the oldest entries
+    // go past the bound.
+    template <class T, class Build>
+    std::shared_ptr<const T> cached(const std::string& key, const std::string& kind, Build&& build) {
         auto& entries = cache_.entries;
         auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == key; });
         const bool hit = found != entries.end();
         const std::string metric = kind + (hit ? "Hits" : "Misses");
         const Value* seen = get(cache_.metrics, metric);
         put(cache_.metrics, metric, integer_value(seen ? as_int(*seen) + 1 : 1));
-        Value result;
+        std::shared_ptr<const T> result;
         if (hit) {
-            result = found->second;
+            result = std::any_cast<std::shared_ptr<const T>>(found->second);
             entries.erase(found);
         } else {
             result = build();

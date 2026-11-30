@@ -266,7 +266,8 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 }
 
 // A preparation for the faked programs (extend), which the real gate rejects as incomplete.
-Value faked_preparation() { return json(R"({"route": {}})"); }
+// A preparation the stubbed solves never read.
+std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared<const Preparation>(); }
 
 // The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
 // types, the route domain and graph, and the guide plan with its encounter groups.
@@ -392,8 +393,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         h.prepare_leg = [](const Value&, const Value&) { return faked_preparation(); };
     } else {
         // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
-        auto prepared = [](Value p) {
-            if (is_null(p)) ADD_FAILURE() << "real route preparation returned null";
+        auto prepared = [](std::shared_ptr<const Preparation> p) {
+            if (!p) ADD_FAILURE() << "real route preparation returned null";
             return p;
         };
         h.prepare = [&preparation, scene, prepared](const Value& program) {

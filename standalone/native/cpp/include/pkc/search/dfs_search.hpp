@@ -59,7 +59,7 @@ struct DfsHooks {
     // outside the run's budget when `own_work`, as a frame-end re-solve runs); the anchor adapter serves the candidate
     // check. A prepared route with wall
     // hits or ladder events throws Unsupported. With progress, the solve reports through DfsSearch::score_progress.
-    std::function<Value(const Value& program, const Value& landing)> prepare_leg;
+    std::function<std::shared_ptr<const Preparation>(const Value& program, const Value& landing)> prepare_leg;
     std::function<NodeSolve(const Value& program, const std::string& numerical, double seconds, bool own_work)>
         begin_leg;
     // The transfer-time bounds (search/bounds/flight.hpp), continuing from the `saved` records; returns the records
@@ -67,7 +67,7 @@ struct DfsHooks {
     std::function<Value(const Value& saved)> transfer_bounds;
     // A decision check's services: the gate's preparation on the scene and the solve services (the anchor adapter
     // serves the node view's objective and candidate check).
-    std::function<Value(const Value& program)> prepare;
+    std::function<std::shared_ptr<const Preparation>(const Value& program)> prepare;
     std::function<NodeSolve(const Value& program)> begin_solve;
     // Tests only, unset in production: a prepared leg's or (`node`) decision check's result in place of the solve.
     std::function<Value(std::int64_t frame, const Value& program, const Value& options, bool node)> solve_override;

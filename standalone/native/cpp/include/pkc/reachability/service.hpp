@@ -34,7 +34,7 @@ struct FaceTable {
 
 struct GatePrepared {  // a preparation and the keys the gate derived from it
     std::shared_ptr<const Program> program;
-    Value result;  // {route, profiles, plan, vertical}
+    Preparation result;
     std::string key;
 };
 
@@ -57,7 +57,7 @@ public:
         const std::shared_ptr<const Program>& program);
     Value required(const std::shared_ptr<const Program>& program);  // a proof or null
     // The analysis of a node solve's own route, keyed by its model's content, with the model in its envelopes.
-    Value analyze_model(const Value& route, const Value& plan, const Value& vertical, const Value& scope);
+    Value analyze_model(const Route& route, const Value& plan, const Value& vertical, const Value& scope);
     // The approach envelopes at `tick`, or null when unknown.
     Value approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One proof (or null) per box of `bounds` at `tick`.

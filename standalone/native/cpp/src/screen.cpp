@@ -70,11 +70,11 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
 
 }  // namespace
 
-Value coefficient_request(const Value& prepared) {
-    const Object& route = fields(at(fields(prepared), "route"));
-    const Object& plan = fields(at(fields(prepared), "plan"));
-    Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-    if (is_truthy(get_or_null(route, "sharedMovement"))) {
+Value coefficient_request(const Preparation& prepared) {
+    const Object& plan = fields(prepared.plan);
+    Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")},
+                      {"inputs", to_value(prepared.route.inputs)}};
+    if (prepared.route.shared_movement.value_or(false)) {
         message.emplace_back("sharedMovement", boolean(true));
         const Value* contacts = get(plan, "sceneContacts");
         message.emplace_back("contacts", contacts ? *contacts : array({}));
@@ -84,22 +84,17 @@ Value coefficient_request(const Value& prepared) {
     return object(std::move(message));
 }
 
-Value analysis_model(const Value& prepared, const Value& coefficient, bool open_terminal) {
-    const Object& result = fields(prepared);
-    const Object& route = fields(at(result, "route"));
-    const Object& plan = fields(at(result, "plan"));
-    const Object& vertical = fields(at(result, "vertical"));
+Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
+    const Route& route = prepared.route;
+    const Object& plan = fields(prepared.plan);
+    const Object& vertical = fields(prepared.vertical);
     Array rows;
     for (const auto& row : items(at(plan, "walls"))) {
         const Value& name = get_or_null(fields(row), "name");
         bool landing = !is_null(name) && as_text(name).rfind("landing:1:", 0) == 0;
         if (!open_terminal || !landing) rows.push_back(row);
     }
-    const Object& initial = fields(at(route, "initial"));
-    auto horizontal = [&](const char* field) {
-        const Array& v = items(at(initial, field));
-        return array({v.at(0), v.at(2)});
-    };
+    auto horizontal = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
     std::int64_t ticks = std::get<std::int64_t>(at(plan, "ticks").data);
     Value ladder;
     if (const Value* listed = get(plan, "ladderTicks")) {
@@ -112,19 +107,18 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
     put(model, "ticks", integer_value(ticks));
     put(model, "walls", array(std::move(rows)));
     put(model, "contacts", at(plan, "contacts"));
-    put(model, "position", horizontal("position"));
-    put(model, "velocity", horizontal("velocity"));
-    const Value* threshold = get(route, "physicsThreshold");
-    put(model, "threshold", threshold ? *threshold : real(.005));
+    put(model, "position", horizontal(route.initial.position));
+    put(model, "velocity", horizontal(route.initial.velocity));
+    put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(model, "vertical", at(vertical, "vertical"));
     put(model, "ladderTicks", ladder);
     return object(std::move(model));
 }
 
-GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
     GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), kNull, coefficient,
-                          at(fields(at(fields(prepared), "vertical")), "y")};
+                          at(fields(prepared.vertical), "y")};
     Object envelopes = fields(reachable_envelopes(analysis.model, analysis.y, parent_ticks));
     envelopes.emplace_back("modelKey", text(digest(coefficient)));
     analysis.envelopes = object(std::move(envelopes));

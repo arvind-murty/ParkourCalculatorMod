@@ -48,7 +48,8 @@ Value analysis_value(const GateAnalysis& analysis) {
 // A gate preparation as JSON: the key beside the build.
 Value prepared_value(const GatePrepared& prepared) {
     Object out{{"key", text(prepared.key)}};
-    for (const auto& [name, field] : fields(prepared.result)) out.emplace_back(name, field);
+    const Value build = to_value(prepared.result);
+    for (const auto& [name, field] : fields(build)) out.emplace_back(name, field);
     return object(std::move(out));
 }
 
@@ -153,7 +154,7 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
     for (const Value& program : programs) {
         GateCache fresh_cache;
         Gate fresh(std::make_shared<InteractionGate>(scene), fresh_cache, compiler, 1);
-        EXPECT_TRUE(json_eq(fresh.prepare(program, scene, false), gate.prepare(program, scene, false)));
+        EXPECT_TRUE(json_eq(to_value(*fresh.prepare(program, scene, false)), to_value(*gate.prepare(program, scene, false))));
     }
     EXPECT_EQ(1, metric(cache.metrics, "preparationMisses"));
 }
@@ -211,7 +212,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     Compiler compiler(false);
     GateCache cache;
     Gate gate(core, cache, compiler, 1);
-    Object route = fields(key(gate.prepare(p, scene, false), "route"));
+    Object route = fields(to_value(gate.prepare(p, scene, false)->route));
     put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
     put(route, "guideObjective", objective);
     const SolveHooks hooks = test::route_compiler();
@@ -293,12 +294,12 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     EXPECT_EQ(1, *compiler.calls);
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
-    Object plan = fields(key(prepared->result, "plan"));
+    Object plan = fields(prepared->result.plan);
     Array walls = items(at(plan, "walls"));
     walls.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "LE", "rhs": 10000.0})"));
     put(plan, "walls", array(walls));
     const Value other =
-        gate.analyze_model(key(prepared->result, "route"), object(plan), key(prepared->result, "vertical"), kNull);
+        gate.analyze_model(prepared->result.route, object(plan), prepared->result.vertical, kNull);
     EXPECT_TRUE(json_eq(first->coefficient, key(other, "coefficient")));
     EXPECT_NE(first->key, as_text(key(other, "key")));
     EXPECT_EQ(1, *compiler.calls);
