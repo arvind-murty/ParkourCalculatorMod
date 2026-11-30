@@ -9,7 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
-#include <set>
+#include <tuple>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -39,23 +39,6 @@ const double kSeedTilt = 1e-4;
 bool is_one(const Value& value, std::string_view expected) {
     auto* held = std::get_if<std::string>(&value.data);
     return held && *held == expected;
-}
-
-// The text of a row value in its sort key.
-std::string row_text(const Value& value) {
-    if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
-    if (is_null(value)) return "null";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "true" : "false";
-    if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
-    return float_text(std::get<double>(value.data));
-}
-
-// The sort key of a deduplicated row. Its format orders the solver's rows (a closing ')' sorts 0.5 before 0.55), so
-// changing it changes the Clarabel problem.
-std::string row_key(const Array& row) {
-    std::string out = "(";
-    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + row_text(row[i]);
-    return out + ")";
 }
 
 // -x keeping its kind: -0 of an integer is 0, of a real -0.0.
@@ -352,8 +335,7 @@ namespace {
 
 // `own` is a problem's objective, which wins over `objective_value`.
 Value spec(const Model& model, const NumericalObjective* own, const std::vector<ConstraintRow>& extra_rows,
-           const Value* objective_value,
-           bool strict) {
+           const Value* objective_value, bool strict) {
     if (model.threshold.value != 0) return {nullptr};
     if (model.ladder_ticks)
         for (bool flag : *model.ladder_ticks)
@@ -361,25 +343,16 @@ Value spec(const Model& model, const NumericalObjective* own, const std::vector<
     if (model.inertia_pattern) return {nullptr};
     const std::int64_t n = model.ticks;
     auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
-    std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
-    std::set<std::string> seen;  // drops a row equal to an earlier one (1 == 1.0)
-    auto identity = [](const Array& row) {
-        std::string out;
-        for (const auto& v : row) {
-            double number;
-            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_text(number + 0.0) : row_text(v);
-            out += '\x1f';
-        }
-        return out;
-    };
+    // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one (1 == 1.0) is
+    // dropped.
+    using Key = std::tuple<std::string, std::int64_t, std::optional<std::int64_t>, std::string, std::string, double>;
+    std::map<Key, Num> rows;
     auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
         for (const ConstraintRow& r : source) {
             const std::optional<std::int64_t> t = r.t1 ? r.t1 : r.offset;
             if (r.mode == "X" || r.mode == "Z") {
                 if (in_range(t) && (!r.t2 || in_range(r.t2))) {
-                    Array row{text(r.mode), integer_value(*t), r.t2 ? integer_value(*r.t2) : Value{nullptr},
-                              text(r.op.value_or("PLUS")), text(r.cmp), value(r.rhs)};
-                    if (seen.insert(identity(row)).second) rows.emplace_back(row_key(row), std::move(row));
+                    rows.try_emplace({r.mode, *t, r.t2, r.op.value_or("PLUS"), r.cmp, r.rhs.value}, r.rhs);
                     continue;
                 }
             }
@@ -388,9 +361,12 @@ Value spec(const Model& model, const NumericalObjective* own, const std::vector<
         return true;
     };
     if (!collect(model.walls) || !collect(extra_rows)) return {nullptr};
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     Array sorted;
-    for (auto& row : rows) sorted.push_back(array(std::move(row.second)));
+    for (const auto& [key, rhs] : rows) {
+        const auto& [mode, t, t2, op, cmp, _] = key;
+        sorted.push_back(array({text(mode), integer_value(t), t2 ? integer_value(*t2) : Value{nullptr}, text(op),
+                                text(cmp), value(rhs)}));
+    }
     Object result{{"ticks", integer_value(n)},
                   {"position", numbers({model.position[0], model.position[1]})},
                   {"velocity", numbers({model.velocity[0], model.velocity[1]})},
