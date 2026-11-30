@@ -1,14 +1,14 @@
 Evidence from 2026-11-29: `tight_points.py collect` and `summarize` over the 467 exhausted oracle runs of
 [hold-model-baseline.md](hold-model-baseline.md), plus two scripts over the same outputs. Outputs in
 `runs/learned-search/` (gitignored): `tight/`, `tight-collect.log`, `tight-summary.log`, `takeoff-distances.log`,
-`takeoff-by-held.log`.
+`takeoff-by-held.log`, `takeoff-vs-landing.log`.
 
 # Guide points read off solves
 
 Every feasible record's problem can be rebuilt from its witness: replaying the witness facings reproduces the
 witness positions exactly for 3,898 of 3,910 records. On those problems, 96% of the tight X and Z rows map to a block
-face. The forward edge of the take-off block binds at 5,504 of 16,431 take-offs onto another block (33%); 7,193 (44%)
-are within 0.05 of it.
+face or an obstacle cluster. Of 4,525 jumps past an obstacle cluster, 2,572 pass a tight corner. Outside
+turnarounds the forward edge of the take-off block binds at 5,504 of 16,431 take-offs onto another block (33%).
 
 ## Method
 
@@ -19,7 +19,10 @@ are within 0.05 of it.
 - **Mapping:** `pkc::frame::tight_guide_points` maps a tight row in one of two ways.
   - A **support** row bounds a scheduled ground contact's region at that tick. The route's `contactEvents` give the
     tick, region and boxes.
-  - An **obstacle** row lies on a face of the expanded solid nearest the player.
+  - An **obstacle** row lies on a face of a cluster of touching solids. Its guide points are the cluster's tight
+    corners: the ends of the face that the player is at or past, or reaches before the next tick. Which tick
+    doesn't matter, only which jump passes the corner. A face pressed only along its middle gives none (user,
+    2026-11-29: corners only, whichever are tight).
 - **Take-offs:** a take-off is the last ground contact tick before an airborne tick. Its forward edge is the region
   bound on the major axis of the displacement to the next ground contact.
 
@@ -38,7 +41,24 @@ The solved problems name their rows `contact:region` (the region rows of a progr
 the sub-program), and `avoidance` (no block). `walk_off:<i>` and `contact_enter:<i>` exist only at route level and do
 not appear in these encounter-group frames. So the mapping uses ticks, regions and faces, not names.
 
+## Obstacle corners
+
+Grouped by the jump that passes them (the flight ending at the next ground contact) and the cluster, there are 4,525
+obstacle passes:
+
+| Tight corners | All passes | Chosen arrivals' passes |
+|---|---|---|
+| 0 (face pressed only along its middle) | 1,953 | 1,224 |
+| 1 | 2,510 | 1,727 |
+| 2 (the path hugs the whole face) | 62 | 35 |
+
+The zero-corner passes sampled by hand bind one tick mid-flight, beside the side face of a neighbouring block.
+
 ## Take-offs and the forward edge
+
+The user's ruling (2026-11-29): the forward edge as the tight point for the tick before the jump applies in
+turnarounds. Outside them, the anchor and obstacle guide points are generally fine. These runs have no turnarounds,
+so the counts below describe ordinary jumps and test nothing about turnarounds.
 
 | Take-offs | Count | Forward edge tight | Within 0.05 | Median distance |
 |---|---|---|---|---|
@@ -63,6 +83,6 @@ edge: the route lands at the back of the block and jumps on the landing tick, so
 
 ## Not yet done
 
-- The Real11 b20 to b22 check (zero-held corner, slide along b20's x- edge, b19's z+ edge).
+- The Real11 b20 to b22 check (zero-held corner, slide along b20's x- edge, b19's z+ edge), a turnaround.
 - Reading 10 chosen frames by hand against the user's guide points.
 - The 12 records that do not reproduce.

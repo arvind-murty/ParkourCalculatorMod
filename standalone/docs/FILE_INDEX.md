@@ -1386,7 +1386,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/results/launchpad-seeds-1-50.md](../research/learned-search/results/launchpad-seeds-1-50.md) | 7143 |
 | [research/learned-search/results/launchpad-seeds-51-100.md](../research/learned-search/results/launchpad-seeds-51-100.md) | 6761 |
 | [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5347 |
-| [research/learned-search/results/tight-points.md](../research/learned-search/results/tight-points.md) | 3767 |
+| [research/learned-search/results/tight-points.md](../research/learned-search/results/tight-points.md) | 4959 |
 | [research/learned-search/results/time-profile.md](../research/learned-search/results/time-profile.md) | 6314 |
 | [research/learned-search/sample_profile.py](../research/learned-search/sample_profile.py) | 6992 |
 | [research/learned-search/solver_run.cpp](../research/learned-search/solver_run.cpp) | 3934 |
