@@ -94,7 +94,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
         put(model, "walls", array(walls));
         const Envelopes envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
         EXPECT_TRUE(is_null(envelope.contradiction));
-        EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}), true)));
+        EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{}, true)));
         const Array& states = items(positions);
         const Value phases = key(to_value(envelope), "phases");
         for (std::size_t t = 0; t + 1 < states.size(); ++t) {
@@ -122,14 +122,16 @@ TEST(InteractionReachabilityTests, RequiredAndUnwantedInteractionsUseTheSameQuer
                                              {"velocity", json("[0.0, 0.0]")}, {"magnitude", json("[0.1]")},
                                              {"friction", json("[0.9]")}, {"walls", array({})}}),
                                      json("[1.0, 1.0]"));
-    EXPECT_TRUE(ruled_out(interaction_reachability(envelope, array({wall("X", 1, "GE", 3.)}))));
-    const Value distant = json(R"({"regions": [{"tick": 0, "phase": "X", "bounds": [3.0, 0.0, -1.0, 4.0, 2.0, 1.0],
-                                                "interior": true}]})");
+    EXPECT_TRUE(ruled_out(
+        interaction_reachability(envelope, {constraint_rows_from_value(array({wall("X", 1, "GE", 3.)})), {}, {}})));
+    auto region = [](double x0, double z0, double x1, double z1) {
+        return Interaction{{}, {{0, "X", Box{flt(x0), flt(0.), flt(z0), flt(x1), flt(2.), flt(z1)}, true}}, {}};
+    };
+    const Interaction distant = region(3., -1., 4., 1.);
     EXPECT_TRUE(ruled_out(interaction_reachability(envelope, distant)));
-    const Value nearby = json(R"({"regions": [{"tick": 0, "phase": "X", "bounds": [-0.2, 0.0, -0.2, 0.2, 2.0, 0.2],
-                                               "interior": true}]})");
+    const Interaction nearby = region(-.2, -.2, .2, .2);
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, nearby)));
-    EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({{"alternatives", array({distant, nearby})}}))));
+    EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{{}, {}, {distant, nearby}})));
 }
 
 TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCoupling) {
@@ -137,11 +139,11 @@ TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCouplin
                  {"magnitude", json("[1.0, 0.0]")}, {"friction", json("[1.0, 1.0]")}, {"threshold", real(0.)},
                  {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
     const Envelopes envelope = envelopes(object(model));
-    EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}))));
+    EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{})));
     EXPECT_TRUE(json_eq(json(R"("disk_control_relaxation_infeasible")"),
-                      key(interaction_reachability(envelope, object({}), true), "reason")));
+                      key(interaction_reachability(envelope, Interaction{}, true), "reason")));
     put(model, "walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 2.1)}));
-    EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), object({}), true)));
+    EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), Interaction{}, true)));
 }
 
 TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControls) {
@@ -178,7 +180,8 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
                 }
             }
             put(model, "walls", array(walls));
-            EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(prepare_problem(object(model))), object({}), true)));
+            EXPECT_FALSE(
+                ruled_out(interaction_reachability(envelopes(prepare_problem(object(model))), Interaction{}, true)));
         }
     }
 }

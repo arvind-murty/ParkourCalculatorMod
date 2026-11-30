@@ -207,15 +207,6 @@ SpaceBox support_region(const Object& profile, const Envelopes& envelopes, std::
     return envelopes.states.at(tick);
 }
 
-Value region_query(std::int64_t tick, const char* phase, const NumBox& box) {
-    Array bounds;
-    for (const auto& v : box) bounds.push_back(value(v));
-    return object({{"alternatives", array({object({{"regions", array({object({{"tick", integer_value(tick)},
-                                                                               {"phase", text(phase)},
-                                                                               {"bounds", array(std::move(bounds))},
-                                                                               {"interior", boolean(true)}})})}})})}});
-}
-
 bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
 
 Value describe(const Object& item, const Array& spans);
@@ -412,12 +403,12 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
                 continue;
             }
             // Members the envelope rules out at this phase cannot be touched then; the sides are built around the rest.
-            Array queries;
-            for (auto k : members) queries.push_back(region_query(tick, kPhases[p], cluster.boxes[k]));
-            const Value checks = interaction_reachability_many(envelopes, array(std::move(queries)));
+            std::vector<Interaction> queries;
+            for (auto k : members) queries.push_back(phase_alternatives(tick, cluster.boxes[k], {phase}, true));
+            const Array checks = interaction_reachability_many(envelopes, queries);
             std::vector<std::int64_t> reachable;
             for (std::size_t n = 0; n < members.size(); ++n)
-                if (!ruled_out(items(checks)[n])) reachable.push_back(members[n]);
+                if (!ruled_out(checks[n])) reachable.push_back(members[n]);
             if (reachable.empty()) {
                 std::vector<std::int64_t> certain;
                 for (auto i : sides_of(members))
@@ -444,13 +435,14 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
                 }
                 faces.emplace_back(i, std::move(rows));
             }
-            Array face_queries;
-            for (const auto& [_, rows] : faces) face_queries.push_back(array(rows));
-            const Value face_checks = interaction_reachability_many(envelopes, array(std::move(face_queries)));
+            std::vector<Interaction> face_queries;
+            for (const auto& [_, rows] : faces)
+                face_queries.push_back({constraint_rows_from_value(array(rows)), {}, {}});
+            const Array face_checks = interaction_reachability_many(envelopes, face_queries);
             Object options, costs;
             for (std::size_t n = 0; n < faces.size(); ++n) {
                 const auto& [i, rows] = faces[n];
-                if (ruled_out(items(face_checks)[n])) {
+                if (ruled_out(face_checks[n])) {
                     owner.metric("excludedFaces");
                     excluded_faces.push_back(array({integer_value(at_phase), integer_value(i)}));
                     continue;
@@ -713,7 +705,8 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
                 Array joined = rows;
                 for (const auto& r : items(*face_rows)) joined.push_back(r);
                 rows = canonical_rows(joined);
-                if (ruled_out(interaction_reachability(envelopes, array(rows)))) break;
+                if (ruled_out(interaction_reachability(envelopes, {constraint_rows_from_value(array(rows)), {}, {}})))
+                    break;
                 paid += d(at(fields(at(phase, "costs")), face_string));
                 Array spans = node.spans;
                 spans.push_back(array({integer_value(phase_at_value), at(phase, "at"), integer_value(face)}));

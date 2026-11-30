@@ -337,21 +337,17 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
         std::int64_t at;
     };
     std::vector<Prepared> prepared;
-    Array requests;
+    std::vector<Interaction> requests;
     const double inf = std::numeric_limits<double>::infinity();
     for (const auto& given : bounds) {
         std::shared_ptr<const Envelopes> envelope = approach(context, tick, jumping);
-        Array box = given;
-        box[1] = real(-inf);
-        box[4] = real(inf);
         const std::int64_t at = context.program->profile.duration + tick;
-        Array alternatives;
-        for (const auto& phase : phases)
-            alternatives.push_back(object({{"regions", array({object({{"tick", integer_value(at)},
-                                                                        {"phase", text(phase)},
-                                                                        {"bounds", array(box)}})})}}));
-        requests.push_back(object({{"alternatives", array(std::move(alternatives))}}));
-        prepared.push_back({std::move(envelope), std::move(box), at});
+        Box box;  // the given box at every height
+        for (std::size_t i : {0, 2, 3, 5}) box[i] = num(given[i]);
+        box[1] = flt(-inf);
+        box[4] = flt(inf);
+        requests.push_back(phase_alternatives(at, box, phases, false));
+        prepared.push_back({std::move(envelope), given, at});
     }
     Array proofs;
     std::size_t index = 0;
@@ -364,8 +360,8 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
             for (std::size_t i = index; i < end; ++i)
                 checked.push_back(object({{"ruledOut", boolean(false)}, {"reason", text("unknown_approach")}}));
         } else {
-            checked = items(interaction_reachability_many(
-                *envelope, array(Array(requests.begin() + index, requests.begin() + end))));
+            checked = interaction_reachability_many(
+                *envelope, std::vector<Interaction>(requests.begin() + index, requests.begin() + end));
         }
         for (std::size_t i = index; i < end; ++i) {
             const Value& proof = checked[i - index];

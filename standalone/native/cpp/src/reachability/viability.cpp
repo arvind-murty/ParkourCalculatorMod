@@ -53,13 +53,11 @@ Value prefix_viability(const Scene& scene, const Program& program, const std::ve
     Array excluded;
     for (const Support& block : scene.blocks) {
         const Value top = value(block.top);
-        Array bounds;
-        for (const Num& b : block.bounds) bounds.push_back(value(b));
+        const Region& b = block.bounds;
+        const Box top_face{b[0], block.top, b[2], b[1], block.top, b[3]};
         Value first{nullptr};
         for (std::int64_t t = 0; t < remaining; ++t) {
-            const Value checked = interaction_reachability(
-                envelopes, object({{"regions", array({object({{"tick", integer_value(t)}, {"phase", text("Y")},
-                                                              {"bounds", array({bounds[0], top, bounds[2], bounds[1], top, bounds[3]})}})})}}));
+            const Value checked = interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
             if (!is_truthy(at(fields(checked), "ruledOut")))
                 return object({{"dead", boolean(false)}, {"reason", text("possible_first_floor_contact")},
                                {"block", text(block.id)}, {"input", integer_value(t)}});

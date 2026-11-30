@@ -866,8 +866,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
             for (std::int64_t member = 0; member < static_cast<std::int64_t>(solids.size()); ++member) {
                 if (found->second.count(member)) continue;
                 // No possible phase: wherever the member is Y-active, the envelope rules it out.
-                Array bounds;
-                for (const Num& v : expanded_box(test::box_of(solids.at(member)))) bounds.push_back(value(v));
+                const Box bounds = expanded_box(test::box_of(solids.at(member)));
                 for (std::int64_t tick = begin; tick < end; ++tick)
                     for (const char* phase : {"Y", "X", "Z"}) {
                         const PhaseBoxes& at_tick = envelopes.phases.at(tick);
@@ -875,10 +874,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
                                              : std::string(phase) == "X" ? at_tick.x
                                                                          : at_tick.z).y;
                         if (boxes[member][1].value < y[1].value && y[0].value < boxes[member][4].value) {
-                            const Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)},
-                                                         {"bounds", array(bounds)}, {"interior", boolean(true)}});
-                            const Value interaction =
-                                object({{"alternatives", array({object({{"regions", array({region})}})})}});
+                            const Interaction interaction = phase_alternatives(tick, bounds, {phase}, true);
                             EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes, interaction), "ruledOut")))
                                 << member << " " << begin << " " << tick << " " << phase;
                         }

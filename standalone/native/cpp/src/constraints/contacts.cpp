@@ -27,17 +27,9 @@ Box box_of(const Value& value) {
 
 // Whether the envelopes rule out the collision box at `tick` in `phases`.
 bool ruled_out(const Envelopes& envelopes, const Value& solid, std::int64_t tick,
-               const std::vector<const char*>& phases) {
-    Array bounds;
-    for (const Num& n : expanded_box(box_of(solid))) bounds.push_back(value(n));
-    Array alternatives;
-    for (const char* phase : phases)
-        alternatives.push_back(object({{"regions", array({object({{"tick", integer_value(tick)},
-                                                                    {"phase", text(phase)},
-                                                                    {"bounds", array(bounds)},
-                                                                    {"interior", boolean(false)}})})}}));
-    return is_truthy(at(fields(interaction_reachability(envelopes, object({{"alternatives", array(alternatives)}}))),
-                        "ruledOut"));
+               const std::vector<std::string>& phases) {
+    const Interaction interaction = phase_alternatives(tick, expanded_box(box_of(solid)), phases, false);
+    return is_truthy(at(fields(interaction_reachability(envelopes, interaction)), "ruledOut"));
 }
 
 double n(const Value& v) { return num(v).value; }
@@ -360,7 +352,7 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     }
     std::vector<ConstraintRow> options;
     for (const auto& f : chosen)
-        if (!is_truthy(at(fields(interaction_reachability(envelopes, array({to_value(face.at(f))}))), "ruledOut")))
+        if (!is_truthy(at(fields(interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}})), "ruledOut")))
             options.push_back(face.at(f));
     Array sorted;
     for (auto s : members) sorted.push_back(integer_value(s));

@@ -23,14 +23,9 @@ Value box_value(const Box& box) {
     return array(std::move(out));
 }
 
-// interaction_reachability(envelopes, {alternatives: [{regions: [region]}]}) for one
-// non-interior region, as query_interaction asks it.
+// The check of one non-interior region, as query_interaction asks it.
 Value region_check(const Envelopes& envelopes, const std::array<Num, 6>& box, std::int64_t tick, const char* phase) {
-    Array bounds;
-    for (const Num& n : box) bounds.push_back(value(n));
-    Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)}, {"bounds", array(std::move(bounds))},
-                           {"interior", boolean(false)}});
-    return interaction_reachability(envelopes, object({{"alternatives", array({object({{"regions", array({region})}})})}}));
+    return interaction_reachability(envelopes, phase_alternatives(tick, box, {phase}, false));
 }
 
 // query_interaction for a required_contact request on one box at one tick.

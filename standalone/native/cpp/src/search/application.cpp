@@ -237,8 +237,7 @@ Value query_interaction(const Value& request_value, const Envelopes& envelopes) 
         Box box;
         const Array& raw = items(at(request, "box"));
         for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw.at(i));
-        Array bounds;
-        for (const Num& n : expanded_box(box)) bounds.push_back(value(n));
+        const Box expanded = expanded_box(box);
         bool all = true;
         for (const Value& w : windows) {
             const Object& window = fields(w);
@@ -249,11 +248,8 @@ Value query_interaction(const Value& request_value, const Envelopes& envelopes) 
                 all = false;
                 continue;
             }
-            const Value region = object({{"tick", integer_value(tick)},
-                                         {"phase", at(window, "phase")},
-                                         {"bounds", array(bounds)},
-                                         {"interior", boolean(interior)}});
-            const Value interaction = object({{"alternatives", array({object({{"regions", array({region})}})})}});
+            const Interaction interaction =
+                phase_alternatives(tick, expanded, {as_text(at(window, "phase"))}, interior);
             Object checked = fields(interaction_reachability(envelopes, interaction));
             for (const auto& [k, v] : window) put(checked, k, v);
             all = all && is_truthy(at(checked, "ruledOut"));

@@ -58,6 +58,13 @@ void describe(R& e, V& v, Envelopes*) {
 namespace pkc {
 
 Value to_value(const Envelopes& envelopes) { return codec::encode(envelopes); }
+Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<std::string>& phases,
+                               bool interior) {
+    Interaction out;
+    for (const std::string& phase : phases) out.alternatives.push_back({{}, {{tick, phase, bounds, interior}}, {}});
+    return out;
+}
+
 Envelopes envelopes_from_value(const Value& value) { return codec::from_value<Envelopes>(value, "envelopes"); }
 
 namespace {
@@ -65,8 +72,6 @@ namespace {
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 using StateBox = std::array<Interval, 3>;  // X, Z, Y
-
-std::int64_t integer_of(const Value& value) { return std::get<std::int64_t>(value.data); }
 
 Num num(const Value& value) {  // an integer or real operand
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) return whole(*integer);
@@ -273,9 +278,8 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
     return out;
 }
 
-Value interaction_reachability(const Envelopes& envelopes, const Value& interaction_value, bool refine,
+Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
                                const Value* objective) {
-    const Object interaction = is_list(interaction_value) ? Object{{"rows", interaction_value}} : fields(interaction_value);
     auto ruled_out = [](Object fields_after) {
         Object out{{"ruledOut", boolean(true)}};
         for (auto& field : fields_after) out.push_back(std::move(field));
@@ -283,13 +287,13 @@ Value interaction_reachability(const Envelopes& envelopes, const Value& interact
     };
     const Value not_ruled_out = object({{"ruledOut", boolean(false)}, {"reason", text("not_ruled_out")}});
     if (is_truthy(envelopes.contradiction)) return ruled_out(fields(envelopes.contradiction));
-    if (const Value* alternatives = get(interaction, "alternatives")) {
+    if (!interaction.alternatives.empty()) {
         Array results;
-        for (const auto& item : items(*alternatives))
+        for (const Interaction& item : interaction.alternatives)
             results.push_back(interaction_reachability(envelopes, item, refine, objective));
         const bool all = std::all_of(results.begin(), results.end(),
                                      [](const Value& r) { return is_truthy(at(fields(r), "ruledOut")); });
-        if (!results.empty() && all)
+        if (all)
             return ruled_out({{"reason", text("all_interaction_alternatives_excluded")}, {"alternatives", array(results)}});
         return not_ruled_out;
     }
@@ -297,9 +301,7 @@ Value interaction_reachability(const Envelopes& envelopes, const Value& interact
     const auto count = static_cast<std::int64_t>(states.size());
     auto in_states = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t < count; };
     std::map<std::pair<std::int64_t, std::string>, std::array<Num, 2>> tightened;
-    std::vector<ConstraintRow> rows;
-    if (const Value* listed = get(interaction, "rows")) rows = constraint_rows_from_value(*listed);
-    for (const ConstraintRow& row : rows) {
+    for (const ConstraintRow& row : interaction.rows) {
         const std::optional<std::int64_t> t_value = row.t1 ? row.t1 : row.offset;
         if ((row.mode != "X" && row.mode != "Z") || !in_states(t_value)) continue;
         const std::string& axis = row.mode;
@@ -333,49 +335,43 @@ Value interaction_reachability(const Envelopes& envelopes, const Value& interact
             tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
                                     upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
     }
-    if (const Value* regions = get(interaction, "regions")) {
-        const std::optional<std::array<Num, 2>>& origin = envelopes.origin.value;
-        for (const auto& region_value : items(*regions)) {
-            const Object& region = fields(region_value);
-            const Value& t_value = at(region, "tick");
-            const Value* phase_value = get(region, "phase");
-            const std::string phase = phase_value ? as_text(*phase_value) : "state";
-            const std::int64_t t = integer_of(t_value);
-            const auto size = static_cast<std::int64_t>(phase == "state" ? states.size() : envelopes.phases.size());
-            if (t < 0 || t >= size) continue;
-            const SpaceBox& domain = phase == "state" ? states[t] : phase_of(envelopes.phases[t], phase);
-            const Array& box = items(at(region, "bounds"));
-            if (origin) {
-                const Num& radius = envelopes.radii.at(phase == "state" || phase == "Y" ? t : t + 1);
-                double gaps[2];
-                for (int k = 0; k < 2; ++k) {
-                    const int i = k * 2;
-                    const Num c = (*origin)[k];
-                    gaps[k] = num_max(num_max(sub(num(box[i]), c), flt(0.)), sub(c, num(box[i + 3]))).value;
-                }
-                const double gap = std::hypot(gaps[0], gaps[1]);
-                if (gap > radius.value + 1e-7)
-                    return ruled_out({{"reason", text("interaction_distance_unreachable")}, {"tick", t_value},
-                                      {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", value(radius)}});
+    const std::optional<std::array<Num, 2>>& origin = envelopes.origin.value;
+    for (const InteractionRegion& region : interaction.regions) {
+        const std::string& phase = region.phase;
+        const std::int64_t t = region.tick;
+        const auto size = static_cast<std::int64_t>(phase == "state" ? states.size() : envelopes.phases.size());
+        if (t < 0 || t >= size) continue;
+        const SpaceBox& domain = phase == "state" ? states[t] : phase_of(envelopes.phases[t], phase);
+        const Box& box = region.bounds;
+        if (origin) {
+            const Num& radius = envelopes.radii.at(phase == "state" || phase == "Y" ? t : t + 1);
+            double gaps[2];
+            for (int k = 0; k < 2; ++k) {
+                const int i = k * 2;
+                const Num c = (*origin)[k];
+                gaps[k] = num_max(num_max(sub(box[i], c), flt(0.)), sub(c, box[i + 3])).value;
             }
-            const Value* interior = get(region, "interior");
-            const bool inside = interior && is_truthy(*interior);
-            for (int i = 0; i < 3; ++i) {
-                const char* axis = i == 0 ? "X" : i == 1 ? "Y" : "Z";
-                const Interval& range = axis_of(domain, axis);
-                const double lo = range[0].value, hi = range[1].value;
-                const double low = num(box[i]).value, high = num(box[i + 3]).value;
-                const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
-                if (excluded)
-                    return ruled_out({{"reason", text("interaction_region_unreachable")}, {"tick", t_value},
-                                      {"phase", text(phase)}, {"axis", text(axis)},
-                                      {"reachable", array({value(range[0]), value(range[1])})},
-                                      {"required", array({box[i], box[i + 3]})}});
-            }
+            const double gap = std::hypot(gaps[0], gaps[1]);
+            if (gap > radius.value + 1e-7)
+                return ruled_out({{"reason", text("interaction_distance_unreachable")}, {"tick", integer_value(t)},
+                                  {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", value(radius)}});
+        }
+        const bool inside = region.interior;
+        for (int i = 0; i < 3; ++i) {
+            const char* axis = i == 0 ? "X" : i == 1 ? "Y" : "Z";
+            const Interval& range = axis_of(domain, axis);
+            const double lo = range[0].value, hi = range[1].value;
+            const double low = box[i].value, high = box[i + 3].value;
+            const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
+            if (excluded)
+                return ruled_out({{"reason", text("interaction_region_unreachable")}, {"tick", integer_value(t)},
+                                  {"phase", text(phase)}, {"axis", text(axis)},
+                                  {"reachable", array({value(range[0]), value(range[1])})},
+                                  {"required", array({value(box[i]), value(box[i + 3])})}});
         }
     }
     if (refine && envelopes.model) {
-        const Value checked = disk_screen(*envelopes.model, rows, objective, DiskLimits{});
+        const Value checked = disk_screen(*envelopes.model, interaction.rows, objective, DiskLimits{});
         if (!is_null(checked)) {
             const Object& c = fields(checked);
             if (as_text(at(c, "outcome")) == "infeasible") return ruled_out(fields(at(c, "proof")));
@@ -384,10 +380,10 @@ Value interaction_reachability(const Envelopes& envelopes, const Value& interact
     return not_ruled_out;
 }
 
-Value interaction_reachability_many(const Envelopes& envelopes, const Value& interactions) {
+Array interaction_reachability_many(const Envelopes& envelopes, const std::vector<Interaction>& interactions) {
     Array out;
-    for (const auto& query : items(interactions)) out.push_back(interaction_reachability(envelopes, query));
-    return array(std::move(out));
+    for (const Interaction& query : interactions) out.push_back(interaction_reachability(envelopes, query));
+    return out;
 }
 
 }  // namespace pkc

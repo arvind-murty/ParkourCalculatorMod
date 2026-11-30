@@ -38,6 +38,25 @@ struct Envelopes {
     std::optional<std::string> model_key;  // the digest of the model's coefficients
 };
 
+// A box an interaction reaches at `tick`: in the state itself, or in the Y, X or Z phase of that tick's movement.
+struct InteractionRegion {
+    std::int64_t tick = 0;
+    std::string phase = "state";
+    Box bounds;
+    bool interior = false;  // the reach must overlap the box, not only touch it
+};
+
+// An interaction is reachable when every row and region is; one with alternatives when any alternative is.
+struct Interaction {
+    std::vector<ConstraintRow> rows;
+    std::vector<InteractionRegion> regions;
+    std::vector<Interaction> alternatives;
+};
+
+// The interaction reaching `bounds` at `tick` in any of `phases`: one single-region alternative per phase.
+Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<std::string>& phases,
+                               bool interior);
+
 Value to_value(const Envelopes& envelopes);
 Envelopes envelopes_from_value(const Value& value);  // strict, as program_from_value
 
@@ -46,10 +65,10 @@ Envelopes reachable_envelopes(const Model& model, const Value& y, std::optional<
 
 // Whether `interaction` is reachable within `envelopes`; `objective` may be null. A refined screen of envelopes with a
 // model runs the disk screen.
-Value interaction_reachability(const Envelopes& envelopes, const Value& interaction, bool refine = false,
+Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine = false,
                                const Value* objective = nullptr);
 
-// interaction_reachability_many(envelopes, interactions).
-Value interaction_reachability_many(const Envelopes& envelopes, const Value& interactions);
+// One interaction_reachability proof per interaction.
+Array interaction_reachability_many(const Envelopes& envelopes, const std::vector<Interaction>& interactions);
 
 }  // namespace pkc

@@ -14,7 +14,7 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
     std::vector<ConstraintRow> rows = extra_rows;
     for (auto& row : rows)
         if (!row.t1) row.t1 = row.offset;
-    const Value proof = interaction_reachability(envelopes, to_value(rows));
+    const Value proof = interaction_reachability(envelopes, {rows, {}, {}});
     Envelopes tightened = envelopes;
     if (!rows.empty() && envelopes.model) {
         Model conditioned = *envelopes.model;
@@ -45,7 +45,7 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
     }
     const Value checked = is_truthy(at(fields(proof), "ruledOut"))
                               ? proof
-                              : interaction_reachability(tightened, object({}), refine, objective);
+                              : interaction_reachability(tightened, {}, refine, objective);
     return {std::move(tightened), checked};
 }
 

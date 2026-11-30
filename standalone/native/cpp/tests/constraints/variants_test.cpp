@@ -263,23 +263,26 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
     Envelopes envelope = context_envelopes();
-    const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
-                                   [{"mode": "X", "t1": 0, "cmp": "GE", "rhs": 100.0}], {}])");
-    const Value before = array({to_value(envelope), queries});
+    const Box far{flt(1.), flt(50.), flt(0.), flt(2.), flt(51.), flt(1.)};
+    const std::vector<Interaction> queries{
+        {{}, {{0, "X", far, false}}, {}},
+        {{ConstraintRow{"GE", "X", std::nullopt, flt(100.), 0}}, {}, {}},
+        {}};
+    const Value before = to_value(envelope);
     auto singly = [&](const Envelopes& e) {
         Array out;
-        for (const Value& q : items(queries)) out.push_back(interaction_reachability(e, q));
+        for (const Interaction& q : queries) out.push_back(interaction_reachability(e, q));
         return array(out);
     };
-    const Value first = interaction_reachability_many(envelope, queries);
+    const Value first = array(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), first));
     EXPECT_TRUE(json_eq(json("[true, true, false]"), ruled_out_flags(first)));
-    EXPECT_TRUE(json_eq(before, array({to_value(envelope), queries})));
+    EXPECT_TRUE(json_eq(before, to_value(envelope)));
     envelope = widened(envelope);
-    const Value second = interaction_reachability_many(envelope, queries);
+    const Value second = array(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), second));
     EXPECT_TRUE(json_eq(json("[false, true, false]"), ruled_out_flags(second)));
-    EXPECT_TRUE(json_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
+    EXPECT_TRUE(interaction_reachability_many(envelope, {}).empty());
 }
 
 

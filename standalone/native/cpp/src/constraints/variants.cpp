@@ -465,9 +465,9 @@ Value ConstraintVariants::prepare_item(Value item_value) {
         const Object& c = fields(*check_value);
         const Array& r = items(at(c, "region"));
         const std::int64_t t = i64(at(c, "offset"));
-        const Value contact = object({{"regions", array({object({{"tick", integer_value(t)},
-                                                                  {"bounds", array({r[0], real(-kInf), r[1], r[2], real(kInf), r[3]})},
-                                                                  {"interior", boolean(true)}})})}});
+        const Region region = codec::from_value<Region>(at(c, "region"), "contactCheck.region");
+        const Box bounds{region[0], flt(-kInf), region[1], region[2], flt(kInf), region[3]};
+        const Interaction contact{{}, {{t, "state", bounds, true}}, {}};
         Array rows;
         if (ruled_out(interaction_reachability(envelopes, contact))) {
             rows.push_back(array({}));
@@ -481,11 +481,10 @@ Value ConstraintVariants::prepare_item(Value item_value) {
                 x = (d(r[0]) + d(r[2])) / 2;
                 z = (d(r[1]) + d(r[3])) / 2;
             }
-            for (const auto& typed : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
-                                                        as_text(at(fields(at(c, "block")), "id")), r, x, z)) {
-                const Value row = to_value(typed);
-                if (!ruled_out(interaction_reachability(envelopes, array({row})))) rows.push_back(array({row}));
-            }
+            for (const auto& row : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
+                                                      as_text(at(fields(at(c, "block")), "id")), r, x, z))
+                if (!ruled_out(interaction_reachability(envelopes, {{row}, {}, {}})))
+                    rows.push_back(array({to_value(row)}));
         }
         Object item = fields(item_value);
         put(item, "rows", array(std::move(rows)));

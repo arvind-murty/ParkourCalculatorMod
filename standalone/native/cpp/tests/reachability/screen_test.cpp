@@ -277,7 +277,7 @@ Value disk_model(double rhs) {
 
 TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
     const Envelopes e = envelopes(disk_model(1.75));
-    const Value empty = json("{}");
+    const Interaction empty;
     EXPECT_FALSE(is_truthy(key(interaction_reachability(e, empty), "ruledOut")));
     const Value proof = interaction_reachability(e, empty, true);
     EXPECT_TRUE(json_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
@@ -299,7 +299,7 @@ std::int64_t disk_count(const std::string& kind, const std::string& counter) {
 // iteration limit (a retried run whose status is MaxIterations), and interaction_reachability then reads that verdict
 // from the decided cache, which disk_stats counts.
 TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
-    const Value empty = json("{}");
+    const Interaction empty;
     DiskLimits limited;
     limited.max_iter = 1;
     limited.retry_max_iter = 1;
