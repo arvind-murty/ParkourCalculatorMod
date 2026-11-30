@@ -37,13 +37,13 @@ Model model_of(const Value& partial) {
     return model_from_value(object(std::move(model)));
 }
 
-Value envelopes(const Model& model, const Value& y) {
-    Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", to_value(model));
-    return object(std::move(e));
+Envelopes envelopes(const Model& model, const Value& y) {
+    Envelopes e = reachable_envelopes(model, y, std::nullopt);
+    e.model = model;
+    return e;
 }
 
-Value envelopes(const Value& partial, const Value& y) { return envelopes(model_of(partial), y); }
+Envelopes envelopes(const Value& partial, const Value& y) { return envelopes(model_of(partial), y); }
 
 std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std::function<void()> check) {
     Model model;

@@ -5,10 +5,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/screen.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
@@ -21,7 +23,8 @@ struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerical solve, the node's ScopedWork, cancellation
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
     // The gate's model analysis of the route's plan under the solve scope.
-    std::function<Value(const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope)>
+    std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
+                                                      const VerticalCheck& vertical, const Value& scope)>
         analyze_model;
     // the gate's reachable faces of `face` as {ticks, solids (sorted)}
     std::function<Value(const std::string& face)> reachable_faces;

@@ -22,8 +22,8 @@ Value list_of(const std::vector<Value>& values);  // the values as a JSON list
 // lists, and a problem's facings and run settings are dropped.
 Model model_of(const Value& partial);
 // reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
-Value envelopes(const Model& model, const Value& y = kNull);
-Value envelopes(const Value& partial, const Value& y = kNull);
+Envelopes envelopes(const Model& model, const Value& y = kNull);
+Envelopes envelopes(const Value& partial, const Value& y = kNull);
 // One thin wall over n ticks; `check` replaces the owner's check.
 std::unique_ptr<ConstraintVariants> option_source(int n = 4, const Value& state = kNull, std::function<void()> check = {});
 

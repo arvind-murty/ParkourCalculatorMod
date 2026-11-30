@@ -15,16 +15,55 @@
 #include <utility>
 #include <vector>
 
+#include "codec.hpp"
+#include "numerics/records.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/vertical.hpp"
 #include "value_ops.hpp"
 
+namespace pkc::codec {
+
+PKC_RECORD(SpaceBox);
+PKC_RECORD(PhaseBoxes);
+PKC_RECORD(Envelopes);
+
+template <class R, class V>
+void describe(R& b, V& v, SpaceBox*) {
+    v.req("X", b.x);
+    v.req("Y", b.y);
+    v.req("Z", b.z);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, PhaseBoxes*) {
+    v.req("Y", p.y);
+    v.req("X", p.x);
+    v.req("Z", p.z);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, Envelopes*) {
+    v.req("states", e.states);
+    v.req("phases", e.phases);
+    v.req("velocities", e.velocities);
+    v.req("contradiction", e.contradiction);
+    v.req("radii", e.radii);
+    v.req("origin", e.origin);
+    v.opt("model", e.model);
+    v.opt("modelKey", e.model_key);
+}
+
+}  // namespace pkc::codec
+
 namespace pkc {
+
+Value to_value(const Envelopes& envelopes) { return codec::encode(envelopes); }
+Envelopes envelopes_from_value(const Value& value) { return codec::from_value<Envelopes>(value, "envelopes"); }
+
 namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-using Interval = std::array<Num, 2>;
 using StateBox = std::array<Interval, 3>;  // X, Z, Y
 
 std::int64_t integer_of(const Value& value) { return std::get<std::int64_t>(value.data); }
@@ -37,10 +76,14 @@ Num num(const Value& value) {  // an integer or real operand
 
 Num clamp(const Num& value) { return num_max(flt(-kCap), num_min(flt(kCap), value)); }  // the vertical clamp
 
-Value interval(const Interval& range) { return array({value(range[0]), value(range[1])}); }
+SpaceBox space(const StateBox& box) { return {box[0], box[2], box[1]}; }
 
-Value box(const Interval& x, const Interval& y, const Interval& z) {
-    return object({{"X", interval(x)}, {"Y", interval(y)}, {"Z", interval(z)}});
+const Interval& axis_of(const SpaceBox& box, const std::string& axis) {
+    return axis == "X" ? box.x : axis == "Y" ? box.y : box.z;
+}
+
+const SpaceBox& phase_of(const PhaseBoxes& boxes, const std::string& phase) {
+    return phase == "Y" ? boxes.y : phase == "X" ? boxes.x : boxes.z;
 }
 
 Value reason(std::int64_t state, int axis, const char* why) {
@@ -61,7 +104,7 @@ std::vector<double> travel_radii(double speed, const std::vector<Num>& magnitude
     return radii;
 }
 
-Value reachable_envelopes(const Model& model, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
+Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
     for (const ConstraintRow& row : model.walls) {
         const std::string& mode = row.mode;
@@ -220,29 +263,18 @@ Value reachable_envelopes(const Model& model, const Value& y_value, std::optiona
             }
         }
     }
-    Array state_values, phase_values, velocity_values, radius_values;
-    for (const StateBox& s : states)
-        state_values.push_back(object({{"X", interval(s[0])}, {"Z", interval(s[1])}, {"Y", interval(s[2])}}));
-    for (const auto& phase : phases) {
-        Object entry;
-        const char* names[3] = {"Y", "X", "Z"};
-        for (int p = 0; p < 3; ++p) entry.emplace_back(names[p], box(phase[p][0], phase[p][2], phase[p][1]));
-        phase_values.push_back(object(std::move(entry)));
-    }
-    for (const auto& [lo, hi] : velocities)
-        velocity_values.push_back(array({array({value(lo[0]), value(lo[1])}), array({value(hi[0]), value(hi[1])})}));
-    for (double radius : radii) radius_values.push_back(real(radius));
-    return object({{"states", array(std::move(state_values))},
-                   {"phases", array(std::move(phase_values))},
-                   {"velocities", array(std::move(velocity_values))},
-                   {"contradiction", contradiction},
-                   {"radii", array(std::move(radius_values))},
-                   {"origin", model.initial_intervals ? kNull : numbers({model.position[0], model.position[1]})}});
+    Envelopes out;
+    for (const StateBox& s : states) out.states.push_back(space(s));
+    for (const auto& phase : phases) out.phases.push_back({space(phase[0]), space(phase[1]), space(phase[2])});
+    for (const auto& [lo, hi] : velocities) out.velocities.push_back({lo, hi});
+    out.contradiction = contradiction;
+    for (double radius : radii) out.radii.push_back(flt(radius));
+    if (!model.initial_intervals) out.origin.value = model.position;
+    return out;
 }
 
-Value interaction_reachability(const Value& envelopes_value, const Value& interaction_value, bool refine,
+Value interaction_reachability(const Envelopes& envelopes, const Value& interaction_value, bool refine,
                                const Value* objective) {
-    const Object& envelopes = fields(envelopes_value);
     const Object interaction = is_list(interaction_value) ? Object{{"rows", interaction_value}} : fields(interaction_value);
     auto ruled_out = [](Object fields_after) {
         Object out{{"ruledOut", boolean(true)}};
@@ -250,19 +282,18 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
         return object(std::move(out));
     };
     const Value not_ruled_out = object({{"ruledOut", boolean(false)}, {"reason", text("not_ruled_out")}});
-    if (const Value* contradiction = get(envelopes, "contradiction"); contradiction && is_truthy(*contradiction))
-        return ruled_out(fields(*contradiction));
+    if (is_truthy(envelopes.contradiction)) return ruled_out(fields(envelopes.contradiction));
     if (const Value* alternatives = get(interaction, "alternatives")) {
         Array results;
         for (const auto& item : items(*alternatives))
-            results.push_back(interaction_reachability(envelopes_value, item, refine, objective));
+            results.push_back(interaction_reachability(envelopes, item, refine, objective));
         const bool all = std::all_of(results.begin(), results.end(),
                                      [](const Value& r) { return is_truthy(at(fields(r), "ruledOut")); });
         if (!results.empty() && all)
             return ruled_out({{"reason", text("all_interaction_alternatives_excluded")}, {"alternatives", array(results)}});
         return not_ruled_out;
     }
-    const Array& states = items(at(envelopes, "states"));
+    const std::vector<SpaceBox>& states = envelopes.states;
     const auto count = static_cast<std::int64_t>(states.size());
     auto in_states = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t < count; };
     std::map<std::pair<std::int64_t, std::string>, std::array<Num, 2>> tightened;
@@ -278,14 +309,12 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
         if (found != tightened.end()) {
             range = found->second;
         } else {
-            const Array& state = items(at(fields(states[t]), axis));
-            range = {num(state[0]), num(state[1])};
+            range = axis_of(states[t], axis);
         }
         Num lo = range[0], hi = range[1];
         if (row.t2) {
             if (!in_states(row.t2)) continue;
-            const Array& other = items(at(fields(states[*row.t2]), axis));
-            const Num a = num(other[0]), b = num(other[1]);
+            const auto& [a, b] = axis_of(states[*row.t2], axis);
             if (row.op == "MINUS") {
                 std::tie(lo, hi) = std::make_pair(sub(lo, b), sub(hi, a));
             } else {
@@ -305,49 +334,48 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
                                     upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
     }
     if (const Value* regions = get(interaction, "regions")) {
-        const Value& origin = get_or_null(envelopes, "origin");
-        const Value* radii = get(envelopes, "radii");
+        const std::optional<std::array<Num, 2>>& origin = envelopes.origin.value;
         for (const auto& region_value : items(*regions)) {
             const Object& region = fields(region_value);
             const Value& t_value = at(region, "tick");
             const Value* phase_value = get(region, "phase");
             const std::string phase = phase_value ? as_text(*phase_value) : "state";
-            const Array& domains = phase == "state" ? states : items(at(envelopes, "phases"));
             const std::int64_t t = integer_of(t_value);
-            if (t < 0 || t >= static_cast<std::int64_t>(domains.size())) continue;
-            const Object& domain = phase == "state" ? fields(domains[t]) : fields(at(fields(domains[t]), phase));
+            const auto size = static_cast<std::int64_t>(phase == "state" ? states.size() : envelopes.phases.size());
+            if (t < 0 || t >= size) continue;
+            const SpaceBox& domain = phase == "state" ? states[t] : phase_of(envelopes.phases[t], phase);
             const Array& box = items(at(region, "bounds"));
-            if (!is_null(origin) && radii) {
-                const Value& radius = items(*radii).at(phase == "state" || phase == "Y" ? t : t + 1);
+            if (origin) {
+                const Num& radius = envelopes.radii.at(phase == "state" || phase == "Y" ? t : t + 1);
                 double gaps[2];
                 for (int k = 0; k < 2; ++k) {
                     const int i = k * 2;
-                    const Num c = num(items(origin)[k]);
+                    const Num c = (*origin)[k];
                     gaps[k] = num_max(num_max(sub(num(box[i]), c), flt(0.)), sub(c, num(box[i + 3]))).value;
                 }
                 const double gap = std::hypot(gaps[0], gaps[1]);
-                if (gap > num(radius).value + 1e-7)
+                if (gap > radius.value + 1e-7)
                     return ruled_out({{"reason", text("interaction_distance_unreachable")}, {"tick", t_value},
-                                      {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", radius}});
+                                      {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", value(radius)}});
             }
             const Value* interior = get(region, "interior");
             const bool inside = interior && is_truthy(*interior);
             for (int i = 0; i < 3; ++i) {
                 const char* axis = i == 0 ? "X" : i == 1 ? "Y" : "Z";
-                const Array& range = items(at(domain, axis));
-                const double lo = num(range[0]).value, hi = num(range[1]).value;
+                const Interval& range = axis_of(domain, axis);
+                const double lo = range[0].value, hi = range[1].value;
                 const double low = num(box[i]).value, high = num(box[i + 3]).value;
                 const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
                 if (excluded)
                     return ruled_out({{"reason", text("interaction_region_unreachable")}, {"tick", t_value},
                                       {"phase", text(phase)}, {"axis", text(axis)},
-                                      {"reachable", array({range[0], range[1]})},
+                                      {"reachable", array({value(range[0]), value(range[1])})},
                                       {"required", array({box[i], box[i + 3]})}});
             }
         }
     }
-    if (const Value* model = get(envelopes, "model"); refine && model && !is_null(*model)) {
-        const Value checked = disk_screen(model_from_value(*model), rows, objective, DiskLimits{});
+    if (refine && envelopes.model) {
+        const Value checked = disk_screen(*envelopes.model, rows, objective, DiskLimits{});
         if (!is_null(checked)) {
             const Object& c = fields(checked);
             if (as_text(at(c, "outcome")) == "infeasible") return ruled_out(fields(at(c, "proof")));
@@ -356,7 +384,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
     return not_ruled_out;
 }
 
-Value interaction_reachability_many(const Value& envelopes, const Value& interactions) {
+Value interaction_reachability_many(const Envelopes& envelopes, const Value& interactions) {
     Array out;
     for (const auto& query : items(interactions)) out.push_back(interaction_reachability(envelopes, query));
     return array(std::move(out));

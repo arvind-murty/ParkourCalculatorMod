@@ -249,8 +249,8 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
-Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const VerticalCheck& vertical,
-                                     const Value& scope) {
+std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
+                                                                   const VerticalCheck& vertical, const Value& scope) {
     const Preparation prepared{"", route, {}, plan, vertical};
     const Value request = coefficient_request(prepared);
     auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
@@ -258,17 +258,14 @@ Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const
         return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
     });
     const Model model = analysis_model(prepared, *coefficient, false);
-    const Value model_value = to_value(model);
     const Value y = numbers(vertical.y);
     const std::string key = interaction_context_key(
-        object({{"model", model_value}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
-    return *cached<Value>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const Value> {
-        Object envelopes = fields(reachable_envelopes(model, y, std::nullopt));
-        envelopes.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
-        envelopes.emplace_back("modelKey", text(digest(*coefficient)));
-        return std::make_shared<const Value>(object({{"key", text(key)}, {"model", model_value},
-                                                     {"envelopes", object(std::move(envelopes))},
-                                                     {"coefficient", *coefficient}, {"y", y}}));
+        object({{"model", to_value(model)}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
+    return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
+        Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
+        envelopes.model = model;  // the analysis result carries its model in the envelopes
+        envelopes.model_key = digest(*coefficient);
+        return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), *coefficient, y});
     });
 }
 
@@ -278,37 +275,39 @@ Value InteractionGate::required(const std::shared_ptr<const Program>& program) {
     return required_proof(*analysis, *program);
 }
 
-const Value& InteractionGate::remember(const std::string& key, const std::function<Value()>& build) {
+template <class T>
+const T& InteractionGate::remember(const std::string& key, const std::function<T()>& build) {
     auto found = approach_index_.find(key);
     if (found == approach_index_.end()) {
-        Value value = build();
-        approaches_.emplace_back(key, std::move(value));
+        approaches_.emplace_back(key, build());
         found = approach_index_.emplace(key, std::prev(approaches_.end())).first;
         while (approaches_.size() > 512) {
             approach_index_.erase(approaches_.front().first);
             approaches_.pop_front();
         }
     }
-    return found->second->second;
+    return std::any_cast<const T&>(found->second->second);
 }
 
-Value InteractionGate::approach(const GenerationContext& context, std::int64_t tick, bool jumping) {
+std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t tick,
+                                                           bool jumping) {
     if (!context.prefix_key)
         context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold.value);
     const std::string prefix = *context.prefix_key + (jumping ? "/jump/" : "/run/");
+    using Approach = std::shared_ptr<const Envelopes>;
     auto approach_at = [&](std::int64_t inputs) {
-        return remember(prefix + std::to_string(inputs), [&]() -> Value {
+        return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
             auto choice = approach_choice ? approach_choice(context, inputs, jumping)
                                           : event_choice(context, "normal", context.state, inputs, jumping, {});
-            if (!choice) return Value{nullptr};
+            if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
-            if (!child) return Value{nullptr};
+            if (!child) return nullptr;
             auto analysis = this->analysis(std::make_shared<const Program>(std::move(*child)));
-            return analysis ? analysis->envelopes : Value{nullptr};
+            return analysis ? Approach(analysis, &analysis->envelopes) : nullptr;  // shares the analysis's lifetime
         });
     };
-    const std::int64_t horizon = as_int(remember(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
+    const std::int64_t horizon = remember<std::int64_t>(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
         for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top.value);
         std::optional<std::int64_t> landing;
@@ -317,10 +316,10 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
                 landing = first_descent(a.trace, lowest);
                 break;
             }
-        return integer_value(landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs);
-    }));
-    Value envelope = tick < horizon ? approach_at(horizon) : Value{nullptr};
-    if (is_null(envelope)) {
+        return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
+    });
+    Approach envelope = tick < horizon ? approach_at(horizon) : nullptr;
+    if (!envelope) {
         count("approachFallbacks");
         envelope = approach_at(tick + 1);
     }
@@ -333,7 +332,7 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
     if (answer_query)
         if (std::optional<Value> proof = answer_query(label, jumping)) return Array(bounds.size(), *proof);
     struct Prepared {
-        Value envelope;
+        std::shared_ptr<const Envelopes> envelope;
         Array box;
         std::int64_t at;
     };
@@ -341,7 +340,7 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
     Array requests;
     const double inf = std::numeric_limits<double>::infinity();
     for (const auto& given : bounds) {
-        Value envelope = approach(context, tick, jumping);
+        std::shared_ptr<const Envelopes> envelope = approach(context, tick, jumping);
         Array box = given;
         box[1] = real(-inf);
         box[4] = real(inf);
@@ -354,27 +353,23 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
         requests.push_back(object({{"alternatives", array(std::move(alternatives))}}));
         prepared.push_back({std::move(envelope), std::move(box), at});
     }
-    auto same = [](const Value& a, const Value& b) {
-        if (is_null(a) || is_null(b)) return is_null(a) && is_null(b);
-        return &fields(a) == &fields(b);
-    };
     Array proofs;
     std::size_t index = 0;
     while (index < prepared.size()) {
-        const Value& envelope = prepared[index].envelope;
+        const std::shared_ptr<const Envelopes>& envelope = prepared[index].envelope;
         std::size_t end = index + 1;
-        while (end < prepared.size() && same(prepared[end].envelope, envelope)) ++end;
+        while (end < prepared.size() && prepared[end].envelope == envelope) ++end;
         Array checked;
-        if (is_null(envelope)) {
+        if (!envelope) {
             for (std::size_t i = index; i < end; ++i)
                 checked.push_back(object({{"ruledOut", boolean(false)}, {"reason", text("unknown_approach")}}));
         } else {
             checked = items(interaction_reachability_many(
-                envelope, array(Array(requests.begin() + index, requests.begin() + end))));
+                *envelope, array(Array(requests.begin() + index, requests.begin() + end))));
         }
         for (std::size_t i = index; i < end; ++i) {
             const Value& proof = checked[i - index];
-            if (!is_null(prepared[i].envelope)) {
+            if (prepared[i].envelope) {
                 ++this->checked;
                 if (is_truthy(at(fields(proof), "ruledOut"))) {
                     const Array& box = prepared[i].box;
@@ -396,10 +391,10 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
 bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
     if (answer_query)
         if (std::optional<Value> proof = answer_query(label, false)) return !is_truthy(at(fields(*proof), "ruledOut"));
-    const Value envelope = approach(context, 0, false);
-    if (is_null(envelope)) return true;
+    const std::shared_ptr<const Envelopes> envelope = approach(context, 0, false);
+    if (!envelope) return true;
     const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, envelope, landing_boxes);
+    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_boxes);
     ++checked;
     if (!faces || !items(at(fields(*faces), "options")).empty()) return true;
     Object exclusion = label;
@@ -564,19 +559,15 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
     const Forward& forward = *context.forward;
     InteractionGate* gate = context.gate;
     const std::int64_t at_tick = context.program->profile.duration + tick;
-    const Value envelope = gate ? gate->approach(context, tick, jumping) : Value{nullptr};
-    const Object* reach = nullptr;
-    if (!is_null(envelope)) {
-        const Array& states = items(at(fields(envelope), "states"));
-        if (at_tick < static_cast<std::int64_t>(states.size())) reach = &fields(states[at_tick]);
-    }
+    const std::shared_ptr<const Envelopes> envelope = gate ? gate->approach(context, tick, jumping) : nullptr;
+    const SpaceBox* reach = nullptr;
+    if (envelope && at_tick < static_cast<std::int64_t>(envelope->states.size())) reach = &envelope->states[at_tick];
     double x0 = num(region[0]).value, z0 = num(region[1]).value, x1 = num(region[2]).value, z1 = num(region[3]).value;
     if (reach) {
-        const Array &rx = items(at(*reach, "X")), &rz = items(at(*reach, "Z"));
-        x0 = std::max(x0, num(rx[0]).value);
-        x1 = std::min(x1, num(rx[1]).value);
-        z0 = std::max(z0, num(rz[0]).value);
-        z1 = std::min(z1, num(rz[1]).value);
+        x0 = std::max(x0, reach->x[0].value);
+        x1 = std::min(x1, reach->x[1].value);
+        z0 = std::max(z0, reach->z[0].value);
+        z1 = std::min(z1, reach->z[1].value);
         if (x0 > x1 || z0 > z1) return false;
     }
     // max((need, side)) over the disallowed moves: the larger need, then the larger side name.

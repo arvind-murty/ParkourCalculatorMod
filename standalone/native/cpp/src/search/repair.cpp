@@ -1209,10 +1209,9 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const Object& record, d
     put(absolute, "ladderEvents", array({}));
     inputs.route = object(std::move(absolute));
     inputs.geometry = o_.geometry;
-    const Value model_value = object(std::move(model));
-    Object envelopes = fields(reachable_envelopes(model_from_value(model_value), at(vertical, "y"), std::nullopt));
-    envelopes.emplace_back("model", model_value);
-    inputs.envelopes = object(std::move(envelopes));
+    const Model analysed = model_from_value(object(std::move(model)));
+    inputs.envelopes = reachable_envelopes(analysed, at(vertical, "y"), std::nullopt);
+    inputs.envelopes.model = analysed;
     if (is_truthy(o_.validation_scope)) {
         inputs.scope = o_.validation_scope;
     } else {

@@ -55,11 +55,11 @@ using test::wall;
 using test::number;
 
 TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFalsePositive) {
-    const Value envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
+    const Envelopes envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
                                              {"velocity", json("[0.0, 0.0]")}, {"magnitude", json("[1.0]")},
                                              {"friction", json("[0.9]")},
                                              {"walls", array({wall("X", 1, "GE", .9), wall("Z", 1, "GE", .9)})}}));
-    const Value contradiction = key(envelope, "contradiction");
+    const Value& contradiction = envelope.contradiction;
     EXPECT_TRUE(json_eq(json(R"("norm_reach_contradiction")"), key(contradiction, "reason")));
 }
 
@@ -92,11 +92,11 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
             }
         }
         put(model, "walls", array(walls));
-        const Value envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
-        EXPECT_TRUE(is_null(key(envelope, "contradiction")));
+        const Envelopes envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
+        EXPECT_TRUE(is_null(envelope.contradiction));
         EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}), true)));
         const Array& states = items(positions);
-        const Value phases = key(envelope, "phases");
+        const Value phases = key(to_value(envelope), "phases");
         for (std::size_t t = 0; t + 1 < states.size(); ++t) {
             const Array &a = items(states[t]), &b = items(states[t + 1]);
             const Value corner = array({b.at(0), a.at(1)});
@@ -118,7 +118,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
 }
 
 TEST(InteractionReachabilityTests, RequiredAndUnwantedInteractionsUseTheSameQuery) {
-    const Value envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
+    const Envelopes envelope = envelopes(object({{"ticks", integer_value(1)}, {"position", json("[0.0, 0.0]")},
                                              {"velocity", json("[0.0, 0.0]")}, {"magnitude", json("[0.1]")},
                                              {"friction", json("[0.9]")}, {"walls", array({})}}),
                                      json("[1.0, 1.0]"));
@@ -136,7 +136,7 @@ TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCouplin
     Object model{{"ticks", integer_value(2)}, {"position", json("[0.0, 0.0]")}, {"velocity", json("[0.0, 0.0]")},
                  {"magnitude", json("[1.0, 0.0]")}, {"friction", json("[1.0, 1.0]")}, {"threshold", real(0.)},
                  {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
-    const Value envelope = envelopes(object(model));
+    const Envelopes envelope = envelopes(object(model));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}))));
     EXPECT_TRUE(json_eq(json(R"("disk_control_relaxation_infeasible")"),
                       key(interaction_reachability(envelope, object({}), true), "reason")));

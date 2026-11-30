@@ -25,7 +25,7 @@ Value box_value(const Box& box) {
 
 // interaction_reachability(envelopes, {alternatives: [{regions: [region]}]}) for one
 // non-interior region, as query_interaction asks it.
-Value region_check(const Value& envelopes, const std::array<Num, 6>& box, std::int64_t tick, const char* phase) {
+Value region_check(const Envelopes& envelopes, const std::array<Num, 6>& box, std::int64_t tick, const char* phase) {
     Array bounds;
     for (const Num& n : box) bounds.push_back(value(n));
     Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)}, {"bounds", array(std::move(bounds))},
@@ -34,8 +34,7 @@ Value region_check(const Value& envelopes, const std::array<Num, 6>& box, std::i
 }
 
 // query_interaction for a required_contact request on one box at one tick.
-Value required_contact(const Value& envelopes_value, const std::string& context_key, const Box& box, std::int64_t tick) {
-    const Object& envelopes = fields(envelopes_value);
+Value required_contact(const Envelopes& envelopes, const std::string& context_key, const Box& box, std::int64_t tick) {
     const char* phases[3] = {"Y", "X", "Z"};
     Array windows;
     for (const char* p : phases) windows.push_back(object({{"tick", integer_value(tick)}, {"phase", text(p)}}));
@@ -43,7 +42,7 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
                             {"windows", array(windows)}, {"interior", boolean(false)}});
     std::string id = digest(object({{"policy", integer_value(kProofPolicy)}, {"context", text(context_key)},
                                     {"request", request}}));
-    std::size_t count = items(at(envelopes, "phases")).size();
+    std::size_t count = envelopes.phases.size();
     auto expanded = expanded_box(box);
     Array checked_phases;
     bool absent = true;
@@ -53,7 +52,7 @@ Value required_contact(const Value& envelopes_value, const std::string& context_
             entry = {{"tick", integer_value(tick)}, {"phase", text(phases[k])}, {"ruledOut", boolean(false)},
                      {"reason", text("window_outside_context")}};
         } else {
-            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // the check extended by the window
+            entry = fields(region_check(envelopes, expanded, tick, phases[k]));  // the check extended by the window
             put(entry, "tick", integer_value(tick));
             put(entry, "phase", text(phases[k]));
         }
@@ -109,17 +108,15 @@ Model analysis_model(const Preparation& prepared, const Value& coefficient, bool
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), kNull, coefficient,
+    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), {}, coefficient,
                           numbers(prepared.vertical.y)};
-    Object envelopes = fields(reachable_envelopes(analysis.model, analysis.y, parent_ticks));
-    envelopes.emplace_back("modelKey", text(digest(coefficient)));
-    analysis.envelopes = object(std::move(envelopes));
+    analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
+    analysis.envelopes.model_key = digest(coefficient);
     return analysis;
 }
 
 Value required_proof(const GateAnalysis& analysis, const Program& program) {
-    const Object& envelopes = fields(analysis.envelopes);
-    const Value& contradiction = get_or_null(envelopes, "contradiction");
+    const Value& contradiction = analysis.envelopes.contradiction;
     if (is_truthy(contradiction)) {
         Object proof = {{"ruledOut", boolean(true)}};
         for (const auto& field : fields(contradiction)) proof.push_back(field);

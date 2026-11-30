@@ -146,7 +146,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
 }
 
 // The normalization context's envelopes.
-Value context_envelopes() {
+Envelopes context_envelopes() {
     return envelopes(json(R"({"ticks": 3, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [1.0, 1.0, 1.0],
                               "friction": [0.9, 0.9, 0.9], "walls": []})"),
                      reals({1., 1., 1., 1.}));
@@ -165,6 +165,14 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
     inputs.check = std::move(check);
     inputs.observe_option = std::move(observe_option);
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
+}
+
+// The envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf].
+Envelopes widened(Envelopes envelope) {
+    SpaceBox& x = envelope.phases.at(0).x;
+    x.x = {flt(-1000.), flt(1000.)};
+    x.y = {flt(-INFINITY), flt(INFINITY)};
+    return envelope;
 }
 
 Value ruled_out_flags(const Value& proofs) {
@@ -245,7 +253,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
 }
 
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
-    const Value context = object({{"envelopes", context_envelopes()}});
+    const Envelopes context = context_envelopes();
     const Value request = json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
                                    "windows": [{"tick": 0, "phase": "Y"}]})");
     EXPECT_TRUE(json_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
@@ -254,11 +262,11 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
-    Value envelope = context_envelopes();
+    Envelopes envelope = context_envelopes();
     const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
                                    [{"mode": "X", "t1": 0, "cmp": "GE", "rhs": 100.0}], {}])");
-    const Value before = array({envelope, queries});
-    auto singly = [&](const Value& e) {
+    const Value before = array({to_value(envelope), queries});
+    auto singly = [&](const Envelopes& e) {
         Array out;
         for (const Value& q : items(queries)) out.push_back(interaction_reachability(e, q));
         return array(out);
@@ -266,33 +274,20 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     const Value first = interaction_reachability_many(envelope, queries);
     EXPECT_TRUE(json_eq(singly(envelope), first));
     EXPECT_TRUE(json_eq(json("[true, true, false]"), ruled_out_flags(first)));
-    EXPECT_TRUE(json_eq(before, array({envelope, queries})));
-    // Phase 0's X window: X [-1000., 1000.] and Y [-inf, inf], on a copy.
-    Array phases = items(key(envelope, "phases"));
-    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
-                                reals({-INFINITY, INFINITY})));
-    phases[0] = object(with(fields(phases[0]), "X", x));
-    envelope = object(with(fields(envelope), "phases", array(phases)));
+    EXPECT_TRUE(json_eq(before, array({to_value(envelope), queries})));
+    envelope = widened(envelope);
     const Value second = interaction_reachability_many(envelope, queries);
     EXPECT_TRUE(json_eq(singly(envelope), second));
     EXPECT_TRUE(json_eq(json("[false, true, false]"), ruled_out_flags(second)));
     EXPECT_TRUE(json_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
 }
 
-// The context envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf], on a copy.
-Value widened(const Value& envelope) {
-    Array phases = items(key(envelope, "phases"));
-    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
-                                reals({-INFINITY, INFINITY})));
-    phases[0] = object(with(fields(phases[0]), "X", x));
-    return object(with(fields(envelope), "phases", array(phases)));
-}
 
 TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
     const Value request = json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
                                    "windows": [{"tick": 0, "phase": "X"}]})");
-    const Value a = query_interaction(request, object({{"envelopes", context_envelopes()}}));
-    const Value b = query_interaction(request, object({{"envelopes", widened(context_envelopes())}}));
+    const Value a = query_interaction(request, context_envelopes());
+    const Value b = query_interaction(request, widened(context_envelopes()));
     EXPECT_FALSE(json_equal(key(a, "context"), key(b, "context")));
     EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(b, "status")));
 }

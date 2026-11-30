@@ -120,8 +120,8 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
                        {"solveScope", scope_value}, {"fullSceneValidated", boolean(false)}});
     plan.vertical = with_reference(vertical);
     mark("scopeAndVerticalPreparation");
-    const Value analysis = hooks.analyze_model(route, plan, vertical, scope_value);
-    const Value& coefficients = at(fields(analysis), "coefficient");
+    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope_value);
+    const Value& coefficients = analysis->coefficient;
     mark("coefficientCompilation");
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
     auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
@@ -135,7 +135,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(model, "vertical", to_value(vertical.vertical));
     put(model, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));
-    const Value& envelopes = at(fields(analysis), "envelopes");
+    const Envelopes& envelopes = analysis->envelopes;
     mark("reachability");
     const Value reference_yaw = initial_guess(route, plan, nullptr);
     const Value reference_check = validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw);

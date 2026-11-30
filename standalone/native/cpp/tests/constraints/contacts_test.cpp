@@ -400,9 +400,9 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
                 const Array& all = items(list);
                 return array(Array(all.begin(), all.begin() + std::min<std::int64_t>(n, static_cast<std::int64_t>(all.size()))));
             };
-            const Value long_envelope = envelope(horizon);
+            const Value long_envelope = to_value(envelope(horizon));
             for (const std::int64_t inputs : std::vector<std::int64_t>{1, 5, 12, horizon - 1}) {
-                const Value short_envelope = envelope(inputs);
+                const Value short_envelope = to_value(envelope(inputs));
                 const std::int64_t end = start + inputs;
                 EXPECT_TRUE(json_eq(prefix_of(key(long_envelope, "states"), end + 1), key(short_envelope, "states")));
                 EXPECT_TRUE(json_eq(prefix_of(key(long_envelope, "phases"), end), key(short_envelope, "phases")));
@@ -500,10 +500,13 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     landed.role = "landing";
     landed.boxes = std::vector<Box>{solids.at(start)};
     program.profile.contact_events = {landed};
-    const Value state = object({{"X", array({real(x.first), real(x.second)})}, {"Z", array({real(z.first), real(z.second)})}});
     const double inf = std::numeric_limits<double>::infinity();
-    const Value phase = object({{"Y", object(with(fields(state), "Y", array({real(-inf), real(inf)})))}});
-    const Value envelopes = object({{"states", array({state, state})}, {"phases", array({phase, phase})}});
+    const Interval open{flt(-inf), flt(inf)};
+    const SpaceBox state{{flt(x.first), flt(x.second)}, open, {flt(z.first), flt(z.second)}};
+    const SpaceBox unknown{open, open, open};
+    Envelopes envelopes;
+    envelopes.states = {state, state};
+    envelopes.phases = {{state, unknown, unknown}, {state, unknown, unknown}};
     Array landing_boxes;
     for (const Support& b : scene.blocks)
         if (b.id == landing) landing_boxes.push_back(to_value(solids.at(b.solid_index.value())));

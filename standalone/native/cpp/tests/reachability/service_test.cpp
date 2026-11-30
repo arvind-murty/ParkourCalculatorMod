@@ -41,7 +41,7 @@ using test::json_eq;
 // A gate analysis as JSON, its envelopes carrying the model.
 Value analysis_value(const GateAnalysis& analysis) {
     const Value model = to_value(analysis.model);
-    const Object envelopes = with(fields(analysis.envelopes), "model", model);
+    const Object envelopes = with(fields(to_value(analysis.envelopes)), "model", model);
     return object({{"key", text(analysis.key)}, {"model", model}, {"envelopes", object(envelopes)},
                    {"coefficient", analysis.coefficient}, {"y", analysis.y}});
 }
@@ -291,15 +291,15 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto first = gate.analysis(p);
     ASSERT_TRUE(first);
     EXPECT_EQ(first, gate.analysis(p));
-    EXPECT_TRUE(is_null(key(first->envelopes, "contradiction")));
+    EXPECT_TRUE(is_null(first->envelopes.contradiction));
     EXPECT_EQ(1, *compiler.calls);
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
     plan.walls.push_back(ConstraintRow{"LE", "X", std::nullopt, Num{10000., false}, 1});
-    const Value other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
-    EXPECT_TRUE(json_eq(first->coefficient, key(other, "coefficient")));
-    EXPECT_NE(first->key, as_text(key(other, "key")));
+    const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
+    EXPECT_TRUE(json_eq(first->coefficient, other->coefficient));
+    EXPECT_NE(first->key, other->key);
     EXPECT_EQ(1, *compiler.calls);
 }
 

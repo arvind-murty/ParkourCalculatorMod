@@ -84,12 +84,12 @@ bool same(const Object& item, std::int64_t a, std::int64_t b) {
 }
 
 // The axis bounds [lo, hi] of an envelope state or phase box.
-std::pair<double, double> range_of(const Object& bounds, const std::string& axis) {
-    const Array& r = items(at(bounds, axis));
-    return {d(r[0]), d(r[1])};
+std::pair<double, double> range_of(const SpaceBox& bounds, const std::string& axis) {
+    const Interval& r = axis == "X" ? bounds.x : axis == "Y" ? bounds.y : bounds.z;
+    return {r[0].value, r[1].value};
 }
 
-bool satisfied(const Object& side, const Object& bounds) {
+bool satisfied(const Object& side, const SpaceBox& bounds) {
     for (const auto& b : items(at(side, "bounds"))) {
         const Object& bound = fields(b);
         const auto [lo, hi] = range_of(bounds, as_text(at(bound, "axis")));
@@ -99,7 +99,7 @@ bool satisfied(const Object& side, const Object& bounds) {
     return true;
 }
 
-bool reaches(const Object& side, const Object& bounds) {
+bool reaches(const Object& side, const SpaceBox& bounds) {
     for (const auto& b : items(at(side, "bounds"))) {
         const Object& bound = fields(b);
         const auto [lo, hi] = range_of(bounds, as_text(at(bound, "axis")));
@@ -181,7 +181,7 @@ Object vertical_side(const Cluster& cluster, double y_lo) {
 
 // The finite contact region precedes that input's horizontal movement: entry/exit geometry, never a new position
 // pin at tick+1 (post-contact travel envelopes can extend beyond the support's footprint).
-Value support_region(const Object& profile, const Value& envelopes, std::int64_t tick) {
+SpaceBox support_region(const Object& profile, const Envelopes& envelopes, std::int64_t tick) {
     if (const Value* events = get(profile, "contactEvents")) {
         for (const auto& e_value : items(*events)) {
             const Object& e = fields(e_value);
@@ -201,12 +201,10 @@ Value support_region(const Object& profile, const Value& envelopes, std::int64_t
             const Array& boxes = items(at(e, "boxes"));
             Num top = any_num(items(boxes.at(0))[4]);
             for (const auto& b : boxes) top = num_max(top, any_num(items(b)[4]));
-            return object({{"X", array({value(x0), value(x1)})},
-                           {"Z", array({value(z0), value(z1)})},
-                           {"Y", array({value(top), value(top)})}});
+            return {{x0, x1}, {top, top}, {z0, z1}};
         }
     }
-    return items(at(fields(envelopes), "states")).at(tick);
+    return envelopes.states.at(tick);
 }
 
 Value region_query(std::int64_t tick, const char* phase, const NumBox& box) {
@@ -303,13 +301,13 @@ Array canonical_rows(const Array& rows) {
     return out;
 }
 
-bool rows_entailed(const Value& envelopes, const Array& selected, const Array& required) {
-    const Array& states = items(at(fields(envelopes), "states"));
+bool rows_entailed(const Envelopes& envelopes, const Array& selected, const Array& required) {
+    const std::vector<SpaceBox>& states = envelopes.states;
     std::vector<std::pair<std::pair<std::int64_t, std::string>, std::pair<double, double>>> bounds;
     auto lookup = [&](std::int64_t t, const std::string& axis) -> std::pair<double, double>& {
         for (auto& [key, value] : bounds)
             if (key.first == t && key.second == axis) return value;
-        bounds.push_back({{t, axis}, range_of(fields(states.at(t)), axis)});
+        bounds.push_back({{t, axis}, range_of(states.at(t), axis)});
         return bounds.back().second;
     };
     auto tick = [](const Object& row) {
@@ -334,7 +332,7 @@ bool rows_entailed(const Value& envelopes, const Array& selected, const Array& r
     return true;
 }
 
-Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, const Value& envelopes) {
+Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, const Envelopes& envelopes) {
     // Prepared atomically: a raised check leaves the unprocessed item resumable.
     const Object& item = fields(item_value);
     if (get(item, "phases")) return item_value;
@@ -374,8 +372,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
         return out;
     };
     auto boundary = [&](std::int64_t tick) {
-        const Value bounds_value = support_region(profile, envelopes, tick);
-        const Object& bounds = fields(bounds_value);
+        const SpaceBox bounds = support_region(profile, envelopes, tick);
         const auto [y_lo, y_hi] = range_of(bounds, "Y");
         const auto members = active(cluster, y_lo, y_hi);
         if (members.empty()) return std::vector<std::int64_t>{index(vertical_side(cluster, y_lo))};
@@ -392,20 +389,19 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
             const Value* input = get(fields(e), "input");
             uncertain.insert(i64(input ? *input : at(fields(e), "offset")));
         }
-    if (const Value* model = get(fields(envelopes), "model"); model && !is_null(*model))
-        if (const Value* vertical = get(fields(*model), "vertical"))
-            if (const Value* contacts = get(fields(*vertical), "contacts"))
-                for (const auto& c : items(*contacts))
-                    if (is_truthy(get_or_null(fields(c), "case"))) uncertain.insert(i64(at(fields(c), "state")) - 1);
+    if (envelopes.model && envelopes.model->vertical)
+        for (const VerticalContact& c : envelopes.model->vertical->contacts)
+            if (c.movement_case && !c.movement_case->empty()) uncertain.insert(c.state - 1);
     std::set<std::int64_t> required_x, required_z;
-    const Array& envelope_phases = items(at(fields(envelopes), "phases"));
+    const std::vector<PhaseBoxes>& envelope_phases = envelopes.phases;
     for (std::int64_t tick = i64(at(item, "begin")); tick < i64(at(item, "end")); ++tick) {
         for (int p = 0; p < 3; ++p) {
             const std::string phase = kPhases[p];
             owner.check();
             owner.metric("phaseChecks");
             const std::int64_t at_phase = 3 * tick + p;
-            const Object& bounds = fields(at(fields(envelope_phases.at(tick)), phase));
+            const PhaseBoxes& boxes = envelope_phases.at(tick);
+            const SpaceBox& bounds = phase == "Y" ? boxes.y : phase == "X" ? boxes.x : boxes.z;
             const auto [y_lo, y_hi] = range_of(bounds, "Y");
             const auto members = active(cluster, y_lo, y_hi);
             if (members.empty()) {
@@ -605,7 +601,7 @@ Value history_value(const std::vector<std::int64_t>& history) { return ints(hist
 }  // namespace
 
 std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& item_value, VariantCursor& cursor,
-                                      const Value& envelopes) {
+                                      const Envelopes& envelopes) {
     const Value prepared = prepare_encounter(owner, item_value, envelopes);
     const Object& item = fields(prepared);
     const Array& entry = items(at(item, "entryFaces"));

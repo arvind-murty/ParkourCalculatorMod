@@ -62,7 +62,7 @@ struct Args {
     Array walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
-    std::optional<Value> envelopes;  // the owner's envelopes instead of the model's
+    std::optional<Envelopes> envelopes;  // the owner's envelopes instead of the model's
 };
 
 Args with_box(Args a, const Box6& box) {
@@ -74,7 +74,7 @@ using test::envelopes;
 
 struct Source {
     std::unique_ptr<ConstraintVariants> owner;
-    Value envelopes;
+    Envelopes envelopes;
 };
 
 // One ConstraintVariants over a straight-line model.
@@ -106,7 +106,8 @@ Source source(const Args& a) {
     inputs.segment_solids = a.segment_solids;
     inputs.settled = a.settled;
     inputs.check = a.check;
-    Source s{nullptr, inputs.envelopes};
+    Source s;
+    s.envelopes = inputs.envelopes;
     s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, a.state);
     return s;
 }
@@ -348,30 +349,31 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
     EXPECT_TRUE(none_at_zero);
-    EXPECT_TRUE(json_eq(array({real(-INFINITY), real(INFINITY)}), key(key(items(key(s.envelopes, "phases")).at(0), "X"), "Y")));
+    EXPECT_EQ(-INFINITY, s.envelopes.phases.at(0).x.y[0].value);
+    EXPECT_EQ(INFINITY, s.envelopes.phases.at(0).x.y[1].value);
 }
 
 TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
     Args a;
     a.n = 2;
     Source s = source(a);
-    const Value base = s.owner->envelopes();
+    const Value base = to_value(s.owner->envelopes());
     const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
-    const Value av = s.owner->analyze(items(rows));
-    const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
+    const auto av = s.owner->analyze(items(rows));
+    const auto bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
     std::vector<Value> prepared;
     std::vector<Source> preparers;
-    for (const Value* analysis : {&av, &bv}) {
+    for (const auto& analysis : {av, bv}) {
         // An owner built over the conditioned envelopes prepares from them (prepare_item reads the active envelopes,
         // else the base).
         Args conditioned = a;
-        conditioned.envelopes = key(*analysis, "envelopes");
+        conditioned.envelopes = analysis->envelopes;
         preparers.push_back(source(conditioned));
         prepared.push_back(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0)));
     }
-    EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
-    EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
-    EXPECT_TRUE(json_eq(base, s.owner->envelopes()));
+    EXPECT_GT(av->envelopes.states.at(1).z[0].value, .79);
+    EXPECT_LT(bv->envelopes.states.at(1).z[1].value, -.79);
+    EXPECT_TRUE(json_eq(base, to_value(s.owner->envelopes())));
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
@@ -381,7 +383,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
         const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
         EXPECT_TRUE(json_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
     }
-    EXPECT_FALSE(json_equal(key(av, "envelopes"), key(bv, "envelopes")));
+    EXPECT_FALSE(json_equal(to_value(av->envelopes), to_value(bv->envelopes)));
 }
 
 Value ge_row(std::int64_t t, const char* axis, double value, const char* name = nullptr) {
@@ -399,8 +401,8 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
     for (std::size_t i = 0; i < rows.size(); ++i)
         for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({rows[i], rows[j]}), "proof"), "ruledOut")));
-    EXPECT_TRUE(is_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
+            EXPECT_FALSE(is_truthy(key(s.owner->analyze({rows[i], rows[j]})->proof, "ruledOut")));
+    EXPECT_TRUE(is_truthy(key(s.owner->analyze(rows)->proof, "ruledOut")));
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
     s.owner->mutable_state().items = replaced;
@@ -427,7 +429,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     }
     ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
-    EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
+    EXPECT_FALSE(is_truthy(key(s.owner->analyze({near, rows[1], rows[2]})->proof, "ruledOut")));
     Array replaced{all[*region_index]};
     for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
     s.owner->mutable_state().items = replaced;
@@ -775,8 +777,8 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     a.magnitude = 1.;
     a.friction = 0.;
     Source s = source(a);
-    const Array& x = items(key(items(key(s.envelopes, "states")).at(4), "X"));
-    const double middle = (d(x[0]) + d(x[1])) / 2;
+    const Interval& x = s.envelopes.states.at(4).x;
+    const double middle = (x[0].value + x[1].value) / 2;
     auto rect = [&](const char* cmp) {
         return array({object({{"leg", integer_value(0)}, {"offset", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
                               {"rhs", real(middle)}})});
@@ -836,7 +838,8 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         if (!prepared) continue;
         const Value& profile = prepared->profiles.at(0);
         const Plan& plan = prepared->plan;
-        const Value envelopes = key(core->analyze_model(prepared->route, plan, prepared->vertical, kNull), "envelopes");
+        const auto analysis = core->analyze_model(prepared->route, plan, prepared->vertical, kNull);
+        const Envelopes& envelopes = analysis->envelopes;
         const std::int64_t through = plan.ticks;
         Array indices;
         for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
@@ -867,8 +870,11 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
                 for (const Num& v : expanded_box(test::box_of(solids.at(member)))) bounds.push_back(value(v));
                 for (std::int64_t tick = begin; tick < end; ++tick)
                     for (const char* phase : {"Y", "X", "Z"}) {
-                        const Array& y = items(key(key(items(key(envelopes, "phases")).at(tick), phase), "Y"));
-                        if (boxes[member][1].value < d(y[1]) && d(y[0]) < boxes[member][4].value) {
+                        const PhaseBoxes& at_tick = envelopes.phases.at(tick);
+                        const Interval& y = (std::string(phase) == "Y"   ? at_tick.y
+                                             : std::string(phase) == "X" ? at_tick.x
+                                                                         : at_tick.z).y;
+                        if (boxes[member][1].value < y[1].value && y[0].value < boxes[member][4].value) {
                             const Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)},
                                                          {"bounds", array(bounds)}, {"interior", boolean(true)}});
                             const Value interaction =

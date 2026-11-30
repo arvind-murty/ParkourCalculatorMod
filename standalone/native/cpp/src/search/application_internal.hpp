@@ -196,26 +196,22 @@ public:
 
     // The model analysis of an open-terminal preparation from `intervals`, without a prepared key, scope or parent
     // ticks: the transfer-time bound's analysis.
-    Value analyze_open(const Preparation& prepared, const std::array<std::array<Num, 2>, 4>& intervals) {
+    std::shared_ptr<const GateAnalysis> analyze_open(const Preparation& prepared,
+                                                     const std::array<std::array<Num, 2>, 4>& intervals) {
         const Value request = coefficient_request(prepared);
         const Value coefficient = *cached<Value>("coefficients\x1f" + digest(request), "coefficient", [&] {
             return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), to_value(prepared.plan), seconds_));
         });
         Model model = analysis_model(prepared, coefficient, true);
         model.initial_intervals = intervals;
-        const Value model_value = to_value(model);
         const Value y = numbers(prepared.vertical.y);
         const std::string key = interaction_context_key(
-            object({{"model", model_value}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
-        return *cached<Value>("analysis\x1f" + key, "analysis", [&] {
-            Object envelope = fields(reachable_envelopes(model, y, std::nullopt));
-            envelope.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
-            put(envelope, "modelKey", text(digest(coefficient)));
-            return std::make_shared<const Value>(object({{"key", text(key)},
-                                                         {"model", model_value},
-                                                         {"envelopes", object(std::move(envelope))},
-                                                         {"coefficient", coefficient},
-                                                         {"y", y}}));
+            object({{"model", to_value(model)}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
+        return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
+            Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
+            envelopes.model = model;  // the analysis result carries its model in the envelopes
+            envelopes.model_key = digest(coefficient);
+            return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), coefficient, y});
         });
     }
 
@@ -317,8 +313,8 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a profile {duration, landingPhase, position, velocity, grounded,
 // contacts, jump}, or null.
 Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
-// One interaction query without a session or budget.
-Value query_interaction(const Value& request_value, const Value& context);
+// One interaction query without a session or budget; its context is {envelopes}.
+Value query_interaction(const Value& request_value, const Envelopes& envelopes);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 Value transfer_bound(const Scene& scene, const Object& guides, const std::string& source, const std::string& target,
                      const Object& motion, Gate& gate, const std::function<void()>& check);

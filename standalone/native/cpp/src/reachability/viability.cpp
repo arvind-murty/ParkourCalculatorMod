@@ -40,17 +40,14 @@ Value prefix_viability(const Scene& scene, const Program& program, const std::ve
     if (trace.status == "invalid")
         return object({{"dead", boolean(false)}, {"reason", text("unknown_scalar_continuation")}});
     const double inf = std::numeric_limits<double>::infinity();
-    const Value open = array({real(-inf), real(inf)});
-    Array states, phases;
-    for (const auto& y : trace.position)
-        states.push_back(object({{"X", open}, {"Z", open}, {"Y", array({value(y), value(y)})}}));
+    const Interval open{flt(-inf), flt(inf)};
+    const SpaceBox unknown{open, open, open};
+    Envelopes envelopes;  // the vertical trace only: only its Y phases are asked
+    for (const auto& y : trace.position) envelopes.states.push_back({open, {y, y}, open});
     for (std::size_t t = 0; t + 1 < trace.position.size(); ++t) {
         const Num &a = trace.position[t], &b = trace.position[t + 1];
-        phases.push_back(object({{"Y", object({{"X", open}, {"Z", open},
-                                              {"Y", array({value(num_min(a, b)), value(num_max(a, b))})}})}}));
+        envelopes.phases.push_back({{open, {num_min(a, b), num_max(a, b)}, open}, unknown, unknown});
     }
-    const Value envelopes = object({{"states", array(std::move(states))}, {"phases", array(std::move(phases))},
-                                    {"contradiction", Value{nullptr}}});
     Num highest = trace.position.front();
     for (const auto& y : trace.position) highest = num_max(highest, y);
     Array excluded;

@@ -26,7 +26,8 @@ Box box_of(const Value& value) {
 }
 
 // Whether the envelopes rule out the collision box at `tick` in `phases`.
-bool ruled_out(const Value& envelopes, const Value& solid, std::int64_t tick, const std::vector<const char*>& phases) {
+bool ruled_out(const Envelopes& envelopes, const Value& solid, std::int64_t tick,
+               const std::vector<const char*>& phases) {
     Array bounds;
     for (const Num& n : expanded_box(box_of(solid))) bounds.push_back(value(n));
     Array alternatives;
@@ -82,7 +83,7 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
 }
 
 Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids, const Array& profiles,
-                   const Value* envelopes) {
+                   const Envelopes* envelopes) {
     const std::optional<CollisionScene>& collision = scene.collision_scene;
     std::optional<SceneGeometry> geometry;
     auto tops = [&](const Support& block) -> Array {
@@ -181,7 +182,7 @@ Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids
 }
 
 std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                    std::int64_t cut, const Value& envelopes, const Value& landing_boxes) {
+                                    std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
     const double y0 = profile.position.at(cut).value;
@@ -270,14 +271,12 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
             return std::nullopt;
     std::set<std::int64_t> members;
     for (const auto& [_, b] : blocks) members.insert(*b->solid_index);
-    const Array& states = items(at(fields(envelopes), "states"));
-    const Object& state = fields(states.at(cut));
-    const Array &sx = items(at(state, "X")), &sz = items(at(state, "Z"));
+    const SpaceBox& state = envelopes.states.at(cut);
     std::string id;
     for (const auto& [name, _] : blocks) id += (id.empty() ? "" : "+") + name;
-    const std::vector<ConstraintRow> rows = avoid_contact_rows(0, cut, "walk_off", id, region,
-                                                               (0. + n(sx[0]) + n(sx[1])) / 2,
-                                                               (0. + n(sz[0]) + n(sz[1])) / 2);
+    const std::vector<ConstraintRow> rows =
+        avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0].value + state.x[1].value) / 2,
+                           (0. + state.z[0].value + state.z[1].value) / 2);
     std::map<std::pair<std::string, int>, ConstraintRow> face;
     for (const auto& row : rows) face[{row.mode, row.cmp == "GE" ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};

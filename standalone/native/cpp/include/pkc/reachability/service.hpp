@@ -57,9 +57,10 @@ public:
         const std::shared_ptr<const Program>& program);
     Value required(const std::shared_ptr<const Program>& program);  // a proof or null
     // The analysis of a node solve's own route, keyed by its model's content, with the model in its envelopes.
-    Value analyze_model(const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope);
+    std::shared_ptr<const GateAnalysis> analyze_model(const Route& route, const Plan& plan,
+                                                      const VerticalCheck& vertical, const Value& scope);
     // The approach envelopes at `tick`, or null when unknown.
-    Value approach(const GenerationContext& context, std::int64_t tick, bool jumping);
+    std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One proof (or null) per box of `bounds` at `tick`.
     Array query_many(const GenerationContext& context, const std::vector<Array>& bounds, std::int64_t tick,
                      const Object& label, bool jumping, const std::vector<std::string>& phases);
@@ -99,7 +100,8 @@ private:
     template <class T>
     std::shared_ptr<const T> cached(const std::string& key, const std::string& kind,
                                     const std::function<std::shared_ptr<const T>()>& build);
-    const Value& remember(const std::string& key, const std::function<Value()>& build);
+    template <class T>
+    const T& remember(const std::string& key, const std::function<T()>& build);
 
     Scene scene_;
     std::string scene_json_;  // canonical JSON of the scene without movementSearch, for preparation keys
@@ -112,9 +114,9 @@ private:
     // Least recently used first, at most 512 entries of every kind together.
     std::list<std::pair<std::string, std::any>> cache_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> index_;
-    // approaches: insertion order, at most 512 (a hit does not refresh).
-    std::list<std::pair<std::string, Value>> approaches_;
-    std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> approach_index_;
+    // approaches and horizons: insertion order, at most 512 (a hit does not refresh).
+    std::list<std::pair<std::string, std::any>> approaches_;
+    std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> approach_index_;
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the

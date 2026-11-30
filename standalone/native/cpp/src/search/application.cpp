@@ -212,7 +212,7 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
 }
 
 // One interaction query without a session or budget.
-Value query_interaction(const Value& request_value, const Value& context) {
+Value query_interaction(const Value& request_value, const Envelopes& envelopes) {
     const Object& request = fields(request_value);
     const std::string& role = as_text(at(request, "role"));
     if (role != "required_contact" && role != "unwanted_contact" && role != "approach_prerequisite")
@@ -225,16 +225,15 @@ Value query_interaction(const Value& request_value, const Value& context) {
         if (!tick || *tick < 0 || (phase != "Y" && phase != "X" && phase != "Z"))
             throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
     }
-    const std::string context_key = interaction_context_key(context);
+    const std::string context_key = interaction_context_key(object({{"envelopes", to_value(envelopes)}}));
     const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
                                            {"context", text(context_key)},
                                            {"request", request_value}}));
-    const Value& envelope = get_or_null(fields(context), "envelopes");
     const Value* interior_value = get(request, "interior");
     const bool interior = interior_value ? is_truthy(*interior_value) : role == "unwanted_contact";
     Array phases;
     std::string status = "unknown", reason = "unknown_motion_family";
-    if (!is_null(envelope) && !windows.empty()) {
+    if (!windows.empty()) {
         Box box;
         const Array& raw = items(at(request, "box"));
         for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw.at(i));
@@ -244,7 +243,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
         for (const Value& w : windows) {
             const Object& window = fields(w);
             const std::int64_t tick = as_int(at(window, "tick"));
-            if (tick >= static_cast<std::int64_t>(items(at(fields(envelope), "phases")).size())) {
+            if (tick >= static_cast<std::int64_t>(envelopes.phases.size())) {
                 phases.push_back(object(with(with(window, "ruledOut", boolean(false)), "reason",
                                              text("window_outside_context"))));
                 all = false;
@@ -255,7 +254,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
                                          {"bounds", array(bounds)},
                                          {"interior", boolean(interior)}});
             const Value interaction = object({{"alternatives", array({object({{"regions", array({region})}})})}});
-            Object checked = fields(interaction_reachability(envelope, interaction));
+            Object checked = fields(interaction_reachability(envelopes, interaction));
             for (const auto& [k, v] : window) put(checked, k, v);
             all = all && is_truthy(at(checked, "ruledOut"));
             phases.push_back(object(std::move(checked)));
@@ -392,11 +391,10 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
         const std::shared_ptr<const Preparation> prepared = gate.prepare(to_value(*program), family_scene, false);
         if (!prepared) return with_reason("unknown_scalar_approach");
-        const Value analysis = gate.analyze_open(*prepared, {{{num(cover[0]), num(cover[2])},
-                                                              {num(cover[3]), num(cover[5])},
-                                                              {flt(-speed), flt(-speed)},
-                                                              {flt(speed), flt(speed)}}});
-        const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
+        const auto analysis = gate.analyze_open(*prepared, {{{num(cover[0]), num(cover[2])},
+                                                             {num(cover[3]), num(cover[5])},
+                                                             {flt(-speed), flt(-speed)},
+                                                             {flt(speed), flt(speed)}}});
         for (const Possible& c : possible) {
             if (check) check();
             const Value request = object(
@@ -405,7 +403,7 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
                  {"interior", boolean(false)},
                  {"owner", integer_value(c.solid)},
                  {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
-            const Value proof = query_interaction(request, context_value);
+            const Value proof = query_interaction(request, analysis->envelopes);
             const Object& q = fields(proof);
             ceiling_records.push_back(object({{"solid", integer_value(c.solid)},
                                               {"input", integer_value(c.tick)},

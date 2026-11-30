@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/program.hpp"
@@ -20,11 +21,14 @@ Value coefficient_request(const Preparation& prepared);
 
 // The analysis model of a preparation with its coefficients; an open terminal drops the goal's landing rows.
 Model analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal);
-// A prepared program's analysis: `key` is the analysis key the gate derived from the preparation key.
+// A program's or a route's analysis: `key` is the analysis key the gate derived from the preparation key, or the
+// model's context key.
 struct GateAnalysis {
     std::string key;
     Model model;
-    Value envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
+    // A prepared program's carry the model key; a route's (InteractionGate::analyze_model) the model.
+    Envelopes envelopes;
+    Value coefficient, y;
 };
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,

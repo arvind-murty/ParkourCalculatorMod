@@ -53,12 +53,12 @@ struct ConstraintVariants::State {
 
 // The prepared encounter item (prepared on a copy), or the item itself when
 // it already has phases.
-Value prepare_encounter(ConstraintVariants& owner, const Value& item, const Value& envelopes);
+Value prepare_encounter(ConstraintVariants& owner, const Value& item, const Envelopes& envelopes);
 // The next encounter option of a prepared item at `cursor`.
 std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& item, VariantCursor& cursor,
-                                      const Value& envelopes);
+                                      const Envelopes& envelopes);
 // Rows in canonical form, and whether one row set entails another.
 Array canonical_rows(const Array& rows);
-bool rows_entailed(const Value& envelopes, const Array& selected, const Array& required);
+bool rows_entailed(const Envelopes& envelopes, const Array& selected, const Array& required);
 
 }  // namespace pkc

@@ -205,7 +205,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     Object context{{"version", integer_value(kGenerationPolicy)}, {"route", object(std::move(routed))},
                    {"profile", inputs_.profile}, {"scope", inputs_.scope}, {"gates", array({})},
                    {"signature", array({})}, {"checks", array(inputs_.checks)}, {"geometry", inputs_.geometry},
-                   {"envelope", text(interaction_context_key(inputs_.envelopes))}, {"owners", inputs_.owners},
+                   {"envelope", text(interaction_context_key(to_value(inputs_.envelopes)))}, {"owners", inputs_.owners},
                    {"segmentSolids", segment_solids}, {"routeGuards", Value{nullptr}},
                    {"settled", integer_value(inputs_.settled)}, {"walkOffs", array(inputs_.walk_offs)}};
     if (obstacles_) context.emplace_back("obstacles", obstacles_value(*obstacles_));
@@ -388,14 +388,15 @@ void ConstraintVariants::metric(const std::string& name, std::int64_t count) {
     state_->metrics.emplace_back(name, count);
 }
 
-Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, const Value& envelopes) const {
+Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const {
     if (!is_null(state_->reference)) {
         const Value& v = items(items(state_->reference).at(tick)).at(axis == "X" ? 0 : 1);
         if (auto* integer = std::get_if<std::int64_t>(&v.data)) return whole(*integer);
         return flt(d(v));
     }
-    const Array& range = items(at(fields(items(at(fields(envelopes), "states")).at(tick)), axis));
-    return flt((d(range[0]) + d(range[1])) / 2);
+    const SpaceBox& state = envelopes.states.at(tick);
+    const Interval& range = axis == "X" ? state.x : state.z;
+    return flt((range[0].value + range[1].value) / 2);
 }
 
 Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
@@ -411,14 +412,14 @@ Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
 
 std::string ConstraintVariants::effective_key(const Array& rows) const {
     // Base-context entailment only: sibling branches never borrow one another's tightened bounds.
-    const Array& states = items(at(fields(inputs_.envelopes), "states"));
+    const std::vector<SpaceBox>& states = inputs_.envelopes.states;
     Array bounds;
     for (const auto& r : canonical_rows(rows)) {
         const Object& row = fields(r);
         const std::int64_t t = i64(at(row, "t1"));
         const std::string& axis = as_text(at(row, "mode"));
-        const Array& range = items(at(fields(states.at(t)), axis));
-        const double lo = d(range[0]), hi = d(range[1]), rhs = d(at(row, "rhs"));
+        const Interval& range = axis == "X" ? states.at(t).x : states.at(t).z;
+        const double lo = range[0].value, hi = range[1].value, rhs = d(at(row, "rhs"));
         const std::string& cmp = as_text(at(row, "cmp"));
         if ((cmp == "GE" && lo >= rhs) || (cmp == "LE" && hi <= rhs)) continue;
         bounds.push_back(array({integer_value(t), text(axis), text(cmp), at(row, "rhs")}));
@@ -426,7 +427,7 @@ std::string ConstraintVariants::effective_key(const Array& rows) const {
     return digest(array(std::move(bounds)));
 }
 
-Value ConstraintVariants::analyze(const Array& rows) {
+std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const Array& rows) {
     check();
     const std::string key = effective_key(rows);
     for (const auto& [k, v] : analysis_cache_)
@@ -436,8 +437,9 @@ Value ConstraintVariants::analyze(const Array& rows) {
         }
     Timed timed(state_->analysis_seconds);
     metric("analysisMisses");
-    const Value result = condition_envelopes(inputs_.envelopes, constraint_rows_from_value(array(rows)), !obstacles_,
-                                             is_null(inputs_.objective) ? nullptr : &inputs_.objective);
+    auto result = std::make_shared<const ConditionedEnvelopes>(
+        condition_envelopes(inputs_.envelopes, constraint_rows_from_value(array(rows)), !obstacles_,
+                            is_null(inputs_.objective) ? nullptr : &inputs_.objective));
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
     analysis_cache_.emplace_back(key, result);
@@ -457,7 +459,7 @@ void ConstraintVariants::excluded(const Array& rows, const Value& proof, const V
 
 Value ConstraintVariants::prepare_item(Value item_value) {
     Timed timed(state_->preparation_seconds);
-    const Value& envelopes = active_envelopes_ ? *active_envelopes_ : inputs_.envelopes;
+    const Envelopes& envelopes = active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes;
     if (const Value* check_value = get(fields(item_value), "contactCheck")) {
         check();
         const Object& c = fields(*check_value);
@@ -503,7 +505,8 @@ std::optional<Value> ConstraintVariants::option(const Value& item_value, Variant
         cursor.index = index + 1;
         return object({{"rows", items(*rows).at(index)}});
     }
-    return encounter_option(*this, item_prepared, cursor, active_envelopes_ ? *active_envelopes_ : inputs_.envelopes);
+    return encounter_option(*this, item_prepared, cursor,
+                            active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes);
 }
 
 void ConstraintVariants::choose_item(VariantNode& node) {
@@ -574,9 +577,9 @@ Value ConstraintVariants::branch_choice(const Object& item, const Object& option
 
 std::optional<Value> ConstraintVariants::next() {
     struct Reset {
-        std::optional<Value>& active;
+        std::shared_ptr<const ConditionedEnvelopes>& active;
         ~Reset() { active.reset(); }
-    } reset{active_envelopes_};
+    } reset{active_analysis_};
     Timed timed(state_->generation_seconds);
     return next_variant();
 }
@@ -585,14 +588,13 @@ std::optional<Value> ConstraintVariants::next_variant() {
     State& s = *state_;
     while (!s.pending.empty()) {
         check();
-        const Value analysis = analyze(s.pending.back().rows);
-        const Object& analyzed = fields(analysis);
-        if (ruled_out(at(analyzed, "proof"))) {
-            excluded(s.pending.back().rows, at(analyzed, "proof"));
+        const std::shared_ptr<const ConditionedEnvelopes> analyzed = analyze(s.pending.back().rows);
+        if (ruled_out(analyzed->proof)) {
+            excluded(s.pending.back().rows, analyzed->proof);
             s.pending.pop_back();
             continue;
         }
-        active_envelopes_ = at(analyzed, "envelopes");
+        active_analysis_ = analyzed;
         VariantNode& node = s.pending.back();
         if (!node.remaining) {
             node.remaining.emplace();
@@ -651,7 +653,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
         if (const Value* item_rows = get(item, "rows")) {
             bool entailed = false;
             for (const auto& rows : items(*item_rows))
-                if (rows_entailed(at(analyzed, "envelopes"), {}, items(rows))) {
+                if (rows_entailed(analyzed->envelopes, {}, items(rows))) {
                     entailed = true;
                     break;
                 }
@@ -682,11 +684,11 @@ std::optional<Value> ConstraintVariants::next_variant() {
         Array joined = node.rows;
         for (const auto& r : items(at(option, "rows"))) joined.push_back(r);
         const Array rows = canonical_rows(joined);
-        const Value child_analysis = analyze(rows);
+        const std::shared_ptr<const ConditionedEnvelopes> child_analysis = analyze(rows);
         VariantNode& current = s.pending.back();
-        if (ruled_out(at(fields(child_analysis), "proof"))) {
+        if (ruled_out(child_analysis->proof)) {
             const Value chosen_item = integer_value(*current.chosen_item);
-            excluded(rows, at(fields(child_analysis), "proof"), &chosen_item, &option_value);
+            excluded(rows, child_analysis->proof, &chosen_item, &option_value);
             current.selected.reset();
             continue;
         }

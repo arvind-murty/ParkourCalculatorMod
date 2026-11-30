@@ -33,7 +33,7 @@ using test::with_field;
 
 // The envelope screen's proof for a fixed problem, or null.
 Value ruled_out(const Value& problem) {
-    const Value proof = key(condition_envelopes(envelopes(problem), {}, true, nullptr), "proof");
+    const Value proof = condition_envelopes(envelopes(problem), {}, true, nullptr).proof;
     return is_truthy(key(proof, "ruledOut")) ? proof : kNull;
 }
 
@@ -125,7 +125,7 @@ TEST(ScreenTests, TravelPairsAfterTheLastConstrainedStateNeverFire) {
     int fired = 0;
     for (int sample = 0; sample < 400; ++sample) {
         const Value p = random_travel_problem(rng, 0, 3);
-        const Value envelope = envelopes(p);
+        const Value envelope = to_value(envelopes(p));
         if (!norm_or_null(key(envelope, "contradiction"))) continue;
         const std::int64_t count = static_cast<std::int64_t>(items(key(envelope, "states")).size());
         const Value expected = first_travel_contradiction(envelope, 1, count - 1, 0);
@@ -148,8 +148,8 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
         const Value p = random_travel_problem(rng, 1, 4);
         const std::int64_t n = std::get<std::int64_t>(key(p, "ticks").data);
         const std::int64_t parent = rng.randint(0, n - 1);
-        const Value full = reachable_envelopes(model_of(p), kNull, std::nullopt);
-        const Value envelope = reachable_envelopes(model_of(p), kNull, parent);
+        const Value full = to_value(reachable_envelopes(model_of(p), kNull, std::nullopt));
+        const Value envelope = to_value(reachable_envelopes(model_of(p), kNull, parent));
         EXPECT_TRUE(json_eq(without_contradiction(full), without_contradiction(envelope)));
         if (!norm_or_null(key(full, "contradiction"))) {
             EXPECT_TRUE(json_eq(key(full, "contradiction"), key(envelope, "contradiction")));
@@ -276,7 +276,7 @@ Value disk_model(double rhs) {
 }
 
 TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
-    const Value e = envelopes(disk_model(1.75));
+    const Envelopes e = envelopes(disk_model(1.75));
     const Value empty = json("{}");
     EXPECT_FALSE(is_truthy(key(interaction_reachability(e, empty), "ruledOut")));
     const Value proof = interaction_reachability(e, empty, true);
