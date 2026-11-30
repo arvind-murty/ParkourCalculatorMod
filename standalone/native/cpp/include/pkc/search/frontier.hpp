@@ -30,9 +30,7 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     // landings on other faces.
     std::optional<OrderedMap<std::vector<Value>>> reached;
     std::optional<std::vector<Value>> landings;
-    std::optional<std::vector<Value>> held;                          // same-face fits with their program
-    std::optional<Value> choice, child, full_program, projected;     // the Python proposal path's proposal
-    std::optional<bool> proposal_checked;
+    std::optional<std::vector<Value>> held;  // same-face fits with their program
     std::optional<OrderedMap<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 

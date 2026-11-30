@@ -581,7 +581,6 @@ std::optional<Value> Frontier::run() {
                 s.expansion.value.reset();
                 continue;
             }
-            if (e.choice) throw Unsupported("a Python proposal in flight resumes on the Python frontier");
             expand(e);
             update();
         }

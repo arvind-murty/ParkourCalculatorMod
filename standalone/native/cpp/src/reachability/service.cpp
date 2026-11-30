@@ -527,22 +527,9 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
     return *verdict;
 }
 
-namespace {
-
-// The context's gate (nullptr: none); a context without the gate key fails with `missing`.
-InteractionGate* gate_of(const GenerationContext& context, const char* missing = "KeyError: 'interactionGate'") {
-    if (!context.gate_key) fail(missing);
-    return context.gate;
-}
-
-// bounds_allowed and walk_off_allowed's error for a context without the gate key.
-constexpr const char* kNoGateKey = "Generation needs an interactionGate; set it to None to run without reachability";
-
-}  // namespace
-
 std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind) {
     if (!context.launch_face) return context_top_faces(context);
-    InteractionGate* gate = gate_of(context);
+    InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
     const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
     std::set<std::int64_t> solids;
@@ -557,7 +544,7 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
 
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind) {
     if (!context.launch_face) return true;
-    InteractionGate* gate = gate_of(context);
+    InteractionGate* gate = context.gate;
     if (!gate) return true;
     const FaceTable& table = gate->reachable_faces(*context.launch_face);
     const std::set<std::int64_t>& solids = kind == "ceilingSolids" ? table.ceiling_solids : table.solids;
@@ -568,7 +555,7 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
                                       std::int64_t tick, const Object& label, bool jumping,
                                       const std::vector<std::string>& phases) {
     if (bounds.empty()) return {};
-    InteractionGate* gate = gate_of(context, kNoGateKey);
+    InteractionGate* gate = context.gate;
     if (!gate) return std::vector<bool>(bounds.size(), true);
     std::vector<bool> out;
     for (const auto& proof : gate->query_many(context, bounds, tick, label, jumping, phases))
@@ -590,7 +577,7 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
                      const Object& label) {
     if (!context.forward) return false;
     const Forward& forward = *context.forward;
-    InteractionGate* gate = gate_of(context);
+    InteractionGate* gate = context.gate;
     const std::int64_t at_tick = context.program->profile.duration + tick;
     const Value envelope = gate ? gate->approach(context, tick, jumping) : Value{nullptr};
     const Object* reach = nullptr;
@@ -632,7 +619,7 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
 bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Array& region,
                     const Object& label) {
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
-    InteractionGate* gate = gate_of(context);
+    InteractionGate* gate = context.gate;
     if (!gate) return true;
     Object exclusion = label;
     exclusion.emplace_back("frame", context.frame_id);
@@ -645,7 +632,7 @@ bool entry_backward(const GenerationContext& context, const std::string& axis, s
 }
 
 bool walk_off_allowed(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
-    InteractionGate* gate = gate_of(context, kNoGateKey);
+    InteractionGate* gate = context.gate;
     return !gate || gate->walk_off(context, landing_boxes, label);
 }
 

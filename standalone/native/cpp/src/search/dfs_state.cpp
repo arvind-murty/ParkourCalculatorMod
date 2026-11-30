@@ -59,11 +59,6 @@ void describe(R& e, V& v, ExpansionState*) {
     v.opt("reached", e.reached);
     v.opt("landings", e.landings);
     v.opt("held", e.held);
-    v.opt("choice", e.choice);
-    v.opt("child", e.child);
-    v.opt("fullProgram", e.full_program);
-    v.opt("projected", e.projected);
-    v.opt("proposalChecked", e.proposal_checked);
     v.opt("sides", e.sides);
 }
 

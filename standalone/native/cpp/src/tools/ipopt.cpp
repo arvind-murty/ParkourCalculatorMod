@@ -67,8 +67,6 @@ int main(int argc, char** argv) {
             feasibility_only = true;
         } else if (arg == "--no-recorded-walls") {
             no_recorded_walls = true;
-        } else if (arg == "--python") {
-            return usage("--python: the native solver runs the pkc_numerics_worker beside pkc_ipopt");
         } else if (arg == "--input" || arg == "--output" || arg == "--seconds" || arg == "--threshold" ||
                    arg == "--initial-solution" || arg == "--ladder-capture" || arg == "--capture-start") {
             value = next();

@@ -454,7 +454,6 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_EQ(0, expansion.kind);
     EXPECT_EQ(0, expansion.cursor);
     EXPECT_EQ(0, state.generated);
-    EXPECT_FALSE(expansion.choice.has_value());
     std::vector<std::string> resumed_screened;
     Generation resumed;
     resumed.report.emplace().continuation = state;

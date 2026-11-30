@@ -319,14 +319,6 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     EXPECT_TRUE(floor_landings(far).empty());
 }
 
-TEST(ExposedTopTests, GenerationWithoutAGateKeyIsAnErrorAndNoneOptsOut) {
-    const Value scene = l_scene();
-    GenerationContext c = landing_context(scene);
-    c.gate_key = false;
-    EXPECT_THROW(generate_choices("normal", c), std::invalid_argument);
-    EXPECT_FALSE(landings(scene).empty());
-}
-
 TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
     const Value scene = l_scene();
     EXPECT_FALSE(landings(scene).empty());

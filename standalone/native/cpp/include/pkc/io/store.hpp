@@ -39,7 +39,7 @@ public:
     // archive's commit: the encoding `encode` builds through an encoder over this store's objects and cache, stored
     // with every new object in one transaction. A failure empties the encode cache and stores nothing.
     Archived archive(const std::function<std::string(CheckpointEncoder&)>& encode);
-    // The objects a Python walk collected, (key, uncompressed data) not yet stored, in one transaction.
+    // Stores new objects, (key, uncompressed data), in one transaction.
     void insert(const std::vector<std::pair<std::string, std::string>>& objects);
     void publish(const std::string& root);  // the manifest naming `root`, replaced atomically
     // patch's object ['p', [base, changes]] once stored and published; `changes` is the archived change list's root.

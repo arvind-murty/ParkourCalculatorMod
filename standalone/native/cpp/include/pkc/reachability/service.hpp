@@ -117,7 +117,7 @@ private:
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
-// context's scene; a context with gate_key false is one without the key.
+// context's scene.
 std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind);
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,

@@ -59,8 +59,6 @@ int main(int argc, char** argv) {
         } else if (arg == "--resume") {
             resume = next();
             if (!resume) return usage("--resume needs a value");
-        } else if (arg == "--compiler") {
-            return usage("--compiler: the Java bridge runs in the Python CLI only");
         } else {
             return usage("unknown argument " + arg);
         }

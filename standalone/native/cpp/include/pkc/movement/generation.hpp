@@ -50,7 +50,6 @@ struct GenerationContext {
     Value frame_id;  // the context's frameId, null when absent
     bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate
-    bool gate_key = true;  // false: the Python context has no 'interactionGate' key, which the screening helpers reject
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
     // Test seam: called before each corner_rows of the stepping generators; empty in production.
