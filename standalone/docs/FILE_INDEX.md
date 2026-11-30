@@ -59,13 +59,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43182 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16507 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9819 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 59632 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 59791 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27301 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 40442 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 41096 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324805 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324980 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -2453,7 +2453,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/runoff-profiles/summary.json](../tests/fixtures/runoff-profiles/summary.json) | 1876 |
 | [tests/fixtures/virtual-finish/initial0-cold.json.gz](../tests/fixtures/virtual-finish/initial0-cold.json.gz) | 7154280 |
 | [tests/integration/__init__.py](../tests/integration/__init__.py) | 0 |
-| [tests/integration/test_geometry_bounds.py](../tests/integration/test_geometry_bounds.py) | 4077 |
 | [tests/integration/test_package_layout.py](../tests/integration/test_package_layout.py) | 5628 |
 | [tests/research/__init__.py](../tests/research/__init__.py) | 0 |
 | [tests/support/__init__.py](../tests/support/__init__.py) | 64 |
@@ -2491,5 +2490,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/profiling/run.py](../tools/profiling/run.py) | 4320 |
 | [tools/profiling/trace.py](../tools/profiling/trace.py) | 59743 |
 | [tools/tests/__init__.py](../tools/tests/__init__.py) | 0 |
+| [tools/tests/test_geometry_bounds.py](../tools/tests/test_geometry_bounds.py) | 4069 |
 | [tools/tests/test_trace.py](../tools/tests/test_trace.py) | 24090 |
 | [tools/validate_layout.py](../tools/validate_layout.py) | 1715 |
