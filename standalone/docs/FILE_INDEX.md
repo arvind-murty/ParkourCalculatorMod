@@ -23,13 +23,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 7323 |
+| [AGENTS.md](../AGENTS.md) | 7543 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 7323 |
+| [CLAUDE.md](../CLAUDE.md) | 7543 |
 
 ## README.md
 
@@ -54,14 +54,14 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 38314 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 5512 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 5842 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 30471 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 30763 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5733 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 32966 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 327741 |
-| [docs/LAYOUT.md](LAYOUT.md) | 5449 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 327725 |
+| [docs/LAYOUT.md](LAYOUT.md) | 5544 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | 7930 |
@@ -91,7 +91,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7151 |
+| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7190 |
 | [native/cpp/include/pkc/canonical.hpp](../native/cpp/include/pkc/canonical.hpp) | 1136 |
 | [native/cpp/include/pkc/coefficients.hpp](../native/cpp/include/pkc/coefficients.hpp) | 304 |
 | [native/cpp/include/pkc/constraints/avoidance.hpp](../native/cpp/include/pkc/constraints/avoidance.hpp) | 957 |
@@ -99,6 +99,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/constraints/hit_events.hpp](../native/cpp/include/pkc/constraints/hit_events.hpp) | 295 |
 | [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 4845 |
 | [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 961 |
+| [native/cpp/include/pkc/frame/guide_points.hpp](../native/cpp/include/pkc/frame/guide_points.hpp) | 1430 |
 | [native/cpp/include/pkc/gate.hpp](../native/cpp/include/pkc/gate.hpp) | 765 |
 | [native/cpp/include/pkc/io/capture.hpp](../native/cpp/include/pkc/io/capture.hpp) | 476 |
 | [native/cpp/include/pkc/io/checkpoint_store.hpp](../native/cpp/include/pkc/io/checkpoint_store.hpp) | 3029 |
@@ -144,7 +145,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/screen.hpp](../native/cpp/include/pkc/screen.hpp) | 1413 |
 | [native/cpp/include/pkc/search/anchors/adapter.hpp](../native/cpp/include/pkc/search/anchors/adapter.hpp) | 2277 |
 | [native/cpp/include/pkc/search/anchors/policy.hpp](../native/cpp/include/pkc/search/anchors/policy.hpp) | 5434 |
-| [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 3687 |
+| [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 3943 |
 | [native/cpp/include/pkc/search/bounds/remaining.hpp](../native/cpp/include/pkc/search/bounds/remaining.hpp) | 559 |
 | [native/cpp/include/pkc/search/comparison.hpp](../native/cpp/include/pkc/search/comparison.hpp) | 1315 |
 | [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3304 |
@@ -162,7 +163,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 1802 |
 | [native/cpp/include/pkc/spatial/regions.hpp](../native/cpp/include/pkc/spatial/regions.hpp) | 1075 |
 | [native/cpp/include/pkc/spatial/surfaces.hpp](../native/cpp/include/pkc/spatial/surfaces.hpp) | 1805 |
-| [native/cpp/include/pkc/validation/numerical.hpp](../native/cpp/include/pkc/validation/numerical.hpp) | 430 |
+| [native/cpp/include/pkc/validation/numerical.hpp](../native/cpp/include/pkc/validation/numerical.hpp) | 687 |
 | [native/cpp/include/pkc/validation/vertical.hpp](../native/cpp/include/pkc/validation/vertical.hpp) | 329 |
 | [native/cpp/include/pkc/value.hpp](../native/cpp/include/pkc/value.hpp) | 693 |
 | [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 2507 |
@@ -180,6 +181,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 35002 |
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 21925 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 510 |
+| [native/cpp/src/frame/guide_points.cpp](../native/cpp/src/frame/guide_points.cpp) | 7284 |
 | [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 5476 |
 | [native/cpp/src/gate_internal.hpp](../native/cpp/src/gate_internal.hpp) | 324 |
 | [native/cpp/src/io/capture.cpp](../native/cpp/src/io/capture.cpp) | 10945 |
@@ -235,7 +237,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13736 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37975 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 347 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 78920 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 80068 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 17314 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
@@ -265,7 +267,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/tools/ipopt.cpp](../native/cpp/src/tools/ipopt.cpp) | 6051 |
 | [native/cpp/src/tools/report.cpp](../native/cpp/src/tools/report.cpp) | 1482 |
 | [native/cpp/src/tools/solve.cpp](../native/cpp/src/tools/solve.cpp) | 5173 |
-| [native/cpp/src/validation/numerical.cpp](../native/cpp/src/validation/numerical.cpp) | 16657 |
+| [native/cpp/src/validation/numerical.cpp](../native/cpp/src/validation/numerical.cpp) | 17760 |
 | [native/cpp/src/validation/numerical_internal.hpp](../native/cpp/src/validation/numerical_internal.hpp) | 163 |
 | [native/cpp/src/validation/vertical.cpp](../native/cpp/src/validation/vertical.cpp) | 6966 |
 | [native/cpp/src/value_ops.hpp](../native/cpp/src/value_ops.hpp) | 7057 |
@@ -279,6 +281,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 42620 |
 | [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 16686 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1243 |
+| [native/cpp/tests/frame/guide_points_test.cpp](../native/cpp/tests/frame/guide_points_test.cpp) | 3854 |
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2814 |
 | [native/cpp/tests/integration/orchestrator_continuation_test.cpp](../native/cpp/tests/integration/orchestrator_continuation_test.cpp) | 28300 |
 | [native/cpp/tests/io/capture_test.cpp](../native/cpp/tests/io/capture_test.cpp) | 6014 |
@@ -355,7 +358,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/tools/ipopt_test.cpp](../native/cpp/tests/tools/ipopt_test.cpp) | 3387 |
 | [native/cpp/tests/tools/report_test.cpp](../native/cpp/tests/tools/report_test.cpp) | 1802 |
 | [native/cpp/tests/tools/solve_test.cpp](../native/cpp/tests/tools/solve_test.cpp) | 4170 |
-| [native/cpp/tests/validation/numerical_test.cpp](../native/cpp/tests/validation/numerical_test.cpp) | 21274 |
+| [native/cpp/tests/validation/numerical_test.cpp](../native/cpp/tests/validation/numerical_test.cpp) | 23354 |
 | [native/cpp/third_party/clarabel/Cargo.lock](../native/cpp/third_party/clarabel/Cargo.lock) | 11461 |
 | [native/gradle/compiler.gradle](../native/gradle/compiler.gradle) | 1864 |
 | [native/gradle/export.gradle](../native/gradle/export.gradle) | 3266 |
@@ -1329,8 +1332,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
-| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2665 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 21593 |
+| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2755 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 21547 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |
@@ -1345,7 +1348,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight6-open.json](../research/learned-search/calibration/straight6-open.json) | 2973 |
 | [research/learned-search/calibration/straight8-anchored.json](../research/learned-search/calibration/straight8-anchored.json) | 3410 |
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
-| [research/learned-search/chain_eval.py](../research/learned-search/chain_eval.py) | 8920 |
+| [research/learned-search/chain_eval.py](../research/learned-search/chain_eval.py) | 8894 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9905 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
@@ -1354,15 +1357,15 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/guide_points.hpp](../research/learned-search/guide_points.hpp) | 5441 |
 | [research/learned-search/guide_points_main.cpp](../research/learned-search/guide_points_main.cpp) | 8583 |
 | [research/learned-search/guide_points_test.cpp](../research/learned-search/guide_points_test.cpp) | 4816 |
-| [research/learned-search/ip_batch.sh](../research/learned-search/ip_batch.sh) | 1175 |
-| [research/learned-search/ip_generate.cpp](../research/learned-search/ip_generate.cpp) | 4905 |
+| [research/learned-search/ip_batch.sh](../research/learned-search/ip_batch.sh) | 1074 |
+| [research/learned-search/ip_generate.cpp](../research/learned-search/ip_generate.cpp) | 4865 |
 | [research/learned-search/ip_generator.cpp](../research/learned-search/ip_generator.cpp) | 5390 |
 | [research/learned-search/ip_generator.hpp](../research/learned-search/ip_generator.hpp) | 2357 |
 | [research/learned-search/ip_generator_test.cpp](../research/learned-search/ip_generator_test.cpp) | 1980 |
-| [research/learned-search/ip_report.py](../research/learned-search/ip_report.py) | 2451 |
-| [research/learned-search/labels.py](../research/learned-search/labels.py) | 13345 |
+| [research/learned-search/ip_report.py](../research/learned-search/ip_report.py) | 2508 |
+| [research/learned-search/labels.py](../research/learned-search/labels.py) | 13319 |
 | [research/learned-search/labels_test.py](../research/learned-search/labels_test.py) | 4922 |
-| [research/learned-search/launchpad_batch.sh](../research/learned-search/launchpad_batch.sh) | 1493 |
+| [research/learned-search/launchpad_batch.sh](../research/learned-search/launchpad_batch.sh) | 1392 |
 | [research/learned-search/launchpad_generate.cpp](../research/learned-search/launchpad_generate.cpp) | 9509 |
 | [research/learned-search/launchpad_generator.cpp](../research/learned-search/launchpad_generator.cpp) | 13620 |
 | [research/learned-search/launchpad_generator.hpp](../research/learned-search/launchpad_generator.hpp) | 2701 |
@@ -1383,11 +1386,11 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/results/launchpad-seeds-51-100.md](../research/learned-search/results/launchpad-seeds-51-100.md) | 6761 |
 | [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5347 |
 | [research/learned-search/results/time-profile.md](../research/learned-search/results/time-profile.md) | 6314 |
-| [research/learned-search/sample_profile.py](../research/learned-search/sample_profile.py) | 6794 |
-| [research/learned-search/solver_run.cpp](../research/learned-search/solver_run.cpp) | 3574 |
-| [research/learned-search/solver_run.hpp](../research/learned-search/solver_run.hpp) | 1218 |
+| [research/learned-search/sample_profile.py](../research/learned-search/sample_profile.py) | 6992 |
+| [research/learned-search/solver_run.cpp](../research/learned-search/solver_run.cpp) | 3934 |
+| [research/learned-search/solver_run.hpp](../research/learned-search/solver_run.hpp) | 1176 |
 | [research/learned-search/testdata/launchpad-seed1.json](../research/learned-search/testdata/launchpad-seed1.json) | 2943 |
-| [research/learned-search/time_profile.py](../research/learned-search/time_profile.py) | 7550 |
+| [research/learned-search/time_profile.py](../research/learned-search/time_profile.py) | 7524 |
 | [research/learned-search/train.py](../research/learned-search/train.py) | 10158 |
 | [research/learned-search/train_test.py](../research/learned-search/train_test.py) | 2277 |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | 4761 |

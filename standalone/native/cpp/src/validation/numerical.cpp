@@ -51,6 +51,31 @@ std::vector<bool> flags(const Value& values) {
 
 Value pair(const Pair& p) { return array({value(p[0]), value(p[1])}); }
 
+// The wall's left side minus its rhs at the replayed positions and facings (wrapped for a facing wall).
+Num wall_residual(const Object& wall, const std::vector<Pair>& positions, const std::vector<Num>& yaw) {
+    const std::string& mode = as_text(at(wall, "mode"));
+    const std::int64_t t1 = as_int(at(wall, "t1"));
+    const Value& t2 = get_or_null(wall, "t2");
+    auto sign = [&] { return whole(as_text(at(wall, "op")) == "PLUS" ? 1 : -1); };
+    Num lhs;
+    if (mode == "X" || mode == "Z") {
+        const int axis = mode == "X" ? 0 : 1;
+        lhs = positions[t1][axis];
+        if (!is_null(t2)) lhs = add(lhs, mul(sign(), positions[as_int(t2)][axis]));
+    } else if (mode == "F") {
+        lhs = yaw[t1];
+        if (!is_null(t2)) lhs = add(lhs, mul(sign(), yaw[as_int(t2)]));
+    } else {
+        const Pair &a = positions[t1], &b = positions[as_int(t2)];
+        const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
+        lhs = mode == "DXZ" ? sub(dx, dz) : sub(dz, dx);
+    }
+    Num residual = sub(lhs, num(at(wall, "rhs")));
+    if (mode == "F") residual = flt(wrap(residual.value));
+    return residual;
+}
+
+
 Value bools(const std::vector<bool>& values) {
     Array out;
     for (bool v : values) out.push_back(boolean(v));
@@ -190,23 +215,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
         const Object& wall = fields(wall_value);
         const std::string& mode = as_text(at(wall, "mode"));
         const std::int64_t t1 = as_int(at(wall, "t1"));
-        const Value& t2 = get_or_null(wall, "t2");
-        auto sign = [&] { return whole(as_text(at(wall, "op")) == "PLUS" ? 1 : -1); };
-        Num lhs;
-        if (mode == "X" || mode == "Z") {
-            const int axis = mode == "X" ? 0 : 1;
-            lhs = positions[t1][axis];
-            if (!is_null(t2)) lhs = add(lhs, mul(sign(), positions[as_int(t2)][axis]));
-        } else if (mode == "F") {
-            lhs = yaw[t1];
-            if (!is_null(t2)) lhs = add(lhs, mul(sign(), yaw[as_int(t2)]));
-        } else {
-            const Pair &a = positions[t1], &b = positions[as_int(t2)];
-            const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
-            lhs = mode == "DXZ" ? sub(dx, dz) : sub(dz, dx);
-        }
-        Num residual = sub(lhs, num(at(wall, "rhs")));
-        if (mode == "F") residual = flt(wrap(residual.value));
+        const Num residual = wall_residual(wall, positions, yaw);
         finite(residual, "constraint residual");
         const std::string& cmp = as_text(at(wall, "cmp"));
         const Num violation = cmp == "EQ" ? num_abs(residual) : num_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
@@ -323,6 +332,21 @@ Value validate_controls(const Value& problem_value, const Value& controls_value)
     for (const auto& c : items(controls_value)) copies.push_back(array(items(c)));
     put(result, "controls", array(std::move(copies)));
     return object(std::move(result));
+}
+
+Value wall_slacks(const Value& problem_value, const Value& positions_value, const Value& yaw_value) {
+    std::vector<Pair> positions;
+    for (const auto& p : items(positions_value)) positions.push_back({num(items(p).at(0)), num(items(p).at(1))});
+    std::vector<Num> yaw;
+    for (const auto& v : items(yaw_value)) yaw.push_back(num(v));
+    Array out;
+    for (const auto& wall_value : items(at(fields(problem_value), "walls"))) {
+        const Object& wall = fields(wall_value);
+        const Num residual = wall_residual(wall, positions, yaw);
+        const std::string& cmp = as_text(at(wall, "cmp"));
+        out.push_back(value(cmp == "EQ" ? neg(num_abs(residual)) : cmp == "GE" ? residual : neg(residual)));
+    }
+    return array(std::move(out));
 }
 
 }  // namespace pkc

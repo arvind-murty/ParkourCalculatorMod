@@ -19,8 +19,8 @@ scene checks, ladder columns), `movement` (contact events, units, ladders, gener
 `reachability` (the interaction gate, screens, viability), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),
-`validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver)
-and `observability`. Root files hold the shared pieces: the JSON value and canonical form, typed programs
+`validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver),
+`frame` (facts about a frame for the learned search: the guide points a solved witness binds) and `observability`. Root files hold the shared pieces: the JSON value and canonical form, typed programs
 (`program.hpp`), vertical physics, interval envelopes, the coefficient compiler, the gate's model preparation and
 the work budget. Shared helpers have one
 implementation. [Code map](CODE_MAP.md) lists each file.

@@ -56,6 +56,10 @@ Value solve_case(const Value& fixture, const SolveCaseOptions& options);
 // The best candidate's witness replayed on the scene.
 Value replay_witness(const Value& scene, const Value& best);
 
+// The numerical problem the witness of `best` was solved on, rebuilt as the replay rebuilds it: {route, plan,
+// problem}, with plan and problem null when the witness's vertical replay fails.
+Value witness_problem(const Value& scene, const Value& best);
+
 // The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
 // searches compute them.
 Value transfer_bounds(const Value& scene, const Value& guides, const Value& motion, const Value& saved);

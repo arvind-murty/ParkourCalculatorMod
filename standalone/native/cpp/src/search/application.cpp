@@ -1286,24 +1286,26 @@ Value transfer_bounds(const Value& scene, const Value& guides, const Value& moti
 
 namespace {
 
-// The best candidate's witness replayed on the scene.
-Value replay_witness(const Value& scene_value, const Value& best_value, Compiler& compiler) {
-    const SolveHooks hooks = compiler.hooks();
+struct WitnessProblem {
+    Value route, plan, vertical, problem;  // problem is null when the vertical replay fails
+};
+
+// The numerical problem the witness was solved on, rebuilt from its route and profiles.
+WitnessProblem rebuild_witness_problem(const Value& scene_value, const Value& best_value, Compiler& compiler,
+                                       double seconds) {
     const Object &scene = fields(scene_value), &best = fields(best_value);
-    const Value route_value = prepare_route(at(best, "route"));
-    const Object& route = fields(route_value);
+    WitnessProblem out;
+    out.route = prepare_route(at(best, "route"));
+    const Object& route = fields(out.route);
     if (!json_equal(at(route, "initial"), at(scene, "initial")))
         throw std::invalid_argument("Replay changed the original initial state");
-    Object plan = fields(schedule(route_value, {0}));
-    const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profiles"), object(plan));
-    const Object& vertical = fields(vertical_value);
-    if (!is_truthy(at(vertical, "feasible")))
-        return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
+    Object plan = fields(schedule(out.route, {0}));
+    out.vertical = validate_vertical_schedule(out.route, at(best, "profiles"), object(plan));
+    const Object& vertical = fields(out.vertical);
+    if (!is_truthy(at(vertical, "feasible"))) return out;
     put(plan, "vertical", at(vertical, "vertical"));
-    const Value plan_value = object(plan);
-    // A work-only run replays without the compile and scene-check budgets, as it solves without them.
-    const double seconds = work_only() ? INFINITY : 5;
-    Object request = fields(compiler.compile(route_value, plan_value, seconds));
+    out.plan = object(plan);
+    Object request = fields(compiler.compile(out.route, out.plan, seconds));
     const Object& initial = fields(at(scene, "initial"));
     const Value* objective = get(route, "guideObjective");
     const Value* threshold = get(route, "physicsThreshold");
@@ -1317,7 +1319,23 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
     put(request, "walls", at(plan, "walls"));
     put(request, "contacts", at(plan, "contacts"));
     put(request, "objective", object(with(fields(objective ? *objective : at(route, "objective")), "tick", at(plan, "ticks"))));
-    const Value problem_value = prepare_problem(object(std::move(request)));
+    out.problem = prepare_problem(object(std::move(request)));
+    return out;
+}
+
+// The best candidate's witness replayed on the scene.
+Value replay_witness(const Value& scene_value, const Value& best_value, Compiler& compiler) {
+    const SolveHooks hooks = compiler.hooks();
+    const Object &scene = fields(scene_value), &best = fields(best_value);
+    // A work-only run replays without the compile and scene-check budgets, as it solves without them.
+    const double seconds = work_only() ? INFINITY : 5;
+    const WitnessProblem rebuilt = rebuild_witness_problem(scene_value, best_value, compiler, seconds);
+    if (is_null(rebuilt.problem)) return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
+    const Object& route = fields(rebuilt.route);
+    const Object& plan = fields(rebuilt.plan);
+    const Object& vertical = fields(rebuilt.vertical);
+    const Object& candidate_in = fields(at(best, "candidate"));
+    const Value& problem_value = rebuilt.problem;
     const Object& problem = fields(problem_value);
     const Value& model = get_or_null(candidate_in, "model");
     Object candidate;
@@ -1384,6 +1402,12 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
 Value replay_witness(const Value& scene_value, const Value& best_value) {
     Compiler compiler(false);
     return replay_witness(scene_value, best_value, compiler);
+}
+
+Value witness_problem(const Value& scene_value, const Value& best_value) {
+    Compiler compiler(false);
+    const WitnessProblem rebuilt = rebuild_witness_problem(scene_value, best_value, compiler, INFINITY);
+    return object({{"route", rebuilt.route}, {"plan", rebuilt.plan}, {"problem", rebuilt.problem}});
 }
 
 Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {

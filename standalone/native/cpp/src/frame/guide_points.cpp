@@ -1,0 +1,150 @@
+#include "pkc/frame/guide_points.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "pkc/canonical.hpp"
+#include "pkc/movement/contact_combinations.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "pkc/validation/numerical.hpp"
+#include "../schema.hpp"
+#include "../value_ops.hpp"
+
+namespace pkc::frame {
+namespace {
+
+// How far an obstacle row's rhs may sit from its solid's expanded face: the avoidance clearance.
+constexpr double kFaceTolerance = 1e-2;
+// How far past an obstacle's span the player may be while its avoidance row still binds.
+constexpr double kSpanTolerance = 1.;
+// Two rows bound the same region edge when their rhs agree to this.
+constexpr double kSameBound = 1e-9;
+
+struct Support {
+    std::int64_t tick;
+    Array region;  // [x lo, z lo, x hi, z hi]
+    std::set<std::string> blocks;
+};
+
+Array names(const std::set<std::string>& set) {
+    Array out;
+    for (const auto& name : set) out.push_back(text(name));
+    return out;
+}
+
+std::set<std::string> owners_of(const std::vector<std::int64_t>& solids, const SolidOwners& owners) {
+    std::set<std::string> out;
+    for (auto solid : solids)
+        if (auto found = owners.find(solid); found != owners.end()) out.insert(found->second.begin(), found->second.end());
+    return out;
+}
+
+// The route's ground contacts with the tick of their region rows and the blocks owning their boxes.
+std::vector<Support> supports(const Object& route, const Object& plan, const Array& solids, const SolidOwners& owners) {
+    std::map<std::int64_t, std::int64_t> jumps;
+    for (const Value& e : items(at(plan, "events"))) {
+        const Object& event = fields(e);
+        if (const Value* leg = get(event, "leg"); leg && !is_null(get_or_null(event, "jump")))
+            jumps[as_int(*leg)] = as_int(at(event, "jump"));
+    }
+    std::map<std::string, std::int64_t> index;
+    for (std::size_t i = 0; i < solids.size(); ++i) index[canonical_json(solids[i])] = static_cast<std::int64_t>(i);
+    std::vector<Support> out;
+    for (const Value& e : items(get_or_null(route, "contactEvents"))) {
+        const Object& event = fields(e);
+        if (as_text(at(event, "axis")) != "Y" || as_int(at(event, "direction")) != -1) continue;
+        const auto jump = jumps.find(as_int(at(event, "leg")));
+        if (jump == jumps.end()) continue;
+        const bool step = as_text(at(event, "role")) == "step";
+        std::vector<std::int64_t> members;
+        for (const Value& box : items(at(event, "boxes")))
+            if (auto found = index.find(canonical_json(box)); found != index.end()) members.push_back(found->second);
+        out.push_back({jump->second + as_int(at(event, "offset")) + (step ? 1 : 0),
+                       items(bounding_region(items(at(event, "regions")))), owners_of(members, owners)});
+    }
+    return out;
+}
+
+}  // namespace
+
+Value ground_contacts(const Value& scene_value, const Value& route_value, const Value& plan_value) {
+    const Array& solids = items(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
+    Array out;
+    for (const Support& ground : supports(fields(route_value), fields(plan_value), solids, solid_owners(scene_value)))
+        out.push_back(object({{"tick", integer_value(ground.tick)}, {"region", array(ground.region)},
+                              {"blocks", array(names(ground.blocks))}}));
+    return array(std::move(out));
+}
+
+Value tight_guide_points(const Value& scene_value, const Value& route_value, const Value& plan_value,
+                         const Value& problem_value, const Value& replay_value, const Value& y_value) {
+    const Object& scene = fields(scene_value);
+    const Object& replay = fields(replay_value);
+    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    const SolidOwners owners = solid_owners(scene_value);
+    const SceneGeometry geometry(at(fields(at(scene, "collisionScene")), "solids"));
+    const std::vector<Support> grounds = supports(fields(route_value), fields(plan_value), solids, owners);
+    const Array& positions = items(at(replay, "positions"));
+    const Array& ys = items(y_value);
+    const Array slacks = items(wall_slacks(problem_value, at(replay, "positions"), at(replay, "yaw")));
+    const Array& walls = items(at(fields(problem_value), "walls"));
+    std::set<std::tuple<std::string, std::int64_t, std::string, double>> seen;
+    Array out;
+    for (std::size_t i = 0; i < walls.size(); ++i) {
+        const Object& wall = fields(walls[i]);
+        const std::string& mode = as_text(at(wall, "mode"));
+        const double slack = num(slacks[i]).value;
+        if ((mode != "X" && mode != "Z") || !is_null(get_or_null(wall, "t2")) || slack > kTightSlack) continue;
+        const std::int64_t tick = as_int(at(wall, "t1"));
+        const std::string& cmp = as_text(at(wall, "cmp"));
+        const double rhs = num(at(wall, "rhs")).value;
+        if (cmp == "EQ" || !seen.insert({mode, tick, cmp, rhs}).second) continue;
+        const int axis = mode == "X" ? 0 : 1;
+        const bool lo = cmp == "GE";
+        std::string kind = "unmapped";
+        std::set<std::string> blocks;
+        for (const Support& ground : grounds) {
+            // A route-level row and the contact's own row bound the same region, rounded apart in the last bits.
+            if (ground.tick != tick || std::fabs(num(ground.region.at(axis + (lo ? 0 : 2))).value - rhs) > kSameBound)
+                continue;
+            kind = "support";
+            blocks.insert(ground.blocks.begin(), ground.blocks.end());
+        }
+        if (kind == "unmapped") {
+            // An avoidance row holds over its encounter's whole phase window, so the player can already be past the
+            // obstacle's span on the other axis: take the face's solid nearest the player.
+            const double other = num(items(positions.at(tick)).at(1 - axis)).value;
+            const double feet = num(ys.at(tick)).value;
+            double best = kSpanTolerance;
+            std::int64_t nearest = -1;
+            for (std::size_t s = 0; s < geometry.boxes().size(); ++s) {
+                const NumBox& box = geometry.boxes()[s];
+                const int a = axis == 0 ? 0 : 2, b = axis == 0 ? 2 : 0;
+                if (feet <= box[1].value || feet >= box[4].value ||
+                    std::fabs((lo ? box[a + 3] : box[a]).value - rhs) > kFaceTolerance)
+                    continue;
+                const double away = std::max({0., box[b].value - other, other - box[b + 3].value});
+                if (away < best) {
+                    best = away;
+                    nearest = static_cast<std::int64_t>(s);
+                }
+            }
+            if (nearest >= 0) {
+                kind = "obstacle";
+                blocks = owners_of({nearest}, owners);
+            }
+        }
+        out.push_back(object({{"tick", integer_value(tick)}, {"axis", text(mode)}, {"side", text(lo ? "lo" : "hi")},
+                              {"coordinate", at(wall, "rhs")}, {"slack", real(slack)},
+                              {"name", get_or_null(wall, "name")}, {"kind", text(kind)}, {"blocks", array(names(blocks))}}));
+    }
+    return array(std::move(out));
+}
+
+}  // namespace pkc::frame

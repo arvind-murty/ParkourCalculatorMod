@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <cmath>
+
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
@@ -27,6 +29,7 @@ namespace {
 using test::json;
 using test::key;
 using test::json_eq;
+using test::number;
 
 using test::read_bytes;
 
@@ -369,6 +372,33 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     }
     EXPECT_TRUE(json_eq(json("12"), key(summary, "groundRunTicks")));
     EXPECT_FALSE(is_truthy(key(summary, "minimumProven")));
+}
+
+// wall_slacks reads each wall at validate's replay with validate's own residual: a wall whose rhs is its left side
+// there has zero slack in every mode, and no saved wall is violated by more than validate's worst violation.
+TEST(WallSlackTests, SlacksAreTheReplayedResidualsWithTheirComparisonSign) {
+    const std::string folder = experiment("interleaved-blockages/");
+    const Value request = prepare_problem(read_json(folder + "request.json"));
+    const Value checked = validate(request, key(request, "yaw"));
+    const Array& positions = items(key(checked, "positions"));
+    const Array& yaw = items(key(checked, "yaw"));
+    const Value at3 = items(positions.at(3)).at(0), at5 = items(positions.at(5)).at(1);
+    const double dxz = std::fabs(number(items(positions.at(3)).at(0)) - number(items(positions.at(5)).at(0))) -
+                       std::fabs(number(items(positions.at(3)).at(1)) - number(items(positions.at(5)).at(1)));
+    Array walls = items(key(request, "walls"));
+    const std::size_t saved = walls.size();
+    walls.push_back(json(R"({"mode": "X", "t1": 3, "cmp": "GE", "op": "PLUS"})"));
+    walls.push_back(json(R"({"mode": "Z", "t1": 5, "cmp": "LE", "op": "PLUS"})"));
+    walls.push_back(json(R"({"mode": "F", "t1": 2, "cmp": "EQ", "op": "PLUS"})"));
+    walls.push_back(json(R"({"mode": "DXZ", "t1": 3, "t2": 5, "cmp": "GE", "op": "PLUS"})"));
+    const Value rhs[] = {at3, at5, yaw.at(2), real(dxz)};
+    for (std::size_t i = 0; i < 4; ++i) walls[saved + i] = object(with(fields(walls[saved + i]), "rhs", rhs[i]));
+    const Value slacks = wall_slacks(object(with(fields(request), "walls", array(walls))), key(checked, "positions"),
+                                     key(checked, "yaw"));
+    ASSERT_EQ(walls.size(), items(slacks).size());
+    for (std::size_t i = 0; i < 4; ++i) EXPECT_EQ(0., number(items(slacks).at(saved + i))) << i;
+    const double violation = number(key(checked, "violation"));
+    for (std::size_t i = 0; i < saved; ++i) EXPECT_GE(number(items(slacks).at(i)), -violation) << i;
 }
 
 }  // namespace
