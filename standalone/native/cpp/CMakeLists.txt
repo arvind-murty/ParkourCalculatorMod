@@ -9,11 +9,9 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# Keep IEEE results as written: no FMA contraction or fast-math, so native
-# arithmetic can match the Python oracle where a unit's contract is exact.
-# No sin/cos builtins either: clang fuses sin(a) and cos(a) into __sincos_stret,
-# whose sine differs from libm's (and Python's math.sin) by an ulp.
-add_compile_options(-ffp-contract=off -fno-fast-math -fno-builtin-sin -fno-builtin-cos -Wall -Wextra)
+# Keep IEEE results as written (no FMA contraction or fast-math), so a solve and the expected-output fixtures do not
+# depend on what the optimizer chooses to fuse.
+add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
 # Trap mode needs no sanitizer runtime; any undefined behavior aborts the process.
 option(PKC_SANITIZE "Build with the undefined-behavior sanitizer in trap mode" OFF)
 if(PKC_SANITIZE)

@@ -14,7 +14,6 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
-#include "../py_math.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -394,7 +393,7 @@ Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, c
         return flt(d(v));
     }
     const Array& range = items(at(fields(items(at(fields(envelopes), "states")).at(tick)), axis));
-    return flt(python_sum({d(range[0]), d(range[1])}) / 2);
+    return flt((d(range[0]) + d(range[1])) / 2);
 }
 
 Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {

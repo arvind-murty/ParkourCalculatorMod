@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "py_math.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/geometry.hpp"

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -353,7 +352,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
             const Array &a = items(points[k]), &b = items(points[k + 1]);
             const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
-            const double length = python_hypot(dx, dz);
+            const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
                 const Array& point = items(at(decision.annotations, "decisionPoint"));
                 context.forward = Forward{{num(point[0]).value, num(point[1]).value},
@@ -465,7 +464,7 @@ std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& d
         double key = INFINITY;
         for (const auto& rv : o.regions) {
             const Array& r = items(rv);
-            key = std::min(key, python_hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
+            key = std::min(key, std::hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
                                              std::max({num(r[1]).value - z, 0., z - num(r[3]).value})));
         }
         if (!best || key < best_key) {
@@ -604,7 +603,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     if (k + 1 < static_cast<std::int64_t>(points.size())) {
                         const Array &a = items(points[k]), &b = items(points[k + 1]);
                         const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
-                        const double length = python_hypot(dx, dz);
+                        const double length = std::hypot(dx, dz);
                         if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));

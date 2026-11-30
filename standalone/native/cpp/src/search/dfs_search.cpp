@@ -1,10 +1,10 @@
 #include "pkc/search/dfs_search.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/disk.hpp"
@@ -94,7 +94,7 @@ Num sum_values(const Value& timings) {
         reals.push_back(n.value);
     }
     if (integral) return whole(whole_sum);
-    return flt(python_sum(reals));
+    return flt(std::accumulate(reals.begin(), reals.end(), 0.));
 }
 
 }  // namespace

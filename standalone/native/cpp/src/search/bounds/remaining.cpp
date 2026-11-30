@@ -4,9 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <vector>
 
-#include "../../py_math.hpp"
 #include "../../schema.hpp"
 #include "pkc/vertical.hpp"
 
@@ -45,7 +45,7 @@ double cover_distance(const std::vector<Cover>& left, const std::vector<Cover>& 
     for (const auto& b : left)
         for (const auto& c : right) {
             const double dx = std::max({0., b[0] - c[3], c[0] - b[3]}), dz = std::max({0., b[2] - c[5], c[2] - b[5]});
-            best = std::min(best, python_hypot(dx, dz));
+            best = std::min(best, std::hypot(dx, dz));
         }
     return best;
 }
@@ -86,7 +86,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
         distances.push_back(distance);
         segments.push_back(object({{"source", text(a)}, {"target", text(b)}, {"distance", real(distance)}}));
     }
-    const Num gap = distances.empty() ? whole(0) : flt(python_sum(distances));  // sum(...), an int 0 when empty
+    const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // sum(...), an int 0 when empty
     const Value* speed_value = get(fields(motion), "movementAfterSupportCheck");
     const Value speed = speed_value ? *speed_value : real(0.);
     const double s = n(speed);
@@ -152,9 +152,9 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     const Array& points = items(at(guides, "points"));
     for (std::int64_t i = first; i < count - 1; ++i) {
         const Array &a = items(points.at(i)), &b = items(points.at(i + 1));
-        legs.push_back(python_hypot(n(b[0]) - n(a[0]), n(b[2]) - n(a[2])));
+        legs.push_back(std::hypot(n(b[0]) - n(a[0]), n(b[2]) - n(a[2])));
     }
-    const Num estimate = legs.empty() ? whole(0) : flt(python_sum(legs));
+    const Num estimate = legs.empty() ? whole(0) : flt(std::accumulate(legs.begin(), legs.end(), 0.));
     return object({{"remainingTicks", integer_value(std::max(horizontal, vertical))},
                    {"horizontalTicks", integer_value(horizontal)},
                    {"verticalTicks", integer_value(vertical)},

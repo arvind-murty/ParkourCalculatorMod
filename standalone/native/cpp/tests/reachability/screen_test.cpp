@@ -15,7 +15,6 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "envelopes_internal.hpp"
-#include "py_math.hpp"
 #include "schema.hpp"
 #include "support/py_random.hpp"
 #include "support/values.hpp"
@@ -92,7 +91,7 @@ Value first_travel_contradiction(const Value& envelope, std::int64_t j_from, std
                 const Array &sj = items(key(states.at(j), axis)), &si = items(key(states.at(i), axis));
                 gaps[a] = std::max({0., d(sj[0]) - d(si[1]), d(si[0]) - d(sj[1])});
             }
-            const double gap = python_hypot(gaps[0], gaps[1]);  // math.hypot
+            const double gap = std::hypot(gaps[0], gaps[1]);
             const double travel = d(radii.at(j)) - d(radii.at(i));
             if (gap > travel + 1e-7)
                 return object({{"state", integer_value(j)}, {"previousState", integer_value(i)},

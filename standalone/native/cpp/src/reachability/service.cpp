@@ -6,7 +6,6 @@
 #include <ctime>
 #include <limits>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
@@ -165,7 +164,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
             const NumBox& other = geometry_.boxes()[i];
             const double dx = std::max({0., other[0].value - foot[2], foot[0] - other[3].value});
             const double dz = std::max({0., other[2].value - foot[3], foot[1] - other[5].value});
-            if (python_hypot(dx, dz) <= radius) found.push_back(i);
+            if (std::hypot(dx, dz) <= radius) found.push_back(i);
         }
         return found;
     };

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <string>
 #include <tuple>
@@ -13,7 +14,6 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
 #include "pkc/envelopes.hpp"
-#include "../py_math.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -470,7 +470,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
                     const double positive = std::max(0., gap);
                     terms.push_back(positive * positive);
                 }
-                costs.emplace_back(std::to_string(i), terms.empty() ? integer_value(0) : real(python_sum(terms)));
+                costs.emplace_back(std::to_string(i), terms.empty() ? integer_value(0) : real(std::accumulate(terms.begin(), terms.end(), 0.)));
             }
             required_x.insert(states_x.begin(), states_x.end());
             required_z.insert(states_z.begin(), states_z.end());

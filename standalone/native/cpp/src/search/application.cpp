@@ -11,7 +11,6 @@
 #include <limits>
 #include <stdexcept>
 
-#include "../py_math.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -131,7 +130,7 @@ Value motion_bound(const Value& scene, Compiler& compiler, double seconds) {
         carried = std::max(carried, f * m / (1 - f));
     }
     for (const Value& m : magnitude) largest = std::max(largest, num(m).value);
-    const double speed = std::max(python_hypot(num(velocity.at(0)).value, num(velocity.at(2)).value), carried);
+    const double speed = std::max(std::hypot(num(velocity.at(0)).value, num(velocity.at(2)).value), carried);
     return object({{"storedSpeedNorm", real(speed + 1e-8)},
                    {"movementAfterSupportCheck", real(speed + largest + 1e-8)},
                    {"groundMagnitude", magnitude.at(0)}});

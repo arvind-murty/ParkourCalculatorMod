@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "py_math.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/vertical.hpp"
 #include "value_ops.hpp"
@@ -214,9 +213,9 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
             Num a = num(lo.at(k)), b = num(hi.at(k));
             return py_max(flt(std::fabs(a.value)), flt(std::fabs(b.value))).value;
         };
-        speed = python_hypot(widest(0), widest(1));
+        speed = std::hypot(widest(0), widest(1));
     } else {
-        speed = python_hypot(num(velocity[0]).value, num(velocity[1]).value);
+        speed = std::hypot(num(velocity[0]).value, num(velocity[1]).value);
     }
     std::vector<double> radii = travel_radii(speed, magnitudes, frictions, 1e-8);
     std::int64_t constrained = 0;
@@ -232,7 +231,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
                 for (int axis = 0; axis < 2; ++axis)
                     gaps[axis] = std::max({0., states[j][axis][0].value - states[i][axis][1].value,
                                            states[i][axis][0].value - states[j][axis][1].value});
-                double gap = python_hypot(gaps[0], gaps[1]);
+                double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > radii[j] - radii[i] + 1e-7) {
                     contradiction = object({{"state", integer_value(j)},
                                             {"previousState", integer_value(i)},
@@ -358,7 +357,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
                     const Num c = num(items(origin)[k]);
                     gaps[k] = py_max(py_max(sub(num(box[i]), c), flt(0.)), sub(c, num(box[i + 3]))).value;
                 }
-                const double gap = python_hypot(gaps[0], gaps[1]);
+                const double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > num(radius).value + 1e-7)
                     return ruled_out({{"reason", text("interaction_distance_unreachable")}, {"tick", t_value},
                                       {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", radius}});

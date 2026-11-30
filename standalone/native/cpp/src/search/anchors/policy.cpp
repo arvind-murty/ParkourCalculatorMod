@@ -367,7 +367,7 @@ Value classify(const Value& guides_value, std::int64_t span, const Value& point_
         // sum(a*b for a,b in zip(normal, point)) - offset, keeping Python's int/float kinds.
         const Array& normal = items(at(turn, "normal"));
         const Num a = mul(num(normal[0]), num(point.at(0))), b = mul(num(normal[1]), num(point.at(1)));
-        const Num total = a.integral && b.integral ? add(a, b) : flt(python_sum({a.value, b.value}));
+        const Num total = a.integral && b.integral ? add(a, b) : flt(a.value + b.value);
         const Num raw = sub(total, num(at(turn, "offset"))), shifted = add(raw, num(at(turn, "margin")));
         turnaround = turnaround || shifted.value >= 0;
         distances.push_back(object({{"boundary", at(turn, "id")}, {"rawDistance", value(raw)},
@@ -400,7 +400,7 @@ namespace {
 // direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
 // maximization; `fallback` when the direction has no length.
 Value toward(double dx, double dz, const Value& fallback) {
-    const double length = python_hypot(dx, dz);
+    const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
     return direction_objective(dx / length, dz / length);
 }
@@ -449,7 +449,7 @@ namespace {
 double dist(const Array& p, const Array& point) {  // math.dist(p, point)
     const double d[3] = {num(p[0]).value - num(point[0]).value, num(p[1]).value - num(point[1]).value,
                          num(p[2]).value - num(point[2]).value};
-    return python_norm(d, 3);
+    return std::hypot(d[0], d[1], d[2]);
 }
 
 }  // namespace
@@ -516,7 +516,7 @@ Value terminal_point(const Object& data) {
 
 // anchor_guides.unit(x, z), or nullopt for no length.
 std::optional<std::array<double, 2>> unit(double x, double z) {
-    const double length = python_hypot(x, z);
+    const double length = std::hypot(x, z);
     if (length <= 1e-12) return std::nullopt;
     return std::array<double, 2>{x / length, z / length};
 }
@@ -552,7 +552,7 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
         const auto incoming = unit(num(e[0]).value - num(s[0]).value, num(e[2]).value - num(s[2]).value);
         const auto away = unit(num(e[0]).value - num(nx[0]).value, num(e[2]).value - num(nx[2]).value);
         if (!incoming || !away) continue;
-        const double dot = python_sum({(*incoming)[0] * (*away)[0], (*incoming)[1] * (*away)[1]});
+        const double dot = (*incoming)[0] * (*away)[0] + (*incoming)[1] * (*away)[1];
         const double angle = degrees(std::acos(std::max(-1., std::min(1., -dot))));
         if (angle <= num(at(turnaround, "degrees")).value) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
