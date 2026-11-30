@@ -65,7 +65,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 41096 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29423 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324980 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 324968 |
 | [docs/FUNCTION_INDEX.md](FUNCTION_INDEX.md) | 68468 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5585 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
@@ -2302,7 +2302,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [tests/__init__.py](../tests/__init__.py) | 0 |
 | [tests/fixtures/anchor-feasibility/real11-anchors.json](../tests/fixtures/anchor-feasibility/real11-anchors.json) | 3649 |
 | [tests/fixtures/block-route-search/momentum-choice-request.json](../tests/fixtures/block-route-search/momentum-choice-request.json) | 4661 |
 | [tests/fixtures/block-route-search/momentum-choice-result.json](../tests/fixtures/block-route-search/momentum-choice-result.json) | 18069 |
@@ -2452,26 +2451,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/runoff-profiles/runoff-result.json](../tests/fixtures/runoff-profiles/runoff-result.json) | 43151 |
 | [tests/fixtures/runoff-profiles/summary.json](../tests/fixtures/runoff-profiles/summary.json) | 1876 |
 | [tests/fixtures/virtual-finish/initial0-cold.json.gz](../tests/fixtures/virtual-finish/initial0-cold.json.gz) | 7154280 |
-| [tests/integration/__init__.py](../tests/integration/__init__.py) | 0 |
-| [tests/integration/test_package_layout.py](../tests/integration/test_package_layout.py) | 5628 |
-| [tests/research/__init__.py](../tests/research/__init__.py) | 0 |
-| [tests/support/__init__.py](../tests/support/__init__.py) | 64 |
-| [tests/support/archived_events.py](../tests/support/archived_events.py) | 2299 |
-| [tests/support/block_table.py](../tests/support/block_table.py) | 3328 |
-| [tests/support/checkpoint_guidance.py](../tests/support/checkpoint_guidance.py) | 5152 |
-| [tests/support/coefficient_requests.py](../tests/support/coefficient_requests.py) | 865 |
-| [tests/support/minimum_runs.py](../tests/support/minimum_runs.py) | 811 |
-| [tests/support/paths.py](../tests/support/paths.py) | 980 |
-| [tests/support/proposal_analysis.py](../tests/support/proposal_analysis.py) | 313 |
-| [tests/unit/__init__.py](../tests/unit/__init__.py) | 0 |
-| [tests/unit/bridge/__init__.py](../tests/unit/bridge/__init__.py) | 0 |
-| [tests/unit/constraints/__init__.py](../tests/unit/constraints/__init__.py) | 51 |
-| [tests/unit/io/__init__.py](../tests/unit/io/__init__.py) | 0 |
-| [tests/unit/movement/__init__.py](../tests/unit/movement/__init__.py) | 0 |
-| [tests/unit/numerics/__init__.py](../tests/unit/numerics/__init__.py) | 0 |
-| [tests/unit/reachability/__init__.py](../tests/unit/reachability/__init__.py) | 0 |
-| [tests/unit/search/__init__.py](../tests/unit/search/__init__.py) | 0 |
-| [tests/unit/spatial/__init__.py](../tests/unit/spatial/__init__.py) | 0 |
 
 ## tools
 
