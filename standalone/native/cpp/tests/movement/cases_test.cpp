@@ -909,7 +909,7 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     const Array position = items(key(to_value(scene.initial), "position"));
     const Value point = given ? *given : array({position.at(0), position.at(2)});
     GenerationContext c = ungated_context(program, scene);
-    c.decision_point = point;
+    c.decision_point = nums(point);
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
                         leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3, false}};

@@ -1972,7 +1972,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         object(with(with(fields(at(request, "initial")), "position", key(solved, "position")), "velocity", key(solved, "velocity"))));
     const Scene s = prepare_scene(object(std::move(request)));
     const auto generation_scene = std::make_shared<const GenerationScene>(s);
-    const auto context = [&generation_scene](const Program& p, const Value& decision_point) {
+    const auto context = [&generation_scene](const Program& p, const std::optional<std::vector<Num>>& decision_point) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
@@ -1988,7 +1988,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         Program p = root;
         for (int i = 0; i < k; ++i) {
             std::vector<Program> next;
-            for (const MovementChoice& c : generate_choices("normal", context(p, kNull))) {
+            for (const MovementChoice& c : generate_choices("normal", context(p, std::nullopt))) {
                 if (c.profile.duration != 1 || std::any_of(c.profile.jump.begin(), c.profile.jump.end(), [](bool j) { return j; }))
                     continue;
                 auto q = append_choice(p, c, 40);
@@ -1998,7 +1998,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             p = std::move(next[0]);
         }
         std::vector<MovementChoice> boosts;
-        for (const MovementChoice& c : generate_choices("stepping", context(p, get_or_null(root.annotations, "decisionPoint"))))
+        for (const MovementChoice& c : generate_choices("stepping", context(p, root.notes.decision_point)))
             if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" && c.side_variant &&
                 is_truthy(get_or_null(fields(*c.side_variant), "forward")))
                 boosts.push_back(c);
@@ -2007,10 +2007,10 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         if (!appended) throw std::runtime_error("the forward slab boost does not append");
         Object child = fields(to_value(*appended));
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
-            if (const Value* v = get(root.annotations, f)) put(child, f, *v);
+            if (const Value* v = get(fields(root_value), f)) put(child, f, *v);
         const Object tag = fields(*boosts[0].side_variant);
         put(child, "decisionNode", text("forward:" + std::to_string(k)));
-        put(child, "decisionParent", get_or_null(root.annotations, "decisionNode"));
+        put(child, "decisionParent", get_or_null(fields(root_value), "decisionNode"));
         put(child, "decisionDepth", integer_value(1));
         put(child, "lastSolvedDepth", integer_value(0));
         put(child, "needsNodeSolve", boolean(true));

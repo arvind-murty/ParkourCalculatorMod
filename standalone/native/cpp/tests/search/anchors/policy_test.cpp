@@ -471,8 +471,8 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     const Value g = json(R"({"id": "g", "turns": [{"id": "t", "spans": [0, 1], "normal": [1.0, 0.0], "offset": 0.0, "margin": 0.3}]})");
     const Scene s = scene();
     Program p = history(s, {"mid"});
-    put(p.annotations, "decisionNode", text("n"));
-    put(p.annotations, "decisionPoint", json("[-0.4, 0.0]"));
+    p.notes.decision_node = Nullable<std::string>{"n"};
+    p.notes.decision_point = {flt(-.4), flt(0.)};
     const Value program = to_value(p);
     Observations observations;  // enabled by default
     observations.enabled = true;
@@ -982,7 +982,7 @@ TEST(AnchorPolicyTests, DeclaredCapsAreNotWidenedDuringRecovery) {
     EXPECT_TRUE(a.within_caps({}, p));
     EXPECT_TRUE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 11, "maxTotalRunTicks": 11})")), p));
     EXPECT_FALSE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 10})")), p));
-    put(p.annotations, "restoredRun", json(R"({"frame": 0, "candidate": "r"})"));
+    p.notes.restored_run = json(R"({"frame": 0, "candidate": "r"})");
     EXPECT_FALSE(a.within_caps(fields(json(R"({"maxTotalRunTicks": 10})")), p));
 }
 
@@ -1023,7 +1023,7 @@ TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfIts
     const Schedule sprint{sprint_m, sprint_f};
     auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
                   const Schedule& schedule) {
-        return same_face_fit(items(point), items(velocity), leg, items(regions), schedule.magnitudes, schedule.frictions);
+        return same_face_fit(nums(point), nums(velocity), leg, items(regions), schedule.magnitudes, schedule.frictions);
     };
     auto radius = [](double speed, const Schedule& schedule) {
         return travel_radii(speed, schedule.magnitudes, schedule.frictions, 0.).back();

@@ -47,7 +47,7 @@ struct GenerationContext {
     std::function<void()> check_budget;                        // checkBudget (unset: no budget)
     std::optional<std::set<std::string>> cases;           // the allowed cases (unset: every case)
     std::optional<Forward> forward;
-    Value decision_point;  // the decision's decisionPoint: null without a decision or its point
+    std::optional<std::vector<Num>> decision_point;  // the decision's X and Z, absent without a decision or its point
     Value frame_id;  // the context's frameId, null when absent
     bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate

@@ -194,8 +194,8 @@ struct Found {
     Value row;
 };
 
-bool satisfies(const Object& row, const Array& point) {  // _satisfies
-    const double value = num(point.at(as_text(at(row, "mode")) == "X" ? 0 : 1)).value;
+bool satisfies(const Object& row, const std::vector<Num>& point) {  // _satisfies
+    const double value = point.at(as_text(at(row, "mode")) == "X" ? 0 : 1).value;
     return as_text(at(row, "cmp")) == "LE" ? value <= n(at(row, "rhs")) : value >= n(at(row, "rhs"));
 }
 
@@ -208,8 +208,8 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
     for (const auto& f : found)
         if (f.key) moves[*f.key].push_back(&fields(f.row));
     for (auto& f : found) {
-        if (!is_null(context.decision_point) && f.key) {
-            const Array& point = items(context.decision_point);
+        if (context.decision_point && f.key) {
+            const std::vector<Num>& point = *context.decision_point;
             const auto& rows = moves.at(*f.key);
             const bool forward_exists =
                 std::any_of(rows.begin(), rows.end(), [&](const Object* r) { return satisfies(*r, point); });

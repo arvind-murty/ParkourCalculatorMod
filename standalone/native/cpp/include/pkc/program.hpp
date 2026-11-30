@@ -151,6 +151,22 @@ struct Trace {  // trace_ladder_schedule output
     VerticalTrace vertical;
 };
 
+// The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
+// the search learned about it. The structured entries stay JSON until the search state has records.
+struct SearchNotes {
+    std::optional<std::vector<Num>> decision_point, decision_velocity;  // X and Z at the decision
+    std::optional<std::string> decision_point_source;
+    std::optional<std::int64_t> decision_point_tick;
+    std::optional<bool> decision_turnaround, priority_turnaround;
+    std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
+    std::optional<Value> comparison_cache_token, comparison_decision;
+    std::optional<std::int64_t> decision_depth, last_solved_depth;
+    std::optional<Nullable<std::string>> decision_parent, decision_node;
+    std::optional<bool> needs_node_solve;
+    std::optional<std::string> search_parent, alternative_of;
+    std::optional<Value> minimum_run_search, side_variant, restored_run;
+};
+
 struct Program {
     ScalarState initial;
     Profile profile;
@@ -169,9 +185,7 @@ struct Program {
     // Keys append_choice sets: the parent's duration and its prefix chain ([state, hex], or null).
     std::optional<std::int64_t> parent_ticks;
     std::optional<Value> prefix_chain;
-    // Search-layer keys (decision, comparison and repair bookkeeping) that
-    // search/ adds to programs; carried unchanged until search/ is native.
-    Object annotations;
+    SearchNotes notes;
 };
 
 struct MovementChoice {  // movement_choice() output, consumed by append_choice

@@ -232,6 +232,27 @@ void describe(R& p, V& v, Program*) {
     v.opt("solveScope", p.solve_scope);
     v.opt("parentTicks", p.parent_ticks);
     v.opt("prefixChain", p.prefix_chain);
+    // The notes follow the order the search sets them in.
+    auto& n = p.notes;
+    v.opt("decisionPoint", n.decision_point);
+    v.opt("decisionVelocity", n.decision_velocity);
+    v.opt("decisionPointSource", n.decision_point_source);
+    v.opt("decisionPointTick", n.decision_point_tick);
+    v.opt("decisionTurnaround", n.decision_turnaround);
+    v.opt("priorityTurnaround", n.priority_turnaround);
+    v.opt("ownedEndpoint", n.owned_endpoint);
+    v.opt("comparisonCacheToken", n.comparison_cache_token);
+    v.opt("comparisonDecision", n.comparison_decision);
+    v.opt("decisionDepth", n.decision_depth);
+    v.opt("lastSolvedDepth", n.last_solved_depth);
+    v.opt("decisionParent", n.decision_parent);
+    v.opt("decisionNode", n.decision_node);
+    v.opt("needsNodeSolve", n.needs_node_solve);
+    v.opt("searchParent", n.search_parent);
+    v.opt("minimumRunSearch", n.minimum_run_search);
+    v.opt("sideVariant", n.side_variant);
+    v.opt("alternativeOf", n.alternative_of);
+    v.opt("restoredRun", n.restored_run);
 }
 
 template <class R, class V>

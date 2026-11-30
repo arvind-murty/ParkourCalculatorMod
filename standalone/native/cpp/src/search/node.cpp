@@ -23,9 +23,15 @@
 namespace pkc {
 namespace {
 
-const Value* note(const Program& p, std::string_view key) { return get(p.annotations, key); }
-const Value& note_or_null(const Program& p, std::string_view key) { return get_or_null(p.annotations, key); }
-void annotate(Program& p, std::string_view key, Value value) { put(p.annotations, key, std::move(value)); }
+// Whether a program's restoredRun note names this frame: a restored run is never bounded again in its frame.
+bool restored_here(const Program& p, const Value& frame_id) {
+    const std::optional<Value>& restored = p.notes.restored_run;
+    return restored && is_object(*restored) && json_equal(get_or_null(fields(*restored), "frame"), frame_id);
+}
+
+Value nullable_text(const std::optional<Nullable<std::string>>& v) {
+    return v && v->value ? text(*v->value) : Value{nullptr};
+}
 
 bool supported_by(const Program& p, const std::vector<std::string>& names) {
     return p.terminal_support.value &&
@@ -128,9 +134,7 @@ Value NodeSearch::hard_bound(const Program& program) const {
 Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     if (!f.minimum_run_pruning) return Value{nullptr};
-    if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
-        return Value{nullptr};
+    if (restored_here(program, f.frame_id)) return Value{nullptr};
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
     if (!hard_latched || !supported_by(program, f.goal_blocks)) return Value{nullptr};
@@ -142,11 +146,9 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     f.comparison_context_set = true;
     const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
     const std::string identity = candidate_key(program);
-    // A copy: the annotations below can move the program's annotation storage.
-    const Value* noted = note(program, "priorityTurnaround");
-    const Value turnaround = noted ? *noted : boolean(false);
+    const bool turnaround = program.notes.priority_turnaround.value_or(false);
     const Value label = comparison_label(
-        program, f.span_start, std::nullopt, identity, is_truthy(turnaround) ? "turnaround" : "ordinary",
+        program, f.span_start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary",
         {{"comparisonContext", f.comparison_context_id},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", program.solve_scope.value_or(Value{nullptr})},
@@ -157,16 +159,17 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const Value token = array({f.frame_id, integer_value(f.tick_peer_revision), integer_value(f.latch_revision),
                                at(l, "id"), at(l, "mode")});
     Value decision;
-    if (const Value* cached = note(program, "comparisonCacheToken"); cached && json_equal(*cached, token)) {
-        decision = note_or_null(program, "comparisonDecision");
+    SearchNotes& notes = program.notes;
+    if (notes.comparison_cache_token && json_equal(*notes.comparison_cache_token, token)) {
+        decision = notes.comparison_decision.value_or(kNull);
         ++effects.cache_hits;
     } else {
         decision = assess(label, f.tick_peers, context);
         ++effects.assessments;
         if (const Value* checks = get(fields(decision), "peerChecks")) effects.peer_checks += as_int(*checks);
-        annotate(program, "comparisonCacheToken", token);
+        notes.comparison_cache_token = token;
     }
-    annotate(program, "comparisonDecision", decision);
+    notes.comparison_decision = decision;
     std::string frame_text = is_null(f.frame_id) ? "None" : dumps(f.frame_id, false, false);
     effects.comparison_decisions.push_back(array({text(frame_text + ":" + as_text(at(l, "id"))), decision}));
     if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
@@ -183,22 +186,19 @@ void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects
     frame.excluded_runs.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
     // linked) the node being expanded, else the frame start.
-    const Value* node = note(program, "decisionNode");
-    const Value decision = node ? *node : f.expanding_node;
-    const Value* turnaround = note(program, "priorityTurnaround");
+    const Value decision = program.notes.decision_node ? nullable_text(program.notes.decision_node) : f.expanding_node;
+    const std::optional<bool>& turnaround = program.notes.priority_turnaround;
     effects.minimum_run_exclusions.push_back(object(
         {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
          {"span", integer_value(f.anchor_index)}, {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
-         {"isTurnaround", turnaround ? *turnaround : boolean(false)}, {"latchRevision", integer_value(f.latch_revision)}}));
+         {"isTurnaround", boolean(turnaround.value_or(false))}, {"latchRevision", integer_value(f.latch_revision)}}));
 }
 
 Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
     // In the final frame a node already as slow as the best finish cannot beat it: it is a reserve until that finish
     // fails its frame-end re-solve (user, 2026-11-24).
     const NodeFrame& f = frame;
-    if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
-        return Value{nullptr};
+    if (restored_here(program, f.frame_id)) return Value{nullptr};
     if (!f.frame_best || program.profile.duration < *f.frame_best) return Value{nullptr};
     const Value proof = object({{"reason", text("frame_best_reached")}, {"elapsedInputs", integer_value(program.profile.duration)},
                                 {"frameBestTick", integer_value(*f.frame_best)}});
@@ -237,18 +237,18 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
     return [excluded](const std::string& name) { return !excluded.count(name); };
 }
 
-Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
-                    const std::vector<Num>& magnitudes, const std::vector<Num>& frictions) {
+Value same_face_fit(const std::vector<Num>& point, const std::vector<Num>& velocity, const std::array<double, 2>& leg,
+                    const Array& regions, const std::vector<Num>& magnitudes, const std::vector<Num>& frictions) {
     const auto [dx, dz] = leg;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
-    const double px = num(point[0]).value, pz = num(point[1]).value;
+    const double px = point[0].value, pz = point[1].value;
     double room = -INFINITY;
     for (const auto& rv : regions) {
         const Array& r = items(rv);
         for (double x : {num(r[0]).value, num(r[2]).value})
             for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
     }
-    double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
+    double speed = velocity[0].value * dx + velocity[1].value * dz, radius = 0.;
     for (std::size_t t = 0; t < magnitudes.size(); ++t) {
         const double move = speed + magnitudes[t].value + 0.;  // travel_radii
         radius += move;
@@ -279,8 +279,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (screen_fn) return screen_fn(program, effects);
     const NodeFrame& f = frame;
     std::optional<Program> projected;
-    const Value* owned = note(program, "ownedEndpoint");
-    if (!(owned && json_equal(*owned, integer_value(program.profile.duration)))) {
+    if (program.notes.owned_endpoint != program.profile.duration) {
         for (const auto& block : f.goal_blocks)
             for (auto& prefix : landing_prefixes(f.scene, program, block, false))
                 if (!projected || prefix.program.profile.duration < projected->profile.duration)
@@ -340,12 +339,11 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.gate = search.gate;
     context.check_budget = budget;
     context.frame_id = f.frame_id;
-    context.decision_point = get_or_null(decision.annotations, "decisionPoint");
+    context.decision_point = decision.notes.decision_point;
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
-    const Value* turnaround = get(decision.annotations, "decisionTurnaround");
-    if (!(turnaround && is_truthy(*turnaround))) {
+    if (!decision.notes.decision_turnaround.value_or(false)) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
         const Array& points = items(at(fields(f.guide_plan), "points"));
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
@@ -353,8 +351,8 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
             const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
             const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
-                const Array& point = items(at(decision.annotations, "decisionPoint"));
-                context.forward = Forward{{num(point[0]).value, num(point[1]).value},
+                const std::vector<Num>& point = decision.notes.decision_point.value();
+                context.forward = Forward{{point.at(0).value, point.at(1).value},
                                           leg_class(dx / length, dz / length).allowed, num(f.turnaround_margin)};
             }
         }
@@ -377,11 +375,15 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     Composed out;
     out.full = append_choice(parent, choice, settings_max_inputs);
     if (!out.full) return out;
-    for (const char* field : {"decisionPoint", "decisionVelocity", "decisionPointSource", "decisionPointTick",
-                              "decisionTurnaround", "restoredRun"})
-        if (const Value* v = get(parent.annotations, field)) annotate(*out.full, field, *v);
-    const Value* turnaround = get(parent.annotations, "decisionTurnaround");
-    annotate(*out.full, "priorityTurnaround", turnaround ? *turnaround : boolean(false));
+    const SearchNotes& from = parent.notes;
+    SearchNotes& notes = out.full->notes;
+    if (from.decision_point) notes.decision_point = from.decision_point;
+    if (from.decision_velocity) notes.decision_velocity = from.decision_velocity;
+    if (from.decision_point_source) notes.decision_point_source = from.decision_point_source;
+    if (from.decision_point_tick) notes.decision_point_tick = from.decision_point_tick;
+    if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
+    if (from.restored_run) notes.restored_run = from.restored_run;
+    notes.priority_turnaround = from.decision_turnaround.value_or(false);
     std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
     for (const auto& block : supports)
         for (auto& prefix : landing_prefixes(search.frame.scene, *out.full, block, true))
@@ -391,10 +393,10 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     if (!best) {
         out.owned = out.full;
     } else if (best->reused) {
-        annotate(*out.full, "ownedEndpoint", integer_value(best->program.profile.duration));
+        out.full->notes.owned_endpoint = best->program.profile.duration;
         out.owned = out.full;
     } else {
-        annotate(best->program, "ownedEndpoint", integer_value(best->program.profile.duration));
+        best->program.notes.owned_endpoint = best->program.profile.duration;
         out.owned = std::move(best->program);
         out.projected = true;
     }
@@ -455,8 +457,8 @@ std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& p
 }
 
 std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& decision) {
-    const Array& point = items(at(decision.annotations, "decisionPoint"));
-    const double x = num(point[0]).value, z = num(point[1]).value;
+    const std::vector<Num>& point = decision.notes.decision_point.value();
+    const double x = point.at(0).value, z = point.at(1).value;
     std::optional<FaceOption> best;
     double best_key = INFINITY;
     for (auto& o : program_faces(search, decision)) {
@@ -511,20 +513,17 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
 
 // Links the child to its decision: its decision fields (set only when absent).
 void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
-    auto inherited = [&](const char* key) {
-        const Value* v = get(parent.annotations, key);
-        return v ? as_int(*v) : 0;
-    };
-    if (!get(child.annotations, "decisionDepth"))
-        annotate(child, "decisionDepth", integer_value(inherited("decisionDepth") + (meaningful ? 1 : 0)));
-    if (!get(child.annotations, "lastSolvedDepth"))
-        annotate(child, "lastSolvedDepth", integer_value(inherited("lastSolvedDepth")));
-    if (!get(child.annotations, "decisionParent"))
-        annotate(child, "decisionParent", get_or_null(parent.annotations, meaningful ? "decisionNode" : "decisionParent"));
-    if (!get(child.annotations, "decisionNode"))
-        annotate(child, "decisionNode", meaningful ? text(node_identity(child, search.frame.policy_context))
-                                                   : get_or_null(parent.annotations, "decisionNode"));
-    if (meaningful && !complete) annotate(child, "needsNodeSolve", boolean(true));
+    const SearchNotes& from = parent.notes;
+    SearchNotes& notes = child.notes;
+    // An absent parent note reads as null, as get_or_null does.
+    auto present = [](const std::optional<Nullable<std::string>>& v) { return v.value_or(Nullable<std::string>{}); };
+    if (!notes.decision_depth) notes.decision_depth = from.decision_depth.value_or(0) + (meaningful ? 1 : 0);
+    if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
+    if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);
+    if (!notes.decision_node)
+        notes.decision_node = meaningful ? Nullable<std::string>{node_identity(child, search.frame.policy_context)}
+                                         : present(from.decision_node);
+    if (meaningful && !complete) notes.needs_node_solve = true;
 }
 
 }  // namespace
@@ -611,8 +610,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                                                &friction = analysis->model.friction;
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
-                        Object fitted = fields(same_face_fit(items(at(parent->annotations, "decisionPoint")),
-                                                             items(at(parent->annotations, "decisionVelocity")), *leg,
+                        Object fitted = fields(same_face_fit(parent->notes.decision_point.value(),
+                                                             parent->notes.decision_velocity.value(), *leg,
                                                              launch->regions,
                                                              std::vector<Num>(magnitude.begin() + begin, magnitude.begin() + end),
                                                              std::vector<Num>(friction.begin() + begin, friction.begin() + end)));
@@ -837,9 +836,9 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     MinimumRuns out;
-    const Value* search_fields = get(program.annotations, "minimumRunSearch");
+    const std::optional<Value>& search_fields = program.notes.minimum_run_search;
     const bool held = search_fields && !is_null(*search_fields);
-    const Value node = held ? at(fields(*search_fields), "node") : get_or_null(program.annotations, "decisionNode");
+    const Value node = held ? at(fields(*search_fields), "node") : nullable_text(program.notes.decision_node);
     const std::string upcoming = search.anchors->next_anchor(program, f.anchors, f.task_block);
     const std::optional<std::string> here = terminal_face(search, program);
     auto lands = [&](const Program& child) { return child.profile.grounded.back() ? terminal_face(search, child) : std::nullopt; };
@@ -940,7 +939,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         if (!best) return {Value{nullptr}, Value{nullptr}};
         return {integer_value(*best), integer_value(*best - k)};
     };
-    auto decision_node = [](const Item& item) { return get_or_null(item.proposal.owned->annotations, "decisionNode"); };
+    auto decision_node = [](const Item& item) { return nullable_text(item.proposal.owned->notes.decision_node); };
     auto enqueue = [&](Item& item, const std::shared_ptr<Array>& landed) {
         const Program& child = *item.proposal.owned;
         const std::string key = program_search_key(child);
