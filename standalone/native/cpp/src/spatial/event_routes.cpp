@@ -43,12 +43,6 @@ Value sorted_unique(std::vector<Value> values) {
 
 bool truthy_at(const Array& values, std::int64_t index) { return is_truthy(values[static_cast<std::size_t>(index)]); }
 
-NumBox num_box(const Value& v) {
-    NumBox b;
-    for (std::size_t i = 0; i < 6; ++i) b[i] = num(items(v)[i]);
-    return b;
-}
-
 Value box_value(const NumBox& b) {
     Array out;
     for (const auto& n : b) out.push_back(value(n));
@@ -58,11 +52,10 @@ Value box_value(const NumBox& b) {
 bool flat(const NumBox& z) { return !(z[0].value < z[3].value && z[2].value < z[5].value); }
 
 // surface_groups' connected(a, b): equal heights and a common positive-area body-overlap region.
-bool connected(const Object& a, const Object& b) {
-    if (num(at(a, "height")).value != num(at(b, "height")).value) return false;
-    for (const auto& x_value : items(at(a, "cover")))
-        for (const auto& y_value : items(at(b, "cover"))) {
-            const NumBox x = num_box(x_value), y = num_box(y_value);
+bool connected(const SupportComponent& a, const SupportComponent& b) {
+    if (a.height.value != b.height.value) return false;
+    for (const NumBox& x : a.cover)
+        for (const NumBox& y : b.cover) {
             if (flat(x) || flat(y)) continue;
             double lo[3], hi[3];
             bool overlap = true;
@@ -78,27 +71,22 @@ bool connected(const Object& a, const Object& b) {
 
 }  // namespace
 
-Value surface_groups(const Value& supports) {
-    // Rows [key, owner, height, cover, cells, solids, patches] as SupportComponent fields.
-    std::map<std::string, Object> pending;
-    for (const auto& row_value : items(supports)) {
-        const Array& r = items(row_value);
-        pending[as_text(r[0])] = Object{{"key", r[0]}, {"owner", r[1]}, {"height", r[2]}, {"cover", r[3]},
-                                        {"cells", r[4]}, {"solids", r[5]}};
-    }
+Value surface_groups(const std::vector<SupportComponent>& supports) {
+    std::map<std::string, const SupportComponent*> pending;
+    for (const SupportComponent& s : supports) pending[s.key] = &s;
     std::vector<std::pair<std::string, Value>> result;
     while (!pending.empty()) {
-        Object first = pending.begin()->second;
+        const SupportComponent* first = pending.begin()->second;
         pending.erase(pending.begin());
-        std::vector<Object> members{first}, queue{first};
+        std::vector<const SupportComponent*> members{first}, queue{first};
         while (!queue.empty()) {
-            const Object current = queue.back();
+            const SupportComponent* current = queue.back();
             queue.pop_back();
             std::vector<std::string> adjacent;  // pending's keys, already sorted
             for (const auto& [k, s] : pending)
-                if (connected(current, s)) adjacent.push_back(k);
+                if (connected(*current, *s)) adjacent.push_back(k);
             for (const auto& k : adjacent) {
-                Object other = pending.at(k);
+                const SupportComponent* other = pending.at(k);
                 pending.erase(k);
                 members.push_back(other);
                 queue.push_back(other);
@@ -107,18 +95,18 @@ Value surface_groups(const Value& supports) {
         std::vector<NumBox> boxes;
         std::set<std::string> owners, keys;
         std::set<std::int64_t> solids;
-        for (const auto& m : members) {
-            for (const auto& b : items(at(m, "cover"))) boxes.push_back(num_box(b));
-            owners.insert(as_text(at(m, "owner")));
-            keys.insert(as_text(at(m, "key")));
-            for (const auto& i : items(at(m, "solids"))) solids.insert(as_int(i));
+        for (const SupportComponent* m : members) {
+            boxes.insert(boxes.end(), m->cover.begin(), m->cover.end());
+            owners.insert(m->owner);
+            keys.insert(m->key);
+            solids.insert(m->solids.begin(), m->solids.end());
         }
         Array cover, owner_list, key_list, solid_list;
         for (const auto& b : canonical_cover(boxes)) cover.push_back(box_value(b));
         for (const auto& o : owners) owner_list.push_back(text(o));
         for (const auto& k : keys) key_list.push_back(text(k));
         for (std::int64_t i : solids) solid_list.push_back(integer_value(i));
-        const Value& height = at(first, "height");
+        const Value height = value(first->height);
         const std::string id =
             "surface:" + geometry_key(array({height, array(cover), array(owner_list)}));
         result.emplace_back(id, object({{"id", text(id)}, {"height", height}, {"cover", array(std::move(cover))},
@@ -133,32 +121,20 @@ Value surface_groups(const Value& supports) {
 
 Value build_route_domain(const Scene& scene, const Value& task, std::optional<double> seconds,
                          std::int64_t max_cells, const std::vector<std::string>& registered) {
-    const Value d = decompose(scene, max_cells, seconds, true);
-    const Value supports = support_components(d);
-    const Value graph = build_geometry_graph(scene, d, supports, task);
-    const Object& g = fields(graph);
+    const Decomposition d = decompose(scene, max_cells, seconds, true);
+    const std::vector<SupportComponent> supports = support_components(d);
+    const GeometryGraph graph = build_geometry_graph(scene, d, supports, task);
     // The route graph's JSON: its regions, transitions and supports.
-    Array regions, transitions, support_values;
-    for (const auto& row : items(at(g, "regions"))) {
-        const Array& r = items(row);
-        regions.push_back(object({{"key", r[0]}, {"kind", r[1]}, {"cover", r[2]}, {"cells", r[3]}, {"owners", r[4]},
-                                  {"solids", r[5]}, {"predicate", Value{nullptr}}, {"transit_key", r[6]}}));
-    }
-    for (const auto& row : items(at(g, "transitions"))) {
-        const Array& r = items(row);
-        transitions.push_back(object({{"key", r[0]}, {"source", r[1]}, {"target", r[2]}, {"kind", r[3]}, {"cover", r[4]},
-                                      {"portals", r[5]}, {"patches", r[6]}, {"movement_families", r[7]},
-                                      {"capability", text("not_ruled_out")}, {"evidence", text("geometry_only")}}));
-    }
-    for (const auto& row : items(supports)) {
-        const Array& r = items(row);
-        support_values.push_back(object({{"key", r[0]}, {"owner", r[1]}, {"height", r[2]}, {"cover", r[3]},
-                                        {"cells", r[4]}, {"solids", r[5]}, {"patches", r[6]}}));
-    }
-    const Value geometry = object({{"schema", integer_value(1)}, {"context", at(g, "context")},
+    Array regions, transitions, support_values, starts, goals;
+    for (const auto& r : graph.regions) regions.push_back(to_value(r));
+    for (const auto& t : graph.transitions) transitions.push_back(to_value(t));
+    for (const auto& s : supports) support_values.push_back(to_value(s));
+    for (const auto& k : graph.starts) starts.push_back(text(k));
+    for (const auto& k : graph.goals) goals.push_back(text(k));
+    const Value geometry = object({{"schema", integer_value(1)}, {"context", text(graph.context)},
                                    {"regions", array(std::move(regions))}, {"transitions", array(std::move(transitions))},
-                                   {"supports", array(std::move(support_values))}, {"starts", at(g, "starts")},
-                                   {"goals", at(g, "goals")}, {"transfers", object({})},
+                                   {"supports", array(std::move(support_values))}, {"starts", array(std::move(starts))},
+                                   {"goals", array(std::move(goals))}, {"transfers", object({})},
                                    {"flight_proposals", object({})}});
     // Each solid's six expanded faces, owned by the last block on the solid.
     std::map<std::int64_t, Value> owners;
@@ -202,7 +178,7 @@ Value build_route_domain(const Scene& scene, const Value& task, std::optional<do
                 {"surfaces", surface_groups(supports)},
                 {"features", array(std::move(feature_list))},
                 {"coverage", object({{"local", text("complete")}, {"enclosure", text("unknown")},
-                                     {"outsideAttachment", text("unresolved")}, {"bounds", at(fields(d), "bounds")}})}};
+                                     {"outsideAttachment", text("unresolved")}, {"bounds", box_value(d.bounds)}})}};
     data.emplace_back("domainId", text(geometry_key(object(data))));
     return loads(dumps(object(std::move(data)), true, true));
 }

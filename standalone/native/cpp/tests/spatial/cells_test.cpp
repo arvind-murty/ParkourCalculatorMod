@@ -36,12 +36,11 @@ using test::cells;
 using test::locate;
 
 // Cell id -> adjacent cell ids, from the portals.
-std::map<std::int64_t, std::vector<std::int64_t>> neighbors(const Value& d) {
+std::map<std::int64_t, std::vector<std::int64_t>> neighbors(const Decomposition& d) {
     std::map<std::int64_t, std::vector<std::int64_t>> out;
-    for (std::size_t i = 0; i < items(key(d, "cells")).size(); ++i) out[static_cast<std::int64_t>(i)];
-    for (const Value& portal : items(key(d, "portals"))) {
-        const Array& pair = items(items(portal).at(0));
-        const std::int64_t a = std::get<std::int64_t>(pair.at(0).data), b = std::get<std::int64_t>(pair.at(1).data);
+    for (std::size_t i = 0; i < d.cells.size(); ++i) out[static_cast<std::int64_t>(i)];
+    for (const Portal& portal : d.portals) {
+        const auto [a, b] = portal.cells;
         out[a].push_back(b);
         out[b].push_back(a);
     }
@@ -60,8 +59,8 @@ Value solids_value(const std::vector<std::vector<double>>& solids) {
 
 TEST(CellGeometryTests, RandomPointsAndDisjointInteriorsMatchObstacleUnion) {
     const Value solids = json("[[-1, 0, -1, 1, 1, 1], [0, 0, 0, 2, 2, 2], [0.2, 0.2, 0.2, 0.4, 0.4, 0.4]]");
-    const Value d = decomposed(scene_for(items(solids)));
-    const NumBox bounds = box_of(key(d, "bounds"));
+    const Decomposition d = decomposed(scene_for(items(solids)));
+    const NumBox& bounds = d.bounds;
     std::vector<NumBox> expanded;
     for (const Value& s : items(solids)) expanded.push_back(expanded_box(box_of(s)));
     test::Random rng(42);
@@ -86,7 +85,8 @@ TEST(CellGeometryTests, RandomPointsAndDisjointInteriorsMatchObstacleUnion) {
 }
 
 TEST(CellGeometryTests, ContactBoundaryBetweenFloorAndExactBodyHeightCeilingSurvives) {
-    const Value d = decomposed(scene_for(items(solids_value({{-3, -1, -3, 3, 0, 3}, {-3, kBodyHeight, -3, 3, 3, 3}}))));
+    const Decomposition d =
+        decomposed(scene_for(items(solids_value({{-3, -1, -3, 3, 0, 3}, {-3, kBodyHeight, -3, 3, 3, 3}}))));
     EXPECT_FALSE(locate(d, {0, 0, 0}).empty());
     EXPECT_TRUE(locate(d, {0, -.001, 0}).empty());
     EXPECT_TRUE(locate(d, {0, .001, 0}).empty());
@@ -94,39 +94,34 @@ TEST(CellGeometryTests, ContactBoundaryBetweenFloorAndExactBodyHeightCeilingSurv
     EXPECT_TRUE(std::any_of(all.begin(), all.end(),
                             [](const Cell& c) { return c.dimension == 2 && contains_point(c.bounds, {0, 0, 0}); }));
     std::set<std::string> kinds;
-    for (const Value& p : items(key(d, "contacts")))
-        if (contains_point(box_of(items(p).at(6)), {0, 0, 0})) kinds.insert(as_text(items(p).at(5)));
+    for (const ContactPatch& p : d.contacts)
+        if (contains_point(p.bounds, {0, 0, 0})) kinds.insert(p.kind);
     EXPECT_EQ((std::set<std::string>{"support", "ceiling"}), kinds);
 }
 
 TEST(CellGeometryTests, PartialPortalsAndPhysicalContactProvenance) {
-    const Value d = decomposed(scene_for(items(json("[[0, 0, 0, 1, 1, 1], [2, 0, 1, 3, 2, 2]]"))));
+    const Decomposition d = decomposed(scene_for(items(json("[[0, 0, 0, 1, 1, 1], [2, 0, 1, 3, 2, 2]]"))));
     const std::vector<Cell> all = cells(d);
     bool partial = false;
-    for (const Value& portal : items(key(d, "portals"))) {
-        const Array& row = items(portal);
-        const Cell &a = all.at(std::get<std::int64_t>(items(row.at(0)).at(0).data)),
-                   &b = all.at(std::get<std::int64_t>(items(row.at(0)).at(1).data));
+    for (const Portal& portal : d.portals) {
+        const Cell &a = all.at(portal.cells[0]), &b = all.at(portal.cells[1]);
         const auto overlap = intersection(a.bounds, b.bounds);
         ASSERT_TRUE(overlap.has_value());
-        EXPECT_TRUE(json_eq(value_of(*overlap), row.at(1)));
-        const int portal_dimension = static_cast<int>(std::get<std::int64_t>(row.at(2).data));
+        EXPECT_TRUE(json_eq(value_of(*overlap), value_of(portal.bounds)));
+        const int portal_dimension = dimension(portal.bounds);
         EXPECT_GE(portal_dimension, std::min(a.dimension, b.dimension) - 1);
-        partial = partial || (portal_dimension == 2 && !json_eq(row.at(1), value_of(a.bounds)));
+        partial = partial || (portal_dimension == 2 && !json_eq(value_of(portal.bounds), value_of(a.bounds)));
     }
     EXPECT_TRUE(partial);
-    for (const Value& p : items(key(d, "contacts"))) {
-        const Array& row = items(p);
-        EXPECT_EQ(std::to_string(std::get<std::int64_t>(row.at(1).data)), as_text(row.at(2)));
-        const std::int64_t axis = std::get<std::int64_t>(row.at(3).data);
-        const NumBox b = box_of(row.at(6));
-        EXPECT_EQ(b[axis].value, b[axis + 3].value);
+    for (const ContactPatch& p : d.contacts) {
+        EXPECT_EQ(std::to_string(p.solid), p.owner);
+        EXPECT_EQ(p.bounds[p.axis].value, p.bounds[p.axis + 3].value);
     }
 }
 
 TEST(CellGeometryTests, SplitAndReorderedSolidsPreserveFreeSpaceOnFacesAndVolume) {
     const Value whole = json("[[0, 0, 0, 2, 1, 1]]"), split = json("[[1, 0, 0, 2, 1, 1], [0, 0, 0, 1, 1, 1]]");
-    const Value a = decomposed(scene_for(items(whole))), b = decomposed(scene_for(items(split)));
+    const Decomposition a = decomposed(scene_for(items(whole))), b = decomposed(scene_for(items(split)));
     std::vector<NumBox> expanded;
     for (const Value& s : items(split)) expanded.push_back(expanded_box(box_of(s)));
     for (const Value& s : items(whole)) expanded.push_back(expanded_box(box_of(s)));
@@ -141,7 +136,7 @@ TEST(CellGeometryTests, SplitAndReorderedSolidsPreserveFreeSpaceOnFacesAndVolume
             for (double z : axes[2])
                 EXPECT_EQ(locate(a, {x, y, z}).empty(), locate(b, {x, y, z}).empty()) << x << ", " << y << ", " << z;
     Array reversed(items(split).rbegin(), items(split).rend());
-    const Value c = decomposed(scene_for(reversed));
+    const Decomposition c = decomposed(scene_for(reversed));
     Array b_bounds, c_bounds;
     for (const Cell& v : cells(b)) b_bounds.push_back(value_of(v.bounds));
     for (const Cell& v : cells(c)) c_bounds.push_back(value_of(v.bounds));
@@ -150,8 +145,9 @@ TEST(CellGeometryTests, SplitAndReorderedSolidsPreserveFreeSpaceOnFacesAndVolume
 
 TEST(CellGeometryTests, CornerOnlyFreeConnectionHasAnIncidenceRoute) {
     const double h = kHalfWidth;
-    const Value d = decomposed(scene_for(items(solids_value({{h, 0, h, 3 - h, 10, 3 - h}, {-3 + h, 0, -3 + h, -h, 10, -h}})),
-                                         json("[-3, 0, -3, 3, 10, 3]")));
+    const Decomposition d =
+        decomposed(scene_for(items(solids_value({{h, 0, h, 3 - h, 10, 3 - h}, {-3 + h, 0, -3 + h, -h, 10, -h}})),
+                             json("[-3, 0, -3, 3, 10, 3]")));
     std::vector<std::int64_t> pending;
     for (std::size_t i : locate(d, {-1, 1, 1})) pending.push_back(static_cast<std::int64_t>(i));
     std::set<std::int64_t> target, seen(pending.begin(), pending.end());

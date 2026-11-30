@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "pkc/scene/scene.hpp"
+#include "pkc/spatial/regions.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// surface_groups(support_components(...)) on support_components' rows, as SurfaceGroup dicts sorted by id.
-Value surface_groups(const Value& supports);
+// The surface groups of the support components (coplanar components joined by a positive-area overlap), as
+// SurfaceGroup dicts sorted by id.
+Value surface_groups(const std::vector<SupportComponent>& supports);
 
 // The route domain of `scene` and `task` as its canonical JSON reads back (sorted keys). `seconds` is the deadline's remaining budget; `registered` names the movement types.
 Value build_route_domain(const Scene& scene, const Value& task, std::optional<double> seconds, std::int64_t max_cells,

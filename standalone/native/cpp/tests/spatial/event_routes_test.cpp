@@ -45,6 +45,7 @@ Value domain_of(const Scene& scene, const Value& task) {
 }
 
 using test::decomposed;
+using test::value_of;
 
 bool contains_point(const Value& box, const std::array<double, 3>& point) {
     const Array& b = items(box);
@@ -64,21 +65,24 @@ TEST(EventDomainTests, RimOnlyOverlapIsNotACertifiedSurfaceConnection) {
 
 TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value d = decomposed(scene);
-    const Value supports = support_components(d);
-    const Value graph = build_geometry_graph(scene, d, supports, kNull);
+    const Decomposition d = decomposed(scene);
+    const std::vector<SupportComponent> supports = support_components(d);
+    const GeometryGraph graph = build_geometry_graph(scene, d, supports, kNull);
     Array air_covers, cell_bounds;
-    for (const Value& r : items(key(graph, "regions")))
-        if (as_text(items(r).at(1)) == "air_volume") air_covers.push_back(items(items(r).at(2)).at(0));
-    for (const Value& c : items(key(d, "cells"))) cell_bounds.push_back(items(c).at(0));
+    for (const GeometryRegion& r : graph.regions)
+        if (r.kind == "air_volume") air_covers.push_back(value_of(r.cover.at(0)));
+    for (const NumBox& c : d.cells) cell_bounds.push_back(value_of(c));
     EXPECT_TRUE(json_eq(array(cell_bounds), array(air_covers)));
     std::size_t open_portals = 0;
-    for (const Value& t : items(key(graph, "transitions")))
-        if (as_text(items(t).at(3)) == "open_portal") ++open_portals;
-    EXPECT_EQ(2 * items(key(d, "portals")).size(), open_portals);
-    EXPECT_TRUE(json_eq(support_components(d), supports));
-    for (const Value& t : items(key(graph, "transitions")))
-        if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(is_truthy(items(t).at(6)));
+    for (const GeometryTransition& t : graph.transitions)
+        if (t.kind == "open_portal") ++open_portals;
+    EXPECT_EQ(2 * d.portals.size(), open_portals);
+    Array again, first;
+    for (const SupportComponent& s : support_components(d)) again.push_back(to_value(s));
+    for (const SupportComponent& s : supports) first.push_back(to_value(s));
+    EXPECT_TRUE(json_eq(array(again), array(first)));
+    for (const GeometryTransition& t : graph.transitions)
+        if (t.kind == "support_arrival") EXPECT_FALSE(t.patches.empty());
 }
 
 // A saved domain passes check_route_domain and compares by canonical JSON.
@@ -114,12 +118,12 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
 TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
     Scene s = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
     put(s.initial.annotations, "onGround", boolean(false));
-    const Value d = decomposed(s);
-    const Value graph = build_geometry_graph(s, d, support_components(d), kNull);
+    const Decomposition d = decomposed(s);
+    const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), kNull);
     std::map<std::string, std::string> kinds;
-    for (const Value& r : items(key(graph, "regions"))) kinds[as_text(items(r).at(0))] = as_text(items(r).at(1));
-    EXPECT_TRUE(is_truthy(key(graph, "starts")));
-    for (const Value& k : items(key(graph, "starts"))) EXPECT_EQ("air_volume", kinds.at(as_text(k)));
+    for (const GeometryRegion& r : graph.regions) kinds[r.key] = r.kind;
+    EXPECT_FALSE(graph.starts.empty());
+    for (const std::string& k : graph.starts) EXPECT_EQ("air_volume", kinds.at(k));
 }
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {

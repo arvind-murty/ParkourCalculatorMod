@@ -135,17 +135,9 @@ std::vector<NumBox> union_subtract(const std::vector<NumBox>& boxes, const std::
     return result;
 }
 
-struct Patch {
-    std::int64_t cell, solid;
-    Value owner;
-    int axis, side;
-    std::string kind;
-    NumBox bounds;
-};
-
-std::vector<Patch> contact_patches(const std::vector<NumBox>& cells, const std::vector<NumBox>& solids,
-                                   const std::map<std::int64_t, Value>& owners) {
-    std::vector<Patch> contacts;
+std::vector<ContactPatch> contact_patches(const std::vector<NumBox>& cells, const std::vector<NumBox>& solids,
+                                          const std::map<std::int64_t, std::string>& owners) {
+    std::vector<ContactPatch> contacts;
     for (std::size_t c = 0; c < cells.size(); ++c)
         for (std::size_t i = 0; i < solids.size(); ++i)
             for (int axis = 0; axis < 3; ++axis)
@@ -167,12 +159,6 @@ std::vector<Patch> contact_patches(const std::vector<NumBox>& cells, const std::
     return contacts;
 }
 
-Value box_value(const NumBox& b) {
-    Array out;
-    for (const auto& n : b) out.push_back(value(n));
-    return array(std::move(out));
-}
-
 }  // namespace
 
 std::optional<NumBox> intersection(const NumBox& a, const NumBox& b) {
@@ -189,7 +175,8 @@ int dimension(const NumBox& box) {
     return d;
 }
 
-Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double> seconds, bool refine_support) {
+Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optional<double> seconds,
+                        bool refine_support) {
     const Deadline deadline(seconds);
     const CollisionScene& geometry = scene.collision_scene.value();
     const NumBox& source = geometry.bounds;
@@ -229,9 +216,9 @@ Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double
     all.insert(all.end(), kept.begin(), kept.end());
     std::vector<NumBox> cells = sorted_set(all);
     if (static_cast<std::int64_t>(cells.size()) > max_cells) fail("Cell decomposition exceeded max_cells");
-    std::map<std::int64_t, Value> owners;  // {solidIndex: sourceBlock or id}; the last block wins
-    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = text(b.source_block.value_or(b.id));
-    std::vector<Patch> contacts = contact_patches(cells, solids, owners);
+    std::map<std::int64_t, std::string> owners;  // {solidIndex: sourceBlock or id}; the last block wins
+    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = b.source_block.value_or(b.id);
+    std::vector<ContactPatch> contacts = contact_patches(cells, solids, owners);
     const std::size_t base_count = cells.size();
     std::vector<std::vector<std::int64_t>> parents;
     for (std::size_t c = 0; c < cells.size(); ++c) parents.push_back({static_cast<std::int64_t>(c)});
@@ -240,7 +227,7 @@ Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double
         std::vector<std::pair<std::pair<std::int64_t, std::string>, std::vector<NumBox>>> by_owner;
         for (const auto& patch : contacts) {
             if (patch.kind != "support" || cells[patch.cell][1].value != patch.bounds[1].value) continue;
-            const std::pair<std::int64_t, std::string> key{patch.cell, dumps(patch.owner, false, true)};
+            const std::pair<std::int64_t, std::string> key{patch.cell, patch.owner};
             auto found = std::find_if(by_owner.begin(), by_owner.end(), [&](const auto& e) { return e.first == key; });
             if (found == by_owner.end()) {
                 by_owner.push_back({key, {}});
@@ -297,53 +284,33 @@ Value decompose(const Scene& scene, std::int64_t max_cells, std::optional<double
         }
         contacts = contact_patches(cells, solids, owners);
     }
-    Array cell_rows, portal_rows, contact_rows, climbable_rows, parent_rows;
-    for (const auto& c : cells) cell_rows.push_back(array({box_value(c), integer_value(dimension(c))}));
+    Decomposition out{bounds, cells, {}, std::move(contacts), {}, std::move(parents), {}};
     for (std::size_t i = 0; i < cells.size(); ++i) {
         deadline.check("Cell adjacency deadline");
         for (std::size_t j = i + 1; j < cells.size(); ++j) {
             const auto overlap = intersection(cells[i], cells[j]);
             if (overlap && dimension(*overlap) >= std::min(dimension(cells[i]), dimension(cells[j])) - 1)
-                portal_rows.push_back(array({array({integer_value(static_cast<std::int64_t>(i)), integer_value(static_cast<std::int64_t>(j))}),
-                                             box_value(*overlap), integer_value(dimension(*overlap))}));
+                out.portals.push_back({{static_cast<std::int64_t>(i), static_cast<std::int64_t>(j)}, *overlap});
         }
     }
-    for (const auto& p : contacts)
-        contact_rows.push_back(array({integer_value(p.cell), integer_value(p.solid), p.owner, integer_value(p.axis),
-                                      integer_value(p.side), text(p.kind), box_value(p.bounds)}));
     for (std::size_t c = 0; c < cells.size(); ++c) {
-        Array memberships;
+        std::vector<BlockCell> memberships;
         if (geometry.ladders)
             for (const BlockCell& l : *geometry.ladders) {
                 const NumBox region{whole(l[0]), whole(l[1]), whole(l[2]), whole(l[0] + 1), whole(l[1] + 1), whole(l[2] + 1)};
-                if (intersection(cells[c], region))
-                    memberships.push_back(array({integer_value(l[0]), integer_value(l[1]), integer_value(l[2])}));
+                if (intersection(cells[c], region)) memberships.push_back(l);
             }
-        if (!memberships.empty())
-            climbable_rows.push_back(array({integer_value(static_cast<std::int64_t>(c)), array(std::move(memberships))}));
+        if (!memberships.empty()) out.climbable.emplace_back(static_cast<std::int64_t>(c), std::move(memberships));
     }
-    for (std::size_t c = 0; c < parents.size(); ++c) {
-        Array ids;
-        for (auto id : parents[c]) ids.push_back(integer_value(id));
-        parent_rows.push_back(array({integer_value(static_cast<std::int64_t>(c)), array(std::move(ids))}));
-    }
-    std::int64_t volume_cells = 0, boundary_cells = 0;
-    for (const auto& c : cells) (dimension(c) == 3 ? volume_cells : boundary_cells) += 1;
-    const Object statistics{{"rawCells", integer_value(static_cast<std::int64_t>(raw.size()))},
-                            {"baseCells", integer_value(static_cast<std::int64_t>(base_count))},
-                            {"volumeCells", integer_value(volume_cells)},
-                            {"boundaryCells", integer_value(boundary_cells)},
-                            {"cells", integer_value(static_cast<std::int64_t>(cells.size()))},
-                            {"supportRefinement", boolean(refine_support)},
-                            {"portals", integer_value(static_cast<std::int64_t>(portal_rows.size()))},
-                            {"contactPatches", integer_value(static_cast<std::int64_t>(contact_rows.size()))}};
-    return object({{"bounds", box_value(bounds)},
-                   {"cells", array(std::move(cell_rows))},
-                   {"portals", array(std::move(portal_rows))},
-                   {"contacts", array(std::move(contact_rows))},
-                   {"climbable", array(std::move(climbable_rows))},
-                   {"statistics", object(statistics)},
-                   {"parents", array(std::move(parent_rows))}});
+    DecompositionStatistics& statistics = out.statistics;
+    statistics.raw_cells = static_cast<std::int64_t>(raw.size());
+    statistics.base_cells = static_cast<std::int64_t>(base_count);
+    for (const auto& c : cells) (dimension(c) == 3 ? statistics.volume_cells : statistics.boundary_cells) += 1;
+    statistics.cells = static_cast<std::int64_t>(cells.size());
+    statistics.support_refinement = refine_support;
+    statistics.portals = static_cast<std::int64_t>(out.portals.size());
+    statistics.contact_patches = static_cast<std::int64_t>(out.contacts.size());
+    return out;
 }
 
 }  // namespace pkc
