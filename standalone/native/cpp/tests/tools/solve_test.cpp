@@ -1,5 +1,4 @@
-// pkc_solve against the Python CLI's recorded reports (tools/goldens.py's solve set). The Python test also resumed
-// across writers and readers of both CLIs; with Python gone, the native writer and reader remain.
+// pkc_solve against its expected reports (the solve fixture), timed, work-only and resumed.
 #include <fstream>
 #include <string>
 
@@ -13,16 +12,17 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::key;
 using test::timeless;
 
 const std::string kCases = std::string(PKC_TEST_FIXTURES) + "/../../cases/real11/";
-constexpr std::size_t kDigested = 64 * 1024;  // tools/goldens.DIGESTED
+constexpr std::size_t kDigested = 64 * 1024;
 
-// tools/goldens.report_golden.
-Value report_golden(const Value& report) {
+// The comparable part of a report: result and validation without wall-clock fields, a result field over kDigested
+// bytes of canonical JSON kept as its digest.
+Value comparable_report(const Value& report) {
     const Value stripped = timeless(key(report, "result"));
     Object result;
     for (const auto& [name, v] : fields(stripped))
@@ -40,7 +40,7 @@ TEST(SolveEntryTests, PkcSolveReportsWhatThePythonCliReports) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    const Value g = golden("native_core/solve");
+    const Value g = expected("solve");
     const Value fixture = read_json(kCases + "physical-anchors.json");
     for (const bool work_only : {false, true}) {
         SCOPED_TRACE(work_only);
@@ -51,7 +51,7 @@ TEST(SolveEntryTests, PkcSolveReportsWhatThePythonCliReports) {
         ASSERT_EQ(0, solved.code) << solved.err;
         const Value native = read_report(report.string());
         EXPECT_FALSE(is_null(key(key(native, "result"), "best")));
-        EXPECT_TRUE(identical(key(key(g, "reports"), work_only ? "workOnly" : "timed"), report_golden(native)));
+        EXPECT_TRUE(identical(key(key(g, "reports"), work_only ? "workOnly" : "timed"), comparable_report(native)));
     }
 }
 
@@ -59,7 +59,7 @@ TEST(SolveEntryTests, PkcSolveResumesWhatThePythonCliResumes) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    const Value g = golden("native_core/solve");
+    const Value g = expected("solve");
     const std::string case_path = kCases + "physical-anchors.json";
     test::TemporaryDirectory directory;
     // Cut short after it has an incumbent, so the resume also replays the saved best.
@@ -71,7 +71,7 @@ TEST(SolveEntryTests, PkcSolveResumesWhatThePythonCliResumes) {
     const Value report = read_report(resumed.string());
     EXPECT_TRUE(identical(test::json(R"({"exact": true, "session": 2})"), key(key(report, "result"), "resume")));
     EXPECT_FALSE(is_null(key(key(report, "result"), "best")));
-    EXPECT_TRUE(identical(key(key(g, "reports"), "resumed"), report_golden(report)));
+    EXPECT_TRUE(identical(key(key(g, "reports"), "resumed"), comparable_report(report)));
     const test::Completed other = test::run(PKC_SOLVE_BINARY, {"--input", kCases + "extended-anchors.json", "--output",
                                                                (directory.path() / "other.json.gz").string(), "--resume",
                                                                saved.string()});

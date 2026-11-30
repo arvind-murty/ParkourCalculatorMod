@@ -137,7 +137,7 @@ Every standalone workstream verifies in two tiers:
 | Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` (C++) |
 | Movement bridge: coefficients, scene checks, footprints, selection | `bridge/java_bridge_test.cpp` (C++, recorded Java replies), `test_python_compiler` (bridge selection; the coefficient-table check needs `PKC_RUN_TICKS_COMPILER`), `test_package_layout` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` (C++) |
-| C++ migration: native core, parity harness, pruning pilot | `ctest` (the parity checks against the [golden files](#golden-files)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests --test-modules <modules>` |
+| C++ migration: native core, parity harness, pruning pilot | `ctest` (the [expected-output fixtures](#expected-output-fixtures)), `test_profiling`; rerun the gate modules with `PKC_NATIVE_CORE=build/native/cpp` to exercise the switched units; pilot: `tools.profiling.cpp_pruning tests --test-modules <modules>` |
 
 The numerics tests are C++ (`native/cpp/tests/numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling `test_solver` covered. Reuse these instead of creating a second acceptance oracle.
 
@@ -177,32 +177,26 @@ Porting a Python test file:
 - Delete the Python file in the same commit, drop its module from `tools/native-suite.json` and mark its
   `tools/layout-migration.json` row `retired` (the layout check fails on a missing file).
 
-### Golden files
+### Expected-output fixtures
 
-Where a Python test compared the native core with the Python implementation (the former `test_native_core`), the C++ test
-compares it with the Python oracle's recorded output instead. `python -m tools.goldens [SET ...]` runs both on the same
-inputs, fails on the first difference and only then writes `tests/golden/native_core/<set>.json.gz`.
+`tests/fixtures/expected/<name>.json.gz` hold the expected outputs of whole units: `canonical`, `coefficients`,
+`envelopes`, `gate`, `ipopt`, `programs`, `solve`, `transfers`, and `movement-compiler`. A test reads one with
+`test::expected(name)` and compares with `test::identical` (int and float distinct, floats bit for bit, the first
+differing path named). A change that alters an expected output updates the fixture in the same commit.
 
-- Format: canonical JSON with `sourceRevision`, `recorder` and `golden`. A non-finite float is written as
-  `{"$float": "inf"}` (`"-inf"`, `"nan"`).
-- Fuzz inputs come from `splitmix`, which the C++ tests reimplement (`test::SplitMix`), so only outputs are stored.
-- A solve report keeps every result field up to 64 KB of JSON; a larger field (the search state, the attempts) is
-  stored as `{"$digest": ...}`, so a mismatch still names the field and a re-record stays small.
-- C++ tests read a set with `test::golden("native_core/<set>")` and compare with `test::identical` (the canonical JSON
-  the Python tests compared: int and float distinct, floats bit for bit).
-- An intended native change that alters a set means re-recording it. While Python exists, the recorder still checks
-  both implementations.
-- The `java` set (`tests/golden/java/bridge.json.gz`) holds every message a gate run sends the Java bridge, with Java's
-  reply, once per canonical request. It needs `PKC_RUN_TICKS_COMPILER`, runs the `tools/native-suite.json` modules in
-  Python mode and checks each reply against the Python bridge and the native core before writing; an error matches
-  on its text after Java's `java.lang.IllegalArgumentException: ` prefix. Rows where Java differs carry the refusal
-  the other two share as `nativeError`: the table generator's legacy probes whose forward lies outside the bridge's
-  accepted domain (Java answers; marked `outOfDomainForward`, counted in `outOfDomainForwards`) and the two invalid
-  requests Java rejects at a later check (`JAVA_ONLY_ERRORS` in `tools/goldens.py`).
+- Format: gzipped canonical JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve
+  report field over 64 KB of JSON (the search state, the attempts) is stored as `{"$digest": ...}`, its SHA-256 over
+  canonical JSON, so a mismatch still names the field.
+- Fuzz inputs come from `test::SplitMix`, so only outputs are stored.
+- `movement-compiler` holds every message the solver sends the Java movement compiler, with Java's reply, once per
+  canonical request; Java is the reference for movement coefficients. An error matches on its text after Java's
+  `java.lang.IllegalArgumentException: ` prefix. Rows where the native compiler refuses differently carry its refusal
+  as `nativeError`: legacy probes whose forward lies outside the accepted domain (Java answers; marked
+  `outOfDomainForward`, counted in `outOfDomainForwards`) and two invalid requests Java rejects at a later check.
   `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
   `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
-  `route_footprints` (the reply's `geometryModel` is a constant bridge label); an error row requires
-  `std::invalid_argument` with that text.
+  `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
+  with that text.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

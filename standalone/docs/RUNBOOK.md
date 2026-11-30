@@ -119,11 +119,9 @@ The C++ tests run in each native build ([testing](TESTING.md#c-tests)):
 ```sh
 "$PKC_IPOPT_PYTHON" -B -m tools.native_cpp build [--variant sanitize|address]
 ctest --test-dir build/native/cpp --output-on-failure  # likewise build/native/cpp-sanitize, build/native/cpp-address
-"$PKC_IPOPT_PYTHON" -B -m tools.goldens [canonical programs gate coefficients envelopes transfers solve ipopt java]
 ```
 
-`tools.goldens` re-records the [golden files](TESTING.md#golden-files) the C++ tests compare with, after checking
-the native core against the Python oracle on the same inputs.
+The C++ tests compare whole-unit outputs with the [expected-output fixtures](TESTING.md#expected-output-fixtures).
 
 The explicit gate maintains the selected native module scope plus package,
 profiling and avoidance-generation/continuation controls; added regressions

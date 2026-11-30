@@ -121,8 +121,8 @@ Value timeless(const Value& value) {
     return object(std::move(out));
 }
 
-Value golden(const std::string& set) {
-    return decoded(key(read_json(std::string(PKC_TEST_GOLDEN) + "/" + set + ".json.gz"), "golden"));
+Value expected(const std::string& name) {
+    return decoded(read_json(std::string(PKC_TEST_FIXTURES) + "/expected/" + name + ".json.gz"));
 }
 
 testing::AssertionResult identical(const Value& expected, const Value& actual) {

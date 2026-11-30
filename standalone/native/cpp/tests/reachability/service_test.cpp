@@ -32,7 +32,7 @@ namespace pkc {
 namespace {
 
 using test::current_events;
-using test::golden;
+using test::expected;
 using test::identical;
 using test::json;
 using test::key;
@@ -56,7 +56,7 @@ Value prepared_value(const GatePrepared& prepared) {
 // The native gate must screen like the Python gate: each choice's sequence proof, and per prefix its required proof,
 // analysis and program check (a run-off's face selection lands on the program); its metrics count the same work.
 TEST(GatePreparationTests, GateWithTheNativeCoreScreensLikeThePythonGate) {
-    const Value g = golden("native_core/gate");
+    const Value g = expected("gate");
     int checked = 0;
     std::set<std::string> proofs;
     for (const Value& entry : items(key(g, "scenes"))) {
@@ -102,7 +102,7 @@ TEST(GatePreparationTests, GateWithTheNativeCoreScreensLikeThePythonGate) {
 }
 
 TEST(GatePreparationTests, GateWithTheNativeCorePreparesLikeThePythonGate) {
-    const Value g = golden("native_core/gate");
+    const Value g = expected("gate");
     int checked = 0;
     for (const Value& entry : items(key(g, "scenes"))) {
         InteractionGate gate(key(entry, "scene"));

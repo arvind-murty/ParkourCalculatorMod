@@ -14,7 +14,7 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::key;
 
 // Python's str of these code points, as UTF-8.
@@ -48,7 +48,7 @@ void walk(const Value& value, std::vector<std::string>& out) {
 
 // The native encoder must reproduce parkour_solver.canonical byte for byte: search order ties break on it.
 TEST(CanonicalIdentityTests, EdgeValuesMatchPythonBytes) {
-    const Value g = golden("native_core/canonical");
+    const Value g = expected("canonical");
     for (const Value& row : items(key(g, "edge"))) {
         const Array& r = items(row);
         EXPECT_EQ(as_text(r.at(1)), canonical_json(r.at(0)));
@@ -57,7 +57,7 @@ TEST(CanonicalIdentityTests, EdgeValuesMatchPythonBytes) {
 }
 
 TEST(CanonicalIdentityTests, SeededFloatAndStringFuzz) {
-    const Value g = golden("native_core/canonical");
+    const Value g = expected("canonical");
     test::SplitMix stream(20261120);
     const Array& floats = items(key(g, "floats"));
     std::size_t next = 0;
@@ -85,7 +85,7 @@ TEST(CanonicalIdentityTests, SeededFloatAndStringFuzz) {
 }
 
 TEST(CanonicalIdentityTests, EveryValueInTheReal11RequestsMatches) {
-    const Value g = golden("native_core/canonical");
+    const Value g = expected("canonical");
     const Object& expected = fields(key(g, "real11"));
     const std::filesystem::path cases = std::filesystem::path(PKC_TEST_FIXTURES) / "../../cases/real11";
     std::size_t files = 0;

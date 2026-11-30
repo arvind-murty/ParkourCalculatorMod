@@ -29,8 +29,8 @@ bool almost_equal(double first, double second);                // assertAlmostEq
 // tests/support/checkpoint_guidance.timeless: the value without wall-clock fields (keys holding "econds", "timings").
 Value timeless(const Value& value);
 
-// A golden file of tools/goldens.py: tests/golden/<set>.json.gz's recorded value, its {"$float": ...} tags decoded.
-Value golden(const std::string& set);
+// tests/fixtures/expected/<name>.json.gz, an expected-output fixture, with its {"$float": ...} tags decoded.
+Value expected(const std::string& name);
 // The same canonical JSON (what test_native_core compared): int and float distinct, floats bit for bit, dict keys
 // unordered; names the first differing path.
 testing::AssertionResult identical(const Value& expected, const Value& actual);
@@ -54,7 +54,7 @@ bool any_of(const Value& list);                      // any(list)
 Array flags(const std::vector<bool>& values);        // a list of Python bools
 // assertRaisesRegex(ValueError, pattern): re.search on the message.
 void expect_invalid(const std::function<void()>& call, const std::string& pattern);
-// tools/goldens.splitmix: the fuzz input stream a golden set was recorded from.
+// SplitMix64: the fuzz input stream behind the expected-output fixtures.
 class SplitMix {
 public:
     explicit SplitMix(std::uint64_t seed) : state_(seed) {}

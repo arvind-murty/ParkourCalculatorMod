@@ -1,5 +1,5 @@
-// pkc_ipopt against the Python CLI's recorded runs (tools/goldens.py's ipopt set): a ladder capture, a warm
-// feasibility-only start from the Python run's solution, and a misuse.
+// pkc_ipopt against its expected runs (the ipopt fixture): a ladder capture, a warm feasibility-only start from that
+// run's solution, and a misuse.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -16,7 +16,7 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::key;
 using test::timeless;
@@ -27,7 +27,7 @@ TEST(SolveEntryTests, PkcIpoptReportsWhatThePythonCliReports) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    const Value g = golden("native_core/ipopt");
+    const Value g = expected("ipopt");
     test::TemporaryDirectory directory;
     const std::string initial = (directory.path() / "ladder-python.json").string();
     std::ofstream(initial) << dumps(key(g, "initialSolution"), false, false);

@@ -7,7 +7,7 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::key;
 
@@ -22,7 +22,7 @@ bool any_record_with_frame_end(const Value& state) {
 // The states a real (Python-mode) search published: the recorded corpus must still cover frame-end records and
 // frontier generations, and each round-trips through the typed state.
 TEST(ProgramModelTests, PublishedDfsStatesRoundTrip) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     const Array& states = items(key(g, "dfsStates"));
     bool frame_ends = false, generations = false;
     for (const Value& state : states) {

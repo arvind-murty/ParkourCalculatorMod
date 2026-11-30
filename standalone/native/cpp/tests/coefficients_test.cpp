@@ -9,7 +9,7 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::key;
 
@@ -17,7 +17,7 @@ using test::key;
 // are test_native_core's random shared requests (seed 7), its legacy requests around the forward tolerance (seed 3)
 // and its invalid requests, each with the Python reply or error message.
 TEST(CoefficientCompilerTests, RequestsReplyLikePython) {
-    const Value g = golden("native_core/coefficients");
+    const Value g = expected("coefficients");
     int replies = 0, errors = 0, index = 0;
     for (const Value& row : items(key(g, "requests"))) {
         const Value& request = key(row, "request");

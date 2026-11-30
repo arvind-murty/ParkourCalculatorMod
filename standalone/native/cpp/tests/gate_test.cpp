@@ -10,14 +10,14 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::json;
 using test::key;
 
 // Native InteractionGate.prepare's build must return exactly what the Python gate prepares (without its key).
 TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
-    const Value g = golden("native_core/gate");
+    const Value g = expected("gate");
     int checked = 0;
     for (const Value& scene : items(key(g, "scenes")))
         for (const Value& node : items(key(scene, "nodes"))) {
@@ -32,7 +32,7 @@ TEST(GatePreparationTests, Real11PrefixesPrepareLikeThePythonGate) {
 }
 
 TEST(GatePreparationTests, CompleteRoutesAndPythonErrorsCarryOver) {
-    const Value g = golden("native_core/gate");
+    const Value g = expected("gate");
     // real11_inputs()[1]: the clock64 orchestrator scene, whose first node is its root prefix.
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
@@ -51,7 +51,7 @@ TEST(GatePreparationTests, CompleteRoutesAndPythonErrorsCarryOver) {
 
 // Ladder-event programs are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): refused, not prepared.
 TEST(GatePreparationTests, ALadderProgramIsRefused) {
-    const Value g = golden("native_core/gate");
+    const Value g = expected("gate");
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
     ASSERT_TRUE(gate_prepare(key(entry, "scene"), program_from_value(prefix), false).has_value());

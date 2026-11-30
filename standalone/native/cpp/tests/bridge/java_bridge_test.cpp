@@ -21,14 +21,14 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::json;
 using test::key;
 
-// The Java bridge's replies to every message a gate run sent it (tools/goldens.py java), once per request.
+// The Java movement compiler's reply to every message the solver sends it, once per request.
 const Value& recorded() {
-    static const Value set = golden("java/bridge");
+    static const Value set = expected("movement-compiler");
     return set;
 }
 

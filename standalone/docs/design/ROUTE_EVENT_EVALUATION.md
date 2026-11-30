@@ -78,8 +78,8 @@ disabled tests.
 
 Kept on purpose: the repair's branch `passages` and `hits` fields and the `branch_key` format, which saved
 checkpoints store (`src/parkour_solver/search/repair_state.py:52`, `native/cpp/src/search/repair.cpp:1813`); the
-plan's empty `passageFailures` and the attempts' zero `wallHitGeneration`, which the golden files record
-(`tests/golden/native_core/programs.json.gz`, `gate.json.gz`); the integer-gate branch of `gate_timeline`, which the
+plan's empty `passageFailures` and the attempts' zero `wallHitGeneration`, which the expected-output fixtures record
+(`tests/fixtures/expected/programs.json.gz`, `gate.json.gz`); the integer-gate branch of `gate_timeline`, which the
 saved composition and interleaved-blockage evidence reads (`src/parkour_solver/constraints/avoidance.py:44-73`,
 `native/cpp/tests/movement/ladder/episodes_test.cpp`, `native/cpp/tests/validation/numerical_test.cpp`); and ladder
 composition and ladder physics in both languages ([movement units](MOVEMENT_UNITS.md)).

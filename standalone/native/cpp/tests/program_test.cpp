@@ -19,7 +19,7 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::json;
 using test::key;
@@ -28,7 +28,7 @@ using test::py_eq;
 // Typed native programs must hold everything Python's program dicts hold, and reject what they don't know.
 // Opaque search data may hold tuples, so the JSON form is the contract, as for identity.
 TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     for (const Value& program : items(key(g, "programs"))) EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
     for (const Value& choice : items(key(g, "choices"))) EXPECT_TRUE(identical(choice, to_value(choice_from_value(choice))));
     EXPECT_FALSE(items(key(g, "programs")).empty());
@@ -36,7 +36,7 @@ TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
 }
 
 TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     const Value& ladder = key(g, "ladder");
     Program program = program_from_value(key(ladder, "initial"));
     Value last;
@@ -57,7 +57,7 @@ TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
 }
 
 TEST(ProgramModelTests, Real11AppendsBuildLikePython) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     int built = 0;
     for (const Value& row : items(key(g, "appends"))) {
         const Program parent = program_from_value(key(row, "program"));
@@ -76,14 +76,14 @@ TEST(ProgramModelTests, Real11AppendsBuildLikePython) {
 }
 
 TEST(ProgramModelTests, NumberKindsAbsentKeysAndAnnotationsSurvive) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     const Value& program = key(g, "numberKinds");
     EXPECT_TRUE(std::holds_alternative<std::int64_t>(key(program, "threshold").data));
     EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
 }
 
 TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
-    const Value g = golden("native_core/programs");
+    const Value g = expected("programs");
     const Value& base = key(g, "rejectBase");
     struct Case {
         const char *record, *field;

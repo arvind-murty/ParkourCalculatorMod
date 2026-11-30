@@ -10,14 +10,14 @@
 namespace pkc {
 namespace {
 
-using test::golden;
+using test::expected;
 using test::identical;
 using test::key;
 
 // Native reachable_envelopes must equal the Python function's result (without its aliased `model`) on the Real11
 // analyses, their widened initial intervals and their blocked walls.
 TEST(EnvelopeTests, Real11AnalysesBuildLikePython) {
-    const Value g = golden("native_core/envelopes");
+    const Value g = expected("envelopes");
     std::set<std::string> reasons;
     for (const Value& row : items(key(g, "cases"))) {
         const Value& parent = key(row, "parentTicks");
