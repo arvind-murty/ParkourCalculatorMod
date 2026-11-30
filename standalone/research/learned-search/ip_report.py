@@ -25,7 +25,7 @@ def main(out):
                      s and s['termination'], s and s['ticks'],
                      s['ticks'] - witness_ticks if s and s['ticks'] is not None and witness_ticks is not None else None,
                      s and s['work']['solverCalls'], s and s['expandedPrefixes'],
-                     s and round(s['searchSeconds'], 2), s and s['allReplaysPassed']])
+                     s and round(s['searchSeconds'], 2), s and s.get('allReplaysPassed', all(v['passed'] for v in s.get('validation') or []))])
 
     lines = [f'# IP tier batch: {out}', '', f'{len(maps)} maps: ' + ', '.join(f'{k} {v}' for k, v in sorted(status.items())), '',
              '## Hop proposals per (distance, height)', '',

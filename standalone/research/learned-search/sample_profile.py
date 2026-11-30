@@ -3,19 +3,18 @@
 python research/learned-search/sample_profile.py run CASE OUT_DIR [SECONDS]
 python research/learned-search/sample_profile.py table OUT_DIR...
 
-`run` starts `tools.profiling.run --profile-mode none` on CASE (run from `standalone/` with the runbook environment),
-samples its process every millisecond until it exits, and writes `OUT_DIR/sample.txt` (the raw call graph) and
-`OUT_DIR/sample.json`: per thread the sample count, and per function its inclusive count (samples with the function
+`run` starts `tools.profiling.run` on CASE, samples its `pkc_solve` process every millisecond in one-second chunks
+until it exits, and writes `OUT_DIR/sample-*.txt` (the raw call graphs) and `OUT_DIR/sample.json`: per thread the sample count, and per function its inclusive count (samples with the function
 on the stack, counted once per sample) and self count (samples with it on top). The search code is native
-(`DfsSearch::run`), so Python timers cannot split it; an external sampler adds no timers to the process.
+(`DfsSearch::run`); an external sampler adds no timers to the process.
 
 `table` prints, per run, the inclusive share of the functions in STAGES, measured against the samples under
 `DfsSearch::run`.
 """
 import collections
 import json
+import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -99,41 +98,49 @@ def table(*out_dirs):
             print(f'  {purpose:12s} {100 * count / search:5.1f}%  [{kinds}]')
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def run(case, out_dir, seconds='600'):
     out = Path(out_dir)
     out.parent.mkdir(parents=True, exist_ok=True)
-    done, release = Path(str(out) + '.done'), Path(str(out) + '.release')
-    solve = subprocess.Popen([sys.executable, '-B', __file__, 'child', case, str(out), seconds],
+    standalone = Path(__file__).resolve().parents[2]
+    solve = subprocess.Popen([sys.executable, '-B', '-m', 'tools.profiling.run', '--input', case, '--output', str(out),
+                              '--seconds', seconds], cwd=standalone,
                              stdout=open(str(out) + '.log', 'w'), stderr=subprocess.STDOUT)
-    while not out.exists() and solve.poll() is None:
-        time.sleep(.01)
-    sampler = subprocess.Popen(['sample', str(solve.pid), '100000', '1', '-file', str(out / 'sample.txt')],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    while not done.exists() and solve.poll() is None:
-        time.sleep(.01)
-    # sample writes its report when interrupted; the solve waits until then so its stacks can still be symbolized.
-    sampler.send_signal(signal.SIGINT)
-    sampler.wait()
-    release.touch()
-    code = solve.wait()
-    done.unlink(missing_ok=True)
-    release.unlink(missing_ok=True)
-    (out / 'sample.json').write_text(json.dumps(parse((out / 'sample.txt').read_text())))
-    print(out, 'solve exit', code, flush=True)
-
-
-def child(case, out_dir, seconds):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    import tools.profiling.run as profiler
-    sys.argv[1:] = ['--input', case, '--output', out_dir, '--seconds', seconds, '--profile-mode', 'none']
-    try:
-        code = profiler.main()
-    finally:
-        Path(out_dir + '.done').touch()
-        while not Path(out_dir + '.release').exists():
+    pid = None
+    while pid is None and solve.poll() is None:
+        found = subprocess.run(['pgrep', '-P', str(solve.pid), 'pkc_solve'], capture_output=True, text=True).stdout.split()
+        if found:
+            pid = int(found[0])
+        else:
             time.sleep(.01)
-    raise SystemExit(code)
+    # `sample` loses the call graph when its process exits while sampling, so it reads one-second chunks of the live
+    # pkc_solve; the chunk the solve ends in is lost.
+    chunks = 0
+    while pid is not None and alive(pid):
+        subprocess.run(['sample', str(pid), '1', '1', '-file', str(out / f'sample-{chunks:05d}.txt')],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        chunks += 1
+    code = solve.wait()
+    threads = {}
+    for path in sorted(out.glob('sample-*.txt')):
+        text = path.read_text()
+        if 'Call graph:' not in text:
+            continue
+        for name, thread in parse(text).items():
+            merged = threads.setdefault(name, dict(samples=0, stacks={}))
+            merged['samples'] += thread['samples']
+            for stack, count in thread['stacks'].items():
+                merged['stacks'][stack] = merged['stacks'].get(stack, 0) + count
+    (out / 'sample.json').write_text(json.dumps(threads))
+    print(out, 'solve exit', code, 'chunks', chunks, flush=True)
 
 
 if __name__ == '__main__':
-    {'run': run, 'child': child, 'table': table}[sys.argv[1]](*sys.argv[2:])
+    {'run': run, 'table': table}[sys.argv[1]](*sys.argv[2:])

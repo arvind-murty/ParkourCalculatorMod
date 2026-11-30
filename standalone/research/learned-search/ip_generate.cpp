@@ -1,7 +1,7 @@
 // Generates one Infinite Parkour tier map from a seed. Each proposed hop is accepted only when the anchored
 // solve of the course so far finds a route that passes its independent replay; a hop is resampled up to
-// eight times, then the course ends. The solver runs as `tools.profiling.run` in a subprocess, with the
-// caller's environment (PKC_NATIVE_CORE, PKC_IPOPT_PYTHON).
+// eight times, then the course ends. The solver runs as `tools.profiling.run` in a subprocess
+// (which drives `pkc_solve`).
 //
 // ip_generate --seed N --out DIR --standalone DIR --python PATH
 #include <filesystem>

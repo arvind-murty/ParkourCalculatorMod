@@ -10,6 +10,7 @@ endif()
 
 # The native core's own project, so pkc_core builds with its exact flags; only the targets linked here build.
 set(PKC_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native/cpp")
+set(PKC_BUILD_TESTS OFF CACHE BOOL "The native suite runs from its own build tree" FORCE)
 add_subdirectory("${PKC_NATIVE_DIR}" pkc_native EXCLUDE_FROM_ALL)
 add_compile_options(-ffp-contract=off -fno-fast-math -Wall -Wextra)
 

@@ -79,8 +79,8 @@ def run_times(report, requests):
 
 
 def collect(label_dir):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-    from parkour_solver.io.checkpoint_store import read_report
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tools.profiling.trace import read_report
     out = Path(label_dir)
     for path in sorted((out / 'runs').glob('*/*.json.gz')):
         target = out / 'time' / path.parent.name / (path.name[:-len('.json.gz')] + '.json')
@@ -90,7 +90,7 @@ def collect(label_dir):
             source = Path(json.load(handle)['source'])
         requests_path = source / 'requests.json'
         requests = json.loads(requests_path.read_text()) if requests_path.exists() else None
-        times = run_times(read_report(str(source / 'report.json.gz')), requests)
+        times = run_times(read_report(source / 'report.json.gz'), requests)
         times['source'] = str(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(times))

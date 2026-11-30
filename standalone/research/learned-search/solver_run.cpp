@@ -17,6 +17,15 @@ namespace {
 
 std::string quoted(const std::string& s) { return "'" + s + "'"; }
 
+// pkc_solve replays its incumbent independently and fails the solve when that replay fails.
+bool replays_passed(const pkc::Object& summary) {
+    const pkc::Value* validation = pkc::get(summary, "validation");
+    if (!validation || pkc::is_null(*validation)) return false;
+    for (const pkc::Value& replay : pkc::items(*validation))
+        if (!pkc::is_truthy(pkc::at(pkc::fields(replay), "passed"))) return false;
+    return true;
+}
+
 }  // namespace
 
 std::string read_file(const fs::path& path) {
@@ -44,8 +53,7 @@ Solve run_solve(const fs::path& standalone, const std::string& python, const fs:
     write_case(input.string(), spec);
     std::string command = "cd " + quoted(standalone.string()) + " && " + quoted(python) +
                           " -B -m tools.profiling.run --input " + quoted(input.string()) + " --output " +
-                          quoted(dir.string()) + " --seconds " + std::to_string(spec.seconds) +
-                          " --profile-mode none > " + quoted(dir.string() + ".log") + " 2>&1";
+                          quoted(dir.string()) + " --seconds " + std::to_string(spec.seconds) + " > " + quoted(dir.string() + ".log") + " 2>&1";
     Solve solve;
     solve.dir = dir;
     if (std::system(command.c_str()) != 0) {
@@ -60,7 +68,7 @@ Solve run_solve(const fs::path& standalone, const std::string& python, const fs:
 bool route_found(const Solve& solve) {
     if (!solve.ran) return false;
     const pkc::Object& s = pkc::fields(solve.summary);
-    return !pkc::is_null(pkc::at(s, "ticks")) && std::get<bool>(pkc::at(s, "allReplaysPassed").data);
+    return !pkc::is_null(pkc::at(s, "ticks")) && replays_passed(s);
 }
 
 pkc::Object solve_fields(const Solve& solve, const std::string& outcome) {
@@ -71,7 +79,7 @@ pkc::Object solve_fields(const Solve& solve, const std::string& outcome) {
             {"termination", pkc::at(s, "termination")},
             {"solverCalls", pkc::at(pkc::fields(pkc::at(s, "work")), "solverCalls")},
             {"expandedPrefixes", pkc::at(s, "expandedPrefixes")},
-            {"allReplaysPassed", pkc::at(s, "allReplaysPassed")}};
+            {"allReplaysPassed", pkc::boolean(replays_passed(s))}};
 }
 
 pkc::Value final_route(const Solve& solve, const std::string& goal) {

@@ -1,5 +1,4 @@
-// Runs one solve as a `tools.profiling.run` subprocess with the caller's environment (PKC_NATIVE_CORE,
-// PKC_IPOPT_PYTHON) and reads its outputs back.
+// Runs one solve as a `tools.profiling.run` subprocess (which drives `pkc_solve`) and reads its outputs back.
 #pragma once
 
 #include <filesystem>

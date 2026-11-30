@@ -73,8 +73,8 @@ def witness_track(record):
 
 
 def unpack(out_dir, *specs):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-    from parkour_solver.io.checkpoint_store import read_report
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tools.profiling.trace import read_report
     for spec in specs:
         name, pattern = spec.split('=', 1)
         kept = 0
@@ -83,7 +83,7 @@ def unpack(out_dir, *specs):
             if summary.get('termination') != 'exhausted' or summary.get('ticks') is None:
                 continue
             run_dir = Path(path).parent
-            run = unpack_run(read_report(str(run_dir / 'report.json.gz')), summary)
+            run = unpack_run(read_report(run_dir / 'report.json.gz'), summary)
             run['source'] = str(run_dir)
             out = Path(out_dir) / 'runs' / name / (run_key(run_dir) + '.json.gz')
             out.parent.mkdir(parents=True, exist_ok=True)

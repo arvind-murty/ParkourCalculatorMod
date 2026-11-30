@@ -22,8 +22,8 @@ probability 0.1, and a headroom collision check. Course length is drawn from 3 t
 
 Each hop is accepted when the anchored solve of the course so far (every block between start and
 the new block anchored, 30 s, normal movement only) finds a route that passes its replay; a hop is
-redrawn up to 8 times, then the course ends. Solves run as `tools.profiling.run` subprocesses with the
-native core. Per seed the output holds `map.json` (anchored), `map-open.json` (no anchors),
+redrawn up to 8 times, then the course ends. Solves run as `tools.profiling.run` subprocesses, which drive
+`pkc_solve`. Per seed the output holds `map.json` (anchored), `map-open.json` (no anchors),
 `proposals.jsonl` (every draw and its solve outcome) and `solves/`. A seed regenerates the same
 bytes as long as each solve's outcome does.
 
@@ -243,12 +243,12 @@ held subtree, 32 ms per infeasible solve).
 
 ## Build and test
 
-From `standalone/`, with the environment from the [runbook](../../docs/RUNBOOK.md) (the native
-core's configure needs its Python, pybind11, casadi and cargo):
+From `standalone/`, after building the native core as the [runbook](../../docs/RUNBOOK.md) describes (the
+solves need `build/native/cpp/pkc_solve` and `pkc_report`):
 
 ```sh
-cmake -S research/learned-search -B build/learned-search -DPython_EXECUTABLE="$PWD/../.venv-guidance/bin/python"
-cmake --build build/learned-search -j 6
+cmake -S research/learned-search -B build/learned-search
+cmake --build build/learned-search -j3
 ctest --test-dir build/learned-search --output-on-failure
 ```
 

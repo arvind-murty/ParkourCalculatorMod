@@ -54,9 +54,9 @@ def spans(found, start, anchors, goal):
 
 
 def solver_track(oracle):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-    from parkour_solver.io.checkpoint_store import read_report
-    candidate = read_report(str(oracle / 'report.json.gz'))['result']['best']['candidate']
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tools.profiling.trace import read_report
+    candidate = read_report(oracle / 'report.json.gz')['result']['best']['candidate']
     return candidate['positions']
 
 
