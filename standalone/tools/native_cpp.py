@@ -12,7 +12,7 @@ from tools.paths import STANDALONE_ROOT
 SOURCE = STANDALONE_ROOT / 'native/cpp'
 BUILDS = dict(release=STANDALONE_ROOT / 'build/native/cpp', sanitize=STANDALONE_ROOT / 'build/native/cpp-sanitize',
               address=STANDALONE_ROOT / 'build/native/cpp-address')
-# AddressSanitizer, for ctest: its Python module loads only with the runtime inserted (RUNBOOK).
+# AddressSanitizer, for ctest.
 ADDRESS = ['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer',
            '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address', '-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address']
 
@@ -24,7 +24,7 @@ def save(path, value):
 
 def build(args):
     directory = BUILDS[args.variant]
-    configure = ['cmake', '-S', str(SOURCE), '-B', str(directory), f'-DPython_EXECUTABLE={sys.executable}',
+    configure = ['cmake', '-S', str(SOURCE), '-B', str(directory),
                  f'-DPKC_SANITIZE={"ON" if args.variant == "sanitize" else "OFF"}'] + (ADDRESS if args.variant == 'address' else [])
     log = []
     for command in (configure, ['cmake', '--build', str(directory), '-j', str(os.cpu_count() or 4)]):
@@ -33,9 +33,9 @@ def build(args):
         if result.returncode:
             print(result.stdout + result.stderr, file=sys.stderr)
             raise SystemExit(f'native build failed: {" ".join(command)}')
-    binary = next(directory.glob('_pkc_native*.so'))
+    binary = directory / 'pkc_solve'
     sources = sorted(p for p in SOURCE.rglob('*') if p.is_file())
-    record = dict(variant=args.variant, python=sys.version, binary=str(binary),
+    record = dict(variant=args.variant, binary=str(binary),
                   binarySHA256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   compiler=subprocess.check_output(['c++', '--version'], text=True),
                   sourceSHA256={str(p.relative_to(SOURCE)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},

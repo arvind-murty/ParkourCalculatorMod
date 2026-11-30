@@ -14,8 +14,7 @@ endif()
 # No sin/cos builtins either: clang fuses sin(a) and cos(a) into __sincos_stret,
 # whose sine differs from libm's (and Python's math.sin) by an ulp.
 add_compile_options(-ffp-contract=off -fno-fast-math -fno-builtin-sin -fno-builtin-cos -Wall -Wextra)
-# Trap mode needs no sanitizer runtime, so the module still loads into a stock
-# Python interpreter; any undefined behavior aborts the process.
+# Trap mode needs no sanitizer runtime; any undefined behavior aborts the process.
 option(PKC_SANITIZE "Build with the undefined-behavior sanitizer in trap mode" OFF)
 if(PKC_SANITIZE)
   add_compile_options(-fsanitize=undefined -fsanitize-trap=undefined)
@@ -30,8 +29,7 @@ add_library(pkc_core STATIC src/canonical.cpp src/coefficients.cpp src/envelopes
             src/validation/numerical.cpp src/validation/vertical.cpp)
 target_include_directories(pkc_core PUBLIC include)
 
-# Clarabel.cpp's C API over the Rust solver, at the version the Python package
-# uses (0.11.1). Only its Rust wrapper is built (its C++ API needs Eigen);
+# Clarabel.cpp's C API over the Rust solver, at 0.11.1. Only its Rust wrapper is built (its C++ API needs Eigen);
 # third_party/clarabel/Cargo.lock pins the crates. Needs cargo.
 include(FetchContent)
 FetchContent_Declare(clarabel_cpp GIT_REPOSITORY https://github.com/oxfordcontrol/Clarabel.cpp.git
@@ -58,43 +56,38 @@ find_package(SQLite3 REQUIRED)
 find_package(ZLIB REQUIRED)
 target_link_libraries(pkc_core PUBLIC SQLite::SQLite3 ZLIB::ZLIB)
 
-# The native solve entry: search/application.hpp's solve_case as an executable, with no Python.
+# The solve entry: search/application.hpp's solve_case as an executable.
 add_executable(pkc_solve src/tools/solve.cpp)
 target_link_libraries(pkc_solve PRIVATE pkc_core)
-# cli/numerical.py (parkour-ipopt) natively: one numerical request, with no Python.
+# One numerical request, solved by the IPOPT worker.
 add_executable(pkc_ipopt src/tools/ipopt.cpp)
 target_link_libraries(pkc_ipopt PRIVATE pkc_core)
 # A saved report as JSON.
 add_executable(pkc_report src/tools/report.cpp)
 target_link_libraries(pkc_report PRIVATE pkc_core)
 
-# Off: no Python at configure time; the IPOPT worker then needs PKC_CASADI_ROOT.
-option(PKC_PYTHON_MODULE "Build the _pkc_native Python module" ON)
-set(PKC_CASADI_ROOT "" CACHE PATH "The casadi package directory the IPOPT worker links (default: the Python's)")
-if(PKC_PYTHON_MODULE)
-  find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
-  execute_process(COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
-                  OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-  find_package(pybind11 CONFIG REQUIRED)
-  pybind11_add_module(_pkc_native python/module.cpp)
-  target_link_libraries(_pkc_native PRIVATE pkc_core)
+# The IPOPT worker links casadi with its IPOPT plugin. PKC_CASADI_ROOT names a casadi directory (the one holding
+# cmake/casadi-config.cmake); unset on macOS arm64, CMake fetches the pinned casadi 3.8.1 release. Its CMake
+# config expects the libraries in a directory named casadi.
+set(PKC_CASADI_ROOT "" CACHE PATH "A casadi directory with cmake/casadi-config.cmake")
+set(casadi_directory "${PKC_CASADI_ROOT}")
+if(NOT casadi_directory AND APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+  FetchContent_Declare(casadi
+    URL https://github.com/casadi/casadi/releases/download/3.8.1/casadi-3.8.1-osx-arm64-matlab2018b.zip
+    URL_HASH SHA256=f8eb5b111e10466d385bbb696328133949ea347e7d33f20d70879cce9177e549
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/casadi-root/casadi" SOURCE_SUBDIR no-cmake-build)
+  FetchContent_MakeAvailable(casadi)
+  set(casadi_directory "${casadi_SOURCE_DIR}")
 endif()
-
-# The IPOPT worker links the casadi the solver's Python environment ships, so
-# both workers run the same casadi and IPOPT builds.
-set(CASADI_ROOT "${PKC_CASADI_ROOT}")
-if(NOT CASADI_ROOT AND PKC_PYTHON_MODULE)
-  execute_process(COMMAND "${Python_EXECUTABLE}" -c "import casadi, os; print(os.path.dirname(casadi.__file__))"
-                  OUTPUT_VARIABLE CASADI_ROOT OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-endif()
-if(CASADI_ROOT)
-  find_package(casadi CONFIG REQUIRED PATHS "${CASADI_ROOT}/cmake" NO_DEFAULT_PATH)
+if(casadi_directory)
+  find_package(casadi CONFIG REQUIRED PATHS "${casadi_directory}/cmake" NO_DEFAULT_PATH)
   # The worker's code is a library apart from its main, so the tests (tests/numerics/worker_test.cpp) link it too.
   add_library(pkc_numerics_worker_core STATIC src/numerics/worker.cpp)
   target_link_libraries(pkc_numerics_worker_core PUBLIC pkc_core casadi::casadi)
   add_executable(pkc_numerics_worker src/numerics/worker_main.cpp)
   target_link_libraries(pkc_numerics_worker PRIVATE pkc_numerics_worker_core)
-  set_target_properties(pkc_numerics_worker PROPERTIES BUILD_RPATH "${CASADI_ROOT}")
+  set_target_properties(pkc_numerics_worker PROPERTIES BUILD_RPATH "${casadi_directory}")
 else()
   message(WARNING "No PKC_CASADI_ROOT: pkc_numerics_worker is not built, so IPOPT solves cannot run")
 endif()
