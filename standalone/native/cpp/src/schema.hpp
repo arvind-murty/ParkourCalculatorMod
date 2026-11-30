@@ -36,4 +36,11 @@ inline std::int64_t as_int(const Value& value) {  // an integer index
 
 inline Num num(const Value& value) { return number(value, "value"); }
 
+inline std::vector<Num> nums(const Value& values) {
+    std::vector<Num> out;
+    out.reserve(items(values).size());
+    for (const auto& v : items(values)) out.push_back(num(v));
+    return out;
+}
+
 }  // namespace pkc

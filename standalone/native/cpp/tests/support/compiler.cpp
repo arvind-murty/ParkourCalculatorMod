@@ -81,7 +81,7 @@ SolveHooks route_compiler() {
         for (const auto& [name, v] : contract) put(message, name, v);
         return within(seconds, [&] { return check_scene(object(message), seconds); });
     };
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+    h.solve = [](const Problem& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Value&)>& on_incumbent) {
         return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
     };
@@ -109,7 +109,7 @@ SolveHooks compiler() {
         return result;
     };
     // The numerical solve on the IPOPT worker built beside the tests.
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
+    h.solve = [](const Problem& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Value&)>& on_incumbent) {
         return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
     };

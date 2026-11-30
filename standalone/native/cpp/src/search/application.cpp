@@ -392,9 +392,10 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
         const std::shared_ptr<const Preparation> prepared = gate.prepare(to_value(*program), family_scene, false);
         if (!prepared) return with_reason("unknown_scalar_approach");
-        const Value intervals = array({array({cover[0], cover[2]}), array({cover[3], cover[5]}),
-                                       array({real(-speed), real(-speed)}), array({real(speed), real(speed)})});
-        const Value analysis = gate.analyze_open(*prepared, intervals);
+        const Value analysis = gate.analyze_open(*prepared, {{{num(cover[0]), num(cover[2])},
+                                                              {num(cover[3]), num(cover[5])},
+                                                              {flt(-speed), flt(-speed)},
+                                                              {flt(speed), flt(speed)}}});
         const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
         for (const Possible& c : possible) {
             if (check) check();
@@ -539,8 +540,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     h.solve = run.counted.hooks();
     h.solve.solve = run.full_solve();
     h.solve.work_check = [scoped] { scoped->check(); };
-    h.solve.work_proposal = [scoped](const Value&) { scoped->proposal(); };
-    h.solve.work_before_solve = [scoped](const Value&) { scoped->before_solve(); };
+    h.solve.work_proposal = [scoped](const Problem&) { scoped->proposal(); };
+    h.solve.work_before_solve = [scoped](const Problem&) { scoped->before_solve(); };
     h.solve.work_accepted = [scoped](const Value&) { scoped->accepted(); };
     h.solve.cancelled = [&run] { return run.cancelled(); };
     if (numerical == "relaxed" || numerical == "relaxed_pipeline" || numerical == "full_strength") {
@@ -558,7 +559,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         if (run.options.alarm_fraction) relaxed.alarm_fraction = *run.options.alarm_fraction;
         const auto& observer = run.options.request_observer;
         const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
-            return [relaxed, &observer, mode, name](const Value& problem, double s, bool stop_on_feasible,
+            return [relaxed, &observer, mode, name](const Problem& problem, double s, bool stop_on_feasible,
                                                     const std::function<void(const Value&)>& on_incumbent) {
                 if (observer) observer(name, problem, s, stop_on_feasible, nullptr);
                 Value result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
@@ -1310,13 +1311,12 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     put(request, "walls", at(plan, "walls"));
     put(request, "contacts", at(plan, "contacts"));
     put(request, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
-    const Value problem_value = prepare_problem(object(std::move(request)));
-    const Object& problem = fields(problem_value);
+    const Problem problem = prepare_problem(object(std::move(request)));
     const Value& model = get_or_null(candidate_in, "model");
     Object candidate;
     if (!is_null(model) && as_text(model) == "relaxed_disk") {
         // A relaxed search witness replays its own acceleration vectors.
-        candidate = fields(validate_controls(problem_value, at(candidate_in, "controls")));
+        candidate = fields(validate_controls(problem, at(candidate_in, "controls")));
         Array raw;
         const Array &velocity = items(at(candidate, "velocity")), &controls = items(at(candidate, "controls"));
         for (std::size_t t = 0; t < std::min(velocity.size(), controls.size()); ++t) {
@@ -1327,19 +1327,19 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
         }
         put(candidate, "rawMovement", array(std::move(raw)));
     } else {
-        candidate = fields(validate(problem_value, at(problem, "yaw")));
-        const double limit = num(at(problem, "threshold")).value;
-        const Array &velocity = items(at(candidate, "velocity")), &yaw = items(at(problem, "yaw")),
-                    &base = items(at(problem, "base")), &magnitude = items(at(problem, "magnitude"));
+        candidate = fields(validate(problem, numbers(problem.yaw)));
+        const double limit = problem.threshold.value;
+        const Array& velocity = items(at(candidate, "velocity"));
+        const std::vector<Num> &yaw = problem.yaw, &base = problem.base, &magnitude = problem.magnitude;
         Array raw;
         for (std::size_t t = 0; t < yaw.size(); ++t) {
-            const double angle = num(base[t]).value + num(yaw[t]).value * (M_PI / 180.0);
+            const double angle = base[t].value + yaw[t].value * (M_PI / 180.0);
             const double q[2] = {std::cos(angle), std::sin(angle)};
             const Array& v = items(velocity[t]);
             Array row;
             for (std::size_t i = 0; i < 2; ++i) {
                 const Num kept = std::fabs(num(v[i]).value) >= limit ? num(v[i]) : whole(0);
-                row.push_back(value(add(kept, mul(num(magnitude[t]), flt(q[i])))));
+                row.push_back(value(add(kept, mul(magnitude[t], flt(q[i])))));
             }
             raw.push_back(array(std::move(row)));
         }
@@ -1355,7 +1355,7 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
                                       num(at_tick.at(0)).value, num(at_tick.at(1)).value, as_text(c.at(2)));
         if (!support) break;
     }
-    put(candidate, "friction", at(problem, "friction"));
+    put(candidate, "friction", numbers(problem.friction));
     const Value checked = check_geometry(to_value(scene.collision_scene.value()), plan, candidate, vertical, hooks, seconds);
     const bool same = json_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
                       json_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
@@ -1366,7 +1366,7 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
                    {"geometry", checked},
                    {"exactHorizontalReplay", boolean(same)},
                    {"ticks", at(plan, "ticks")},
-                   {"threshold", at(problem, "threshold")},
+                   {"threshold", value(problem.threshold)},
                    {"objective", at(candidate, "objective")},
                    {"objectiveHasY", boolean(false)},
                    {"model", model}});

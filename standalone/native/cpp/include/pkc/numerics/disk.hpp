@@ -11,13 +11,15 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/numerics/model.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// spec(problem, extra_rows, objective, strict=...): canonical content, or null
-// outside the supported class. `objective` may be null.
-Value disk_spec(const Value& problem, const Value& extra_rows, const Value* objective, bool strict);
+// A model's canonical content, or null outside the supported class. A problem's own objective wins unless its mode is
+// constant_zero; `objective` (may be null) is the objective otherwise.
+Value disk_spec(const Model& model, const Value& extra_rows, const Value* objective, bool strict);
+Value disk_spec(const Problem& problem, const Value& extra_rows, const Value* objective, bool strict);
 
 inline constexpr double kDiskAllowance = 1e-9;  // ALLOWANCE, added to every disk's radius
 
@@ -88,22 +90,24 @@ Value disk_cached_solve(const Value& content, double seconds, const std::string&
 Value disk_stats();  // {kind: {counter: count}}
 void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
 
-// screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}.
-Value disk_screen(const Value& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
+// screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}. A problem screens
+// against its own objective, as disk_spec.
+Value disk_screen(const Model& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
+Value disk_screen(const Problem& problem, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
 
-// deficits(problem, controls) as [peak, values, tick of peak].
-Value disk_deficits(const Value& problem, const Value& controls);
+// deficits(model, controls) as [peak, values, tick of peak].
+Value disk_deficits(const Model& model, const Value& controls);
 
-Value ipopt_seed(const Value& yaw);
+std::vector<Num> ipopt_seed(const Value& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
-Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction);
+Value alarm_ticks(const Model& model, const Value& shortfall, double fraction);
 
 
 // The relaxed dispatch's services for one call. Confirmations and frame-end answers live in the gate's cache (keyed by
 // kind and fingerprint), so these read and write the gate's.
 struct RelaxedServices {
     // The full IPOPT solve (numerics/solver.hpp) with the call's worker and cancellation; on_incumbent may be empty.
-    std::function<Value(const Value& problem, double seconds, bool stop_on_feasible,
+    std::function<Value(const Problem& problem, double seconds, bool stop_on_feasible,
                         const std::function<void(const Value& candidate)>& on_incumbent)>
         full;
     std::function<bool()> cancelled;  // empty never cancels
@@ -124,12 +128,12 @@ struct RelaxedServices {
 enum class DispatchMode { solve, confirmed, full_strength };
 
 // The relaxed dispatch's entry point `mode` for one request; on_incumbent may be empty.
-Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
+Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
                        const std::function<void(const Value& candidate)>& on_incumbent,
                        const RelaxedServices& services);
 
 // A solve_numerical-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
-Value decided_result(const Value& problem, double started, const char* status, const Value& candidate,
+Value decided_result(const Problem& problem, double started, const char* status, const Value& candidate,
                      const std::string& termination, const Value& solver_status, const Value& relaxed);
 double seconds_now();  // a monotonic clock
 

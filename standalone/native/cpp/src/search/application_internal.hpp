@@ -196,19 +196,19 @@ public:
 
     // The model analysis of an open-terminal preparation from `intervals`, without a prepared key, scope or parent
     // ticks: the transfer-time bound's analysis.
-    Value analyze_open(const Preparation& prepared, const Value& intervals) {
+    Value analyze_open(const Preparation& prepared, const std::array<std::array<Num, 2>, 4>& intervals) {
         const Value request = coefficient_request(prepared);
         const Value coefficient = *cached<Value>("coefficients\x1f" + digest(request), "coefficient", [&] {
             return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), to_value(prepared.plan), seconds_));
         });
-        Object model = fields(analysis_model(prepared, coefficient, true));
-        put(model, "initialIntervals", intervals);
-        const Value model_value = object(std::move(model));
+        Model model = analysis_model(prepared, coefficient, true);
+        model.initial_intervals = intervals;
+        const Value model_value = to_value(model);
         const Value y = numbers(prepared.vertical.y);
         const std::string key = interaction_context_key(
             object({{"model", model_value}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
         return *cached<Value>("analysis\x1f" + key, "analysis", [&] {
-            Object envelope = fields(reachable_envelopes(model_value, y, std::nullopt));
+            Object envelope = fields(reachable_envelopes(model, y, std::nullopt));
             envelope.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
             put(envelope, "modelKey", text(digest(coefficient)));
             return std::make_shared<const Value>(object({{"key", text(key)},
@@ -291,7 +291,7 @@ struct Run {
     std::vector<std::string> windows;    // the windows the run's saves stored, in order
     bool cancelled() const { return options.cancelled && options.cancelled(); }
     NumericalSolve full_solve() const {
-        return [this](const Value& problem, double seconds, bool stop_on_feasible,
+        return [this](const Problem& problem, double seconds, bool stop_on_feasible,
                       const std::function<void(const Value&)>& on_incumbent) {
             return solve_numerical(problem, seconds, stop_on_feasible, options.worker,
                                    [this] { return cancelled(); }, on_incumbent);

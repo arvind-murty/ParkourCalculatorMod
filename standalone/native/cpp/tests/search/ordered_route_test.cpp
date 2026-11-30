@@ -61,7 +61,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
     // Every numerical solve returns this.
-    hooks.solve = [](const Value&, double, bool, const std::function<void(const Value&)>&) {
+    hooks.solve = [](const Problem&, double, bool, const std::function<void(const Value&)>&) {
         return object({{"status", text("feasible")}, {"feasible", boolean(true)},
                        {"candidate", object({{"yaw", filled(0.0, 12)}})}});
     };
@@ -350,14 +350,14 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "walls", key(plan, "walls"));
         put(request, "vertical", key(best, "vertical"));
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
-        const Value problem = prepare_problem(object(request));
+        const Problem problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
         const Value vertical = to_value(validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan)));
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
         bool f_wall = false;
-        for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
+        for (const Value& w : problem.walls) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
         EXPECT_FALSE(f_wall);
     }
 }
@@ -500,8 +500,8 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
     std::vector<Value> seen;
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
-    hooks.solve = [](const Value& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
-        const Value candidate = validate(problem, key(problem, "yaw"));
+    hooks.solve = [](const Problem& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
+        const Value candidate = validate(problem, numbers(problem.yaw));
         on_incumbent(candidate);
         return object({{"status", text("feasible")}, {"feasible", boolean(true)}, {"candidate", candidate}});
     };
@@ -519,10 +519,15 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
 
 
 TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
-    Object problem = fields(json(R"({"yaw": [0], "base": [0], "objective": {"axis": "X", "sense": "MAX", "customYaw": 0}})"));
-    EXPECT_TRUE(json_eq(json("[10.0]"), objective_seed(problem)));
-    put(problem, "objective", json(R"({"axis": "X", "sense": "MAX", "customYaw": -180})"));
-    EXPECT_TRUE(json_eq(json("[-10.0]"), objective_seed(problem)));
+    Problem problem;
+    problem.yaw = {whole(0)};
+    problem.base = {whole(0)};
+    problem.objective.axis = "X";
+    problem.objective.sense = "MAX";
+    problem.objective.custom_yaw = whole(0);
+    EXPECT_TRUE(json_eq(json("[10.0]"), numbers(objective_seed(problem))));
+    problem.objective.custom_yaw = whole(-180);
+    EXPECT_TRUE(json_eq(json("[-10.0]"), numbers(objective_seed(problem))));
 }
 
 }  // namespace

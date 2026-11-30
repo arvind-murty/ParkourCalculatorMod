@@ -47,12 +47,12 @@ Value without(const Value& row, std::string_view name) {
     erase(out, name);
     return object(out);
 }
-double sense(const Value& p) { return as_text(key(key(p, "objective"), "sense")) == "MAX" ? 1 : -1; }
+double sense(const Problem& p) { return p.objective.sense == "MAX" ? 1 : -1; }
 
-Value full_controls(const Value& p, const Value& yaw) {
+Value full_controls(const Problem& p, const Value& yaw) {
     Array out;
-    for (std::size_t t = 0; t < static_cast<std::size_t>(std::get<std::int64_t>(key(p, "ticks").data)); ++t) {
-        const double m = number(items(key(p, "magnitude"))[t]), b = number(items(key(p, "base"))[t]);
+    for (std::size_t t = 0; t < static_cast<std::size_t>(p.ticks); ++t) {
+        const double m = p.magnitude[t].value, b = p.base[t].value;
         const double y = number(items(yaw)[t]);
         out.push_back(array({real(m * std::cos(b + radians(y))), real(m * std::sin(b + radians(y)))}));
     }
@@ -60,21 +60,21 @@ Value full_controls(const Value& p, const Value& yaw) {
 }
 
 // The strict spec solved at the cap, and its controls' replay (null without controls).
-std::pair<Value, Value> relaxed(const Value& p) {
+std::pair<Value, Value> relaxed(const Problem& p) {
     const Value content = disk_spec(p, json("[]"), nullptr, true);
     const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
     const Value& controls = key(result, "controls");
     return {result, is_truthy(controls) ? validate_controls(p, controls) : kNull};
 }
 
-Value request(std::int64_t ticks, double magnitude, std::initializer_list<std::pair<const char*, Value>> changes = {}) {
+Problem request(std::int64_t ticks, double magnitude, std::initializer_list<std::pair<const char*, Value>> changes = {}) {
     Object value = problem(ticks);
     put(value, "magnitude", array(repeated(ticks, real(magnitude))));
     for (const auto& [name, v] : changes) put(value, name, v);
     return prepare_problem(object(value));
 }
 
-Value spec(const Value& p, bool strict = true) { return disk_spec(p, json("[]"), nullptr, strict); }
+Value spec(const Problem& p, bool strict = true) { return disk_spec(p, json("[]"), nullptr, strict); }
 
 Value cached_solve(const Value& content, double seconds, const DiskLimits& limits = kDefaults) {
     return disk_cached_solve(content, seconds, "candidate", limits);
@@ -91,7 +91,7 @@ using test::worker;
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
 
-Value ipopt(const Value& p, double seconds, bool stop_on_feasible,
+Value ipopt(const Problem& p, double seconds, bool stop_on_feasible,
             const std::function<void(const Value&)>& on_incumbent = {}) {
     return solve_numerical(p, seconds, stop_on_feasible, worker(), {}, on_incumbent);
 }
@@ -115,7 +115,7 @@ struct Dispatch {
     }
     Dispatch(const Dispatch&) = delete;
 
-    Value operator()(const Value& p, DispatchMode mode, double seconds, bool stop_on_feasible,
+    Value operator()(const Problem& p, DispatchMode mode, double seconds, bool stop_on_feasible,
                      const std::function<void(const Value&)>& on_incumbent = {}) {
         return relaxed_dispatch(p, seconds, stop_on_feasible, mode, on_incumbent, services);
     }
@@ -128,7 +128,7 @@ struct WorkOnly {  // work-only mode for the scope
 
 // ---- ValidatorParityTests
 
-void assert_parity(const Value& p, const Value& yaw) {
+void assert_parity(const Problem& p, const Value& yaw) {
     const Value expected = validate(p, yaw);
     const Value actual = validate_controls(p, full_controls(p, yaw));
     std::set<std::string> names;
@@ -149,11 +149,11 @@ TEST(ValidatorParityTests, FullMagnitudeControlsReplayExactlyLikeTheirFacings) {
     for (const char* name :
          {"real11-200.json.gz", "real11-400.json.gz", "real11-200-ladders.json.gz", "real11-400-ladders.json.gz"}) {
         SCOPED_TRACE(name);
-        const Value p = prepare_problem(read(name));
-        assert_parity(p, key(p, "yaw"));
+        const Problem p = prepare_problem(read(name));
+        assert_parity(p, numbers(p.yaw));
         checked += 1;
     }
-    const Value p = prepare_problem(read("real11-400.json.gz"));
+    const Problem p = prepare_problem(read("real11-400.json.gz"));
     const Value warm = read("real11-400-warm-yaws.json.gz");
     for (const auto& [_, yaw] : fields(warm)) {
         assert_parity(p, yaw);
@@ -162,7 +162,7 @@ TEST(ValidatorParityTests, FullMagnitudeControlsReplayExactlyLikeTheirFacings) {
     const Value archived = read("disk-real11.json.gz");
     for (const Value& row : items(key(archived, "rows"))) {
         if (!is_null(key(row, "stockYaw"))) {
-            const Value q = prepare_problem(key(row, "request"));
+            const Problem q = prepare_problem(key(row, "request"));
             assert_parity(q, key(row, "stockYaw"));
             EXPECT_TRUE(is_truthy(key(validate_controls(q, full_controls(q, key(row, "stockYaw"))), "feasible")));
             checked += 1;
@@ -172,7 +172,7 @@ TEST(ValidatorParityTests, FullMagnitudeControlsReplayExactlyLikeTheirFacings) {
 }
 
 TEST(ValidatorParityTests, TheSameDirectionWithLessAccelerationIsADifferentTrajectory) {
-    const Value p = request(2, .1);
+    const Problem p = request(2, .1);
     const Value full = full_controls(p, json("[10.0, 20.0]"));
     Array half;
     for (const Value& c : items(full)) half.push_back(array({real(.5 * number(items(c)[0])), real(.5 * number(items(c)[1]))}));
@@ -181,7 +181,7 @@ TEST(ValidatorParityTests, TheSameDirectionWithLessAccelerationIsADifferentTraje
 }
 
 TEST(ValidatorParityTests, AccelerationOutsideTheDiskIsInfeasible) {
-    const Value p = request(2, .1);
+    const Problem p = request(2, .1);
     const Value controls = array({array({real(.1 + 2 * kReplayTolerance), real(0.)}), json("[0.0, 0.05]")});
     const Value checked = validate_controls(p, controls);
     EXPECT_FALSE(is_truthy(key(checked, "feasible")));
@@ -197,7 +197,7 @@ TEST(ArchivedReal11Tests, ArchivedRequestsKeepTheirVerdictsAndBoundTheStockOptim
     const Value archived = read("disk-real11.json.gz");
     for (const Value& row : items(key(archived, "rows"))) {
         const std::string hash = dumps(key(row, "problemHash"), true, true);
-        const Value p = prepare_problem(key(row, "request"));
+        const Problem p = prepare_problem(key(row, "request"));
         const auto [result, candidate] = relaxed(p);
         verdicts.push_back(as_text(key(result, "outcome")));
         if (is_null(key(row, "stockObjective"))) {
@@ -234,12 +234,14 @@ TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
 
 // ---- IpoptOracleTests
 
-Value compare(const Value& p) {
+Value compare(const Problem& p) {
     const auto [result, candidate] = relaxed(p);
     EXPECT_EQ("feasible", as_text(key(result, "outcome")));
     EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     // Seeded with the disk directions, as a production confirmation is.
-    const Value full = ipopt(with_field(p, "yaw", key(candidate, "yaw")), 5, false);
+    Problem seeded = p;
+    seeded.yaw = nums(key(candidate, "yaw"));
+    const Value full = ipopt(seeded, 5, false);
     EXPECT_EQ("feasible", as_text(key(full, "status")));
     const double s = sense(p);
     EXPECT_GE(s * number(key(candidate, "objective")), s * number(key(key(full, "candidate"), "objective")) - 1e-7);
@@ -293,12 +295,15 @@ TEST(StartAndStatusTests, TranslatedStartHasTheSameRelativeAnswer) {
 }
 
 TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
-    Object model = fields(json(R"({"ticks": 1, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [0.1],
-                                   "friction": [0.5], "threshold": 0.0,
-                                   "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 1.0}], "contacts": []})"));
-    EXPECT_EQ("infeasible", as_text(key(cached_solve(spec(object(model)), kDefaults.cap), "outcome")));
-    put(model, "initialIntervals", json("[[0.85, -0.1], [0.95, 0.1], [0.0, 0.0], [0.0, 0.0]]"));
-    EXPECT_EQ("feasible", as_text(key(cached_solve(spec(object(model)), kDefaults.cap), "outcome")));
+    Model model = model_from_value(json(R"({"ticks": 1, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [0.1],
+                                             "friction": [0.5], "base": [0.0], "threshold": 0.0,
+                                             "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 1.0}], "contacts": []})"));
+    const auto outcome = [&] {
+        return as_text(key(cached_solve(disk_spec(model, json("[]"), nullptr, true), kDefaults.cap), "outcome"));
+    };
+    EXPECT_EQ("infeasible", outcome());
+    model.initial_intervals = {{{flt(.85), flt(-.1)}, {flt(.95), flt(.1)}, {flt(0.), flt(0.)}, {flt(0.), flt(0.)}}};
+    EXPECT_EQ("feasible", outcome());
 }
 
 TEST(StartAndStatusTests, UnreachableLandingBoxIsPrimalInfeasible) {
@@ -385,11 +390,11 @@ struct Dispatched {
     std::vector<Value> incumbents;
 };
 
-Dispatched dispatch(const Value& p, bool stop_on_feasible = false, const DiskLimits& limits = kDefaults,
+Dispatched dispatch(const Problem& p, bool stop_on_feasible = false, const DiskLimits& limits = kDefaults,
                     decltype(RelaxedServices::candidate_solve) candidate_solve = {}) {
     Dispatched out;
     Dispatch d(true,
-               [&](const Value&, double, bool stop, const std::function<void(const Value&)>&) {
+               [&](const Problem&, double, bool stop, const std::function<void(const Value&)>&) {
                    out.calls.push_back(stop);
                    return json(R"({"status": "unknown", "feasible": false, "candidate": null,
                                    "termination": "worker_finished", "workerLaunched": true,
@@ -410,7 +415,7 @@ Value calls_value(const std::vector<bool>& calls) {
 }
 
 TEST(DispatchTests, ARelaxedCandidateIsPublishedOnceWithoutAWorker) {
-    const Value p = request(3, .2, {{"walls", json(R"([{"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.1}])")}});
+    const Problem p = request(3, .2, {{"walls", json(R"([{"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.1}])")}});
     const auto [result, calls, incumbents] = dispatch(p);
     EXPECT_TRUE(json_eq(json(R"(["feasible", "clarabel", "disk_finished", false])"),
                       seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
@@ -423,7 +428,7 @@ TEST(DispatchTests, ARelaxedCandidateIsPublishedOnceWithoutAWorker) {
     EXPECT_TRUE(json_eq(text(fingerprint(p)), key(result, "problemHash")));
 }
 
-Value analytic(const std::string& name);
+Problem analytic(const std::string& name);
 
 TEST(DispatchTests, TheLoopSolveReturnsAnAlarmedOptimumRelaxed) {
     // The repair loop's confirmation walk, not the dispatch, decides whether to confirm it.
@@ -486,7 +491,7 @@ Value jumping(Object p) {
 }
 
 // Detector controls with known answers (acceleration-detector study, c9deef4), jumping on the first input.
-Value analytic(const std::string& name) {
+Problem analytic(const std::string& name) {
     Object base = fields(json(R"({"version": 1, "position": [0.0, 0.0], "velocity": [0.0, 0.0],
                                   "friction": [0.91, 0.91], "base": [0.0, 0.0], "threshold": 0.0, "contacts": [],
                                   "stopOnFeasible": false, "seconds": 5.0,
@@ -513,8 +518,10 @@ Value analytic(const std::string& name) {
 // ---- AlarmTickTests
 
 Value alarm(const Value& jumps, const Value& shortfall) {
-    const Value p = object({{"ticks", integer_value(3)}, {"vertical", object({{"jumpVelocity", jumps}})},
-                            {"movement", json(R"({"ground": [true, true, true]})")}});
+    Model p;
+    p.ticks = 3;
+    p.vertical.emplace();
+    for (const Value& j : items(jumps)) p.vertical->jump_velocity.push_back({is_null(j) ? std::nullopt : std::optional(num(j))});
     return alarm_ticks(p, shortfall, kAlarmFraction);
 }
 
@@ -524,7 +531,9 @@ TEST(AlarmTickTests, OnlyJumpTicksMoreThanTheFractionShortAlarm) {
 }
 
 TEST(AlarmTickTests, WithoutAVerticalScheduleNothingAlarms) {
-    EXPECT_TRUE(json_eq(json("[]"), alarm_ticks(json(R"({"ticks": 2})"), json("[1.0, 1.0]"), kAlarmFraction)));
+    Model p;
+    p.ticks = 2;
+    EXPECT_TRUE(json_eq(json("[]"), alarm_ticks(p, json("[1.0, 1.0]"), kAlarmFraction)));
 }
 
 // ---- confirmations: the dispatch without the post-alarm pipeline, with IPOPT counted
@@ -533,12 +542,12 @@ struct Confirming {
     std::vector<bool> calls;
     Dispatch dispatch;
     explicit Confirming(bool pipeline = false)
-        : dispatch(pipeline, [this](const Value& p, double seconds, bool stop,
+        : dispatch(pipeline, [this](const Problem& p, double seconds, bool stop,
                                     const std::function<void(const Value&)>& on_incumbent) {
               calls.push_back(stop);
               return ipopt(p, seconds, stop, on_incumbent);
           }) {}
-    Value confirmed(const Value& p, bool stop_on_feasible = false, std::vector<Value>* incumbents = nullptr) {
+    Value confirmed(const Problem& p, bool stop_on_feasible = false, std::vector<Value>* incumbents = nullptr) {
         std::function<void(const Value&)> on_incumbent;
         if (incumbents) on_incumbent = [incumbents](const Value& c) { incumbents->push_back(c); };
         return dispatch(p, DispatchMode::confirmed, 5., stop_on_feasible, on_incumbent);
@@ -586,10 +595,10 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
     }
     {
         // Without a jump the same shortfall is not an alarm.
-        Object walking = fields(analytic("true-gap"));
-        put(walking, "vertical", with_field(at(walking, "vertical"), "jumpVelocity", json("[null]")));
+        Problem walking = analytic("true-gap");
+        walking.vertical->jump_velocity = {{}};
         Confirming c;
-        const Value result = c.confirmed(object(walking));
+        const Value result = c.confirmed(walking);
         EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
         EXPECT_TRUE(json_eq(json(R"(["clarabel", [], []])"),
                           seq({key(result, "backend"), key(key(result, "disk"), "alarmTicks"), calls_value(c.calls)})));
@@ -605,14 +614,12 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
 
 TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     REQUIRE_WORKER();
-    Object p = fields(analytic("true-gap"));
-    Array walls = items(at(p, "walls"));
-    walls[1] = with_field(walls[1], "cmp", text("GE"));
-    put(p, "walls", array(walls));
-    put(p, "objective", with_field(at(p, "objective"), "sense", text("MIN")));
-    put(p, "yaw", json("[0.0]"));
+    Problem p = analytic("true-gap");
+    p.walls[1] = with_field(p.walls[1], "cmp", text("GE"));
+    p.objective.sense = "MIN";
+    p.yaw = {flt(0.)};
     Confirming c;
-    const Value result = c.confirmed(object(p));
+    const Value result = c.confirmed(p);
     const Value confirmation = key(result, "confirmation");
     EXPECT_TRUE(json_eq(real(number(key(key(result, "candidate"), "objective")) - number(key(confirmation, "diskObjective"))),
                       key(confirmation, "gap")));
@@ -642,15 +649,15 @@ struct FrameEnd {
     std::vector<Value> requests;
     Dispatch dispatch;
     FrameEnd()
-        : dispatch(true, [this](const Value& p, double seconds, bool stop,
+        : dispatch(true, [this](const Problem& p, double seconds, bool stop,
                                 const std::function<void(const Value&)>& on_incumbent) {
-              requests.push_back(p);
+              requests.push_back(to_value(p));
               return ipopt(p, seconds, stop, on_incumbent);
           }) {}
-    Value full_strength(const Value& p) { return dispatch(p, DispatchMode::full_strength, 5., false); }
+    Value full_strength(const Problem& p) { return dispatch(p, DispatchMode::full_strength, 5., false); }
 };
 
-void assert_kept(const Value& p, const Value& result) {
+void assert_kept(const Problem& p, const Value& result) {
     // The better of the push answer and IPOPT's, a physical point the validator accepts.
     const Value& record = key(result, "frameEnd");
     const double s = sense(p);
@@ -667,7 +674,8 @@ void assert_kept(const Value& p, const Value& result) {
 
 TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExactFacings) {
     REQUIRE_WORKER();
-    const Value p = with_field(analytic("no-alarm"), "fallbackYaw", json("[0.0, 0.0]"));
+    Problem p = analytic("no-alarm");
+    p.fallback_yaw = {flt(0.), flt(0.)};
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
@@ -676,10 +684,10 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
                              key(record, "ipoptCalls")})));
     const Value point = relaxed(p).second;
     Array yaw;
-    const Array &controls = items(key(point, "controls")), &base = items(key(p, "base"));
+    const Array& controls = items(key(point, "controls"));
     for (std::size_t t = 0; t < controls.size(); ++t)
         yaw.push_back(real(degrees(std::atan2(number(items(controls[t])[1]), number(items(controls[t])[0])) -
-                                   number(base[t]))));
+                                   p.base[t].value)));
     const Value answer = validate(p, array(yaw));
     ASSERT_EQ(1u, f.requests.size());
     const Value& polish = f.requests[0];
@@ -691,7 +699,7 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
 
 TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
     REQUIRE_WORKER();
-    const Value p = analytic("true-gap");
+    const Problem p = analytic("true-gap");
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
@@ -707,13 +715,14 @@ TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
 
 TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacings) {
     REQUIRE_WORKER();
-    const Value p = with_field(analytic("false-alarm"), "fallbackYaw", json("[0.0, 0.0]"));
+    Problem p = analytic("false-alarm");
+    p.fallback_yaw = {flt(0.), flt(0.)};
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value point = relaxed(p).second;
     ASSERT_EQ(1u, f.requests.size());
     const Value& start = f.requests[0];
-    EXPECT_TRUE(json_eq(seq({ipopt_seed(key(point, "yaw")), json("[0.0, 0.0]")}),
+    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(key(point, "yaw"))), json("[0.0, 0.0]")}),
                       seq({key(start, "yaw"), key(start, "fallbackYaw")})));
     EXPECT_TRUE(json_eq(json(R"(["feasible", "ipopt", "none", null])"),
                       seq({key(result, "status"), key(result, "backend"), key(key(result, "frameEnd"), "method"),
@@ -750,7 +759,7 @@ TEST(RejectedConfirmationTests, AnIpoptRejectionGovernsTheAlarmedRequest) {
     const Value rejected = json(R"({"status": "unknown", "feasible": false, "candidate": null,
                                     "termination": "worker_finished", "workerLaunched": true,
                                     "workerStatus": "Infeasible_Problem_Detected"})");
-    Dispatch d(false, [&](const Value&, double, bool, const std::function<void(const Value&)>&) { return rejected; });
+    Dispatch d(false, [&](const Problem&, double, bool, const std::function<void(const Value&)>&) { return rejected; });
     const Value result = d(analytic("true-gap"), DispatchMode::confirmed, 1., false);
     EXPECT_TRUE(json_eq(json(R"(["unknown", "worker_finished", "Infeasible_Problem_Detected", null])"),
                       seq({key(result, "status"), key(result, "termination"), key(result, "workerStatus"),

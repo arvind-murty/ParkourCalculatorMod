@@ -45,12 +45,7 @@ using test::json;
 using test::key;
 using test::json_eq;
 
-// reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
-Value envelopes(const Value& model, const Value& y = kNull) {
-    Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", model);
-    return object(std::move(e));
-}
+using test::envelopes;
 
 bool ruled_out(const Value& result) { return is_truthy(key(result, "ruledOut")); }
 
@@ -78,13 +73,13 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
         for (std::int64_t i = 0; i < n; ++i) magnitude.push_back(rng.uniform(.01, .35));
         for (std::int64_t i = 0; i < n; ++i) friction.push_back(rng.uniform(.5, .95));
         for (std::int64_t i = 0; i < n; ++i) yaw.push_back(rng.uniform(-180, 180));
-        Object model = fields(prepare_problem(object(
+        Object model = fields(to_value(prepare_problem(object(
             {{"version", integer_value(1)}, {"ticks", integer_value(n)}, {"position", reals(position)},
              {"velocity", reals(velocity)}, {"magnitude", reals(magnitude)}, {"friction", reals(friction)},
              {"base", reals(std::vector<double>(n, 0.))}, {"yaw", reals(yaw)}, {"threshold", real(0.)},
              {"walls", array({})},
-             {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})}})));
-        const Value candidate = validate(object(model), at(model, "yaw"));
+             {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})}}))));
+        const Value candidate = validate(prepare_problem(object(model)), at(model, "yaw"));
         const Value positions = key(candidate, "positions");
         Array walls = items(at(model, "walls"));
         for (std::int64_t t : {4, 8, 12}) {
@@ -97,7 +92,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
             }
         }
         put(model, "walls", array(walls));
-        const Value envelope = envelopes(object(model), reals(std::vector<double>(n + 1, 2.)));
+        const Value envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
         EXPECT_TRUE(is_null(key(envelope, "contradiction")));
         EXPECT_FALSE(ruled_out(interaction_reachability(envelope, object({}), true)));
         const Array& states = items(positions);
@@ -155,21 +150,21 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
         for (int iteration = 0; iteration < 15; ++iteration) {
             std::vector<double> yaw;
             for (int i = 0; i < 8; ++i) yaw.push_back(rng.uniform(-180, 180));
-            Object model = fields(prepare_problem(object(
+            Object model = fields(to_value(prepare_problem(object(
                 {{"version", integer_value(1)}, {"ticks", integer_value(8)}, {"position", json("[0.0, 0.0]")},
                  {"velocity", json("[0.2, -0.1]")}, {"magnitude", reals(std::vector<double>(8, .2))},
                  {"friction", reals(std::vector<double>(8, .91))}, {"base", reals(std::vector<double>(8, 0.))},
                  {"yaw", reals(yaw)}, {"threshold", real(0.)}, {"walls", array({})},
-                 {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(8)}})}})));
+                 {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(8)}})}}))));
             const Value yaws = at(model, "yaw");
-            const Value free = validate(object(model), yaws);
+            const Value free = validate(prepare_problem(object(model)), yaws);
             const Value free_positions = key(free, "positions");
             const double a = number(items(items(free_positions).at(3)).at(static_cast<std::size_t>(axis)));
             const double b = number(items(items(free_positions).at(4)).at(static_cast<std::size_t>(axis)));
             put(model, "contacts", array({object({{"state", integer_value(4)}, {"axis", integer_value(axis)},
                                                   {"plane", real((a + b) / 2)},
                                                   {"direction", integer_value(b > a ? 1 : -1)}})}));
-            const Value clipped = validate(object(model), yaws);
+            const Value clipped = validate(prepare_problem(object(model)), yaws);
             EXPECT_TRUE(is_truthy(key(clipped, "feasible")));
             Array walls = items(at(model, "walls"));
             const Value clipped_positions = key(clipped, "positions");
@@ -183,7 +178,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
                 }
             }
             put(model, "walls", array(walls));
-            EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), object({}), true)));
+            EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(prepare_problem(object(model))), object({}), true)));
         }
     }
 }

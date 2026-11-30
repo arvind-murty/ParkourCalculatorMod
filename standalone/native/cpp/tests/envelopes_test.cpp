@@ -23,7 +23,7 @@ TEST(EnvelopeTests, Real11AnalysesBuildAsRecorded) {
         const Value& parent = key(row, "parentTicks");
         const std::optional<std::int64_t> parent_ticks =
             is_null(parent) ? std::nullopt : std::optional<std::int64_t>(std::get<std::int64_t>(parent.data));
-        const Value actual = reachable_envelopes(key(row, "problem"), key(row, "y"), parent_ticks);
+        const Value actual = reachable_envelopes(model_from_value(key(row, "problem")), key(row, "y"), parent_ticks);
         EXPECT_TRUE(identical(key(row, "expected"), actual));
         const Value& contradiction = key(key(row, "expected"), "contradiction");
         reasons.insert(is_null(contradiction) ? "" : as_text(key(contradiction, "reason")));

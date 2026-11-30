@@ -185,7 +185,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
-        r.confirm = [](const Value&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        r.confirm = [](const Problem&, double, bool, const std::function<void(const Value&)>&) -> Value {
             throw std::logic_error("the confirmation solve runs through route_search");
         };
     r.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool confirmation) {
@@ -355,7 +355,9 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
 // sneak over the plan's two ticks.
 Value checked_vertical() {
     return object(with(fields(vertical()), "vertical",
-                       json(R"({"threshold": 0.005, "jumpVelocity": [null, null], "sneak": [false, false]})")));
+                       json(R"({"profile": "minecraft-1.8.9", "position": 0.0, "velocity": 0.0, "onGround": true,
+                                "previousHorizontalCollision": false, "threshold": 0.005, "jumpVelocity": [null, null],
+                                "sneak": [false, false], "contacts": []})")));
 }
 
 // RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
@@ -380,7 +382,9 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
                        {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
     };
-    o.compile = [](const Value&, const Value&, double) { return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9]})"); };
+    o.compile = [](const Value&, const Value&, double) {
+        return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9], "base": [0.0, 0.0]})");
+    };
     const Value first = invoke_source(o, nullptr, solve);
 
     const Value saved = round_trip(key(first, "repairState"));

@@ -1,4 +1,5 @@
-// Continuous request checks. prepare fills missing defaults at the end of each object, so key order is stable.
+// Continuous request checks and the problem's JSON form.
+// prepare fills missing defaults at the end of each object, then decodes strictly.
 #include "pkc/numerics/model.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
@@ -100,7 +102,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
 
 }  // namespace
 
-Value prepare_problem(const Value& request) {
+Problem prepare_problem(const Value& request) {
     if (!is_object(request) || !is_int(get_or_null(fields(request), "version")) ||
         as_int(at(fields(request), "version")) != 1)
         fail("Expected a version 1 continuous problem");
@@ -256,12 +258,26 @@ Value prepare_problem(const Value& request) {
     }
     Value prepared = object(std::move(problem));
     canonical_json(prepared);  // throws on NaN or infinity
-    return prepared;
+    return codec::from_value<Problem>(prepared, "problem");
 }
 
-std::string fingerprint(const Value& problem) {
+Model model_from_value(const Value& value) { return codec::from_value<Model>(value, "model"); }
+Value to_value(const Model& model) { return codec::encode(model); }
+Value to_value(const Problem& problem) { return codec::encode(problem); }
+
+Value problem_summary(const Problem& problem) {
+    return object({{"ticks", integer_value(problem.ticks)},
+                   {"constraints", integer_value(static_cast<std::int64_t>(problem.walls.size()))},
+                   {"contacts", integer_value(static_cast<std::int64_t>(problem.contacts.size()))},
+                   {"threshold", value(problem.threshold)},
+                   {"objective", codec::encode(problem.objective)},
+                   {"source", problem.source.value_or(kNull)}});
+}
+
+std::string fingerprint(const Problem& problem) {
+    const Value encoded = to_value(problem);
     Object physical;
-    for (const auto& [key, value] : fields(problem))
+    for (const auto& [key, value] : fields(encoded))
         if (key != "seconds" && key != "yaw" && key != "fallbackYaw" && key != "stopOnFeasible" &&
             key != "objectiveMode" && key != "source" && key != "maxIterations" && key != "warmYaw")
             physical.emplace_back(key, value);

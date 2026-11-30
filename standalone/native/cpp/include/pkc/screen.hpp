@@ -7,6 +7,7 @@
 #include <string>
 
 #include "pkc/gate.hpp"
+#include "pkc/numerics/model.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
@@ -18,11 +19,12 @@ inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate 
 Value coefficient_request(const Preparation& prepared);
 
 // The analysis model of a preparation with its coefficients; an open terminal drops the goal's landing rows.
-Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal);
+Model analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal);
 // A prepared program's analysis: `key` is the analysis key the gate derived from the preparation key.
 struct GateAnalysis {
     std::string key;
-    Value model, envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
+    Model model;
+    Value envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
 };
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,

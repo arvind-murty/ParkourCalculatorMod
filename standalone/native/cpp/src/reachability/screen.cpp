@@ -31,11 +31,8 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
     const Value& model = get_or_null(envelopes, "model");
     Value tightened = envelopes_value;
     if (!rows.empty() && !is_null(model)) {
-        Object conditioned = fields(model);
-        const Value* walls = get(conditioned, "walls");
-        Array all = walls ? items(*walls) : Array{};
-        all.insert(all.end(), rows.begin(), rows.end());
-        put(conditioned, "walls", array(std::move(all)));
+        Model conditioned = model_from_value(model);
+        conditioned.walls.insert(conditioned.walls.end(), rows.begin(), rows.end());
         const Array& states = items(at(envelopes, "states"));
         const bool known = std::all_of(states.begin(), states.end(), [](const Value& s) {
             const Value* y = get(fields(s), "Y");
@@ -44,9 +41,9 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
         Array y;
         if (known)
             for (const auto& s : states) y.push_back(items(at(fields(s), "Y"))[0]);
-        const Value problem = object(conditioned);
-        Object rebuilt = fields(reachable_envelopes(problem, known ? array(std::move(y)) : Value{nullptr}, std::nullopt));
-        rebuilt.emplace_back("model", problem);
+        Object rebuilt =
+            fields(reachable_envelopes(conditioned, known ? array(std::move(y)) : Value{nullptr}, std::nullopt));
+        rebuilt.emplace_back("model", to_value(conditioned));
         tightened = object(std::move(rebuilt));
     } else if (!rows.empty()) {
         // The old phase boxes remain a conservative superset without a motion model.

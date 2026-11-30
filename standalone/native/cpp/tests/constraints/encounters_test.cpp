@@ -70,12 +70,7 @@ Args with_box(Args a, const Box6& box) {
     return a;
 }
 
-// reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
-Value envelopes(const Value& model, const Value& y) {
-    Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", model);
-    return object(std::move(e));
-}
+using test::envelopes;
 
 struct Source {
     std::unique_ptr<ConstraintVariants> owner;
@@ -343,7 +338,10 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     a.y = std::vector<double>(3, 1.);
     // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only
     // for the context digest).
-    a.model_extra = {{"vertical", json(R"({"contacts": [{"state": 1, "case": "grind"}]})")}};
+    a.model_extra = {{"vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0.0, "onGround": true,
+                                           "previousHorizontalCollision": false, "threshold": 0.005,
+                                           "jumpVelocity": [null, null], "sneak": [false, false],
+                                           "contacts": [{"state": 1, "case": "grind"}]})")}};
     Source s = source(a);
     const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
     EXPECT_TRUE(is_truthy(key(item, "uncertain")));

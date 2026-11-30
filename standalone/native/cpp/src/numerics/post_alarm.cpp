@@ -81,10 +81,10 @@ struct Pushed {  // (best accepted or null, last iterate, steps, state)
 
 class Pipeline {
 public:
-    Pipeline(const Value& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
+    Pipeline(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
              const RelaxedServices& services)
         : started(seconds_now()),
-          sense(as_text(at(fields(at(fields(problem), "objective")), "sense")) == "MAX" ? 1 : -1),
+          sense(problem.objective.sense == "MAX" ? 1 : -1),
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
           deadline_(started + seconds), content_(disk_spec(problem, array({}), nullptr, true)) {
         Array magnitude;
@@ -237,7 +237,7 @@ private:
     std::string quadrant() {
         enter("quadrant");
         const Value free = without_objective(content_);
-        const Value& magnitude = at(fields(problem_), "magnitude");
+        const std::vector<Num>& magnitude = problem_.magnitude;
         using Entry = std::tuple<double, std::int64_t, Sectors>;
         auto later = [](const Entry& a, const Entry& b) {
             return std::tie(std::get<0>(a), std::get<1>(a)) > std::tie(std::get<0>(b), std::get<1>(b));
@@ -288,11 +288,9 @@ private:
     // candidate's push go on, to RACE_FINISH_CAP steps.
     Value race(const Node& plain) {
         enter("race");
-        const Object& p = fields(problem_);
-        const std::int64_t ticks = as_int(at(p, "ticks"));
-        const Value& vertical = get_or_null(p, "vertical");
-        const Value& jump_value = is_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
-        auto is_jump = [&](std::int64_t t) { return is_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
+        const std::int64_t ticks = problem_.ticks;
+        const std::vector<Nullable<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
+        auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t).value; };
         std::set<std::int64_t> candidates;
         for (const auto& alarm : items(at(fields(relaxed_), "alarmTicks"))) {
             const std::int64_t a = as_int(alarm);
@@ -305,11 +303,11 @@ private:
         for (std::int64_t t = 1; t < ticks; ++t)
             if (num(shortfall[t]).value > num(shortfall[top]).value) top = t;
         if (num(shortfall[top]).value >= SHORT) candidates.insert(top);
-        const Array& magnitude = items(at(p, "magnitude"));
+        const std::vector<Num>& magnitude = problem_.magnitude;
         std::vector<std::pair<std::int64_t, Node>> nodes;
         for (std::int64_t t : candidates) {
             const double direction = std::atan2(plain.disk[t][1], plain.disk[t][0]) + M_PI;
-            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * num(magnitude[t]).value};
+            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * magnitude[t].value};
             Node cut_node = node(exact_, {cut});
             if (cut_node.feasible) nodes.emplace_back(t, std::move(cut_node));
         }
@@ -343,7 +341,7 @@ private:
         return found;
     }
 
-    const Value& problem_;
+    const Problem& problem_;
     const Value& relaxed_candidate_;
     const Value& relaxed_;
     const RelaxedServices& services_;
@@ -359,16 +357,12 @@ std::pair<Value, std::string> Pipeline::answer() {
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {kNull, "post_alarm_none"};
     Controls start = plain.central;
-    const Object& p = fields(problem_);
-    const Value& warm = get_or_null(p, "warmYaw");
-    if (is_truthy(warm)) {
+    if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
         // A child starts its shared prefix from the parent's answer at full strength.
-        const Array& magnitude = items(at(p, "magnitude"));
-        const Array& base = items(at(p, "base"));
-        const Array& yaw = items(warm);
+        const std::vector<Num> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
         Controls warmed;
         for (std::size_t t = 0; t < std::min({magnitude.size(), base.size(), yaw.size()}); ++t) {
-            const double m = num(magnitude[t]).value, b = num(base[t]).value, y = num(yaw[t]).value;
+            const double m = magnitude[t].value, b = base[t].value, y = yaw[t].value;
             warmed.push_back({m * std::cos(b + radians(y)), m * std::sin(b + radians(y))});
         }
         for (std::size_t t = yaw.size(); t < start.size(); ++t) warmed.push_back(start[t]);
@@ -408,7 +402,7 @@ std::pair<Value, std::string> Pipeline::answer() {
 
 }  // namespace
 
-Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
+Value post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
                      const RelaxedServices& services) {
     Pipeline pipeline(problem, relaxed_candidate, relaxed, seconds, services);
     Value found{nullptr};
@@ -452,23 +446,23 @@ Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const
     return object(std::move(result));
 }
 
-Value post_alarm_facings(const Value& problem, const Value& controls) {
-    const Array& base = items(at(fields(problem), "base"));
+Value post_alarm_facings(const Model& model, const Value& controls) {
+    const std::vector<Num>& base = model.base;
     const Array& rows = items(controls);
     Array out;
     for (std::size_t t = 0; t < std::min(rows.size(), base.size()); ++t) {
         const Array& c = items(rows[t]);
-        out.push_back(real(degrees(std::atan2(num(c[1]).value, num(c[0]).value) - num(base[t]).value)));
+        out.push_back(real(degrees(std::atan2(num(c[1]).value, num(c[0]).value) - base[t].value)));
     }
     return array(std::move(out));
 }
 
-std::vector<DiskCut> sector_cuts(const Sectors& sectors, const Value& magnitude) {
+std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<Num>& magnitude) {
     std::vector<DiskCut> out;
     for (const auto& [t, sector] : sectors) {
         const auto [lo, hi] = sector;
         out.push_back({t, std::cos((lo + hi) / 2), std::sin((lo + hi) / 2),
-                       num(items(magnitude)[t]).value * std::cos((hi - lo) / 2)});
+                       magnitude[t].value * std::cos((hi - lo) / 2)});
     }
     return out;
 }

@@ -472,7 +472,7 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
             }
         }
         const std::size_t ticks = static_cast<std::size_t>(n);
-        const Value problem = prepare_problem(object({{"version", integer_value(1)},
+        const Problem problem = prepare_problem(object({{"version", integer_value(1)},
                                                       {"ticks", integer_value(n)},
                                                       {"position", json("[0, 0]")},
                                                       {"velocity", json("[0, 0]")},
@@ -485,7 +485,7 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
                                                       {"vertical", key(t, "vertical")},
                                                       {"objective", object({{"axis", text("X")}, {"sense", text("MAX")},
                                                                             {"tick", integer_value(n)}})}}));
-        const Value checked = validate(problem, key(problem, "yaw"));
+        const Value checked = validate(problem, numbers(problem.yaw));
         EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         EXPECT_TRUE(json_eq(key(t, "position"), key(checked, "y")));
         EXPECT_TRUE(json_eq(key(t, "velocity"), key(checked, "vy")));

@@ -35,12 +35,12 @@ const Value& component(const Value& state, std::string_view key, std::size_t axi
 
 }  // namespace
 
-Value attach_capture(const Value& request, const Value& capture, std::optional<std::int64_t> start_tick) {
+Problem attach_capture(const Value& request, const Value& capture, std::optional<std::int64_t> start_tick) {
     const Value* version = is_object(capture) ? get(fields(capture), "mcVersion") : nullptr;
     if (!version || !std::holds_alternative<std::string>(version->data) || as_text(*version).rfind("1.8.", 0) != 0)
         fail("Captured ladder physics currently requires Minecraft 1.8.x");
     const Object& recorded = fields(capture);
-    Object result = fields(prepare_problem(request));
+    Object result = fields(to_value(prepare_problem(request)));
     const std::int64_t n = as_int(at(result, "ticks"));
     const Value* source = get(result, "source");
     if (source && !is_object(*source)) fail("Captured state attachment requires object source metadata");

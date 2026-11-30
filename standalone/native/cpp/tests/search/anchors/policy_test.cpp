@@ -1012,13 +1012,13 @@ TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDia
 
 TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfItsNaturalJump) {
     const double deg = M_PI / 180.0;
-    Array sprint_m{real(.3274)}, sprint_f{real(.546)};
+    std::vector<Num> sprint_m{flt(.3274)}, sprint_f{flt(.546)};
     for (int i = 0; i < 11; ++i) {
-        sprint_m.push_back(real(.026));
-        sprint_f.push_back(real(.91));
+        sprint_m.push_back(flt(.026));
+        sprint_f.push_back(flt(.91));
     }
     struct Schedule {
-        Array magnitudes, frictions;
+        std::vector<Num> magnitudes, frictions;
     };
     const Schedule sprint{sprint_m, sprint_f};
     auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
@@ -1051,14 +1051,14 @@ TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfIts
     EXPECT_TRUE(json_eq(real(radius(.25 * std::pow(leg[0], 2) + .25 * std::pow(leg[1], 2), sprint)), key(diagonal, "jump")));
     EXPECT_FALSE(is_truthy(key(diagonal, "fits")));
     // Fitting is strict: room equal to the factor times the jump is held.
-    const Schedule exact{items(json("[0.5, 0.25]")), items(json("[0.5, 0.5]"))};
+    const Schedule exact{nums(json("[0.5, 0.25]")), nums(json("[0.5, 0.5]"))};
     const double edge = cube_x1 - kSameFaceFitFactor * radius(0, exact);
     const Value at_edge = array({real(edge), real(.5)});
     EXPECT_TRUE(json_eq(real(kSameFaceFitFactor * radius(0, exact)), key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "room")));
     EXPECT_FALSE(is_truthy(key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
     EXPECT_TRUE(is_truthy(key(fit(array({real(edge - .01), real(.5)}), json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
     // A two-tick jump (a grind's jump tick and one air tick) fits a 2-block face.
-    const Schedule two{items(json("[0.3274, 0.026]")), items(json("[0.546, 0.91]"))};
+    const Schedule two{nums(json("[0.3274, 0.026]")), nums(json("[0.546, 0.91]"))};
     const Value grind = fit(json("[0.5, 0.5]"), json("[0.28, 0]"), {1, 0}, json("[[-0.3, -0.3, 2.3, 1.3]]"), two);
     EXPECT_TRUE(json_eq(real(radius(.28, two)), key(grind, "jump")));
     EXPECT_TRUE(is_truthy(key(grind, "fits")));

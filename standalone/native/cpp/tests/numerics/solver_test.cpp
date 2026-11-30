@@ -43,7 +43,7 @@ using test::read;
 using test::worker;
 
 Value solve(const Value& request, double seconds) {
-    return solve_numerical(request, seconds, std::nullopt, worker(), {}, {});
+    return solve_numerical(prepare_problem(request), seconds, std::nullopt, worker(), {}, {});
 }
 
 using test::number;
@@ -256,7 +256,7 @@ Value run_worker(const std::string& body, const Value& request = object(problem(
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(const Value&)>& on_incumbent = {}) {
     const ScriptWorker script(body);
-    return solve_numerical(request, seconds, stop_on_feasible, script.path(), cancelled, on_incumbent);
+    return solve_numerical(prepare_problem(request), seconds, stop_on_feasible, script.path(), cancelled, on_incumbent);
 }
 
 double seconds_since(std::chrono::steady_clock::time_point start) {
@@ -314,7 +314,7 @@ TEST(WorkerProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
     EXPECT_TRUE(json_eq(text("protocol_error"), key(result, "termination")));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
+        result = solve_numerical(prepare_problem(object(request)), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
                                  {});
     }
     EXPECT_TRUE(json_eq(text("error"), key(result, "status")));
@@ -367,7 +367,7 @@ TEST(WorkerProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
     test::TemporaryDirectory directory;
     const std::filesystem::path marker = directory.path() / "started";
     const ScriptWorker script("touch '" + marker.string() + "'\n");
-    const Value result = solve_numerical(object(problem()), std::nullopt, true, script.path(), {}, {});
+    const Value result = solve_numerical(prepare_problem(object(problem())), std::nullopt, true, script.path(), {}, {});
     EXPECT_FALSE(std::filesystem::exists(marker));
     EXPECT_FALSE(is_truthy(key(result, "workerLaunched")));
     EXPECT_TRUE(json_eq(text("first_feasible"), key(result, "termination")));
@@ -383,7 +383,7 @@ TEST(WorkerProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) 
     EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")).value, 0.25, 7));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
+        result = solve_numerical(prepare_problem(object(request)), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
                                  {});
     }
     EXPECT_TRUE(is_truthy(key(result, "feasible")));

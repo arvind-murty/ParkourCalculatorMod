@@ -84,7 +84,7 @@ Value coefficient_request(const Preparation& prepared) {
     return object(std::move(message));
 }
 
-Value analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
+Model analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
     const Route& route = prepared.route;
     const Plan& plan = prepared.plan;
     Array rows;
@@ -105,7 +105,7 @@ Value analysis_model(const Preparation& prepared, const Value& coefficient, bool
     put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(model, "vertical", to_value(prepared.vertical.vertical));
     put(model, "ladderTicks", ladder);
-    return object(std::move(model));
+    return model_from_value(object(std::move(model)));
 }
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,

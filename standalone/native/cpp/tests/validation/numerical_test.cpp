@@ -125,9 +125,10 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     const std::string folder = experiment("interleaved-blockages/");
     const Value summary = read_json(folder + "summary.json");
     const Value result = current_events(read_json(folder + "result.json"));
-    const Value request = prepare_problem(read_json(folder + "request.json"));
+    const Problem prepared = prepare_problem(read_json(folder + "request.json"));
+    const Value request = to_value(prepared);
     EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(movement_fixture(as_text(key(summary, "fixture"))))));
-    EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
+    EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
     const Value best = key(result, "best");
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
     const Value plan = to_value(schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation"))));
@@ -144,7 +145,7 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     for (std::size_t i = wall.front() + 1; i < wall.back(); ++i)
         ceiling = ceiling || json_equal(key(events[i], "blockId"), text("ceiling"));
     EXPECT_TRUE(ceiling);
-    const Value checked = validate(request, key(request, "yaw"));
+    const Value checked = validate(prepared, key(request, "yaw"));
     EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
     const Object vertical = vertical_of(checked, request);
     const Value geometry = key(key(result, "scene"), "collisionScene");
@@ -165,11 +166,12 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
             EXPECT_TRUE(is_null(key(result, "best")));
             continue;
         }
-        const Value request = prepare_problem(read_json(artifacts + label + "-request.json"));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
+        const Problem prepared = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Value request = to_value(prepared);
+        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value yaw = key(key(best, "candidate"), "yaw");
-        const Value checked = validate(request, yaw);
+        const Value checked = validate(prepared, yaw);
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
         // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
@@ -215,14 +217,15 @@ TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExi
     const Value summaries = read_json(artifacts + "summary.json");
     for (const auto& [label, summary] : fields(summaries)) {
         SCOPED_TRACE(label);
-        const Value request = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Problem prepared = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Value request = to_value(prepared);
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
+        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
-        const Value checked = validate(request, key(candidate, "yaw"));
+        const Value checked = validate(prepared, key(candidate, "yaw"));
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
@@ -269,14 +272,15 @@ TEST(BlockRouteWitnessTests, SavedHeightAndStairRoutesIncludeValidRetimedYContac
     const Value summaries = read_json(artifacts + "summary.json");
     for (const auto& [label, summary] : fields(summaries)) {
         SCOPED_TRACE(label);
-        const Value request = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Problem prepared = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Value request = to_value(prepared);
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
+        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
-        const Value checked = validate(request, key(candidate, "yaw"));
+        const Value checked = validate(prepared, key(candidate, "yaw"));
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
@@ -301,14 +305,15 @@ TEST(BlockRouteWitnessTests, SavedRoutesValidateHorizontallyVerticallyAndOnActua
     const Value summaries = read_json(artifacts + "summary.json");
     for (const auto& [label, summary] : fields(summaries)) {
         SCOPED_TRACE(label);
-        const Value request = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Problem prepared = prepare_problem(read_json(artifacts + label + "-request.json"));
+        const Value request = to_value(prepared);
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
         const Value vertical = read_json(artifacts + label + "-vertical.json");
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
         const Value best = key(result, "best");
-        EXPECT_EQ(as_text(key(best, "problemHash")), fingerprint(request));
-        const Value full = prepare_problem(object(with(fields(request), "vertical", vertical)));
+        EXPECT_EQ(as_text(key(best, "problemHash")), fingerprint(prepared));
+        const Problem full = prepare_problem(object(with(fields(request), "vertical", vertical)));
         EXPECT_EQ(as_text(key(summary, "withVerticalHash")), fingerprint(full));
         const Value candidate = key(best, "candidate");
         const Value checked = validate(full, key(candidate, "yaw"));
@@ -339,12 +344,13 @@ TEST(BlockRouteWitnessTests, SavedRoutesValidateHorizontallyVerticallyAndOnActua
 
 TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     const std::string artifacts = experiment("linkcraft11-j0-j16/");
-    const Value request = prepare_problem(read_json(artifacts + "request.json"));
+    const Problem prepared = prepare_problem(read_json(artifacts + "request.json"));
+    const Value request = to_value(prepared);
     const Value saved = read_json(artifacts + "solution.json");
     const Value summary = read_json(artifacts + "summary.json");
     const Route route = prepare_route(read_json(movement_fixture("linkcraft11-j0-j16.json")));
     const Value candidate = key(saved, "candidate");
-    const Value result = validate(request, key(candidate, "yaw"));
+    const Value result = validate(prepared, key(candidate, "yaw"));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << canonical_json(result);
     EXPECT_LE(num(key(result, "violation")).value, 1e-7);
     EXPECT_TRUE(json_eq(json("130"), key(request, "ticks")));
@@ -353,7 +359,7 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     bool xz = true;
     for (const Value& w : items(walls)) xz = xz && (json_equal(key(w, "mode"), text("X")) || json_equal(key(w, "mode"), text("Z")));
     EXPECT_TRUE(xz);
-    EXPECT_EQ(as_text(key(saved, "problemHash")), fingerprint(request));
+    EXPECT_EQ(as_text(key(saved, "problemHash")), fingerprint(prepared));
     const Value plan = to_value(schedule(route, ints(key(summary, "allocation"))));
     const Value positions = key(result, "positions");
     for (const Value& check : items(key(plan, "supportChecks"))) {

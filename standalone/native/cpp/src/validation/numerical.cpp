@@ -37,18 +37,6 @@ namespace {
 
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
-std::vector<Num> nums(const Value& values) {
-    std::vector<Num> out;
-    for (const auto& v : items(values)) out.push_back(num(v));
-    return out;
-}
-
-std::vector<bool> flags(const Value& values) {
-    std::vector<bool> out;
-    for (const auto& v : items(values)) out.push_back(std::get<bool>(v.data));
-    return out;
-}
-
 Value pair(const Pair& p) { return array({value(p[0]), value(p[1])}); }
 
 Value bools(const std::vector<bool>& values) {
@@ -64,27 +52,22 @@ Value num_values(const std::vector<Num>& values) {
 }
 
 // _replay: the one recurrence/contact/wall/vertical check; controls[t] is tick t's acceleration.
-Object replay(const Object& problem, const Array& yaw_values, const std::vector<Num>& yaw,
+Object replay(const Problem& problem, const Array& yaw_values, const std::vector<Num>& yaw,
               const std::vector<Pair>& controls) {
-    const std::int64_t n = as_int(at(problem, "ticks"));
-    const std::vector<Num> start = nums(at(problem, "position")), speed = nums(at(problem, "velocity"));
-    std::vector<Pair> positions{{start[0], start[1]}}, velocities{{speed[0], speed[1]}};
-    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;
-    for (const auto& c : items(at(problem, "contacts")))
-        contacts[{as_int(at(fields(c), "state")), as_int(at(fields(c), "axis"))}] = &fields(c);
-    const Num threshold = num(at(problem, "threshold"));
-    const std::vector<Num> friction = nums(at(problem, "friction"));
+    const std::int64_t n = problem.ticks;
+    std::vector<Pair> positions{problem.position}, velocities{problem.velocity};
+    std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;
+    for (const auto& c : problem.contacts) contacts[{c.state, c.axis}] = &c;
+    const Num threshold = problem.threshold;
+    const std::vector<Num>& friction = problem.friction;
     Array missed, wrong_side, mismatches, caps, cap_mismatches, movement_mismatches, vertical_failures;
-    const Value* ladder_ticks = get(problem, "ladderTicks");
-    const std::vector<bool> ladder = ladder_ticks ? flags(*ladder_ticks) : std::vector<bool>(n + 1, false);
-    const Value* vertical_value = get(problem, "vertical");
-    const Object* vertical = vertical_value ? &fields(*vertical_value) : nullptr;
-    const Value* movement_value = get(problem, "movement");
-    const Object* movement = movement_value ? &fields(*movement_value) : nullptr;
-    const Value* inertia = get(problem, "inertiaPattern");
-    const Value* ladder_pattern = get(problem, "ladderPattern");
-    std::vector<bool> previous_hits{vertical   ? std::get<bool>(at(*vertical, "previousHorizontalCollision").data)
-                                    : movement ? std::get<bool>(items(at(*movement, "horizontalCollision"))[0].data)
+    const std::vector<bool> ladder = problem.ladder_ticks.value_or(std::vector<bool>(n + 1, false));
+    const std::optional<VerticalSetup>& vertical = problem.vertical;
+    const std::optional<CompiledMovement>& movement = problem.movement;
+    const std::optional<std::vector<Branches>>& inertia = problem.inertia_pattern;
+    const std::optional<std::vector<Branches>>& ladder_pattern = problem.ladder_pattern;
+    std::vector<bool> previous_hits{vertical   ? vertical->previous_horizontal_collision
+                                    : movement ? movement->horizontal_collision[0]
                                                : false};
     std::vector<Num> y, vy;
     std::vector<bool> grounded;
@@ -93,14 +76,13 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
     std::vector<bool> sneak;
     Num vertical_threshold;
     if (vertical) {
-        y.push_back(num(at(*vertical, "position")));
-        vy.push_back(num(at(*vertical, "velocity")));
-        grounded.push_back(std::get<bool>(at(*vertical, "onGround").data));
-        rows = vertical_rows(items(at(*vertical, "contacts")));
-        for (const auto& j : items(at(*vertical, "jumpVelocity")))
-            jumps.push_back(is_null(j) ? std::nullopt : std::optional<Num>(num(j)));
-        sneak = flags(at(*vertical, "sneak"));
-        vertical_threshold = num(at(*vertical, "threshold"));
+        y.push_back(vertical->position);
+        vy.push_back(vertical->velocity);
+        grounded.push_back(vertical->on_ground);
+        rows = vertical_rows(vertical->contacts);
+        for (const auto& j : vertical->jump_velocity) jumps.push_back(j.value);
+        sneak = vertical->sneak;
+        vertical_threshold = vertical->threshold;
     }
     for (std::int64_t t = 0; t < n; ++t) {
         Pair move, next_velocity;
@@ -110,7 +92,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             const Num incoming = velocities[t][axis];
             const bool zero = std::fabs(incoming.value) < threshold.value;
             if (inertia) {
-                const std::int64_t branch = as_int(items(items(*inertia)[t])[axis]);
+                const std::int64_t branch = (*inertia)[t][axis];
                 if ((branch == 0 && !zero) ||
                     ((branch == -1 || branch == 1) && mul(whole(branch), incoming).value < threshold.value))
                     mismatches.push_back(object({{"tick", integer_value(t)}, {"axis", integer_value(axis)},
@@ -119,7 +101,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             Num displacement = add(zero ? whole(0) : incoming, controls[t][axis]);
             tick_caps.push_back(integer_value(ladder[t] ? cap_branch(displacement.value) : 0));
             if (ladder_pattern && ladder[t]) {
-                const std::int64_t b = as_int(items(items(*ladder_pattern)[t])[axis]);
+                const std::int64_t b = (*ladder_pattern)[t][axis];
                 const double d = displacement.value;
                 const bool valid = b == -1  ? d <= -kCap + kReplayTolerance
                                    : b == 1 ? d >= kCap - kReplayTolerance
@@ -132,8 +114,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             Num proposed = add(positions[t][axis], displacement);
             Num carry = mul(friction[t], displacement);
             if (auto found = contacts.find({t + 1, axis}); found != contacts.end()) {
-                const Object& contact = *found->second;
-                const Num direction = num(at(contact, "direction")), plane = num(at(contact, "plane"));
+                const Num direction = found->second->direction, plane = found->second->plane;
                 const Num approach = mul(direction, sub(positions[t][axis], plane));
                 const Num reach = mul(direction, sub(proposed, plane));
                 if (approach.value > kReplayTolerance)
@@ -157,7 +138,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
         velocities.push_back(next_velocity);
         caps.push_back(array(std::move(tick_caps)));
         previous_hits.push_back(hit);
-        if (movement && hit != std::get<bool>(items(at(*movement, "horizontalCollision"))[t + 1].data))
+        if (movement && hit != movement->horizontal_collision[t + 1])
             movement_mismatches.push_back(
                 object({{"state", integer_value(t + 1)}, {"reason", text("horizontal_collision_schedule")}}));
         if (vertical) {
@@ -166,19 +147,18 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             y.push_back(step.proposed);
             vy.push_back(vertical_carry(step.carry, ladder[t + 1], previous_hits[t + 1]));
             grounded.push_back(step.ground);
-            if (movement && grounded[t] != std::get<bool>(items(at(*movement, "ground"))[t].data))
+            if (movement && grounded[t] != movement->ground[t])
                 movement_mismatches.push_back(object({{"state", integer_value(t)}, {"reason", text("ground_schedule")}}));
         }
     }
     Num worst = flt(0.0);
     Value worst_name{nullptr};
     if (vertical) {
-        for (const auto& [key, values, label] : {std::tuple{"referencePosition", &y, "Y"},
-                                                  std::tuple{"referenceVelocity", &vy, "VY"}}) {
-            const Value* expected = get(*vertical, key);
-            if (!expected) continue;
-            for (std::size_t state = 0; state < items(*expected).size(); ++state) {
-                Num violation = num_abs(sub((*values)[state], num(items(*expected)[state])));
+        for (const auto& [expected, values, label] : {std::tuple{&vertical->reference_position, &y, "Y"},
+                                                       std::tuple{&vertical->reference_velocity, &vy, "VY"}}) {
+            if (!*expected) continue;
+            for (std::size_t state = 0; state < (*expected)->size(); ++state) {
+                Num violation = num_abs(sub((*values)[state], (**expected)[state]));
                 if (violation.value > worst.value) {
                     worst = violation;
                     worst_name = text(std::string(label) + "@" + std::to_string(state));
@@ -186,7 +166,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             }
         }
     }
-    for (const auto& wall_value : items(at(problem, "walls"))) {
+    for (const auto& wall_value : problem.walls) {
         const Object& wall = fields(wall_value);
         const std::string& mode = as_text(at(wall, "mode"));
         const std::int64_t t1 = as_int(at(wall, "t1"));
@@ -216,16 +196,15 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
             worst_name = name ? *name : text(mode + "@" + std::to_string(t1));
         }
     }
-    const Object& objective = fields(at(problem, "objective"));
-    const std::int64_t tick = as_int(at(objective, "tick"));
+    const NumericalObjective& objective = problem.objective;
+    const std::int64_t tick = objective.tick;
     Num score;
-    const Value& custom = get_or_null(objective, "customYaw");
-    if (is_null(custom)) {
-        score = positions[tick][as_text(at(objective, "axis")) == "X" ? 0 : 1];
+    if (!objective.custom_yaw) {
+        score = positions[tick][objective.axis == "X" ? 0 : 1];
     } else {
-        const double angle = radians(num(custom).value);
+        const double angle = radians(objective.custom_yaw->value);
         Pair point = positions[tick];
-        if (as_text(at(objective, "type")) == "MOTION" && tick > 0)
+        if (objective.type == "MOTION" && tick > 0)
             point = {sub(point[0], positions[tick - 1][0]), sub(point[1], positions[tick - 1][1])};
         score = flt(-std::sin(angle) * point[0].value + std::cos(angle) * point[1].value);
     }
@@ -249,7 +228,7 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
         put(result, "movementMismatches", array(std::move(movement_mismatches)));
         put(result, "horizontalCollision", bools(previous_hits));
     }
-    if (ladder_ticks) {
+    if (problem.ladder_ticks) {
         put(result, "ladderPattern", array(std::move(caps)));
         put(result, "ladderPatternMismatches", array(std::move(cap_mismatches)));
         put(result, "horizontalCollision", bools(previous_hits));
@@ -270,14 +249,13 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
 
 }  // namespace
 
-Value validate(const Value& problem_value, const Value& yaw_value) {
-    const Object& problem = fields(problem_value);
-    const std::int64_t n = as_int(at(problem, "ticks"));
+Value validate(const Problem& problem, const Value& yaw_value) {
+    const std::int64_t n = problem.ticks;
     if (!is_list(yaw_value) || static_cast<std::int64_t>(items(yaw_value).size()) != n)
         fail("Wrong returned facing count");
     std::vector<Num> yaw;
     for (const auto& v : items(yaw_value)) yaw.push_back(number(v, "returned facing"));
-    const std::vector<Num> base = nums(at(problem, "base")), magnitude = nums(at(problem, "magnitude"));
+    const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Pair> controls;
     for (std::int64_t t = 0; t < n; ++t) {
         const double angle = base[t].value + radians(yaw[t].value);
@@ -286,9 +264,8 @@ Value validate(const Value& problem_value, const Value& yaw_value) {
     return object(replay(problem, items(yaw_value), yaw, controls));
 }
 
-Value validate_controls(const Value& problem_value, const Value& controls_value) {
-    const Object& problem = fields(problem_value);
-    const std::int64_t n = as_int(at(problem, "ticks"));
+Value validate_controls(const Problem& problem, const Value& controls_value) {
+    const std::int64_t n = problem.ticks;
     const auto ticks = static_cast<std::size_t>(n);
     if (!is_list(controls_value) || items(controls_value).size() != ticks ||
         std::any_of(items(controls_value).begin(), items(controls_value).end(),
@@ -297,7 +274,7 @@ Value validate_controls(const Value& problem_value, const Value& controls_value)
     std::vector<Pair> controls;
     for (const auto& c : items(controls_value))
         controls.push_back({number(items(c)[0], "returned control"), number(items(c)[1], "returned control")});
-    const std::vector<Num> base = nums(at(problem, "base")), magnitude = nums(at(problem, "magnitude"));
+    const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Num> yaw;
     Array yaw_values;
     for (std::size_t t = 0; t < ticks; ++t) {

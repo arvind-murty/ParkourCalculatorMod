@@ -43,7 +43,7 @@ struct Gate {
     RelaxedServices services;
 
     Gate() {
-        services.full = [](const Value&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        services.full = [](const Problem&, double, bool, const std::function<void(const Value&)>&) -> Value {
             ADD_FAILURE() << "IPOPT was called";
             throw std::logic_error("IPOPT was called");
         };
@@ -59,19 +59,19 @@ struct Gate {
     Gate(const Gate&) = delete;
 };
 
-std::pair<Value, std::vector<Value>> confirm(const Value& p, Gate& gate, double seconds = 20.) {
+std::pair<Value, std::vector<Value>> confirm(const Problem& p, Gate& gate, double seconds = 20.) {
     std::vector<Value> incumbents;
     const Value result = relaxed_dispatch(p, seconds, false, DispatchMode::confirmed,
                                           [&](const Value& c) { incumbents.push_back(c); }, gate.services);
     return {result, incumbents};
 }
 
-std::pair<Value, std::vector<Value>> confirm(const Value& p, double seconds = 20.) {
+std::pair<Value, std::vector<Value>> confirm(const Problem& p, double seconds = 20.) {
     Gate gate;
     return confirm(p, gate, seconds);
 }
 
-void assert_answer(const Value& p, const Value& result, const std::string& method, const std::string& termination,
+void assert_answer(const Problem& p, const Value& result, const std::string& method, const std::string& termination,
                    double reference, double delta) {
     const Value& confirmation = key(result, "confirmation");
     EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("clarabel")}),
@@ -85,7 +85,7 @@ void assert_answer(const Value& p, const Value& result, const std::string& metho
 }
 
 TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
-    const Value p = alarmed("push");
+    const Problem p = alarmed("push");
     Gate gate;
     const auto [result, incumbents] = confirm(p, gate);
     const Value again = confirm(p, gate).first;
@@ -100,7 +100,7 @@ TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
 }
 
 TEST(PipelineTests, AnAnswerFarBelowTheBoundIsImprovedByObjectiveCutProbes) {
-    const Value p = alarmed("probe");
+    const Problem p = alarmed("probe");
     const Value result = confirm(p).first;
     assert_answer(p, result, "probe", "post_alarm_probe", kStudy.at("probe"), 1e-6);
     EXPECT_GE(number(key(key(result, "confirmation"), "probes")), 1);
@@ -117,7 +117,7 @@ TEST(PipelineTests, ASectorCertificateRejectsAndIsCached) {
 }
 
 TEST(PipelineTests, AReversalCutReachesTheOtherBasin) {
-    const Value p = alarmed("race");
+    const Problem p = alarmed("race");
     const Value result = confirm(p).first;
     // The study finished its best 2 candidates; this race stops at the first screened answer, within G of it.
     assert_answer(p, result, "race", "post_alarm_race", kStudy.at("race"), kG);
@@ -125,8 +125,8 @@ TEST(PipelineTests, AReversalCutReachesTheOtherBasin) {
 }
 
 TEST(PipelineTests, TheRaceReversesTheMostShortTickOfAnyKind) {
-    const Value p = alarmed("shortTick");
-    EXPECT_TRUE(is_null(items(key(key(p, "vertical"), "jumpVelocity"))[69]));
+    const Problem p = alarmed("shortTick");
+    EXPECT_FALSE(p.vertical->jump_velocity[69].value.has_value());
     const Value result = confirm(p).first;
     assert_answer(p, result, "race", "post_alarm_race", kIpopt.at("shortTick"), kG);
     EXPECT_TRUE(json_eq(integer_value(69), key(key(result, "confirmation"), "reversalTick")));
@@ -135,16 +135,16 @@ TEST(PipelineTests, TheRaceReversesTheMostShortTickOfAnyKind) {
 TEST(PipelineTests, ADecayingPushAnswersWhatIpoptAnswered) {
     for (const char* kind : {"prodSeed", "polish"}) {
         SCOPED_TRACE(std::string("kind=") + kind);
-        const Value p = alarmed(kind);
+        const Problem p = alarmed(kind);
         const Value result = confirm(p).first;
         assert_answer(p, result, "decay", "post_alarm_decay", kIpopt.at(kind), kG);
     }
 }
 
 TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
-    Object p = fields(alarmed("probe"));
-    put(p, "objective", object(with(fields(at(p, "objective")), "sense", text("MIN"))));
-    const Value result = confirm(object(p)).first;
+    Problem p = alarmed("probe");
+    p.objective.sense = "MIN";
+    const Value result = confirm(p).first;
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     const double gap = number(key(key(result, "confirmation"), "gap"));
     EXPECT_TRUE(0 <= gap && gap <= kG) << gap;

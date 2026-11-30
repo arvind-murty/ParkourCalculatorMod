@@ -99,11 +99,10 @@ int main(int argc, char** argv) {
             const pkc::Value previous = pkc::read_json(*initial_solution);
             pkc::put(request, "yaw", pkc::at(pkc::fields(pkc::at(pkc::fields(previous), "candidate")), "yaw"));
         }
-        pkc::Value prepared = pkc::object(request);
-        if (ladder_capture)
-            prepared = pkc::attach_capture(prepared, pkc::read_json(*ladder_capture), capture_start);
-        else if (capture_start)
-            pkc::fail("--capture-start requires --ladder-capture");
+        if (capture_start && !ladder_capture) pkc::fail("--capture-start requires --ladder-capture");
+        const pkc::Problem prepared =
+            ladder_capture ? pkc::attach_capture(pkc::object(request), pkc::read_json(*ladder_capture), capture_start)
+                           : pkc::prepare_problem(pkc::object(request));
         result = pkc::solve_numerical(prepared, seconds, feasibility_only ? std::optional<bool>(true) : std::nullopt,
                                       pkc::worker_beside(argv[0]), [] { return cancel.load(); }, {});
     } catch (const std::exception& error) {

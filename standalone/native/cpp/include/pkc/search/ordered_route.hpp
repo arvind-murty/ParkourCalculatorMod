@@ -7,13 +7,14 @@
 #include <optional>
 #include <vector>
 
+#include "pkc/numerics/model.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
 // A numerical solve: (problem, seconds, stop_on_feasible, on_incumbent) -> a solve_numerical result.
 using NumericalSolve =
-    std::function<Value(const Value& problem, double seconds, bool stop_on_feasible,
+    std::function<Value(const Problem& problem, double seconds, bool stop_on_feasible,
                         const std::function<void(const Value& candidate)>& on_incumbent)>;
 
 // The services the node solve calls back into. Empty work hooks mean no work accounting; an empty `cancelled`
@@ -28,7 +29,7 @@ struct SolveHooks {
         check_scene;
     NumericalSolve solve;  // the numerical solve (numerics/solver.hpp)
     std::function<void()> work_check;
-    std::function<void(const Value& problem)> work_proposal, work_before_solve;
+    std::function<void(const Problem& problem)> work_proposal, work_before_solve;
     std::function<void(const Value& best)> work_accepted;
     std::function<bool()> cancelled;
 

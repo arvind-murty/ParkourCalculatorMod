@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/numerics/model.hpp"
 #include "pkc/program.hpp"
 
 namespace pkc {
@@ -24,23 +25,21 @@ struct Contact {
     Num direction;
 };
 
-// The prepared request's fields the worker reads.
-struct Problem {
-    explicit Problem(const Value& value);
+// A problem's numbers as casadi takes them: doubles, contacts by (state, axis) and a ladder flag per state.
+struct CasadiInputs {
+    explicit CasadiInputs(const Problem& request);
     const Contact* contact(std::int64_t state, std::int64_t axis) const {
         auto found = contacts.find({state, axis});
         return found == contacts.end() ? nullptr : &found->second;
     }
 
-    Value value;
+    const Problem& request;
     std::int64_t n;
     std::vector<double> position, velocity, magnitude, friction, base;
     double threshold;
     std::map<std::pair<std::int64_t, std::int64_t>, Contact> contacts;
     std::vector<bool> ladder;
     bool has_ladders = false;
-    std::int64_t max_iterations;
-    std::string objective_mode;
 };
 
 // iteration_candidates false: IPOPT's iteration callbacks record nothing, so only the final point is checked.
@@ -76,7 +75,7 @@ struct PhaseOutcome {
     double cost;
 };
 
-PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
                          const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
                          const std::string& seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates = true);

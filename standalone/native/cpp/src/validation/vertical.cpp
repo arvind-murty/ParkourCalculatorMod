@@ -77,7 +77,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
                                              {"direction", integer_value(1)}, {"plane", real(x)}}));
     }
     const Value vertical_value = to_value(vertical);
-    const Value problem = prepare_problem(object({
+    const Problem problem = prepare_problem(object({
         {"version", integer_value(1)},
         {"ticks", integer_value(n)},
         {"position", array({integer_value(0), integer_value(0)})},
@@ -91,7 +91,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
         {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})},
         {"vertical", vertical_value},
     }));
-    const Value checked_value = validate(problem, at(fields(problem), "yaw"));
+    const Value checked_value = validate(problem, numbers(problem.yaw));
     const Object& checked = fields(checked_value);
     bool terminal_ground = true;
     if (!profiles.empty() && plan.stage == "jump") {

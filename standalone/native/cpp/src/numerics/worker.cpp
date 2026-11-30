@@ -50,6 +50,13 @@ std::vector<double> doubles(const Value& values) {
     return out;
 }
 
+template <class Numbers>
+std::vector<double> doubles_of(const Numbers& values) {
+    std::vector<double> out;
+    for (const Num& v : values) out.push_back(v.value);
+    return out;
+}
+
 Rows rows_of(const Value& pattern) {
     Rows out;
     for (const auto& row : items(pattern)) out.push_back({as_int(items(row)[0]), as_int(items(row)[1])});
@@ -70,28 +77,13 @@ Value reals(const std::vector<double>& values) {
 
 }  // namespace
 
-Problem::Problem(const Value& value) : value(value) {
-    const Object& p = fields(value);
-    n = as_int(at(p, "ticks"));
-    position = doubles(at(p, "position"));
-    velocity = doubles(at(p, "velocity"));
-    magnitude = doubles(at(p, "magnitude"));
-    friction = doubles(at(p, "friction"));
-    base = doubles(at(p, "base"));
-    threshold = num(at(p, "threshold")).value;
-    for (const auto& c : items(at(p, "contacts"))) {
-        const Object& contact = fields(c);
-        contacts[{as_int(at(contact, "state")), as_int(at(contact, "axis"))}] =
-            Contact{num(at(contact, "plane")).value, num(at(contact, "direction"))};
-    }
-    if (const Value* flags = get(p, "ladderTicks")) {
-        for (const auto& f : items(*flags)) ladder.push_back(std::get<bool>(f.data));
-    } else {
-        ladder.assign(n + 1, false);
-    }
+CasadiInputs::CasadiInputs(const Problem& request)
+    : request(request), n(request.ticks), position(doubles_of(request.position)),
+      velocity(doubles_of(request.velocity)), magnitude(doubles_of(request.magnitude)),
+      friction(doubles_of(request.friction)), base(doubles_of(request.base)), threshold(request.threshold.value),
+      ladder(request.ladder_ticks.value_or(std::vector<bool>(n + 1, false))) {
+    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane.value, c.direction};
     for (bool active : ladder) has_ladders |= active;
-    max_iterations = get(p, "maxIterations") ? as_int(at(p, "maxIterations")) : 10000;
-    objective_mode = get(p, "objectiveMode") ? as_text(at(p, "objectiveMode")) : "configured";
 }
 
 namespace {
@@ -102,7 +94,7 @@ struct Replay {
 };
 
 // forward: the numpy replay, positions relative to the request's start.
-Replay forward(const Problem& problem, const std::vector<double>& yaw, double threshold, const Rows* pattern,
+Replay forward(const CasadiInputs& problem, const std::vector<double>& yaw, double threshold, const Rows* pattern,
                const Rows* cap_pattern) {
     const std::int64_t n = problem.n;
     Replay r;
@@ -204,7 +196,7 @@ std::vector<DM> Monitor::eval(const std::vector<DM>& arguments) const {
     return {DM(accepted && stop_ ? 1 : 0)};
 }
 
-PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
                          const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
                          const std::string& seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates) {
@@ -276,7 +268,7 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         v.push_back(vn);
     }
 
-    const Value numerical = reduce_walls(at(fields(problem.value), "walls"));
+    const Value numerical = reduce_walls(array(problem.request.walls));
     for (const auto& wall_value : items(at(fields(numerical), "walls"))) {
         const Object& wall = fields(wall_value);
         const std::string& mode = as_text(at(wall, "mode"));
@@ -312,28 +304,27 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         }
     }
 
-    const Object& objective = fields(at(fields(problem.value), "objective"));
-    const std::int64_t tick = as_int(at(objective, "tick"));
+    const NumericalObjective& objective = problem.request.objective;
+    const std::int64_t tick = objective.tick;
     SX point = p[tick] + SX(DM(problem.position));
     SX cost;
-    const Value& custom = get_or_null(objective, "customYaw");
-    if (!is_null(custom)) {
-        const double angle = radians(num(custom).value);
+    if (objective.custom_yaw) {
+        const double angle = radians(objective.custom_yaw->value);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
-        if (as_text(at(objective, "type")) == "MOTION" && tick > 0) point = p[tick] - p[tick - 1];
+        if (objective.type == "MOTION" && tick > 0) point = p[tick] - p[tick - 1];
         cost = dot(direction, point);
     } else {
-        cost = point(as_text(at(objective, "axis")) == "X" ? 0 : 1);
+        cost = point(objective.axis == "X" ? 0 : 1);
     }
-    cost = cost * SX(as_text(at(objective, "sense")) == "MAX" ? -1. : 1.);
-    if (problem.objective_mode == "constant_zero") cost = SX(0.);
+    cost = cost * SX(objective.sense == "MAX" ? -1. : 1.);
+    if (problem.request.objective_mode == "constant_zero") cost = SX(0.);
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});
     casadi::Function constraints("original_constraints", {x}, {g});
     Monitor monitor(x.numel(), decode, constraints, lower, upper, stop, on_candidate, iteration_candidates);
     casadi::Dict options{{"print_time", false}, {"error_on_fail", false}, {"iteration_callback", monitor},
                          {"detect_simple_bounds", true}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"},
-                         {"ipopt.max_iter", problem.max_iterations},
+                         {"ipopt.max_iter", problem.request.max_iterations},
                          {"ipopt.tol", 1e-9}, {"ipopt.constr_viol_tol", 1e-9}, {"ipopt.acceptable_tol", 1e-8},
                          {"ipopt.acceptable_constr_viol_tol", 1e-9}, {"ipopt.bound_relax_factor", 0.0}};
     // A request without a wall limit stops on max_iter only.
@@ -365,21 +356,21 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
                  {"simpleBoundExtraction", boolean(true)},
                  {"constraintRowsBeforeExtraction", integer_value(g.numel())},
                  {"wallReduction", at(fields(numerical), "audit")},
-                 {"objectiveMode", text(problem.objective_mode)},
+                 {"objectiveMode", text(problem.request.objective_mode)},
                  {"stopOnFeasible", boolean(stop)}}));
     return {monitor.best_yaw ? *monitor.best_yaw : yaw_value, status, monitor.best};
 }
 
 namespace {
 
-std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, const Value& pattern_value,
+std::pair<Value, std::string> phase(const CasadiInputs& problem, const Value& yaw, const Value& pattern_value,
                                     double seconds, bool stop, const std::function<bool(const Value&)>& on_candidate,
                                     const std::string& kind, const std::string& seed_name) {
     const double end = monotonic() + seconds;
     const Rows pattern = rows_of(pattern_value);
-    const Value* explicit_caps = get(fields(problem.value), "ladderPattern");
+    const std::optional<std::vector<Branches>>& explicit_caps = problem.request.ladder_pattern;
     const bool searching = problem.has_ladders && !explicit_caps;
-    const Rows caps = explicit_caps ? rows_of(*explicit_caps)
+    const Rows caps = explicit_caps ? *explicit_caps
                                     : forward(problem, doubles(yaw), problem.threshold, &pattern, nullptr).caps;
     std::deque<std::pair<Value, Rows>> queue{{yaw, caps}};
     std::set<Rows> seen;
@@ -431,8 +422,8 @@ std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, co
 int main_worker() {
     std::string line;
     std::getline(std::cin, line);
-    const Value request = loads(line);
-    if (!json_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
+    const Value message = loads(line);
+    if (!json_equal(at(fields(message), "version"), integer_value(1))) fail("Unsupported protocol version");
     {
         // casadi writes to std::cout, which carries the protocol.
         std::streambuf* protocol = std::cout.rdbuf(std::cerr.rdbuf());
@@ -440,8 +431,9 @@ int main_worker() {
                        casadi::Dict{{"print_time", false}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"}});
         std::cout.rdbuf(protocol);
     }
-    const Problem problem(request);
-    auto run_phase = [&](const Value&, const Value& yaw, const Value& pattern, double seconds, bool stop,
+    const Problem request = prepare_problem(message);
+    const CasadiInputs problem(request);
+    auto run_phase = [&](const Problem&, const Value& yaw, const Value& pattern, double seconds, bool stop,
                          const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
                          const std::string& seed) {
         return phase(problem, yaw, pattern, seconds, stop, on_candidate, kind, seed);

@@ -40,8 +40,9 @@ using test::json_eq;
 
 // A gate analysis as JSON, its envelopes carrying the model.
 Value analysis_value(const GateAnalysis& analysis) {
-    const Object envelopes = with(fields(analysis.envelopes), "model", analysis.model);
-    return object({{"key", text(analysis.key)}, {"model", analysis.model}, {"envelopes", object(envelopes)},
+    const Value model = to_value(analysis.model);
+    const Object envelopes = with(fields(analysis.envelopes), "model", model);
+    return object({{"key", text(analysis.key)}, {"model", model}, {"envelopes", object(envelopes)},
                    {"coefficient", analysis.coefficient}, {"y", analysis.y}});
 }
 
@@ -227,7 +228,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     search.candidate_seconds = 1;
     search.retries = 0;
     search.stop_on_feasible = false;
-    search.numerical = [relaxed](const Value& problem, double seconds, bool stop_on_feasible,
+    search.numerical = [relaxed](const Problem& problem, double seconds, bool stop_on_feasible,
                                  const std::function<void(const Value&)>& on_incumbent) {
         return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
     };

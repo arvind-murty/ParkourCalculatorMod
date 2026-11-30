@@ -24,19 +24,35 @@ std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit) {
 
 Value list_of(const std::vector<Value>& values) { return array(Array(values.begin(), values.end())); }
 
-Value envelopes(const Value& model, const Value& y) {
+Model model_of(const Value& partial) {
+    Object model = fields(partial);
+    const auto ticks = static_cast<std::size_t>(std::get<std::int64_t>(at(model, "ticks").data));
+    get_or_insert(model, "base", array(Array(ticks, real(0.))));
+    get_or_insert(model, "threshold", real(0.));
+    get_or_insert(model, "walls", array({}));
+    get_or_insert(model, "contacts", array({}));
+    for (const char* run : {"version", "yaw", "objective", "warmYaw", "startYaw", "seconds", "stopOnFeasible",
+                            "objectiveMode", "maxIterations", "fallbackYaw", "source"})
+        erase(model, run);
+    return model_from_value(object(std::move(model)));
+}
+
+Value envelopes(const Model& model, const Value& y) {
     Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", model);
+    e.emplace_back("model", to_value(model));
     return object(std::move(e));
 }
 
+Value envelopes(const Value& partial, const Value& y) { return envelopes(model_of(partial), y); }
+
 std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std::function<void()> check) {
-    const Value model = object({{"ticks", integer_value(n)},
-                                {"position", reals({-1., 0.})},
-                                {"velocity", reals({0., 0.})},
-                                {"magnitude", reals(std::vector<double>(n, 1.))},
-                                {"friction", reals(std::vector<double>(n, .9))},
-                                {"walls", json("[]")}});
+    Model model;
+    model.ticks = n;
+    model.position = {flt(-1.), flt(0.)};
+    model.velocity = {flt(0.), flt(0.)};
+    model.magnitude.assign(n, flt(1.));
+    model.friction.assign(n, flt(.9));
+    model.base.assign(n, flt(0.));
     const Value y = reals(std::vector<double>(n + 1, 1.));
     VariantInputs inputs;
     inputs.route = object({});

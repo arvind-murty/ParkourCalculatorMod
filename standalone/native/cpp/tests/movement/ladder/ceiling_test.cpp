@@ -523,9 +523,10 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
         SCOPED_TRACE(name);
         const Value evidence = read_json(fixture_path(std::string("ladder-climbing-ceiling/") + name + ".json"));
         EXPECT_EQ(as_text(key(evidence, "fixtureSha256")), file_sha256(recorded(as_text(key(evidence, "fixture")))));
-        const Value problem = prepare_problem(key(evidence, "problem"));
+        const Problem prepared = prepare_problem(key(evidence, "problem"));
+        const Value problem = to_value(prepared);
         const Value candidate = key(evidence, "candidate");
-        const Value checked = validate(problem, key(candidate, "yaw"));
+        const Value checked = validate(prepared, key(candidate, "yaw"));
         EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
             EXPECT_TRUE(json_eq(key(checked, field), key(candidate, field))) << field;

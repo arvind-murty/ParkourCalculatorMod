@@ -119,7 +119,7 @@ TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
 }
 
 TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
-    const Value request = prepare_problem(object(problem()));
+    const Problem request = prepare_problem(object(problem()));
     const Value yaws[] = {json("[0]"), array({integer_value(0), real(NAN)}), array({integer_value(0), real(INFINITY)}),
                           json("[0, true]")};
     for (std::size_t i = 0; i < 4; ++i) {
@@ -147,16 +147,15 @@ TEST(ModelTests, MalformedRequestsFailBeforeStartingWorker) {
 TEST(ModelTests, PrepareCopiesRequestAndHashExcludesExecutionSettings) {
     const Value original = object(problem());
     const Value snapshot = object(problem());
-    const Value ready = prepare_problem(original);
+    const Problem ready = prepare_problem(original);
     EXPECT_TRUE(json_eq(snapshot, original));
-    Object other = fields(ready);
+    Object other = fields(to_value(ready));
     const Value settings = json(R"({"seconds": 8, "yaw": [20, 30], "fallbackYaw": [10, 15],
                                      "stopOnFeasible": true, "warmYaw": [20]})");
     for (const auto& [name, value] : fields(settings)) put(other, name, value);
-    prepare_problem(object(other));
-    EXPECT_EQ(fingerprint(ready), fingerprint(object(other)));
+    EXPECT_EQ(fingerprint(ready), fingerprint(prepare_problem(object(other))));
     put(other, "threshold", real(0.005));
-    EXPECT_NE(fingerprint(ready), fingerprint(object(other)));
+    EXPECT_NE(fingerprint(ready), fingerprint(prepare_problem(object(other))));
 }
 
 // ---- LadderModelTests

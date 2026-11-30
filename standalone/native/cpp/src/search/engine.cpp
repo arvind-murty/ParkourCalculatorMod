@@ -138,8 +138,8 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     const Value& envelopes = at(fields(analysis), "envelopes");
     mark("reachability");
     const Value reference_yaw = initial_guess(route, plan, nullptr);
-    const Value reference =
-        at(fields(validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw)), "positions");
+    const Value reference_check = validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw);
+    const Value reference = at(fields(reference_check), "positions");
     const Value walk_offs_value = get_or(program, "walkOffs", array({}));
     const Array& walk_offs = items(walk_offs_value);
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.

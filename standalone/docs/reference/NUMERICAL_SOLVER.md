@@ -75,16 +75,18 @@ With ladder/vertical fields, the candidate also includes inferred `ladderPattern
 
 ## C++ API
 
-`solve_numerical(request, seconds, stop_on_feasible, worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs
-one solve in a worker process at path `worker`. `cancelled` is polled for cancellation (empty never cancels) and
+`prepare_problem` (`numerics/model.hpp`) checks a request's JSON, fills its defaults and returns the typed `Problem`
+every numerical stage reads; a malformed request, or one with a key the format below does not define (outside
+`source`), throws `std::invalid_argument` before any process starts. `solve_numerical(problem, seconds,
+stop_on_feasible, worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs one solve in a worker process at
+path `worker`, which receives the problem's JSON. `cancelled` is polled for cancellation (empty never cancels) and
 `on_incumbent(candidate)` receives each valid objective improvement, so a caller can save incumbents while a solve
-continues; keep it short. The result is the same JSON the CLI writes. `prepare_problem` (`numerics/model.hpp`)
-checks a request and fills its defaults; `validate(problem, yaw)` (`validation/numerical.hpp`) replays facings
-independently. A malformed request throws `std::invalid_argument` before any process starts. Caller orchestration
-chooses input patterns, stores multiple candidates and splices selected spans.
+continues; keep it short. The result is the same JSON the CLI writes. `validate(problem, yaw)`
+(`validation/numerical.hpp`) replays facings independently. Caller orchestration chooses input patterns, stores
+multiple candidates and splices selected spans.
 
 `attach_capture(request, capture, start)` (`io/capture.hpp`) attaches a ladder capture as `--ladder-capture` does and
-returns a prepared copy without changing either input.
+returns the prepared problem without changing either input.
 
 ## Problem format, version 1
 

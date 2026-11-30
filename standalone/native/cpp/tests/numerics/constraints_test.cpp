@@ -118,10 +118,11 @@ TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTra
                                  std::fabs(position(known, 5, 1) - position(known, 0, 1)) -
                                      std::fabs(position(known, 5, 0) - position(known, 0, 0)) + .02));
         put(request, "walls", array(walls));
-        const Value original = prepare_problem(object(request));
+        const Problem original = prepare_problem(object(request));
         const std::string digest = fingerprint(original);
-        const Value reduced = prepare_problem(
-            object(with(fields(original), "walls", key(reduce_walls(key(original, "walls")), "walls"))));
+        const Value original_value = to_value(original);
+        const Problem reduced = prepare_problem(
+            object(with(fields(original_value), "walls", key(reduce_walls(key(original_value, "walls")), "walls"))));
         EXPECT_TRUE(is_truthy(key(validate(original, key(known, "yaw")), "feasible")));
         std::vector<Value> yaws = {key(known, "yaw")};
         for (int i = 0; i < 10; ++i) yaws.push_back(array(random_yaw(5)));

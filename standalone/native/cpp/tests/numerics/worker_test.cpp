@@ -72,20 +72,20 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
                                {"mode": "Z", "t1": 2, "t2": 0, "op": "MINUS", "cmp": "GE", "rhs": -0.3},
                                {"mode": "DXZ", "t1": 2, "t2": 0, "cmp": "GE", "rhs": -0.1},
                                {"mode": "DXZ", "t1": 2, "t2": 0, "cmp": "GE", "rhs": -0.1}])"));
-    Object prepared = fields(prepare_problem(object(raw)));
-    put(prepared, "stopOnFeasible", boolean(stop));
-    put(prepared, "objectiveMode", text(pure ? "constant_zero" : "configured"));
-    const Value request = object(prepared);
+    Problem prepared = prepare_problem(object(raw));
+    prepared.stop_on_feasible = stop;
+    prepared.objective_mode = pure ? "constant_zero" : "configured";
+    const Value request = to_value(prepared);
     const Value original = request;
-    EXPECT_FALSE(is_truthy(key(validate(request, key(request, "yaw")), "feasible")));
+    EXPECT_FALSE(is_truthy(key(validate(prepared, key(request, "yaw")), "feasible")));
     std::vector<Value> candidates, phases;
     const std::function<bool(const Value&)> accept = [&](const Value& yaw) {
-        const Value checked = validate(request, yaw);
+        const Value checked = validate(prepared, yaw);
         if (is_truthy(key(checked, "feasible"))) candidates.push_back(checked);
         return is_truthy(key(checked, "feasible"));
     };
     testing::internal::CaptureStdout();
-    const PhaseOutcome result = fixed_phase(Problem(request), key(request, "yaw"), {{2, 2}, {2, 2}}, 3., stop, accept,
+    const PhaseOutcome result = fixed_phase(CasadiInputs(prepared), key(request, "yaw"), {{2, 2}, {2, 2}}, 3., stop, accept,
                                             "carry", "initial", {{0, 0}, {0, 0}}, 0, !final_only);
     std::istringstream sent(testing::internal::GetCapturedStdout());
     for (std::string line; std::getline(sent, line);) phases.push_back(loads(line));
@@ -97,11 +97,11 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     else
         EXPECT_NE(0.0, result.cost);
     ASSERT_FALSE(candidates.empty());
-    EXPECT_TRUE(is_truthy(key(validate(request, result.yaw), "feasible")));
+    EXPECT_TRUE(is_truthy(key(validate(prepared, result.yaw), "feasible")));
     if (stop)
         EXPECT_EQ(std::string("User_Requested_Stop"), result.status);
     else
-        EXPECT_LT(std::fabs(num(key(validate(request, result.yaw), "objective")).value - .18), 1e-6);
+        EXPECT_LT(std::fabs(num(key(validate(prepared, result.yaw), "objective")).value - .18), 1e-6);
     ASSERT_FALSE(phases.empty());
     EXPECT_TRUE(is_truthy(key(phases[0], "simpleBoundExtraction")));
     EXPECT_TRUE(json_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));

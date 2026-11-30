@@ -141,19 +141,18 @@ Worker spawn(const std::string& path) {
 
 }  // namespace
 
-Value solve_numerical(const Value& request, std::optional<double> seconds, std::optional<bool> stop_on_feasible,
+Value solve_numerical(const Problem& request, std::optional<double> seconds, std::optional<bool> stop_on_feasible,
                       const std::string& worker_path, const std::function<bool()>& cancelled_hook,
                       const std::function<void(const Value& candidate)>& on_incumbent) {
-    Object overrides = fields(request);
+    Problem problem = request;
     // An unlimited budget is null on the wire (JSON carries no infinity): the worker has no wall limit.
-    if (seconds) put(overrides, "seconds", std::isfinite(*seconds) ? real(*seconds) : Value{nullptr});
-    if (stop_on_feasible) put(overrides, "stopOnFeasible", boolean(*stop_on_feasible));
-    const Value problem = prepare_problem(object(std::move(overrides)));
-    const Object& p = fields(problem);
-    const bool stop = is_truthy(at(p, "stopOnFeasible"));
-    const bool maximize = as_text(at(fields(at(p, "objective")), "sense")) == "MAX";
+    if (seconds) problem.seconds.value = std::isfinite(*seconds) ? std::optional<Num>(flt(*seconds)) : std::nullopt;
+    if (stop_on_feasible) problem.stop_on_feasible = *stop_on_feasible;
+    if (problem.seconds.value && problem.seconds.value->value <= 0) fail("seconds must be positive");
+    const bool stop = problem.stop_on_feasible;
+    const bool maximize = problem.objective.sense == "MAX";
     const double started = seconds_now();
-    const double deadline = started + (is_null(at(p, "seconds")) ? INFINITY : num(at(p, "seconds")).value);
+    const double deadline = started + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
     auto is_cancelled = [&] { return cancelled_hook && cancelled_hook(); };
     Messages messages;
     std::mutex stderr_mutex;
@@ -178,7 +177,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     if (!is_cancelled()) {
         Value seed = kNull;
         try {
-            seed = validate(problem, at(p, "yaw"));
+            seed = validate(problem, numbers(problem.yaw));
         } catch (const std::invalid_argument&) {
         }
         if (!is_null(seed)) accept(seed);
@@ -272,7 +271,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                 if (!buffer.empty()) keep(buffer);
                 errors_alive = false;
             });
-            const std::string payload = dumps(problem, false, true) + "\n";
+            const std::string payload = dumps(to_value(problem), false, true) + "\n";
             writer = std::thread([&, payload] {
                 // A worker killed at the deadline closes the pipe: get EPIPE instead of the process-killing SIGPIPE. macOS raises it on the process, Linux on
                 // the writing thread.
@@ -397,14 +396,10 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     Array kept_stderr;
     for (const auto& line : stderr_lines) kept_stderr.push_back(text(line));
     return object({{"version", integer_value(1)}, {"status", text(status)}, {"feasible", boolean(!is_null(best))},
-                   {"candidate", best}, {"objectiveMode", at(p, "objectiveMode")},
+                   {"candidate", best}, {"objectiveMode", text(problem.objective_mode)},
                    {"problemHash", text(fingerprint(problem))}, {"elapsedSeconds", real(seconds_now() - started)},
                    {"firstFeasibleSeconds", first_feasible},
-                   {"problem", object({{"ticks", at(p, "ticks")},
-                                       {"constraints", integer_value(static_cast<std::int64_t>(items(at(p, "walls")).size()))},
-                                       {"contacts", integer_value(static_cast<std::int64_t>(items(at(p, "contacts")).size()))},
-                                       {"threshold", at(p, "threshold")}, {"objective", at(p, "objective")},
-                                       {"source", get_or_null(p, "source")}})},
+                   {"problem", problem_summary(problem)},
                    {"termination", text(termination)}, {"workerStatus", worker_status},
                    {"workerLaunched", boolean(launched)}, {"error", error}, {"tolerance", real(kReplayTolerance)},
                    {"phases", array(std::move(phases))},

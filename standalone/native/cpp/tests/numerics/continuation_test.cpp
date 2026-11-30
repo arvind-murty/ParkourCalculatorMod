@@ -30,7 +30,7 @@ Object request() {
     put(r, "base", json("[0, 0]"));
     put(r, "threshold", real(0.005));
     put(r, "yaw", json("[180, 180]"));
-    return fields(prepare_problem(object(r)));
+    return fields(to_value(prepare_problem(object(r))));
 }
 
 // The prepared request with `changes` set after preparation.
@@ -50,7 +50,7 @@ TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
     put(r, "walls", json(R"([{"mode": "X", "t1": 2, "cmp": "GE", "rhs": 0.1}])"));
     std::vector<std::tuple<std::string, Value, Value>> calls;
     std::vector<Value> events;
-    const Phase phase = [&](const Value&, const Value& yaw, const Value& pattern, double, bool,
+    const Phase phase = [&](const Problem&, const Value& yaw, const Value& pattern, double, bool,
                             const std::function<bool(const Value&)>& consider, const std::string& kind,
                             const std::string&) -> std::pair<Value, std::string> {
         calls.emplace_back(kind, yaw, pattern);
@@ -65,7 +65,7 @@ TEST(ContinuationTests, FailedPhaseCannotDisplaceValidPathForPolishing) {
         }
         return {yaw, "Solve_Succeeded"};
     };
-    const std::string status = run(object(r), phase, [](const Value&) { return json("[[0, 0], [-1, 0]]"); },
+    const std::string status = run(prepare_problem(object(r)), phase, [](const Value&) { return json("[[0, 0], [-1, 0]]"); },
                                    [&](const Value& event) { events.push_back(event); }, monotonic);
     EXPECT_EQ("Solve_Succeeded", status);
     std::vector<std::string> kinds;
@@ -79,13 +79,13 @@ TEST(ContinuationTests, FallbackIsExploredAfterSuccessfulIncumbentPolish) {
     const Object r = updated(request(), {{"yaw", json("[0, 0]")}, {"fallbackYaw", json("[90, 90]")}});
     std::vector<std::tuple<std::string, std::string, double>> calls;
     std::vector<Value> events;
-    const Phase phase = [&](const Value&, const Value& yaw, const Value&, double seconds, bool,
+    const Phase phase = [&](const Problem&, const Value& yaw, const Value&, double seconds, bool,
                             const std::function<bool(const Value&)>&, const std::string& kind,
                             const std::string& seed) -> std::pair<Value, std::string> {
         calls.emplace_back(kind, seed, seconds);
         return {yaw, "Solve_Succeeded"};
     };
-    run(object(r), phase, [](const Value&) { return json("[[0, 0], [0, 1]]"); },
+    run(prepare_problem(object(r)), phase, [](const Value&) { return json("[[0, 0], [0, 1]]"); },
         [&](const Value& event) { events.push_back(event); }, monotonic);
     std::vector<std::pair<std::string, std::string>> kinds;
     for (const auto& c : calls) kinds.emplace_back(std::get<0>(c), std::get<1>(c));
@@ -102,7 +102,7 @@ TEST(ContinuationTests, IncumbentTracksMinimizationAndRejectsInvalidPaths) {
     Object r = request();
     put(r, "objective", object(with(fields(at(r, "objective")), "sense", text("MIN"))));
     put(r, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "LE", "rhs": 170}])"));
-    const Value problem_value = object(r);
+    const Problem problem_value = prepare_problem(object(r));
     std::vector<Value> events;
     const std::function<void(const Value&)> emit = [&](const Value& event) { events.push_back(event); };
     ContinuationIncumbent incumbent(problem_value, emit);
@@ -123,7 +123,7 @@ TEST(ContinuationTests, ZeroThresholdUsesFallbackWithoutInertiaInference) {
     std::vector<std::tuple<std::string, double, Value>> calls;
     std::vector<Value> events;
     double now = 0.;
-    const Phase phase = [&](const Value&, const Value& yaw, const Value& pattern, double seconds, bool,
+    const Phase phase = [&](const Problem&, const Value& yaw, const Value& pattern, double seconds, bool,
                             const std::function<bool(const Value&)>& consider, const std::string&,
                             const std::string& seed) -> std::pair<Value, std::string> {
         calls.emplace_back(seed, seconds, pattern);
@@ -132,7 +132,7 @@ TEST(ContinuationTests, ZeroThresholdUsesFallbackWithoutInertiaInference) {
         return {yaw, "Solve_Succeeded"};
     };
     run(
-        object(r), phase,
+        prepare_problem(object(r)), phase,
         [](const Value&) {
             ADD_FAILURE() << "Threshold inference in carry-only mode";
             return kNull;
@@ -160,7 +160,7 @@ TEST(ContinuationTests, ARequestWithoutAWallLimitGivesEveryPhaseAnUnlimitedBudge
                                          {"stopOnFeasible", boolean(false)}});
     std::vector<std::pair<std::string, double>> calls;
     double now = 0.;
-    const Phase phase = [&](const Value&, const Value& yaw, const Value&, double seconds, bool,
+    const Phase phase = [&](const Problem&, const Value& yaw, const Value&, double seconds, bool,
                             const std::function<bool(const Value&)>&, const std::string&,
                             const std::string& seed) -> std::pair<Value, std::string> {
         calls.emplace_back(seed, seconds);
@@ -168,7 +168,7 @@ TEST(ContinuationTests, ARequestWithoutAWallLimitGivesEveryPhaseAnUnlimitedBudge
         return {yaw, "Solve_Succeeded"};
     };
     run(
-        object(r), phase,
+        prepare_problem(object(r)), phase,
         [](const Value&) {
             ADD_FAILURE() << "Threshold inference in carry-only mode";
             return kNull;
@@ -183,13 +183,13 @@ TEST(ContinuationTests, ZeroThresholdFailedFallbackPreservesValidIncumbent) {
                        {{"threshold", integer_value(0)}, {"yaw", json("[0, 0]")}, {"fallbackYaw", json("[90, 90]")}});
     put(r, "walls", json(R"([{"mode": "X", "t1": 2, "cmp": "GE", "rhs": 0.1}])"));
     std::vector<Value> events;
-    const Phase phase = [](const Value&, const Value&, const Value&, double, bool,
+    const Phase phase = [](const Problem&, const Value&, const Value&, double, bool,
                            const std::function<bool(const Value&)>&, const std::string&,
                            const std::string&) -> std::pair<Value, std::string> {
         return {json("[180, 180]"), "Maximum_WallTime_Exceeded"};
     };
     run(
-        object(r), phase,
+        prepare_problem(object(r)), phase,
         [](const Value&) {
             ADD_FAILURE() << "Threshold inference in carry-only mode";
             return kNull;
@@ -203,14 +203,14 @@ TEST(ContinuationTests, ExplicitPatternIsPreserved) {
     Object r = request();
     put(r, "inertiaPattern", json("[[0, 0], [-1, 0]]"));
     std::vector<Value> calls;
-    const Phase phase = [&](const Value&, const Value& yaw, const Value& pattern, double, bool,
+    const Phase phase = [&](const Problem&, const Value& yaw, const Value& pattern, double, bool,
                             const std::function<bool(const Value&)>&, const std::string&,
                             const std::string&) -> std::pair<Value, std::string> {
         calls.push_back(pattern);
         return {yaw, "Solve_Succeeded"};
     };
     run(
-        object(r), phase,
+        prepare_problem(object(r)), phase,
         [](const Value&) {
             ADD_FAILURE() << "Explicit pattern was reinferred";
             return kNull;

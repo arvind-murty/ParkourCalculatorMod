@@ -50,59 +50,44 @@ Value reason(std::int64_t state, int axis, const char* why) {
 }  // namespace
 
 // The cumulative travel radius after each tick (0 first) from `speed`, each tick's move padded by `margin`.
-std::vector<double> travel_radii(double speed, const Array& magnitudes, const Array& frictions, double margin) {
+std::vector<double> travel_radii(double speed, const std::vector<Num>& magnitudes, const std::vector<Num>& frictions,
+                                 double margin) {
     std::vector<double> radii = {0.};
     for (std::size_t t = 0; t < std::min(magnitudes.size(), frictions.size()); ++t) {
-        double move = speed + num(magnitudes[t]).value + margin;
+        double move = speed + magnitudes[t].value + margin;
         radii.push_back(radii.back() + move);
-        speed = num(frictions[t]).value * move;
+        speed = frictions[t].value * move;
     }
     return radii;
 }
 
-Value reachable_envelopes(const Value& problem_value, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
-    const Object& problem = fields(problem_value);
+Value reachable_envelopes(const Model& model, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
-    if (const Value* walls = get(problem, "walls")) {
-        for (const auto& row_value : items(*walls)) {
-            const Object& row = fields(row_value);
-            const std::string& mode = as_text(at(row, "mode"));
-            if ((mode != "X" && mode != "Z") || !is_null(get_or_null(row, "t2"))) continue;
-            auto& range = bounds.try_emplace({std::get<std::int64_t>(at(row, "t1").data), mode == "X" ? 0 : 1},
-                                             Interval{flt(-kInf), flt(kInf)})
-                              .first->second;
-            const std::string& cmp = as_text(at(row, "cmp"));
-            Num rhs = num(at(row, "rhs"));
-            if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
-            if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
-        }
+    for (const auto& row_value : model.walls) {
+        const Object& row = fields(row_value);
+        const std::string& mode = as_text(at(row, "mode"));
+        if ((mode != "X" && mode != "Z") || !is_null(get_or_null(row, "t2"))) continue;
+        auto& range = bounds.try_emplace({std::get<std::int64_t>(at(row, "t1").data), mode == "X" ? 0 : 1},
+                                         Interval{flt(-kInf), flt(kInf)})
+                          .first->second;
+        const std::string& cmp = as_text(at(row, "cmp"));
+        Num rhs = num(at(row, "rhs"));
+        if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
+        if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
     }
-    const Array& position = items(at(problem, "position"));
-    const Array& velocity = items(at(problem, "velocity"));
-    std::array<Num, 2> p_lo{num(position[0]), num(position[1])}, p_hi = p_lo;
-    std::array<Num, 2> v_lo{num(velocity[0]), num(velocity[1])}, v_hi = v_lo;
-    const Value* initial = get(problem, "initialIntervals");
-    if (initial) {
-        std::array<std::array<Num, 2>*, 4> targets = {&p_lo, &p_hi, &v_lo, &v_hi};
-        for (int k = 0; k < 4; ++k) {
-            const Array& values = items(items(*initial).at(k));
-            *targets[k] = {num(values.at(0)), num(values.at(1))};
-        }
+    std::array<Num, 2> p_lo = model.position, p_hi = p_lo;
+    std::array<Num, 2> v_lo = model.velocity, v_hi = v_lo;
+    if (model.initial_intervals) {
+        p_lo = (*model.initial_intervals)[0];
+        p_hi = (*model.initial_intervals)[1];
+        v_lo = (*model.initial_intervals)[2];
+        v_hi = (*model.initial_intervals)[3];
     }
-    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;  // later duplicates win
-    if (const Value* listed = get(problem, "contacts"))
-        for (const auto& contact : items(*listed))
-            contacts[{std::get<std::int64_t>(at(fields(contact), "state").data),
-                      std::get<std::int64_t>(at(fields(contact), "axis").data)}] = &fields(contact);
-    const std::int64_t ticks = std::get<std::int64_t>(at(problem, "ticks").data);
-    std::vector<bool> ladder(ticks + 1, false);
-    if (const Value* listed = get(problem, "ladderTicks")) {
-        const Array& flags = items(*listed);
-        ladder.assign(flags.size(), false);
-        for (std::size_t t = 0; t < flags.size(); ++t) ladder[t] = is_truthy(flags[t]);
-    }
-    const Array& magnitudes = items(at(problem, "magnitude"));
-    const Array& frictions = items(at(problem, "friction"));
+    std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;  // later duplicates win
+    for (const auto& contact : model.contacts) contacts[{contact.state, contact.axis}] = &contact;
+    const std::int64_t ticks = model.ticks;
+    const std::vector<bool> ladder = model.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
+    const std::vector<Num> &magnitudes = model.magnitude, &frictions = model.friction;
     const bool has_y = !is_null(y_value);
     std::vector<StateBox> states;
     std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // [v_lo, v_hi]
@@ -122,7 +107,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         states.push_back({Interval{p_lo[0], p_hi[0]}, Interval{p_lo[1], p_hi[1]}, height});
         velocities.push_back({v_lo, v_hi});
         if (!is_null(contradiction) || tick == ticks) break;
-        Num magnitude = num(magnitudes.at(tick)), friction = num(frictions.at(tick));
+        Num magnitude = magnitudes.at(tick), friction = frictions.at(tick);
         std::array<Interval, 2> move;
         for (int axis = 0; axis < 2; ++axis) {
             Num movement_lo = sub(num_min(v_lo[axis], flt(0.)), magnitude);
@@ -134,8 +119,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
             move[axis] = {sub(movement_lo, flt(1e-8)), add(movement_hi, flt(1e-8))};
             auto contact = contacts.find({tick + 1, axis});
             if (contact != contacts.end()) {
-                Num plane = num(at(*contact->second, "plane"));
-                double direction = num(at(*contact->second, "direction")).value;
+                Num plane = contact->second->plane;
+                double direction = contact->second->direction.value;
                 double lo = p_lo[axis].value, hi = p_hi[axis].value;
                 if ((direction > 0 && (lo > plane.value + 1e-7 || hi + movement_hi.value < plane.value - 1e-7)) ||
                     (direction < 0 && (hi < plane.value - 1e-7 || lo + movement_lo.value > plane.value + 1e-7)))
@@ -185,10 +170,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
     }
     // Named step/grind events describe realized Y, not the heights of both legacy
     // step probes, so their phases keep unknown Y and widen X/Z to the realized box.
-    const Value& vertical = get_or_null(problem, "vertical");
-    const Value* vertical_contacts = is_null(vertical) ? nullptr : get(fields(vertical), "contacts");
-    if (vertical_contacts) {
-        for (const auto& contact_value : items(*vertical_contacts)) {
+    if (model.vertical) {
+        for (const auto& contact_value : model.vertical->contacts) {
             const Object& contact = fields(contact_value);
             std::int64_t tick = std::get<std::int64_t>(at(contact, "state").data) - 1;
             if (!is_truthy(get_or_null(contact, "case")) || tick < 0 || tick >= static_cast<std::int64_t>(phases.size()))
@@ -206,15 +189,12 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
         }
     }
     double speed;
-    if (initial) {
-        const Array &lo = items(items(*initial).at(2)), &hi = items(items(*initial).at(3));
-        auto widest = [&](int k) {
-            Num a = num(lo.at(k)), b = num(hi.at(k));
-            return num_max(flt(std::fabs(a.value)), flt(std::fabs(b.value))).value;
-        };
+    if (model.initial_intervals) {
+        const std::array<Num, 2> &lo = (*model.initial_intervals)[2], &hi = (*model.initial_intervals)[3];
+        auto widest = [&](int k) { return std::max(std::fabs(lo[k].value), std::fabs(hi[k].value)); };
         speed = std::hypot(widest(0), widest(1));
     } else {
-        speed = std::hypot(num(velocity[0]).value, num(velocity[1]).value);
+        speed = std::hypot(model.velocity[0].value, model.velocity[1].value);
     }
     std::vector<double> radii = travel_radii(speed, magnitudes, frictions, 1e-8);
     std::int64_t constrained = 0;
@@ -259,7 +239,7 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
                    {"velocities", array(std::move(velocity_values))},
                    {"contradiction", contradiction},
                    {"radii", array(std::move(radius_values))},
-                   {"origin", initial ? kNull : at(problem, "position")}});
+                   {"origin", model.initial_intervals ? kNull : numbers({model.position[0], model.position[1]})}});
 }
 
 Value interaction_reachability(const Value& envelopes_value, const Value& interaction_value, bool refine,
@@ -379,7 +359,7 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
     }
     if (const Value* model = get(envelopes, "model"); refine && model && !is_null(*model)) {
         const Value* rows = get(interaction, "rows");
-        const Value checked = disk_screen(*model, rows ? *rows : array({}), objective, DiskLimits{});
+        const Value checked = disk_screen(model_from_value(*model), rows ? *rows : array({}), objective, DiskLimits{});
         if (!is_null(checked)) {
             const Object& c = fields(checked);
             if (as_text(at(c, "outcome")) == "infeasible") return ruled_out(fields(at(c, "proof")));

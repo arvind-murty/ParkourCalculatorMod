@@ -85,8 +85,9 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         SCOPED_TRACE(name);
         const Value e = read_json(fixture_path("contact-combinations/" + name + ".json"));
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
-        const Value p = prepare_problem(key(e, "problem"));
-        const Value c = validate(p, key(key(e, "candidate"), "yaw"));
+        const Problem prepared = prepare_problem(key(e, "problem"));
+        const Value p = to_value(prepared);
+        const Value c = validate(prepared, key(key(e, "candidate"), "yaw"));
         EXPECT_TRUE(is_truthy(key(c, "feasible")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));

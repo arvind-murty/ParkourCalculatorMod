@@ -257,15 +257,16 @@ Value InteractionGate::analyze_model(const Route& route, const Plan& plan, const
                                      [&]() -> std::shared_ptr<const Value> {
         return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
     });
-    const Value model = analysis_model(prepared, *coefficient, false);
+    const Model model = analysis_model(prepared, *coefficient, false);
+    const Value model_value = to_value(model);
     const Value y = numbers(vertical.y);
     const std::string key = interaction_context_key(
-        object({{"model", model}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
+        object({{"model", model_value}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
     return *cached<Value>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const Value> {
         Object envelopes = fields(reachable_envelopes(model, y, std::nullopt));
-        envelopes.emplace_back("model", model);  // the analysis result carries its model in the envelopes
+        envelopes.emplace_back("model", model_value);  // the analysis result carries its model in the envelopes
         envelopes.emplace_back("modelKey", text(digest(*coefficient)));
-        return std::make_shared<const Value>(object({{"key", text(key)}, {"model", model},
+        return std::make_shared<const Value>(object({{"key", text(key)}, {"model", model_value},
                                                      {"envelopes", object(std::move(envelopes))},
                                                      {"coefficient", *coefficient}, {"y", y}}));
     });
@@ -453,8 +454,7 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
     }
     Plan plan = schedule(route, {0});
     plan.vertical = prepared->result.plan.vertical;
-    const Value problem = numerical_problem(route, plan, analysis.coefficient, nullptr);
-    return disk_screen(problem, array({}), nullptr, DiskLimits{});
+    return disk_screen(numerical_problem(route, plan, analysis.coefficient, nullptr), array({}), nullptr, DiskLimits{});
 }
 
 std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<const Program>& program,

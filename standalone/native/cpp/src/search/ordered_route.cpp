@@ -10,6 +10,7 @@
 
 #include "../angles.hpp"
 #include "../codec.hpp"
+#include "../numerics/records.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/model.hpp"
@@ -61,22 +62,23 @@ std::int64_t step_kinds(const Route& route) {
 
 }  // namespace
 
-Value objective_seed(const Object& problem) {
-    const Object& objective = fields(at(problem, "objective"));
-    const Value& custom = get_or_null(objective, "customYaw");
-    double target = !is_null(custom) ? radians(d(custom)) + M_PI / 2 : as_text(at(objective, "axis")) == "X" ? 0 : M_PI / 2;
-    if (as_text(at(objective, "sense")) == "MIN") target += M_PI;
-    const Array &yaws = items(at(problem, "yaw")), &bases = items(at(problem, "base"));
-    Array seed;
+std::vector<Num> objective_seed(const Problem& problem) {
+    const NumericalObjective& objective = problem.objective;
+    double target = objective.custom_yaw ? radians(objective.custom_yaw->value) + M_PI / 2
+                    : objective.axis == "X" ? 0
+                                            : M_PI / 2;
+    if (objective.sense == "MIN") target += M_PI;
+    const std::vector<Num> &yaws = problem.yaw, &bases = problem.base;
+    std::vector<Num> seed;
     for (std::size_t t = 0; t < std::min(yaws.size(), bases.size()); ++t) {
-        const Num yaw = any_num(yaws[t]);
-        const double difference = target - d(bases[t]) - radians(yaw.value);
+        const Num yaw = yaws[t];
+        const double difference = target - bases[t].value - radians(yaw.value);
         const double turn = degrees(std::atan2(std::sin(difference), std::cos(difference)));
         // max(-10, min(10, turn)) keeps the integer bound on ties.
         const Num offset = num_max(whole(-10), num_min(whole(10), flt(turn)));
-        seed.push_back(value(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5))));
+        seed.push_back(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5)));
     }
-    return array(std::move(seed));
+    return seed;
 }
 
 namespace {
@@ -300,22 +302,22 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
             const Value coefficients =
                 hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
             const Value parent_candidate = parent;
-            Object problem = fields(numerical_problem(route, scheduled, coefficients,
-                                                      is_null(parent) ? nullptr : &parent_candidate));
-            if (hooks.work_proposal) hooks.work_proposal(object(problem));
+            Problem problem =
+                numerical_problem(route, scheduled, coefficients, is_null(parent) ? nullptr : &parent_candidate);
+            if (hooks.work_proposal) hooks.work_proposal(problem);
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
-            const Value fallback = polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
-            if (!json_equal(fallback, at(problem, "yaw"))) put(problem, "fallbackYaw", fallback);
+            const std::vector<Num> fallback =
+                polish ? objective_seed(problem) : nums(initial_guess(route, scheduled, nullptr));
+            if (!json_equal(numbers(fallback), numbers(problem.yaw))) problem.fallback_yaw = fallback;
 
             const std::vector<RouteBlock>& blocks = route.blocks;
-            auto checked_candidate = [&](const Object& problem_now, const Value& returned_value,
+            auto checked_candidate = [&](const Problem& problem_now, const Value& returned_value,
                                          Array* failures) -> std::optional<Object> {
                 const Object& returned = fields(returned_value);
                 const bool relaxed = get(returned, "controls") != nullptr;
-                const Value problem_v = object(problem_now);
-                Object candidate = fields(relaxed ? validate_controls(problem_v, at(returned, "controls"))
-                                                  : validate(problem_v, at(returned, "yaw")));
+                Object candidate = fields(relaxed ? validate_controls(problem_now, at(returned, "controls"))
+                                                  : validate(problem_now, at(returned, "yaw")));
                 const Array& positions = items(at(candidate, "positions"));
                 Array failed;
                 for (const auto& c : listed(plan, "supportChecks")) {
@@ -347,23 +349,23 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                     }
                 } else {
                     const Array &velocity = items(at(candidate, "velocity")), &yaw = items(at(candidate, "yaw"));
-                    const Array &base = items(at(problem_now, "base")), &magnitude = items(at(problem_now, "magnitude"));
-                    const double threshold = d(at(problem_now, "threshold"));
+                    const std::vector<Num> &base = problem_now.base, &magnitude = problem_now.magnitude;
+                    const double threshold = problem_now.threshold.value;
                     for (std::size_t t = 0; t < yaw.size(); ++t) {
-                        const double angle = d(base[t]) + radians(d(yaw[t]));
+                        const double angle = base[t].value + radians(d(yaw[t]));
                         Array row;
                         const Array& v = items(velocity[t]);
                         for (std::size_t a = 0; a < v.size(); ++a) {
                             const Num kept = std::fabs(d(v[a])) >= threshold ? any_num(v[a]) : whole(0);
-                            row.push_back(value(add(kept, mul(any_num(magnitude[t]),
+                            row.push_back(value(add(kept, mul(magnitude[t],
                                                               flt(a == 0 ? std::cos(angle) : std::sin(angle))))));
                         }
                         raw.push_back(array(std::move(row)));
                     }
                 }
                 put(candidate, "rawMovement", array(std::move(raw)));
-                if (const Value* movement = get(problem_now, "movement")) put(candidate, "movement", *movement);
-                put(candidate, "friction", at(problem_now, "friction"));
+                if (problem_now.movement) put(candidate, "movement", codec::encode(*problem_now.movement));
+                put(candidate, "friction", numbers(problem_now.friction));
                 return candidate;
             };
             auto publish = [&](const Value& candidate) {
@@ -374,7 +376,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                                             {"cost", integer_value(sum(allocation))},
                                             {"candidate", object(std::move(*checked))},
                                             {"plan", plan_value},
-                                            {"problemHash", text(fingerprint(object(problem)))},
+                                            {"problemHash", text(fingerprint(problem))},
                                             {"route", route_value},
                                             {"groundRunTicks", integer_value(sum(allocation) + step_kinds(route))}}));
             };
@@ -384,16 +386,16 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 const double remaining = available - (monotonic() - start);
                 if (remaining <= 0) break;
                 const double budget = std::min(search.candidate_seconds * static_cast<double>(attempt + 1), remaining);
-                if (attempt) put(problem, "yaw", fallback);
-                if (hooks.work_before_solve) hooks.work_before_solve(object(problem));
-                const Value result_value = numerical(object(problem), budget, early_stop, publish);
+                if (attempt) problem.yaw = fallback;
+                if (hooks.work_before_solve) hooks.work_before_solve(problem);
+                const Value result_value = numerical(problem, budget, early_stop, publish);
                 const Object& result = fields(result_value);
                 Object diagnostic{{"status", at(result, "status")},
                                   {"termination", get_or_null(result, "termination")},
                                   {"elapsedSeconds", get_or_null(result, "elapsedSeconds")},
                                   {"error", get_or_null(result, "error")},
-                                  {"problemHash", text(fingerprint(object(problem)))},
-                                  {"request", object(problem)},
+                                  {"problemHash", text(fingerprint(problem))},
+                                  {"request", to_value(problem)},
                                   // A work-only run's unlimited budget is null, as on the wire.
                                   {"callOptions", object({{"seconds", std::isfinite(budget) ? real(budget) : Value{nullptr}},
                                                           {"stopOnFeasible", boolean(early_stop)}})},
@@ -411,7 +413,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                     diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
                     if (candidate)
                         return object({{"status", text("feasible")}, {"candidate", object(std::move(*candidate))},
-                                       {"plan", plan_value}, {"problemHash", text(fingerprint(object(problem)))},
+                                       {"plan", plan_value}, {"problemHash", text(fingerprint(problem))},
                                        {"diagnostics", array(diagnostics)}});
                 }
                 if (as_text(at(result, "status")) == "error")
@@ -419,7 +421,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                                    {"error", get_or_null(result, "error")}});
             }
             return object({{"status", text("unknown")}, {"plan", plan_value}, {"diagnostics", array(diagnostics)},
-                           {"problemHash", text(fingerprint(object(problem)))}});
+                           {"problemHash", text(fingerprint(problem))}});
         } catch (const Timeout& error) {
             return object({{"status", text("unknown")}, {"error", text(error.what())}});
         } catch (const Unsupported&) {

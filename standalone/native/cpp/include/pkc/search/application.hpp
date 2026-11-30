@@ -11,6 +11,7 @@
 #include <string>
 
 #include "pkc/io/store.hpp"
+#include "pkc/numerics/model.hpp"
 #include "pkc/search/dfs_search.hpp"
 #include "pkc/value.hpp"
 
@@ -32,7 +33,7 @@ struct SolveCaseOptions {
     Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
-    std::function<void(const std::string& mode, const Value& problem, double seconds, bool stop_on_feasible,
+    std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,
                        const Value* result)>
         request_observer;
     // Test seam: sees each constraint-variant generator a node solve builds (EvaluateHooks::observe_variants); empty

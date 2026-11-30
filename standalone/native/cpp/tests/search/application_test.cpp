@@ -395,17 +395,18 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
                 {"settings", json(R"({"seconds": 20, "score_seconds": 4, "max_solver_calls": 40})")}});
     std::vector<std::string> requests, frame_ends;
     std::vector<std::shared_ptr<bool>> cancel_next;
-    const auto request_key = [](const Value& problem, double seconds) {
-        return fingerprint(prepare_problem(object(with(fields(problem), "seconds", real(seconds)))));
+    const auto request_key = [](Problem problem, double seconds) {
+        problem.seconds.value = flt(seconds);
+        return fingerprint(problem);
     };
-    const auto frame_end_started = [&](const Value& problem, double seconds) {
+    const auto frame_end_started = [&](const Problem& problem, double seconds) {
         frame_ends.push_back(request_key(problem, seconds));
         if (!cancel_next.empty()) {
             *cancel_next.back() = true;
             cancel_next.pop_back();
         }
     };
-    const auto observed = [&](const std::string& mode, const Value& problem, double seconds, bool, const Value* result) {
+    const auto observed = [&](const std::string& mode, const Problem& problem, double seconds, bool, const Value* result) {
         if (!result && mode == "solve")
             requests.push_back(request_key(problem, seconds));
         else if (!result && mode == "full_strength")

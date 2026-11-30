@@ -84,7 +84,8 @@ TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
 
 Value check(const Value& evidence) {
     const Value& candidate = key(evidence, "candidate");
-    const Value problem = prepare_problem(key(evidence, "problem"));
+    const Problem prepared = prepare_problem(key(evidence, "problem"));
+    const Value problem = to_value(prepared);
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
     return check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate), vertical, compiler(), 5);
@@ -98,8 +99,9 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         const std::string fixture = as_text(key(e, "fixture"));
         const std::string file = fixture.substr(fixture.find_last_of('/') + 1);  // the fixture's file name
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
-        const Value problem = prepare_problem(key(e, "problem"));
-        const Value candidate = validate(problem, key(problem, "yaw"));
+        const Problem prepared = prepare_problem(key(e, "problem"));
+        const Value problem = to_value(prepared);
+        const Value candidate = validate(prepared, key(problem, "yaw"));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible"))) << canonical_json(candidate);
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));

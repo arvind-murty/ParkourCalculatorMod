@@ -238,7 +238,7 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
 }
 
 Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
-                    const Array& magnitudes, const Array& frictions) {
+                    const std::vector<Num>& magnitudes, const std::vector<Num>& frictions) {
     const auto [dx, dz] = leg;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
     const double px = num(point[0]).value, pz = num(point[1]).value;
@@ -250,9 +250,9 @@ Value same_face_fit(const Array& point, const Array& velocity, const std::array<
     }
     double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
     for (std::size_t t = 0; t < magnitudes.size(); ++t) {
-        const double move = speed + num(magnitudes[t]).value + 0.;  // travel_radii
+        const double move = speed + magnitudes[t].value + 0.;  // travel_radii
         radius += move;
-        speed = num(frictions[t]).value * move;
+        speed = frictions[t].value * move;
     }
     return object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)}});
 }
@@ -607,14 +607,15 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
-                        const Object& model = fields(analysis->model);
-                        const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
+                        const std::vector<Num> &magnitude = analysis->model.magnitude,
+                                               &friction = analysis->model.friction;
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
                         Object fitted = fields(same_face_fit(items(at(parent->annotations, "decisionPoint")),
                                                              items(at(parent->annotations, "decisionVelocity")), *leg,
-                                                             launch->regions, Array(magnitude.begin() + begin, magnitude.begin() + end),
-                                                             Array(friction.begin() + begin, friction.begin() + end)));
+                                                             launch->regions,
+                                                             std::vector<Num>(magnitude.begin() + begin, magnitude.begin() + end),
+                                                             std::vector<Num>(friction.begin() + begin, friction.begin() + end)));
                         fitted.emplace_back("face", text(face_name(*launch, search.gate->owners())));
                         fitted.emplace_back("total", integer_value(landings[first].second.profile.duration - start));
                         fit = object(std::move(fitted));

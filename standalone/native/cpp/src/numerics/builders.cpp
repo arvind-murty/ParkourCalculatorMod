@@ -9,7 +9,7 @@
 
 namespace pkc {
 
-Value numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Value* parent) {
+Problem numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Value* parent) {
     const std::array<Num, 3>& position = route.initial.position;
     const std::array<Num, 3>& velocity = route.initial.velocity;
     Object problem = fields(coefficients);  // the coefficients extended: existing keys keep their place

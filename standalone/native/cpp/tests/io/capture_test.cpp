@@ -27,7 +27,8 @@ TEST(CaptureTests, ClimbSignaturesIncludeEntryAndIdleLadderStates) {
     const Value source = read("real11-ladder-evidence.json.gz");
     const Value original = read("real11-400.json.gz");
     const Value snapshot = array({read("real11-400.json.gz"), read("real11-ladder-evidence.json.gz")});
-    const Value result = attach_capture(original, source, std::nullopt);
+    const Problem captured = attach_capture(original, source, std::nullopt);
+    const Value result = to_value(captured);
     EXPECT_TRUE(json_eq(snapshot, array({original, source})));
     std::set<std::int64_t> expected, ladder;
     for (auto [lo, hi] : {std::pair{136, 153}, {189, 194}, {356, 363}, {395, 401}})
@@ -40,7 +41,7 @@ TEST(CaptureTests, ClimbSignaturesIncludeEntryAndIdleLadderStates) {
     EXPECT_FALSE(contains(climbs, integer_value(189)));
     EXPECT_FALSE(contains(climbs, integer_value(361)));
     const Value saved = read("real11-400-ladders.json.gz");
-    EXPECT_EQ(fingerprint(saved), fingerprint(result));
+    EXPECT_EQ(fingerprint(prepare_problem(saved)), fingerprint(captured));
 }
 
 TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
@@ -85,7 +86,7 @@ TEST(CaptureTests, MidClimbStartPreservesIncomingVelocityAndPreviousHit) {
     const Array &pos = items(key(state, "pos")), &vel = items(key(state, "vel"));
     put(request, "position", array({pos[0], pos[2]}));
     put(request, "velocity", array({vel[0], vel[2]}));
-    const Value result = attach_capture(object(request), source, 136);
+    const Value result = to_value(attach_capture(object(request), source, 136));
     EXPECT_TRUE(is_truthy(items(key(result, "ladderTicks"))[0]));
     EXPECT_TRUE(is_truthy(key(key(result, "vertical"), "previousHorizontalCollision")));
     EXPECT_TRUE(json_eq(real(kClimbCarry), key(key(result, "vertical"), "velocity")));

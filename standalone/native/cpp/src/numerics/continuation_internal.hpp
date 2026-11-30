@@ -16,7 +16,7 @@ namespace pkc {
 // pkc::Incumbent.
 class ContinuationIncumbent {
 public:
-    ContinuationIncumbent(const Value& problem, const std::function<void(const Value&)>& emit) : problem_(problem), emit_(emit) {}
+    ContinuationIncumbent(const Problem& problem, const std::function<void(const Value&)>& emit) : problem_(problem), emit_(emit) {}
 
     bool consider(const Value& yaw) {
         Value candidate;
@@ -27,7 +27,7 @@ public:
         }
         const Object& checked = fields(candidate);
         if (!std::get<bool>(at(checked, "feasible").data)) return false;
-        const double direction = as_text(at(fields(at(fields(problem_), "objective")), "sense")) == "MAX" ? 1 : -1;
+        const double direction = problem_.objective.sense == "MAX" ? 1 : -1;
         if (!best || direction * num(at(checked, "objective")).value >
                          direction * num(at(fields(*best), "objective")).value) {
             best = candidate;
@@ -37,7 +37,7 @@ public:
     }
 
     Value pattern() const {
-        const double threshold = num(at(fields(problem_), "threshold")).value;
+        const double threshold = problem_.threshold.value;
         const Array& velocity = items(at(fields(*best), "velocity"));
         Array rows;
         for (std::size_t t = 0; t + 1 < velocity.size(); ++t) {
@@ -54,7 +54,7 @@ public:
     std::optional<Value> best;
 
 private:
-    const Value& problem_;
+    const Problem& problem_;
     const std::function<void(const Value&)>& emit_;
 };
 

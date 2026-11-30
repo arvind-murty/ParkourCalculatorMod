@@ -25,16 +25,15 @@ bool succeeded(const std::string& status) {
 
 }  // namespace
 
-std::string run(const Value& problem_value, const Phase& phase, const std::function<Value(const Value&)>& infer,
+std::string run(const Problem& problem, const Phase& phase, const std::function<Value(const Value&)>& infer,
                 const std::function<void(const Value&)>& emit, const std::function<double()>& clock) {
-    const Object& problem = fields(problem_value);
-    const double end = clock() + (is_null(at(problem, "seconds")) ? INFINITY : num(at(problem, "seconds")).value);
-    const bool stop = std::get<bool>(at(problem, "stopOnFeasible").data);
-    ContinuationIncumbent incumbent(problem_value, emit);
-    incumbent.consider(at(problem, "yaw"));
+    const double end = clock() + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
+    const bool stop = problem.stop_on_feasible;
+    const Value initial = numbers(problem.yaw);
+    ContinuationIncumbent incumbent(problem, emit);
+    incumbent.consider(initial);
     if (incumbent.best && stop) return "User_Requested_Stop";
-    Array free_rows(static_cast<std::size_t>(as_int(at(problem, "ticks"))),
-                    array({integer_value(2), integer_value(2)}));
+    Array free_rows(static_cast<std::size_t>(problem.ticks), array({integer_value(2), integer_value(2)}));
     const Value free = array(std::move(free_rows));
     std::string status = "Not_Started";
     std::set<std::vector<double>> polished;
@@ -44,23 +43,26 @@ std::string run(const Value& problem_value, const Phase& phase, const std::funct
                            const std::string& kind, const std::string& seed) -> std::pair<Value, bool> {
         const double remaining = deadline - clock();
         if (remaining <= 0.05) return {yaw, false};
-        auto [result, phase_status] = phase(problem_value, yaw, pattern, remaining * fraction, stop, on_candidate,
+        auto [result, phase_status] = phase(problem, yaw, pattern, remaining * fraction, stop, on_candidate,
                                             kind, seed);
         status = phase_status;
         incumbent.consider(result);
         return {result, true};
     };
 
-    if (const Value* pattern = get(problem, "inertiaPattern")) {
-        solve_phase(at(problem, "yaw"), *pattern, end, 1, "fixed_pattern", "initial");
+    if (problem.inertia_pattern) {
+        Array rows;
+        for (const auto& [x, z] : *problem.inertia_pattern) rows.push_back(array({integer_value(x), integer_value(z)}));
+        solve_phase(initial, array(std::move(rows)), end, 1, "fixed_pattern", "initial");
         return status;
     }
 
-    std::vector<std::pair<std::string, Value>> seeds{{"initial", at(problem, "yaw")}};
-    const Value* fallback = get(problem, "fallbackYaw");
-    if (fallback && !is_null(*fallback) && !json_equal(*fallback, at(problem, "yaw")))
-        seeds.emplace_back("fallback", *fallback);
-    if (num(at(problem, "threshold")).value == 0) {
+    std::vector<std::pair<std::string, Value>> seeds{{"initial", initial}};
+    if (problem.fallback_yaw) {
+        const Value fallback = numbers(*problem.fallback_yaw);
+        if (!json_equal(fallback, initial)) seeds.emplace_back("fallback", fallback);
+    }
+    if (problem.threshold.value == 0) {
         for (std::size_t index = 0; index < seeds.size(); ++index) {
             const auto& [name, seed] = seeds[index];
             incumbent.consider(seed);
