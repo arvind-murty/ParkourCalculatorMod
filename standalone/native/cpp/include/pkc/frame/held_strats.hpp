@@ -17,6 +17,7 @@ struct HeldStrat {
     std::int64_t held = 0;           // ticks from the first landing on a held face to the strat's end
     std::int64_t jumps = 0;          // jumps back onto a held face
     std::int64_t meeting_steps = 0;  // steps between held faces across the edge where their regions meet
+    std::string face;                // the face the program ends grounded on, empty before the first landing
 };
 
 struct HeldFace {
@@ -30,14 +31,16 @@ struct HeldFace {
 std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& from, const std::string& face,
                                 const std::string& move);
 
-// The held strats over `faces` in order: from `start`, land on the first face (by its entry move), then on each face
-// run ticks while
-// fewer than the shortest jump back onto that face, then run ticks followed by one, two, ... such jumps (all run
-// ticks first), then land on the next face by its entry move, ending grounded on the last. Strats of at most `max_held` held ticks,
-// ordered by held ticks, then jumps, then most meeting steps (a step across the edge where the two faces' regions
-// meet is the natural one; geometry orders, never excludes).
-std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start,
-                                   const std::vector<HeldFace>& faces, std::int64_t max_held);
+// The held strats over a held set: the takeoff face and the faces a short move joins to it, held as one (register
+// S12). From `start`, land on `entry`'s face by its entry move (an ordinary move, not held), then over the set run ticks
+// while fewer than the shortest jump from the landing onto a face of the set, then run ticks followed by one, two, ...
+// such jumps (all run ticks first; a slab boost from one face of the set to another is one of these jumps), ending
+// grounded on `takeoff`. Strats of at most `max_held` ticks from the entry landing, ordered by held ticks, then jumps,
+// then most meeting steps (a step across the edge where two faces' regions meet is the natural one; geometry orders,
+// never excludes).
+std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start, const HeldFace& entry,
+                                   const std::vector<std::string>& faces, const std::string& takeoff,
+                                   std::int64_t max_held);
 
 // What a choice does: its named case (slab_boost, grind, ...), else jump or run by its first input.
 std::string move_of(const MovementChoice& choice);

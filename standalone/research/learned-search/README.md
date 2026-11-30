@@ -226,11 +226,13 @@ on the axis and side toward the next ground contact. The counts cover every reco
 
 ## Probing a frame's held strats
 
-`frame_facts probe CASE FACES TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over FACES (held faces in
-order, each optionally `move:face` for the move that lands on it) from the case's initial state with
-`pkc/frame/held_strats.hpp`. On each face it tries run ticks only while no jump back onto the face fits, then run
-ticks followed by one, two, ... such jumps, all run ticks first (register S15). The jumps come from the core's own
-generators, including grinds and ceiling hops, with the search's interaction gate screening every program.
+`frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over the held SET
+(comma list of faces held as one, register S12) from the case's initial state with `pkc/frame/held_strats.hpp`: it
+lands on ENTRY (`move:face` or `face`) by an ordinary move, tries run ticks on the set only while no jump onto a face
+of the set fits, then run ticks followed by one, two, ... such jumps, all run ticks first (register S15), and keeps
+the strats grounded on TAKEOFF. A slab boost between two faces of the set is one of those jumps. The jumps come from
+the core's own generators, including grinds and ceiling hops, with the search's interaction gate screening every
+program.
 Each strat is followed by every way to land on TARGET, and the first LIMIT are each solved once with `solve_program`
 (`search/application.hpp`, the production node solve) and their witness's guide points written. `frame_facts choices
 CASE` lists every choice the generators build from the case's initial state.

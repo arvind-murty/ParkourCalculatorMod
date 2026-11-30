@@ -34,7 +34,7 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     base.threshold = Num{0., false};
     base.max_inputs = 60;
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    const auto strats = frame::held_strats(base, start, {{"held", "slab_boost"}}, 6);
+    const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", 6);
     ASSERT_FALSE(strats.empty());
     // The shortest jump back onto the face that any strat makes, read off the strats themselves.
     std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
@@ -61,6 +61,42 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
         }
         EXPECT_LT(runs, shortest) << s.moves.size();
     }
+}
+
+// Two faces held as one, the second a slab boost above the first under a 2-block ceiling: the slab boost between them
+// is a jump of the set, so no run tick follows it.
+TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
+    Object request = test::flat_request();
+    put(request, "initial", json(R"({"position": [-0.5, 1, 0], "velocity": [0.2, -0.0784000015258789, 0], "yaw": -90})"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
+                                    {"id": "low", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
+                                    {"id": "high", "boxes": [[2, 0, -2, 5, 2, 2]]},
+                                    {"id": "ceiling", "boxes": [[2, 4, -2, 5, 5, 2]]},
+                                    {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]}])"));
+    put(request, "movementSearch", json(R"({"types": ["normal", "stepping", "ceiling"], "maxInputs": 60})"));
+    const Value scene = prepare_scene(object(request));
+    GenerationContext base;
+    base.scene = std::make_shared<const GenerationScene>(scene);
+    base.threshold = Num{0., false};
+    base.max_inputs = 60;
+    const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
+    const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", 6);
+    ASSERT_FALSE(strats.empty());
+    bool boosted_within = false;
+    for (const frame::HeldStrat& s : strats) {
+        EXPECT_EQ("high", s.face);
+        EXPECT_LE(s.held, 6);
+        // After the entry slab boost and its landing on low: run ticks, then only jumps and the landings that end them.
+        bool hopped = false;
+        for (std::size_t m = 2; m < s.moves.size(); ++m) {
+            const bool run = s.moves[m].rfind("run ", 0) == 0;
+            const bool after_air = s.moves[m - 1].find("onto air") != std::string::npos;
+            if (!run) hopped = true;
+            else EXPECT_TRUE(!hopped || after_air) << m;
+            if (s.moves[m].rfind("slab_boost", 0) == 0) boosted_within = true;
+        }
+    }
+    EXPECT_TRUE(boosted_within);
 }
 
 }  // namespace

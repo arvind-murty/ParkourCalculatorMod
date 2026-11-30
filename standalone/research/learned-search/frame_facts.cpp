@@ -116,12 +116,14 @@ int choices(const std::string& case_path) {
     return 0;
 }
 
-// frame_facts probe CASE FACES TARGET OUT MAX_HELD LIMIT SECONDS: the held strats over FACES (comma list of generator
-// face names, each optionally "move:face" for the move that lands on it) from the case's initial state (pkc/frame/held_strats.hpp), each followed by every way to land on
-// TARGET ("-": none), in held strat order; one JSON line each. The first LIMIT are each solved once as the anchor search solves a
+// frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS: the held strats over the held SET (comma
+// list of generator face names) from the case's initial state, entering on ENTRY ("move:face" or "face") and ending on
+// TAKEOFF (pkc/frame/held_strats.hpp), each followed by every way to land on TARGET ("-": none), in held strat order;
+// one JSON line each. The first LIMIT are each solved once as the anchor search solves a
 // node (solve_program, SECONDS each), with their witness's guide points.
-int probe(const std::string& case_path, const std::string& faces_text, const std::string& target,
-          const std::string& out_path, std::int64_t max_held, std::size_t limit, double seconds) {
+int probe(const std::string& case_path, const std::string& entry_text, const std::string& set_text,
+          const std::string& takeoff, const std::string& target, const std::string& out_path, std::int64_t max_held,
+          std::size_t limit, double seconds) {
     std::ifstream in(case_path);
     std::stringstream text_in;
     text_in << in.rdbuf();
@@ -132,9 +134,9 @@ int probe(const std::string& case_path, const std::string& faces_text, const std
         return colon == std::string::npos ? frame::HeldFace{spec, ""}
                                           : frame::HeldFace{spec.substr(colon + 1), spec.substr(0, colon)};
     };
-    std::vector<frame::HeldFace> faces;
-    std::stringstream list(faces_text);
-    for (std::string spec; std::getline(list, spec, ',');) faces.push_back(held_face(spec));
+    std::vector<std::string> faces;
+    std::stringstream list(set_text);
+    for (std::string face; std::getline(list, face, ',');) faces.push_back(face);
     const frame::HeldFace goal = held_face(target);
     // The search's interaction gate: its reachability screens prune the generators' choices and the appended programs.
     InteractionGate gate(scene);
@@ -145,7 +147,7 @@ int probe(const std::string& case_path, const std::string& faces_text, const std
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
     const Program start = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
     std::vector<frame::HeldStrat> strats;
-    for (const frame::HeldStrat& held : frame::held_strats(base, start, faces, max_held)) {
+    for (const frame::HeldStrat& held : frame::held_strats(base, start, held_face(entry_text), faces, takeoff, max_held)) {
         if (target == "-") {  // the held strats alone
             strats.push_back(held);
             continue;
@@ -244,8 +246,9 @@ int main(int argc, char** argv) {
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "choices" && argc == 3) return choices(argv[2]);
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
-    if (command == "probe" && argc == 9)
-        return probe(argv[2], argv[3], argv[4], argv[5], std::stoll(argv[6]), std::stoul(argv[7]), std::stod(argv[8]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | choices CASE | probe CASE FACES TARGET OUT MAX_HELD LIMIT SECONDS | solve CASE PROBES OUT SECONDS\n";
+    if (command == "probe" && argc == 11)
+        return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
+                     std::stod(argv[10]));
+    std::cerr << "usage: frame_facts tight REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }

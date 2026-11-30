@@ -100,6 +100,45 @@ std::vector<HeldStrat> by_shape(std::vector<HeldStrat> strats, std::size_t per_s
     return out;
 }
 
+// `to`, a strat from `from` grounded on `face`, with the face recorded and a step across the edge where the two
+// faces' regions meet counted.
+HeldStrat arrive(const HeldStrat& from, HeldStrat to, const std::string& face) {
+    if (!from.face.empty() && from.face != face && steps_across_meeting(from.program, to.program)) ++to.meeting_steps;
+    to.face = face;
+    return to;
+}
+
+// The ways to land on any of `faces` (see `landings`), per shape the steps across a meeting edge first.
+std::vector<HeldStrat> landings_on(const GenerationContext& base, const HeldStrat& from,
+                                   const std::set<std::string>& faces, const std::string& move) {
+    std::vector<HeldStrat> out;
+    std::set<std::string> seen;
+    auto keep = [&](const HeldStrat& strat, const std::string& face) {
+        if (seen.insert(program_search_key(strat.program)).second) out.push_back(arrive(from, strat, face));
+    };
+    for (const MovementChoice& choice : choices_from(base, from.program)) {
+        const std::string* onto = lands_on(choice);
+        if ((onto && !faces.count(*onto)) || (!move.empty() && move_of(choice) != move)) continue;
+        const std::optional<Program> child = append_screened(base, from.program, choice);
+        if (!child) continue;
+        if (onto) {
+            keep(appended(from, *child, choice), *onto);
+            continue;
+        }
+        const HeldStrat airborne = appended(from, *child, choice);
+        // From the air a landing is free flight or a stepping case (the ceiling generator starts from the ground).
+        for (const MovementChoice& landing : choices_from(base, *child, {"normal", "stepping"})) {
+            const std::string* there = lands_on(landing);
+            if (!there || !faces.count(*there) || jumps(landing)) continue;
+            if (const std::optional<Program> landed = append_screened(base, *child, landing))
+                keep(appended(airborne, *landed, landing), *there);
+        }
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const HeldStrat& x, const HeldStrat& y) { return x.meeting_steps > y.meeting_steps; });
+    return by_shape(std::move(out), kVariantsPerShape);
+}
+
 }  // namespace
 
 std::string move_of(const MovementChoice& choice) {
@@ -115,120 +154,67 @@ std::string describe(const MovementChoice& choice) {
 
 std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& from, const std::string& face,
                                 const std::string& move) {
-    std::vector<HeldStrat> out;
-    std::set<std::string> seen;
-    auto keep = [&](const HeldStrat& strat) {
-        if (seen.insert(program_search_key(strat.program)).second) out.push_back(strat);
-    };
-    for (const MovementChoice& choice : choices_from(base, from.program)) {
-        const std::string* onto = lands_on(choice);
-        if ((onto && *onto != face) || (!move.empty() && move_of(choice) != move)) continue;
-        const std::optional<Program> child = append_screened(base, from.program, choice);
-        if (!child) continue;
-        if (onto) {
-            keep(appended(from, *child, choice));
-            continue;
-        }
-        const HeldStrat airborne = appended(from, *child, choice);
-        // From the air a landing is free flight or a stepping case (the ceiling generator starts from the ground).
-        for (const MovementChoice& landing : choices_from(base, *child, {"normal", "stepping"})) {
-            const std::string* there = lands_on(landing);
-            if (!there || *there != face || jumps(landing)) continue;
-            if (const std::optional<Program> landed = append_screened(base, *child, landing))
-                keep(appended(airborne, *landed, landing));
-        }
-    }
-    return by_shape(std::move(out), kVariantsPerShape);
+    return landings_on(base, from, {face}, move);
 }
 
-std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start,
-                                   const std::vector<HeldFace>& faces, std::int64_t max_held) {
+std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start, const HeldFace& entry,
+                                   const std::vector<std::string>& faces, const std::string& takeoff,
+                                   std::int64_t max_held) {
+    const std::set<std::string> set(faces.begin(), faces.end());
     std::vector<HeldStrat> level;
-    for (HeldStrat strat : landings(base, HeldStrat{start, {}, 0, 0, 0}, faces.at(0).face, faces.at(0).entry))
-        level.push_back(std::move(strat));
-    std::vector<std::int64_t> first_landing;  // per strat in `level`: the tick it landed on the first face
-    for (const HeldStrat& strat : level) first_landing.push_back(strat.program.profile.duration);
-    for (std::size_t f = 0; f < faces.size(); ++f) {
-        const std::string& face = faces[f].face;
-        std::vector<HeldStrat> exits;
-        std::vector<std::int64_t> exit_landing;
-        for (std::size_t s = 0; s < level.size(); ++s) {
-            const HeldStrat& on_face = level[s];
-            const std::int64_t landed = first_landing[s];
-            auto held_of = [&](const Program& p) { return p.profile.duration - landed; };
-            // The jumps back onto this face from a strat on it (a grind or ceiling hop ends at its ceiling contact and
-            // lands with the next choice), and the shortest of them from where the strat landed.
-            auto hops = [&](const HeldStrat& strat) {
-                std::vector<HeldStrat> out;
-                for (HeldStrat hop : landings(base, strat, face, ""))
-                    if (jumps_after(strat.program, hop.program)) out.push_back(std::move(hop));
-                return out;
-            };
-            std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
-            for (const HeldStrat& hop : hops(on_face))
-                shortest = std::min(shortest, hop.program.profile.duration - on_face.program.profile.duration);
-            // All run ticks first: fewer than the shortest jump, or up to the held bound when none fits.
-            std::vector<HeldStrat> runs{on_face};
-            for (std::int64_t r = 1; r < shortest && held_of(runs.back().program) < max_held; ++r) {
-                std::optional<HeldStrat> next;
-                for (const MovementChoice& choice : choices_from(base, runs.back().program)) {
-                    if (jumps(choice) || choice.profile.duration != 1 || !lands_on(choice) || *lands_on(choice) != face)
+    for (const HeldStrat& entered : landings(base, HeldStrat{start, {}, 0, 0, 0, ""}, entry.face, entry.entry)) {
+        const std::int64_t landed = entered.program.profile.duration;
+        auto held_of = [&](const HeldStrat& strat) { return strat.program.profile.duration - landed; };
+        // The jumps onto a face of the set from a strat on it (a grind or ceiling hop ends at its ceiling contact and
+        // lands with the next choice; a slab boost to another face of the set is one too).
+        auto hops = [&](const HeldStrat& strat) {
+            std::vector<HeldStrat> out;
+            for (HeldStrat hop : landings_on(base, strat, set, ""))
+                if (jumps_after(strat.program, hop.program)) out.push_back(std::move(hop));
+            return out;
+        };
+        std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
+        for (const HeldStrat& hop : hops(entered)) shortest = std::min(shortest, held_of(hop));
+        // All run ticks first, on any face of the set: fewer than the shortest jump, or up to the held bound when none
+        // fits. Per tick, one run onto each face (a normal step joins two faces).
+        std::vector<HeldStrat> runs{entered}, ends{entered};
+        for (std::int64_t r = 1; r < shortest && !ends.empty(); ++r) {
+            std::vector<HeldStrat> next;
+            for (const HeldStrat& strat : ends) {
+                if (held_of(strat) >= max_held) continue;
+                std::set<std::string> ran_onto;
+                for (const MovementChoice& choice : choices_from(base, strat.program)) {
+                    const std::string* onto = lands_on(choice);
+                    if (jumps(choice) || choice.profile.duration != 1 || !onto || !set.count(*onto) ||
+                        ran_onto.count(*onto))
                         continue;
-                    if (const std::optional<Program> child = append_screened(base, runs.back().program, choice)) {
-                        next = appended(runs.back(), *child, choice);
-                        break;
+                    if (const std::optional<Program> child = append_screened(base, strat.program, choice)) {
+                        next.push_back(arrive(strat, appended(strat, *child, choice), *onto));
+                        ran_onto.insert(*onto);
                     }
                 }
-                if (!next) break;
-                runs.push_back(std::move(*next));
             }
-            // Then one, two, ... jumps back onto the face after each run count.
-            std::vector<HeldStrat> frontier = runs;
-            while (!frontier.empty()) {
-                std::vector<HeldStrat> next;
-                for (const HeldStrat& strat : frontier) {
-                    exits.push_back(strat);
-                    exit_landing.push_back(landed);
-                    for (HeldStrat hop : hops(strat)) {
-                        if (held_of(hop.program) > max_held) continue;
-                        ++hop.jumps;
-                        next.push_back(std::move(hop));
-                    }
+            ends = std::move(next);
+            runs.insert(runs.end(), ends.begin(), ends.end());
+        }
+        // Then one, two, ... jumps after each run count; a strat grounded on the takeoff face is a held strat.
+        std::vector<HeldStrat> frontier = runs;
+        while (!frontier.empty()) {
+            std::vector<HeldStrat> next;
+            for (const HeldStrat& strat : frontier) {
+                if (strat.face == takeoff) {
+                    level.push_back(strat);
+                    level.back().held = held_of(strat);
                 }
-                frontier = by_shape(std::move(next), kVariantsPerShape);
+                for (HeldStrat hop : hops(strat)) {
+                    if (held_of(hop) > max_held) continue;
+                    ++hop.jumps;
+                    next.push_back(std::move(hop));
+                }
             }
+            frontier = by_shape(std::move(next), kVariantsPerShape);
         }
-        if (f + 1 == faces.size()) {
-            level = std::move(exits);
-            first_landing = std::move(exit_landing);
-            break;
-        }
-        // Land on the next held face.
-        std::vector<HeldStrat> stepped;
-        std::vector<std::int64_t> stepped_landing;
-        for (std::size_t s = 0; s < exits.size(); ++s)
-            for (HeldStrat strat : landings(base, exits[s], faces[f + 1].face, faces[f + 1].entry)) {
-                if (strat.program.profile.duration - exit_landing[s] > max_held) continue;
-                strat.meeting_steps += steps_across_meeting(exits[s].program, strat.program);
-                stepped.push_back(std::move(strat));
-                stepped_landing.push_back(exit_landing[s]);
-            }
-        // Per shape, steps across the meeting edge first.
-        std::vector<std::size_t> order(stepped.size());
-        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) {
-            return stepped[x].meeting_steps > stepped[y].meeting_steps;
-        });
-        std::map<std::vector<std::string>, std::size_t> kept;
-        level.clear();
-        first_landing.clear();
-        for (std::size_t i : order)
-            if (kept[stepped[i].moves]++ < kVariantsPerShape) {
-                level.push_back(std::move(stepped[i]));
-                first_landing.push_back(stepped_landing[i]);
-            }
     }
-    for (std::size_t s = 0; s < level.size(); ++s) level[s].held = level[s].program.profile.duration - first_landing[s];
     std::stable_sort(level.begin(), level.end(), [](const HeldStrat& x, const HeldStrat& y) {
         if (x.held != y.held) return x.held < y.held;
         if (x.jumps != y.jumps) return x.jumps < y.jumps;
