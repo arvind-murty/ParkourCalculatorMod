@@ -111,14 +111,14 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     put(request, "initial", object(with(fields(at(request, "initial")), "velocity",
                                         array({integer_value(0), real(kRestCarry), integer_value(0)}))));
     put(request, "contactEvents", array({object(h)}));
-    const Value r = prepare_route(object(request));
+    const Value route_value = to_value(prepare_route(object(request)));
     // Route passages are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): their blockage rows at inputs 0..4 had rhs
     // plane - face_clearance, so the rows' checks (rhs == plane at 2, below it elsewhere) read face_clearance directly.
     const Object touched{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", plane}};
     std::optional<Value> at_two;
     bool others_below = true;
     for (std::int64_t t = 0; t <= 4; ++t) {
-        const Num clearance = face_clearance(fields(r), 0, t, touched);
+        const Num clearance = face_clearance(fields(route_value), 0, t, touched);
         if (t == 2) {
             at_two = value(clearance);
         } else {
@@ -129,7 +129,7 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     EXPECT_TRUE(json_eq(real(0.), *at_two));
     EXPECT_TRUE(others_below);
     const Object face{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", real(num(plane).value + .1)}};
-    EXPECT_TRUE(json_eq(real(kSolverMargin), value(face_clearance(fields(r), 0, 2, face))));
+    EXPECT_TRUE(json_eq(real(kSolverMargin), value(face_clearance(fields(route_value), 0, 2, face))));
 }
 
 TEST(CombinationTests, EverySameTickAxisSubsetAndTwoTickPairIsGenerated) {
@@ -209,7 +209,7 @@ TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
         put(e, "avoidAfter", json(R"([{"mode": "X", "t1": 2, "cmp": "LE", "rhs": 2}])"));
         contacts.push_back(object(e));
     }
-    const Value r = prepare_route(with_rest_carry(route_request(contacts)));
+    const Route r = prepare_route(with_rest_carry(route_request(contacts)));
     const Value a = schedule(r, {0}), b = schedule(r, {3});
     for (const char* field : {"sceneContacts", "verticalContacts"}) {
         Array shifted, later;
@@ -228,12 +228,12 @@ TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
 
 TEST(CombinationTests, ContactOnLandingInputAndActualStepHaveExplicitRepresentation) {
     const Array contacts{ev("X", 3), ev("Y", 3, -1, json("[-2, 0, -2, 2, 1, 2]"), "landing")};
-    const Value r = prepare_route(with_rest_carry(route_request(contacts)));
+    const Route r = prepare_route(with_rest_carry(route_request(contacts)));
     std::set<std::int64_t> states;
     const Value plan = schedule(r, {0});
     for (const Value& c : items(key(plan, "sceneContacts"))) states.insert(as_int(key(c, "state")));
     EXPECT_EQ((std::set<std::int64_t>{4}), states);
-    Object changed = fields(r);
+    Object changed = fields(to_value(r));
     Array events = items(at(changed, "contactEvents"));
     events[0] = object(with(fields(events[0]), "plane", value(add(num(key(events[0], "plane")), whole(1)))));
     put(changed, "contactEvents", array(events));

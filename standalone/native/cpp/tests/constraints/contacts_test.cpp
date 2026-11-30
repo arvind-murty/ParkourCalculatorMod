@@ -184,7 +184,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     Object request = fields(key(compiled, "route"));
     put(request, "maxTotalRunTicks", integer_value(2));
     put(request, "runBounds", json("[[0, 2]]"));
-    const Value route = prepare_route(object(request));
+    const Route route = prepare_route(object(request));
     const Value plan = schedule(route, {2});
     Array positions(static_cast<std::size_t>(as_int(key(plan, "ticks")) + 1), json("[10, 10]"));
     positions.at(13) = json("[0.5, 0.5]");

@@ -190,7 +190,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     Object route_request = fields(key(compiled, "route"));
     put(route_request, "maxTotalRunTicks", integer_value(2));
     put(route_request, "runBounds", json("[[0, 2]]"));
-    const Value route = prepare_route(object(route_request));
+    const Route route = prepare_route(object(route_request));
     const Value plan = schedule(route, {2});
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))

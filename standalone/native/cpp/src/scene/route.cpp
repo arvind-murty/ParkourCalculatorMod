@@ -1,5 +1,5 @@
-// Routes and their schedules. Routes stay JSON values whose key order and integer and real kinds (canonical digests tell 1 from 1.0) reach
-// plans, so arithmetic on values that reach a plan uses Num.
+// Routes and their schedules. Integer and real kinds reach plans (canonical digests tell 1 from 1.0), so arithmetic on
+// values that reach a plan uses Num.
 #include "pkc/scene/route.hpp"
 
 #include <algorithm>
@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/constraints/avoidance.hpp"
 #include "pkc/constraints/hit_events.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -44,45 +45,39 @@ Array listed(const Object& object, const char* key) {
 
 }  // namespace
 
-bool supports(const Object& block, double x, double z, const std::string& kind) {
-    auto overlaps = [&](const Array& b) {
-        return x + kHalfWidth > num(b[0]).value && x - kHalfWidth < num(b[1]).value &&
-               z + kHalfWidth > num(b[2]).value && z - kHalfWidth < num(b[3]).value;
+bool supports(const RouteBlock& block, double x, double z, const std::string& kind) {
+    auto overlaps = [&](const Region& b) {
+        return x + kHalfWidth > b[0].value && x - kHalfWidth < b[1].value && z + kHalfWidth > b[2].value &&
+               z - kHalfWidth < b[3].value;
     };
-    if (kind == "run")
-        if (const Value* standing = get(block, "standingBounds")) return overlaps(items(*standing));
-    if (const Value* center = get(block, "centerBounds")) {
-        const Array& b = items(*center);
-        return num(b[0]).value < x && x < num(b[1]).value && num(b[2]).value < z && z < num(b[3]).value;
-    }
-    return overlaps(items(at(block, "bounds")));
+    if (kind == "run" && block.standing_bounds) return overlaps(*block.standing_bounds);
+    if (const auto& b = block.center_bounds) return (*b)[0].value < x && x < (*b)[1].value && (*b)[2].value < z && z < (*b)[3].value;
+    return overlaps(block.bounds.value());
 }
 
-std::array<Num, 4> center_bounds(const Object& block, const std::string& kind) {
-    auto copied = [](const Value& value) {
-        const Array& b = items(value);
-        return std::array<Num, 4>{num(b[0]), num(b[1]), num(b[2]), num(b[3])};
+Region center_bounds(const RouteBlock& block, const std::string& kind) {
+    auto widened = [](const Region& b) {
+        const Num half = flt(kHalfWidth);
+        return Region{sub(b[0], half), add(b[1], half), sub(b[2], half), add(b[3], half)};
     };
-    auto widened = [](const Value& value) {
-        const Array& b = items(value);
-        Num half = flt(kHalfWidth);
-        return std::array<Num, 4>{sub(num(b[0]), half), add(num(b[1]), half), sub(num(b[2]), half), add(num(b[3]), half)};
-    };
-    if (kind == "run")
-        if (const Value* derived = get(block, "_derivedStandingFootprint")) return copied(*derived);
-    if (kind == "run")
-        if (const Value* standing = get(block, "standingBounds")) return widened(*standing);
-    if (const Value* derived = get(block, "_derivedFootprint")) return copied(*derived);
-    if (const Value* center = get(block, "centerBounds")) return copied(*center);
-    return widened(at(block, "bounds"));
+    if (kind == "run" && block.derived_standing_footprint) return *block.derived_standing_footprint;
+    if (kind == "run" && block.standing_bounds) return widened(*block.standing_bounds);
+    if (block.derived_footprint) return *block.derived_footprint;
+    if (block.center_bounds) return *block.center_bounds;
+    return widened(block.bounds.value());
 }
 
-Value prepare_route(const Value& request) {
+Route route_from_value(const Value& value) { return codec::from_value<Route>(value, "route"); }
+Value to_value(const Route& route) { return codec::encode(route); }
+Value to_value(const RouteBlock& block) { return codec::encode(block); }
+
+Route prepare_route(const Value& request) {
     if (!is_object(request)) fail("Expected a version 1 block route");
     Object route = fields(request);
     const auto* version = std::get_if<std::int64_t>(&get_or_null(route, "version").data);
     if (!version || *version != 1) fail("Expected a version 1 block route");
     put(route, "objective", objective_spec(get(route, "objective")));
+    erase(route, "supportClearance");  // a legacy cap no stage reads, as prepare_scene drops it
     if (const Value* required = get(route, "terminalSupportRequired"); required && !is_bool(*required))
         fail("terminalSupportRequired must be boolean");
     const Value* threshold = get(route, "physicsThreshold");
@@ -168,8 +163,8 @@ Value prepare_route(const Value& request) {
     }
     number(get_or_insert(initial, "yaw", real(0.0)), "initial yaw");
     const Array& position = items(at(initial, "position"));
-    const Object& start = fields(blocks[0]);
-    if (std::abs(sub(num(position[1]), num(get_or_null(start, "top"))).value) > 1e-7)
+    const RouteBlock start = codec::from_value<RouteBlock>(blocks[0], "route.blocks[0]");
+    if (std::abs(sub(num(position[1]), start.top).value) > 1e-7)
         fail("The initial feet height must equal the start block top");
     if (!supports(start, num(position[0]).value, num(position[2]).value))
         fail("The initial player must overlap the start block");
@@ -220,32 +215,30 @@ Value prepare_route(const Value& request) {
     validate_hits(route);
     validate_ladder_events(route);
     validate_contact_events(route);
-    return object(std::move(route));
+    return route_from_value(object(std::move(route)));
 }
 
-Value schedule(const Value& route_value, const std::vector<std::int64_t>& allocation, const std::string& stage) {
-    const Object& route = fields(route_value);
+Value schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage) {
     // A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
-    for (const auto& [name, what] : {std::pair{"passages", "passages"}, {"hitEvents", "wall hits"},
-                                     {"ladderEvents", "ladder events"}})
-        if (is_truthy(get_or_null(route, name)))
+    for (const auto& [events, what] : {std::pair{&route.passages, "passages"}, {&route.hit_events, "wall hits"},
+                                       {&route.ladder_events, "ladder events"}})
+        if (!events->empty())
             throw Unsupported(std::string("a route with ") + what +
                               " is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const Array& airtimes = items(at(route, "airtimes"));
-    const Array& kinds = items(at(route, "kinds"));
-    const Array& blocks = items(at(route, "blocks"));
+    const std::vector<std::int64_t>& airtimes = route.airtimes;
+    const std::vector<std::string>& kinds = route.kinds;
+    const std::vector<RouteBlock>& blocks = route.blocks;
     if ((stage != "jump" && stage != "run") || allocation.empty() || allocation.size() > airtimes.size())
         fail("Invalid allocation or stage");
-    const Array profiles = listed(route, "verticalProfiles");
+    const std::vector<Value> profiles = route.vertical_profiles.value_or(std::vector<Value>{});
     Array grounded, jump, events;
     std::vector<std::tuple<std::int64_t, std::int64_t, std::string>> supports_at = {{0, 0, "initial"}};
     std::vector<std::pair<std::int64_t, std::int64_t>> exit_checks;
     std::int64_t state = 0;
-    const Value* required = get(route, "terminalSupportRequired");
-    const bool terminal = !required || is_truthy(*required);
+    const bool terminal = route.terminal_support_required.value_or(true);
     for (std::size_t i = 0; i < allocation.size(); ++i) {
-        const Array& bounds = items(items(at(route, "runBounds"))[i]);
-        std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", as_int(bounds[0]), as_int(bounds[1]));
+        const std::array<std::int64_t, 2>& bounds = route.run_bounds[i];
+        std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", bounds[0], bounds[1]);
         std::int64_t landing = state;
         for (std::int64_t k = 0; k < extra; ++k) {
             supports_at.emplace_back(state, i, "run");
@@ -254,16 +247,16 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
             ++state;
         }
         std::int64_t fire = state;
-        const std::string& kind = as_text(kinds[i]);
+        const std::string& kind = kinds[i];
         auto event = [&](const Value& landed_at) {
             return object({{"leg", integer_value(i)}, {"landed", integer_value(landing)}, {"jump", integer_value(fire)},
-                           {"landing", landed_at}, {"runTicks", integer_value(extra)}, {"kind", kinds[i]}});
+                           {"landing", landed_at}, {"runTicks", integer_value(extra)}, {"kind", text(kinds[i])}});
         };
         if (stage == "run" && i == allocation.size() - 1) {
             events.push_back(event(kNull));
             break;
         }
-        std::int64_t airtime = as_int(airtimes[i]);
+        std::int64_t airtime = airtimes[i];
         const Object empty;
         const Object& profile = i < profiles.size() ? fields(profiles[i]) : empty;
         if (const Value* listed_grounded = get(profile, "grounded")) {
@@ -286,19 +279,19 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         }
         state += airtime;
         if (terminal || i + 1 < airtimes.size()) {
-            bool post = as_text(items(at(route, "landingPhases"))[i]) == "post";
+            bool post = route.landing_phases[i] == "post";
             supports_at.emplace_back(post ? state : state - 1, i + 1, "landing");
         }
         events.push_back(event(integer_value(state)));
     }
     std::int64_t allocated = 0;
     for (auto a : allocation) allocated += a;
-    if (allocated > as_int(at(route, "maxTotalRunTicks"))) fail("Allocation exceeds the total run-tick limit");
+    if (allocated > route.max_total_run_ticks) fail("Allocation exceeds the total run-tick limit");
     Array walls;
     const Num clearance = flt(kSolverMargin);
     std::set<std::tuple<std::int64_t, std::int64_t, std::string>> checked(supports_at.begin(), supports_at.end());
     for (const auto& [tick, index, kind] : checked) {
-        auto bounds = center_bounds(fields(blocks.at(index)), kind);
+        auto bounds = center_bounds(blocks.at(index), kind);
         for (int a = 0; a < 2; ++a) {
             const char* axis = a == 0 ? "X" : "Z";
             Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
@@ -311,20 +304,20 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         }
     }
     for (const auto& [tick, index] : exit_checks) {
-        auto source = center_bounds(fields(blocks.at(index)), "run");
-        auto target = center_bounds(fields(blocks.at(index + 1)));
-        const Value& exit_value = items(at(route, "walkOffExits"))[index];
+        auto source = center_bounds(blocks.at(index), "run");
+        auto target = center_bounds(blocks.at(index + 1));
+        const std::optional<WalkOffExit>& exit = route.walk_off_exits[index].value;
         std::string axis;
         std::int64_t direction;
-        if (is_null(exit_value)) {
+        if (!exit) {
             Num dx = sub(sub(add(target[0], target[1]), source[0]), source[1]);
             Num dz = sub(sub(add(target[2], target[3]), source[2]), source[3]);
             bool along_x = std::abs(dx.value) > std::abs(dz.value);
             axis = along_x ? "X" : "Z";
             direction = (along_x ? dx : dz).value >= 0 ? 1 : -1;
         } else {
-            axis = as_text(at(fields(exit_value), "axis"));
-            direction = as_int(at(fields(exit_value), "direction"));
+            axis = exit->axis;
+            direction = exit->direction;
         }
         int k = axis == "X" ? 0 : 2;
         Num edge = direction > 0 ? source[k + 1] : source[k];
@@ -337,20 +330,19 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         const Object& event = fields(event_value);
         if (is_null(get_or_null(event, "landing"))) continue;
         std::int64_t leg = as_int(at(event, "leg")), fire = as_int(at(event, "jump"));
-        const Value& entry_value = items(at(route, "contactEntries"))[leg];
-        if (is_null(entry_value)) continue;
-        const Object& entry = fields(entry_value);
-        auto target = center_bounds(fields(blocks.at(leg + 1)));
-        const std::string& axis = as_text(at(entry, "axis"));
-        std::int64_t direction = as_int(at(entry, "direction"));
+        if (!route.contact_entries[leg].value) continue;
+        const ContactEntry& entry = *route.contact_entries[leg].value;
+        auto target = center_bounds(blocks.at(leg + 1));
+        const std::string& axis = entry.axis;
+        std::int64_t direction = entry.direction;
         int k = axis == "X" ? 0 : 2;
         Num edge = direction > 0 ? target[k + 1] : target[k];
         std::string outside = "contact_outside:" + std::to_string(leg);
-        for (std::int64_t offset = as_int(at(entry, "outsideFrom")); offset <= as_int(at(entry, "outsideThrough")); ++offset)
+        for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
             walls.push_back(object({{"mode", text(axis)}, {"t1", integer_value(fire + offset)},
                                     {"cmp", text(direction > 0 ? "GE" : "LE")},
                                     {"rhs", value(add(edge, mul(whole(direction), clearance)))}, {"name", text(outside)}}));
-        std::int64_t tick = fire + as_int(at(entry, "enter"));
+        std::int64_t tick = fire + entry.enter;
         supports_at.emplace_back(tick, leg + 1, "contact");
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
@@ -361,7 +353,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
                                     {"rhs", value(sub(target[2 * a + 1], clearance))}, {"name", text(enter)}}));
         }
     }
-    for (const auto& row_value : items(at(route, "constraints"))) {
+    for (const auto& row_value : route.constraints) {
         const Object& row = fields(row_value);
         std::int64_t leg = as_int(at(row, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
@@ -386,13 +378,13 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     Object extra;
     std::vector<bool> ladder, sneak;
     bool masked = false;  // extra holds ladderTicks and sneak
-    const Array route_events = listed(route, "contactEvents");
+    const std::vector<Value>& route_events = route.contact_events;
     for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
         const Object& event = fields(events[i]);
         if (is_null(get_or_null(event, "landing"))) continue;
         const Object& profile = fields(profiles[i]);
         std::int64_t leg = as_int(at(event, "leg")), offset = as_int(at(event, "jump"));
-        std::int64_t duration = as_int(airtimes[leg]);
+        std::int64_t duration = airtimes[leg];
         for (const auto& row : listed(profile, "positionConstraints"))
             walls.push_back(object(with(fields(row), "t1", integer_value(offset + as_int(at(fields(row), "t1"))))));
         for (const auto& case_value : listed(profile, "caseEvents")) {
@@ -458,11 +450,11 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         put(extra, "verticalContacts", array(merge_contacts(vertical, false)));
     }
     Array relative;
-    if (const Value* units_value = get(route, "movementUnits"); units_value && !is_null(*units_value)) {
+    if (const std::optional<Value>& units_value = route.movement_units; units_value && !is_null(*units_value)) {
         relative = items(*units_value);
     } else {
         for (std::size_t leg = 0; leg < airtimes.size(); ++leg)
-            relative.push_back(array(movement_program(as_int(airtimes[leg]), Array{})));
+            relative.push_back(array(movement_program(airtimes[leg], Array{})));
     }
     Array units;
     for (const auto& event_value : events) {
@@ -501,11 +493,10 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     return object(std::move(plan));
 }
 
-Value initial_guess(const Value& route_value, const Value& plan_value, const Value* parent) {
-    const Object& route = fields(route_value);
+Value initial_guess(const Route& route, const Value& plan_value, const Value* parent) {
     const Object& plan = fields(plan_value);
-    const Array& blocks = items(at(route, "blocks"));
-    Value yaw = at(fields(at(route, "initial")), "yaw");
+    const std::vector<RouteBlock>& blocks = route.blocks;
+    Value yaw = value(route.initial.yaw);
     const std::int64_t ticks = as_int(at(plan, "ticks"));
     Array result(ticks, yaw);
     const bool has_parent = parent && is_truthy(*parent);
@@ -515,8 +506,8 @@ Value initial_guess(const Value& route_value, const Value& plan_value, const Val
     for (const auto& event_value : items(at(plan, "events"))) {
         const Object& event = fields(event_value);
         std::int64_t leg = as_int(at(event, "leg"));
-        auto target = center_bounds(fields(blocks.at(leg + 1)));
-        auto source = center_bounds(fields(blocks.at(leg)));
+        auto target = center_bounds(blocks.at(leg + 1));
+        auto source = center_bounds(blocks.at(leg));
         double dx = sub(sub(add(target[0], target[1]), source[0]), source[1]).value / 2;
         double dz = sub(sub(add(target[2], target[3]), source[2]), source[3]).value / 2;
         Value facing = dx != 0 || dz != 0 ? real(kRadToDeg * std::atan2(-dx, dz)) : yaw;
@@ -527,14 +518,14 @@ Value initial_guess(const Value& route_value, const Value& plan_value, const Val
         for (std::int64_t t = start; t < end && t < ticks; ++t) result[t] = facing;
         yaw = facing;
     }
-    if (is_truthy(at(fields(at(route, "inputs")), "force45"))) {
+    if (route.inputs.force45) {
         const Array& jump = items(at(plan, "jump"));
         for (std::size_t t = 0; t < result.size(); ++t)
             if ((!prior || t >= prior->size()) && !is_truthy(jump[t])) result[t] = value(add(num(result[t]), whole(45)));
     }
     if (!parent || is_null(*parent))
-        if (const Value* warm = get(route, "warmYaw"); warm && is_truthy(*warm))
-            for (std::size_t t = 0; t < std::min(items(*warm).size(), result.size()); ++t) result[t] = items(*warm)[t];
+        if (const auto& warm = route.warm_yaw)
+            for (std::size_t t = 0; t < std::min(warm->size(), result.size()); ++t) result[t] = value((*warm)[t]);
     return array(std::move(result));
 }
 

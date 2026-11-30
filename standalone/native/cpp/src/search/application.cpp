@@ -1284,12 +1284,12 @@ namespace {
 Value replay_witness(const Scene& scene, const Value& best_value, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
     const Object& best = fields(best_value);
-    const Value route_value = prepare_route(at(best, "route"));
-    const Object& route = fields(route_value);
-    if (!json_equal(at(route, "initial"), to_value(scene.initial)))
+    const Route route = prepare_route(at(best, "route"));
+    const Value route_value = to_value(route);
+    if (!json_equal(to_value(route.initial), to_value(scene.initial)))
         throw std::invalid_argument("Replay changed the original initial state");
-    Object plan = fields(schedule(route_value, {0}));
-    const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profiles"), object(plan));
+    Object plan = fields(schedule(route, {0}));
+    const Value vertical_value = validate_vertical_schedule(route, at(best, "profiles"), object(plan));
     const Object& vertical = fields(vertical_value);
     if (!is_truthy(at(vertical, "feasible")))
         return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
@@ -1299,18 +1299,17 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     const double seconds = work_only() ? INFINITY : 5;
     Object request = fields(compiler.compile(route_value, plan_value, seconds));
     const SceneInitial& initial = scene.initial;
-    const Value* objective = get(route, "guideObjective");
-    const Value* threshold = get(route, "physicsThreshold");
+    const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
     const Object& candidate_in = fields(at(best, "candidate"));
     put(request, "version", integer_value(1));
     put(request, "ticks", at(plan, "ticks"));
     put(request, "position", array({value(initial.position[0]), value(initial.position[2])}));
     put(request, "velocity", array({value(initial.velocity[0]), value(initial.velocity[2])}));
     put(request, "yaw", at(candidate_in, "yaw"));
-    put(request, "threshold", threshold ? *threshold : real(.005));
+    put(request, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(request, "walls", at(plan, "walls"));
     put(request, "contacts", at(plan, "contacts"));
-    put(request, "objective", object(with(fields(objective ? *objective : at(route, "objective")), "tick", at(plan, "ticks"))));
+    put(request, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
     const Value problem_value = prepare_problem(object(std::move(request)));
     const Object& problem = fields(problem_value);
     const Value& model = get_or_null(candidate_in, "model");
@@ -1347,12 +1346,12 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
         put(candidate, "rawMovement", array(std::move(raw)));
     }
     bool support = true;
-    const Array& blocks = items(at(route, "blocks"));
+    const std::vector<RouteBlock>& blocks = route.blocks;
     const Array& positions = items(at(candidate, "positions"));
     for (const Value& check : items(at(plan, "supportChecks"))) {
         const Array& c = items(check);
         const Array& at_tick = items(positions.at(static_cast<std::size_t>(as_int(c.at(0)))));
-        support = support && supports(fields(blocks.at(static_cast<std::size_t>(as_int(c.at(1))))),
+        support = support && supports(blocks.at(static_cast<std::size_t>(as_int(c.at(1)))),
                                       num(at_tick.at(0)).value, num(at_tick.at(1)).value, as_text(c.at(2)));
         if (!support) break;
     }

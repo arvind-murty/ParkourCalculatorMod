@@ -2008,16 +2008,10 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],

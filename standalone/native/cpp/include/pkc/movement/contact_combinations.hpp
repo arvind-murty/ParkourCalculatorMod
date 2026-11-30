@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
@@ -25,7 +26,7 @@ Array finite_rows(int axis, const Array& region, const Object& at);
 struct CompiledContacts {
     Array rows, horizontal, scene, vertical;
 };
-CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks);
+CompiledContacts compile_contact_events(const Route& route, const Array& events, std::int64_t ticks);
 
 // spatial/surfaces.ContactOption: one connected face of the member solids.
 struct FaceOption {

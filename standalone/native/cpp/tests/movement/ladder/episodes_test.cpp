@@ -175,7 +175,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(c, "y")));
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(key(e, "route"), key(e, "profiles"), key(e, "plan")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route_from_value(key(e, "route")), key(e, "profiles"), key(e, "plan")), "feasible")));
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
         const Value checked =

@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 #include "value_ops.hpp"
 
@@ -37,6 +38,8 @@ testing::AssertionResult identical(const Value& expected, const Value& actual);
 // Archived contact and case events get `boxes` (and contacts
 // `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
 Value current_events(const Value& node);
+// A saved block's rectangles as a route block; other keys (a scene support's provenance) are ignored.
+RouteBlock route_block(const Value& block);
 using Named = std::vector<std::pair<std::string, Value>>;  // named blocks in order
 // A box-scene request from `initial` with `velocity` and `yaw` over the named blocks.
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);

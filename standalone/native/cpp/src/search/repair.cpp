@@ -566,7 +566,7 @@ private:
     }
     Value vertical_check(const Value& route, const Value& plan) const {
         return o_.vertical_check ? o_.vertical_check(route, profiles_, plan)
-                                 : validate_vertical_schedule(route, profiles_, plan);
+                                 : validate_vertical_schedule(route_from_value(route), profiles_, plan);
     }
 
     Object route_;

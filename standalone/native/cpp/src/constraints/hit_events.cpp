@@ -52,9 +52,9 @@ void validate_hits(Object& route) {
     }
 }
 
-CompiledHits compile_hits(const Object& route, const Array& events) {
+CompiledHits compile_hits(const Route& route, const Array& events) {
     CompiledHits out;
-    for (const auto& contact_value : listed(route, "ceilingEvents")) {
+    for (const auto& contact_value : route.ceiling_events) {
         const Object& contact = fields(contact_value);
         std::int64_t leg = as_int(at(contact, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size()) || is_null(get_or_null(fields(events[leg]), "landing")))

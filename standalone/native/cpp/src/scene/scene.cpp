@@ -3,91 +3,9 @@
 
 #include <stdexcept>
 
-#include "../codec.hpp"
 #include "../value_ops.hpp"
 #include "pkc/vertical.hpp"
-
-namespace pkc::codec {
-
-PKC_RECORD(Support);
-PKC_RECORD(CollisionScene);
-PKC_RECORD(SceneInitial);
-PKC_RECORD(InputPolicy);
-PKC_RECORD(Objective);
-PKC_RECORD(Scene);
-
-template <class R, class V>
-void describe(R& s, V& v, Support*) {
-    v.req("id", s.id);
-    v.opt("sourceBlock", s.source_block);
-    v.opt("solidIndex", s.solid_index);
-    v.req("bounds", s.bounds);
-    v.req("top", s.top);
-}
-
-template <class R, class V>
-void describe(R& c, V& v, CollisionScene*) {
-    v.req("version", c.version);
-    v.req("profile", c.profile);
-    v.req("bounds", c.bounds);
-    v.req("solids", c.solids);
-    v.req("stepHeight", c.step_height);
-    v.opt("ladders", c.ladders);
-}
-
-template <class R, class V>
-void describe(R& i, V& v, SceneInitial*) {
-    v.req("position", i.position);
-    v.req("velocity", i.velocity);
-    v.req("yaw", i.yaw);
-}
-
-template <class R, class V>
-void describe(R& p, V& v, InputPolicy*) {
-    v.req("force45", p.force45);
-    v.req("sprint", p.sprint);
-    v.req("incomingSprint", p.incoming_sprint);
-    v.req("forward", p.forward);
-    v.req("strafe", p.strafe);
-}
-
-template <class R, class V>
-void describe(R& o, V& v, Objective*) {
-    v.req("axis", o.axis);
-    v.req("sense", o.sense);
-}
-
-template <class R, class V>
-void describe(R& s, V& v, Scene*) {
-    v.req("version", s.version);
-    v.req("sceneModel", s.scene_model);
-    v.opt("geometryBounds", s.geometry_bounds);
-    v.req("initial", s.initial);
-    v.req("startBlock", s.start_block);
-    v.req("goalBlock", s.goal_block);
-    v.req("blocks", s.blocks);
-    v.req("inputs", s.inputs);
-    v.req("objective", s.objective);
-    v.req("maxJumps", s.max_jumps);
-    v.req("maxPrefixes", s.max_prefixes);
-    v.req("maxQueuedPrefixes", s.max_queued_prefixes);
-    v.req("maxRunTicksPerJump", s.max_run_ticks_per_jump);
-    v.req("maxTotalRunTicks", s.max_total_run_ticks);
-    v.req("maxFlightInputs", s.max_flight_inputs);
-    v.req("stairBoost", s.stair_boost);
-    v.opt("collisionScene", s.collision_scene);
-    v.opt("maxWallHits", s.max_wall_hits);
-    v.opt("maxWallHitCandidates", s.max_wall_hit_candidates);
-    v.opt("maxContactCombinations", s.max_contact_combinations);
-    v.opt("maxSteppingProfiles", s.max_stepping_profiles);
-    v.opt("maxCombinedEvents", s.max_combined_events);
-    v.opt("ceilingHits", s.ceiling_hits);
-    v.opt("climbableCells", s.climbable_cells);
-    v.opt("ladderSearch", s.ladder_search);
-    v.opt("movementSearch", s.movement_search);
-}
-
-}  // namespace pkc::codec
+#include "records.hpp"
 
 namespace pkc {
 

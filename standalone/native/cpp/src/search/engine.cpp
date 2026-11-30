@@ -105,7 +105,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
         marked = now;
     };
     const Object& program = fields(program_value);
-    const Object& route = fields(route_value);
+    const Route route = route_from_value(route_value);
     const Object& vertical = fields(vertical_value);
     const Value& policy = options.policy;
     const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
@@ -114,7 +114,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
     Array owners;
     for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
 
-    Object plan = fields(schedule(route_value, {0}));
+    Object plan = fields(schedule(route, {0}));
     if (!is_truthy(at(vertical, "feasible")))
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                        {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
@@ -126,7 +126,7 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
     const Value analysis = hooks.analyze_model(route_value, plan_value, vertical_value, scope_value);
     const Value& coefficients = at(fields(analysis), "coefficient");
     mark("coefficientCompilation");
-    const Value& objective = get_or(route, "guideObjective", at(route, "objective"));
+    const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
     auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
     Object model = fields(coefficients);
     put(model, "version", integer_value(1));
@@ -135,12 +135,12 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Va
     put(model, "contacts", at(plan, "contacts"));
     put(model, "position", planar(scene.initial.position));
     put(model, "velocity", planar(scene.initial.velocity));
-    put(model, "threshold", get_or(route, "physicsThreshold", real(.005)));
+    put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(model, "vertical", at(vertical, "vertical"));
     put(model, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
     const Value& envelopes = at(fields(analysis), "envelopes");
     mark("reachability");
-    const Value reference_yaw = initial_guess(route_value, plan_value, nullptr);
+    const Value reference_yaw = initial_guess(route, plan_value, nullptr);
     const Value reference =
         at(fields(validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw)), "positions");
     const Value walk_offs_value = get_or(program, "walkOffs", array({}));

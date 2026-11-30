@@ -6,6 +6,7 @@
 #include <ctime>
 #include <limits>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
@@ -432,32 +433,28 @@ Value InteractionGate::sequence(const GenerationContext& context, const Movement
 Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                   const Value& objective, const Array& rows) {
     auto prepared = this->prepared(program);
-    Object route = fields(at(fields(prepared->result), "route"));
-    put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
-    put(route, "guideObjective", objective);
-    Array constraints = items(at(route, "constraints"));
-    constraints.insert(constraints.end(), rows.begin(), rows.end());
-    put(route, "constraints", array(std::move(constraints)));
+    Route route = route_from_value(at(fields(prepared->result), "route"));
+    route.objective = {"X", "MAX"};
+    route.guide_objective = objective;
+    route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
-    Array blocks = items(at(route, "blocks"));
+    Array blocks;
+    for (const RouteBlock& block : route.blocks) blocks.push_back(to_value(block));
     const Value footprints = route_footprints(array(blocks), false);
     bool standing = false;
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        Object block = fields(blocks[i]);
-        standing = standing || get(block, "standingBounds");
-        put(block, "_derivedFootprint", items(footprints).at(i));
-        blocks[i] = object(std::move(block));
+    for (std::size_t i = 0; i < route.blocks.size(); ++i) {
+        standing = standing || route.blocks[i].standing_bounds;
+        route.blocks[i].derived_footprint = codec::from_value<Region>(items(footprints).at(i), "footprint");
     }
     if (standing) {
         const Value standing_footprints = route_footprints(array(blocks), true);
-        for (std::size_t i = 0; i < blocks.size(); ++i)
-            blocks[i] = object(with(fields(blocks[i]), "_derivedStandingFootprint", items(standing_footprints).at(i)));
+        for (std::size_t i = 0; i < route.blocks.size(); ++i)
+            route.blocks[i].derived_standing_footprint =
+                codec::from_value<Region>(items(standing_footprints).at(i), "standing footprint");
     }
-    put(route, "blocks", array(std::move(blocks)));
-    const Value route_value = object(std::move(route));
-    Object plan = fields(schedule(route_value, {0}));
+    Object plan = fields(schedule(route, {0}));
     put(plan, "vertical", at(fields(at(fields(prepared->result), "plan")), "vertical"));
-    const Value problem = numerical_problem(route_value, object(std::move(plan)), analysis.coefficient, nullptr);
+    const Value problem = numerical_problem(route, object(std::move(plan)), analysis.coefficient, nullptr);
     return disk_screen(problem, array({}), nullptr, DiskLimits{});
 }
 

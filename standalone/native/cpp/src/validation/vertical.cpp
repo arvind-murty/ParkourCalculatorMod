@@ -28,8 +28,7 @@ bool is_program(const Object& profile) {
 
 }  // namespace
 
-Value validate_vertical_schedule(const Value& route_value, const Value& profiles_value, const Value& plan_value) {
-    const Object& route = fields(route_value);
+Value validate_vertical_schedule(const Route& route, const Value& profiles_value, const Value& plan_value) {
     const Array& profiles = items(profiles_value);
     const Object& plan = fields(plan_value);
     const std::int64_t n = as_int(at(plan, "ticks"));
@@ -59,17 +58,15 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
         erase(fields_without_axis, "axis");
         untagged.push_back(object(std::move(fields_without_axis)));
     }
-    const Object& initial = fields(at(route, "initial"));
     Array jumps;
     for (const auto& j : items(at(plan, "jump"))) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
     const Value* sneak = get(plan, "sneak");
-    const Value* threshold = get(route, "physicsThreshold");
     Object vertical{{"profile", text("minecraft-1.8.9")},
-                    {"position", items(at(initial, "position"))[1]},
-                    {"velocity", items(at(initial, "velocity"))[1]},
+                    {"position", value(route.initial.position[1])},
+                    {"velocity", value(route.initial.velocity[1])},
                     {"onGround", boolean(true)},
                     {"previousHorizontalCollision", boolean(false)},
-                    {"threshold", threshold ? *threshold : real(.005)},
+                    {"threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005)},
                     {"jumpVelocity", array(std::move(jumps))},
                     {"sneak", sneak ? *sneak : array(Array(n, boolean(false)))},
                     {"contacts", array(std::move(untagged))}};

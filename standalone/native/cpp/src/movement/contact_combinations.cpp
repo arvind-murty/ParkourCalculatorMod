@@ -200,10 +200,10 @@ Array finite_rows(int axis, const Array& region, const Object& at) {
     return rows;
 }
 
-CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks) {
+CompiledContacts compile_contact_events(const Route& route, const Array& events, std::int64_t ticks) {
     CompiledContacts out;
     const Num margin = flt(kSolverMargin);
-    for (const auto& event_value : listed(route, "contactEvents")) {
+    for (const auto& event_value : route.contact_events) {
         const Object& event = fields(event_value);
         std::int64_t leg = as_int(at(event, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size())) continue;

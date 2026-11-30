@@ -74,7 +74,7 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
     if ((json_equal(reason, text("earlier_floor")) || json_equal(reason, text("unplanned_stair"))) && !get(v, "region") &&
         block && is_object(*block) &&
         (get(fields(*block), "bounds") || get(fields(*block), "centerBounds") || get(fields(*block), "_derivedFootprint"))) {
-        const auto bounds = center_bounds(fields(*block));
+        const auto bounds = center_bounds(test::route_block(*block));
         put(v, "region", array({value(bounds[0]), value(bounds[2]), value(bounds[1]), value(bounds[3])}));
     }
     if (const Value* rows = get(v, "positionConstraints"); rows && is_list(*rows)) {
@@ -99,10 +99,10 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
     return object(v);
 }
 
+// Whether the saved route's `block` supports the player at `position`.
 bool block_supports(const Value& route, std::int64_t block, const Value& position, const std::string& kind) {
-    const Value blocks = key(route, "blocks");
-    return supports(fields(items(blocks).at(static_cast<std::size_t>(block))), number_at(position, 0), number_at(position, 1),
-                    kind);
+    return supports(test::route_block(items(key(route, "blocks")).at(static_cast<std::size_t>(block))),
+                    number_at(position, 0), number_at(position, 1), kind);
 }
 
 using test::route_compiler;
@@ -130,7 +130,7 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
     const Value best = key(result, "best");
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
-    const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
+    const Value plan = schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation")));
     EXPECT_TRUE(json_eq(key(key(best, "plan"), "events"), key(plan, "events")));
     const Value timeline = array(gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
     EXPECT_TRUE(json_eq(key(summary, "blockageTimeline"), timeline));
@@ -174,7 +174,7 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
         // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
         const Value saved = key(best, "plan");
-        const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
+        const Value plan = schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation")));
         EXPECT_TRUE(json_eq(key(saved, "events"), key(plan, "events")));
         EXPECT_TRUE(json_eq(key(saved, "ticks"), key(plan, "ticks")));
         Array walls = items(key(plan, "walls"));
@@ -342,7 +342,7 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     const Value request = prepare_problem(read_json(artifacts + "request.json"));
     const Value saved = read_json(artifacts + "solution.json");
     const Value summary = read_json(artifacts + "summary.json");
-    const Value route = prepare_route(read_json(movement_fixture("linkcraft11-j0-j16.json")));
+    const Route route = prepare_route(read_json(movement_fixture("linkcraft11-j0-j16.json")));
     const Value candidate = key(saved, "candidate");
     const Value result = validate(request, key(candidate, "yaw"));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << canonical_json(result);
@@ -358,14 +358,14 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     const Value positions = key(result, "positions");
     for (const Value& check : items(key(plan, "supportChecks"))) {
         const Array& row = items(check);
-        EXPECT_TRUE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
-                                   as_text(row.at(2))))
+        EXPECT_TRUE(block_supports(to_value(route), as_int(row.at(1)),
+                                   items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))), as_text(row.at(2))))
             << canonical_json(check);
     }
     for (const Value& check : items(key(plan, "exitChecks"))) {
         const Array& row = items(check);
-        EXPECT_FALSE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
-                                    "run"));
+        EXPECT_FALSE(block_supports(to_value(route), as_int(row.at(1)),
+                                    items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))), "run"));
     }
     EXPECT_TRUE(json_eq(json("12"), key(summary, "groundRunTicks")));
     EXPECT_FALSE(is_truthy(key(summary, "minimumProven")));

@@ -44,7 +44,7 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
                     {"walkOffExits", array({kNull})},
                     {"maxTotalRunTicks", integer_value(scene.max_total_run_ticks)},
                     {"runBounds", array({array({integer_value(0), integer_value(scene.max_run_ticks_per_jump)})})}};
-    route = fields(prepare_route(object(std::move(route))));
+    route = fields(to_value(prepare_route(object(std::move(route)))));
     put(route, "profileDerivation",
         object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
                 {"verticalModel", text("parkour_solver.physics.vertical")}, {"solidSideFaces", boolean(false)}}));
@@ -76,15 +76,15 @@ std::optional<Value> gate_prepare(const Scene& scene, const Program& program, bo
     const Object& compiled = fields(compiled_value);
     Object profile = fields(items(at(compiled, "profiles")).at(0));
     // InteractionGate.prepare's build
-    Object route = fields(prepare_route(at(compiled, "route")));
-    Object plan = fields(schedule(object(route), {0}));
-    Object vertical = fields(validate_vertical_schedule(object(route), array({object(profile)}), object(plan)));
+    const Route route = prepare_route(at(compiled, "route"));
+    Object plan = fields(schedule(route, {0}));
+    Object vertical = fields(validate_vertical_schedule(route, array({object(profile)}), object(plan)));
     if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
     Object plan_vertical = fields(at(vertical, "vertical"));
     put(plan_vertical, "referencePosition", at(vertical, "y"));
     put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
     put(plan, "vertical", object(std::move(plan_vertical)));
-    return object({{"route", object(std::move(route))},
+    return object({{"route", to_value(route)},
                    {"profiles", array({object(std::move(profile))})},
                    {"plan", object(std::move(plan))},
                    {"vertical", object(std::move(vertical))}});

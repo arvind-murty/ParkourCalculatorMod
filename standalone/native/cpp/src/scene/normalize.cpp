@@ -116,24 +116,29 @@ Scene prepare_scene(const Value& request) {
                             "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle",
                             "supportClearance"})
         erase(scene, key);
+    // The route check reads each support's rectangle only.
+    const auto support = [](const Value& block) {
+        const Object& b = fields(block);
+        return object({{"id", at(b, "id")}, {"bounds", at(b, "bounds")}, {"top", at(b, "top")}});
+    };
     Array ordered;
     for (std::size_t i = 0; i < blocks.size(); ++i)
         if (ids[i] == start_id) {
-            ordered.push_back(blocks[i]);
+            ordered.push_back(support(blocks[i]));
             break;
         }
     for (std::size_t i = 0; i < blocks.size(); ++i)
-        if (ids[i] != start_id) ordered.push_back(blocks[i]);
-    Object checked = fields(prepare_route(object(
+        if (ids[i] != start_id) ordered.push_back(support(blocks[i]));
+    const Route checked = prepare_route(object(
         {{"version", get_or_null(scene, "version")}, {"initial", get_or_null(scene, "initial")},
          {"blocks", array(ordered)}, {"airtimes", array(Array(blocks.size() - 1, integer_value(12)))},
-         {"inputs", object(inputs)}, {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")}})));
+         {"inputs", object(inputs)}, {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")}}));
     if (scene_model == "coplanar_support_planes")
         for (const auto& block : blocks)
             if (!json_equal(at(fields(block), "top"), at(fields(ordered[0]), "top")))
                 fail("Use sceneModel=support_planes for different support heights");
-    put(scene, "inputs", at(checked, "inputs"));
-    put(scene, "initial", at(checked, "initial"));
+    put(scene, "inputs", to_value(checked.inputs));
+    put(scene, "initial", to_value(checked.initial));
     if (solid_scene)
         for (const auto& field : fields(at(scene, "initial")))
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")

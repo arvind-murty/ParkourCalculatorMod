@@ -347,7 +347,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         Object request = fields(key(compiled, "route"));
         put(request, "maxTotalRunTicks", integer_value(2));
         put(request, "runBounds", json("[[0, 2]]"));
-        const Value route = prepare_route(object(request));
+        const Route route = prepare_route(object(request));
         const Value a = schedule(route, {0}), b = schedule(route, {2});
         const Value profile = to_value(program.profile);
         EXPECT_TRUE(json_eq(key(profile, "duration"), key(a, "ticks")));
@@ -379,7 +379,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
             for (const Value& wall : items(key(b, "walls"))) found = found || json_equal(wanted, wall);
             EXPECT_TRUE(found) << canonical_json(wanted);
         }
-        Object broken = fields(route);
+        Object broken = fields(to_value(route));
         Array vertical_profiles = items(at(broken, "verticalProfiles"));
         Object first = fields(vertical_profiles.at(0));
         Array units = items(at(first, "generatedUnits"));

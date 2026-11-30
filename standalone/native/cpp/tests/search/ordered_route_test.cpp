@@ -113,7 +113,7 @@ Value movement_fixture(const std::string& name) { return test::fixture("movement
 double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
 
 bool supported(const Value& blocks, std::int64_t block, double x, double z, const std::string& kind = "landing") {
-    return supports(fields(items(blocks).at(static_cast<std::size_t>(block))), x, z, kind);
+    return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z, kind);
 }
 
 Value slice(const Value& list, std::size_t from, std::size_t to) {
@@ -140,9 +140,9 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
 }
 
 TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
-    const Value r = prepare_route(movement_fixture("one-required-run-tick.json"));
+    const Route r = prepare_route(movement_fixture("one-required-run-tick.json"));
     const Value plan = schedule(r, {1});
-    const Value coefficients = compile(r, plan, 3);
+    const Value coefficients = compile(to_value(r), plan, 3);
     const Value friction = key(coefficients, "friction"), magnitude = key(coefficients, "magnitude");
     EXPECT_EQ(at_number(friction, 0), at_number(friction, 1));
     EXPECT_LT(at_number(friction, 0), at_number(friction, 2));
@@ -151,7 +151,7 @@ TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingMo
 }
 
 TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
-    Object r = fields(prepare_route(movement_fixture("one-required-run-tick.json")));
+    Object r = fields(to_value(prepare_route(movement_fixture("one-required-run-tick.json"))));
     const Value derived = footprints(object(r), 3, false);
     Array blocks = items(at(r, "blocks"));
     blocks.at(1) = json(R"({"centerBounds": [4, 4.5, 0, 1], "top": 1})");
@@ -238,7 +238,7 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     const Value candidate = key(best, "candidate");
     const Value position = items(key(candidate, "positions")).at(departure);
     EXPECT_FALSE(supported(key(request, "blocks"), 1, at_number(position, 0), at_number(position, 1)));
-    const Value coefficients = compile(prepare_route(request), plan, 3);
+    const Value coefficients = compile(to_value(prepare_route(request)), plan, 3);
     const Value magnitude = key(coefficients, "magnitude");
     EXPECT_LT(at_number(magnitude, departure), .14);
     EXPECT_GT(at_number(magnitude, 0), .32);
@@ -352,7 +352,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Value problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
-        const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profiles"), plan);
+        const Value vertical = validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan);
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
@@ -385,12 +385,12 @@ Value outcome(const std::string& status) {
     return object({{"status", text(status)}, {"candidate", json(R"({"yaw": [], "positions": [[0.5, 0.5]]})")}});
 }
 
-// search_allocations(route, evaluate, improve=..., rank_equal_cost=..., cancel_event=...) with the default 60 s.
+// The allocation search over the prepared `r` with a 60 s budget.
 Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false, bool rank_equal_cost = false,
                   bool cancelled = false) {
     SolveHooks hooks;
     if (cancelled) hooks.cancelled = [] { return true; };
-    return search_allocations(r, evaluate, 60, improve, rank_equal_cost, hooks);
+    return search_allocations(prepare_route(r), evaluate, 60, improve, rank_equal_cost, hooks);
 }
 
 TEST(OrderedRouteTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {

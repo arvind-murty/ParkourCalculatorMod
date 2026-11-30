@@ -148,6 +148,24 @@ Value boxes_request(const Value& initial, const Value& velocity, std::int64_t ya
     return object(request);
 }
 
+RouteBlock route_block(const Value& block) {
+    const Object& b = fields(block);
+    const auto region = [&](const char* name) -> std::optional<Region> {
+        const Value* v = get(b, name);
+        if (!v) return std::nullopt;
+        return Region{num(items(*v).at(0)), num(items(*v).at(1)), num(items(*v).at(2)), num(items(*v).at(3))};
+    };
+    RouteBlock out;
+    if (const Value* id = get(b, "id")) out.id = as_text(*id);
+    out.bounds = region("bounds");
+    out.center_bounds = region("centerBounds");
+    out.standing_bounds = region("standingBounds");
+    if (const Value* top = get(b, "top")) out.top = num(*top);
+    out.derived_footprint = region("_derivedFootprint");
+    out.derived_standing_footprint = region("_derivedStandingFootprint");
+    return out;
+}
+
 Value current_events(const Value& node) {
     if (is_list(node)) {
         Array out;
@@ -176,7 +194,7 @@ Value current_events(const Value& node) {
         (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
         const Object& block = fields(at(o, "block"));
         if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
-            const auto b = center_bounds(block);
+            const auto b = center_bounds(route_block(at(o, "block")));
             put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
         }
     }
