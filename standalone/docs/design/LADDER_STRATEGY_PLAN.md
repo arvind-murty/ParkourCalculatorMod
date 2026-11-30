@@ -1,6 +1,6 @@
 # Ladder and vine strategy search
 
-The ladder block search this plan built (`search/climbable.py`, reached through `find_blocks`) was removed with the blocks search on 2026-11-21; the ladder movement code it used remains.
+The ladder block search this plan built (`search/climbable`, reached through `find_blocks`) was removed with the blocks search on 2026-11-21; the ladder movement code it used remains.
 
 2026-10-27. Schedule generation, numerical entry discovery, horizontal ranking, finite-geometry ladder solves and one-interaction route integration are implemented. The Real 11 prototype and shared movement/collision helpers provide the reused movement primitives. The execution plan, API, acceptance evidence and remaining limits are recorded below.
 
@@ -14,7 +14,7 @@ Climbing is separate from the one-input reversal family. A climb interval requir
 
 ## Verified movement order
 
-Checked against cached Minecraft 1.8.9 `EntityLivingBase.isOnLadder` / `moveEntityWithHeading`, the mod's `PlayerSprintMachine`, the shared `ReplayInputState` / `StaticScene`, and `standalone/ipopt/ladder.py` / `worker.py`. The cached decompilation is under ignored `build/obstacle-research/decompiled`; [the reference record](../../research/blockage-order/README.md) describes its provenance.
+Checked against cached Minecraft 1.8.9 `EntityLivingBase.isOnLadder` / `moveEntityWithHeading`, the mod's `PlayerSprintMachine`, the shared `ReplayInputState` / `StaticScene`, and the IPOPT ladder model and worker. The cached decompilation is under ignored `build/obstacle-research/decompiled`; [the reference record](../../research/blockage-order/README.md) describes its provenance.
 
 With p[t] before input t, retain distinct flags for climbable-cell occupancy at t and t+1, chosen keys at t, horizontal clipping during t, and stored incoming Y velocity. The stock supported predicate samples the cell at floor(X), floor(feet Y), floor(Z), with Forge's climbable hook; it is not full-body overlap with the ladder's thin collision box. The supplied static scene must declare supported ladder/vine cells explicitly. Special custom climbable hooks remain outside this inert-cell profile.
 
@@ -168,15 +168,7 @@ Record generated/screened/dropped schedules, numerical calls/timeouts, inferred 
 
 ## Implemented generator API and test evidence
 
-`generate_ladder_schedules(request)` is exported from `parkour_solver.api`. See [the sample request](../../tests/fixtures/movement/ladder-schedule-generator.json). It accepts an initial scalar Y state, a contiguous integer-height ladder region, caller-validated front/side entry windows, a target top plane, proposed side/top exit states and explicit generation limits. This is a necessary vertical/timing screen only; X/Z cells, actual wall reach and support geometry still need numerical constraints and shared scene acceptance. A ladder union with holes or custom behavior is outside this first request interface.
-
-```python
-import json
-from parkour_solver.api import generate_ladder_schedules
-
-with open("standalone/autonomy/fixtures/ladder-schedule-generator.json") as stream:
-    pool = generate_ladder_schedules(json.load(stream))
-```
+`generate_ladder_schedules(request)` is declared in `movement/ladder/schedules.hpp`. See [the sample request](../../tests/fixtures/movement/ladder-schedule-generator.json). It accepts an initial scalar Y state, a contiguous integer-height ladder region, caller-validated front/side entry windows, a target top plane, proposed side/top exit states and explicit generation limits. This is a necessary vertical/timing screen only; X/Z cells, actual wall reach and support geometry still need numerical constraints and shared scene acceptance. A ladder union with holes or custom behavior is outside this first request interface.
 
 The result records `schedules`, `entryWindows`, `timingGroups`, counters/rejection reasons, `termination` and `generationComplete`. Limits are `maxSkeletons`, `maxMaskWork` and `maxSchedules`; capped work reports `heuristicDrops`. The output declares `validationLevel: vertical_schedule_only`, `horizontalSolve: not_run` and `horizontalRanking: not_run`. `generationComplete` means the declared bounded discrete family was exhausted, not geometry feasibility or optimality.
 
@@ -212,7 +204,7 @@ Acceptance must include real IPOPT cases for front and side entry, at least one 
 
 ## Implemented route API, diagnostics and gaps
 
-`find_blocks` dispatches collision scenes containing `climbableCells` to `climbable_search.py`. Declare integer `[x,y,z]` cells in addition to actual `blocks[].boxes`. Contiguous vertical columns are selected without filling holes. A thin solid ladder must supply its real thin boxes; vines supply cells plus the actual surrounding wall. All supplied cells and solids participate in acceptance, including unselected columns. `ladderEvents` retimes state membership, keys, hits and Y references with run insertion. Repeated climb hits bypass the one-input reversal guards and its contact-count cap.
+`find_blocks` dispatched collision scenes containing `climbableCells` to the climbable search. Declare integer `[x,y,z]` cells in addition to actual `blocks[].boxes`. Contiguous vertical columns are selected without filling holes. A thin solid ladder must supply its real thin boxes; vines supply cells plus the actual surrounding wall. All supplied cells and solids participate in acceptance, including unselected columns. `ladderEvents` retimes state membership, keys, hits and Y references with run insertion. Repeated climb hits bypass the one-input reversal guards and its contact-count cap.
 
 `ladderSearch` defaults: `maxEntryInputs=14`, `maxInputs=48`, `entryDelay=5`, `maxSkeletons=2048`, `maxSchedules=2000`, `maxMaskWork=30000`, `maxRanked=256`, `representatives=3`, `maxNumericalSchedules=32`, `maxOrdinaryPaths=8`, `maxSuffixPaths=3`, `maxRouteContexts=24`, `maxRunAllocations=4`, `minClimbInputs=0`, `maxInteractions=1`, `requireLadder=false`. Horizons are capped at 200 inputs. `requireLadder` is useful for exercising this family independently. Run allocations start at zero and increase total run ticks under the existing per-leg/total caps. These are bounded candidate families, not exhaustive route enumeration.
 

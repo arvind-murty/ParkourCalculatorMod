@@ -24,7 +24,7 @@ Fabric's simulator delegates to the corresponding Minecraft version too. Its API
 | Air movement factor | Carries the previous tick's sprint factor. The corrected compiler and exact replay share `ReplayInputState`, including the one-tick lag after cancellation/restart. |
 | Ground friction and current movement attributes | Uses float slipperiness/friction and the current supported row effects. Scene replay reads the cell below the player's feet. |
 | Inertia | Uses the 1.8.9 per-axis incoming-velocity threshold, before acceleration. |
-| Ground jump and Jump Boost | Ports ground eligibility, cooldown, release reset, impulse and legacy amplifier conversion. The pipeline normally taps Jump. Negative impulses from exotic wrapped amplifiers are rejected by the current Python vertical request profile. |
+| Ground jump and Jump Boost | Ports ground eligibility, cooldown, release reset, impulse and legacy amplifier conversion. The pipeline normally taps Jump. Negative impulses from exotic wrapped amplifiers are rejected by the current vertical request profile. |
 | Walls, floors, ceilings | Scene replay clips Y, X and Z in order, preserves the bounding box, resets only blocked velocity components and derives collision/ground flags. |
 | Step-assist and sneak edge guard | Scene replay ports both 1.8.9 step alternatives and the edge reduction loops. The continuous optimizer does not perform general scene collision discovery. |
 | Ladders | Pre-movement occupancy controls component caps/descent. A wall hit with resulting ladder occupancy sets climb carry; the following input moves with that stored carry. |
@@ -91,9 +91,9 @@ The optional Java exporter now compiles 1.8.9 coefficients with the mod input st
   -PipoptOutput=/tmp/mod-movement-problem.json
 ```
 
-Use the corrected problem in the existing Python solve, then pass that same problem and its new result to the replay command in [REPLAY.md](REPLAY.md). Warm-start angles from the old problem are allowed as search seeds; old feasibility flags, hashes and objective claims do not transfer. All original scalar constraints remain unchanged by coefficient recompilation.
+Use the corrected problem in `pkc_ipopt`, then pass that same problem and its new result to the replay command in [REPLAY.md](REPLAY.md). Warm-start angles from the old problem are allowed as search seeds; old feasibility flags, hashes and objective claims do not transfer. All original scalar constraints remain unchanged by coefficient recompilation.
 
-The compiled `movement` object records expected horizontal-collision/ground state, sprint/air-factor state and processed inputs. The Python validator checks contact timing and, when vertical replay is supplied, checks ground state against these coefficient assumptions. Without vertical replay, ground remains an authored assumption until exact replay checks it. Unsupported surface/effect overrides must be ported or materialized as supported effective rows before compilation. Explicit ladder overrides require an attached occupancy schedule. A nonzero start currently needs recorded prefix ground/contact state to reconstruct the input machine.
+The compiled `movement` object records expected horizontal-collision/ground state, sprint/air-factor state and processed inputs. The validator checks contact timing and, when vertical replay is supplied, checks ground state against these coefficient assumptions. Without vertical replay, ground remains an authored assumption until exact replay checks it. Unsupported surface/effect overrides must be ported or materialized as supported effective rows before compilation. Explicit ladder overrides require an attached occupancy schedule. A nonzero start currently needs recorded prefix ground/contact state to reconstruct the input machine.
 
 ## Current evidence
 

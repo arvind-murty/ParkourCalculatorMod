@@ -15,10 +15,10 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. Evidence and checkpoints written at or before `9ab3ec9c` store the same count as `airtime`. |
 | Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush ledge or more onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
-| Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters.py`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
+| Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
 | Branch | One handled constraint alternative. It may be screened or stopped before worker dispatch. |
-| Solver wrapper / worker launch | The Python solve API may return a validated feasible seed without IPOPT in early-stop mode. A worker launch starts a subprocess numerical solve. One worker can have multiple internal phases/iterations/callbacks. |
+| Solver wrapper / worker launch | The numerical driver may return a validated feasible seed without IPOPT in early-stop mode. A worker launch starts a subprocess numerical solve. One worker can have multiple internal phases/iterations/callbacks. |
 | Relaxed candidate / frame-end re-solve | Automatic discovery answers numerical requests with the Clarabel disk relaxation (no worker); its candidates carry `model: relaxed_disk`. Before the search commits to a chosen relaxed witness, a frame-end re-solve replaces it with a full-strength physical one. |
 | Repair search/state | Inner fixed-program enumeration/refinement and its resumable queues/logs. It is not an IPOPT mixed-integer mechanism. |
 | Spatial probe | Auxiliary arrival solve used to compare alternatives at a common spatial goal; does not by itself establish a complete route. |
@@ -42,11 +42,10 @@ Fixed-clock reports contain `source`, `fixture`, `windows`, progress `searchStat
 Read large files selectively:
 
 ```sh
+build/native/cpp/pkc_report /tmp/real11-cold-new.json.gz --output /tmp/real11-cold-new.json
 python3 - <<'PY'
-from pathlib import Path
-from parkour_solver.io.checkpoint_store import read_report
-p = Path('/tmp/real11-cold-new.json.gz')
-report = read_report(p)  # Shared manifest/SQLite or legacy plain/gzipped JSON.
+import json
+report = json.load(open('/tmp/real11-cold-new.json'))
 r = report.get('result', report)
 print('keys:', sorted(r))
 print('status:', r.get('status'), 'termination:', r.get('termination'))

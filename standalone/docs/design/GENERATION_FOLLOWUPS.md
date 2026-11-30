@@ -19,16 +19,16 @@ IPOPT dominates: 53 calls, 9.77 s of a 26.6 s search (`profile.json`,
 
 ## How the code works today (read before changing it)
 
-- **Alternatives.** `ConstraintVariants` (`constraints/variants.py`) builds one item
+- **Alternatives.** `ConstraintVariants` (`constraints/variants`) builds one item
   per (solid in `scope['solidIndices']`, landing segment) in `__init__`, plus route
   guards, required landing regions and contact checks. `_next_variant` walks items
   depth first: `choose_item` prepares every remaining item under the current
   conditioned envelopes and picks the earliest possible phase, then the fewest
   options; `option` asks that item's walk for its next option; the child's rows
-  are screened with `analyze` (`condition_envelopes`, `reachability/screen.py`);
+  are screened with `analyze` (`condition_envelopes`, `reachability/screen`);
   a node with no remaining items is emitted once per effective row key (`seen`).
-- **Per-solid walk.** `prepare_encounter` (`constraints/encounters.py`) takes the
-  six faces of the solid's expanded box (`faces`, `constraints/avoidance.py`) and,
+- **Per-solid walk.** `prepare_encounter` (`constraints/encounters`) takes the
+  six faces of the solid's expanded box (`faces`, `constraints/avoidance`) and,
   for every tick and Y/X/Z sweep in the segment, records the phase as covered
   (ruled out by `block_interaction`), uncertain (named case probe), vertically clear
   (a Y face separates), or possible with one option per surviving face (rows at
@@ -39,15 +39,15 @@ IPOPT dominates: 53 calls, 9.77 s of a 26.6 s search (`profile.json`,
   `spans = [[first_at, last_at, face_index], ...]`; `describe` turns them into a
   passage (`faces`, `switchPhases`, `phaseSpans`, `blockId`, `solidIndex`, kind and
   blockage counts).
-- **Solving.** `solve_contact_branches` (`search/repair.py`) pulls variants
+- **Solving.** `solve_contact_branches` (`search/repair`) pulls variants
   (`initial_variants`, or `ConstraintVariants.for_plan` sources created when scene
   validation names a colliding solid), queues them by score, solves each with
-  `find_route` (`search/ordered_route.py`) and audits the result. Without
+  `find_route` (`search/ordered_route`) and audits the result. Without
   `rank_equal_cost` it returns at the first accepted alternative; with it, it solves
-  every alternative and keeps the best by `candidate_rank` (`search/ranking.py`:
+  every alternative and keeps the best by `candidate_rank` (`search/ordered_route`:
   ticks, then objective). Every accepted alternative is saved in
   `acceptedVariants`.
-- **Frames.** `search/dfs.py` `score` sets, for anchor routes,
+- **Frames.** `search/dfs` `score` sets, for anchor routes,
   `stopOnFeasible = first_witness = not final_frame(f)` and
   `rankEqualCost = final_frame(f)`: intermediate frames stop at the first feasible
   alternative and the first feasible numerical seed (objective = the guide
@@ -55,9 +55,9 @@ IPOPT dominates: 53 calls, 9.77 s of a 26.6 s search (`profile.json`,
   alternative. Each saved accepted variant becomes a sibling child route (`score`,
   the `acceptedVariants` loop). A frame with a budget-interrupted solve is suspended and
   revisited later (`close_frame`, the `suspended` loop).
-- **Landing covers.** `decompose` (`spatial/cells.py`) builds player-space free cells
+- **Landing covers.** `decompose` (`spatial/cells`) builds player-space free cells
   and per-solid support/ceiling/wall `contact_patches`; `support_components`
-  (`spatial/regions.py`) unions support patches with `canonical_cover`;
+  (`spatial/regions`) unions support patches with `canonical_cover`;
   `event_routes` publishes them as `surface['cover']` for guides and anchors; the
   landing contact events carry their block's exposed top from `contact_options`.
 
@@ -72,7 +72,7 @@ IPOPT dominates: 53 calls, 9.77 s of a 26.6 s search (`profile.json`,
   real free piece is at least 0.012 wide (`MIN_FREE_WIDTH`). Narrower pieces are
   numerical artifacts. Width is extent along a tangent axis: support, ceiling and
   wall patches have zero thickness by construction and stay. Code compares against
-  `MIN_FREE_WIDTH/2` (`thin(width)` in `scene/geometry.py`): a real 0.012 gap can
+  `MIN_FREE_WIDTH/2` (`thin(width)` in `scene/geometry`): a real 0.012 gap can
   round to 0.0119999, artifacts are 0 or about 1e-12, so the half cut separates
   them; a strict 0.012 cut would drop real gaps.
 - IPOPT unknown counts as infeasible when comparing switch ticks (user, 2026-11-17).
@@ -85,11 +85,8 @@ IPOPT dominates: 53 calls, 9.77 s of a 26.6 s search (`profile.json`,
 Commands (from `standalone/`):
 
 ```sh
-export PKC_IPOPT_PYTHON=$PWD/../.venv-guidance/bin/python
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-"$PKC_IPOPT_PYTHON" -B -m tools.profiling.run --input cases/real11/physical-anchors.json --output runs/<new> --seconds 300 --profile-mode bookkeeping
-PYTHONPATH=src:. "$PKC_IPOPT_PYTHON" -B -m unittest tests.integration.test_profiling && ctest --test-dir build/native/cpp -R EncounterTests
-PKC_RUN_TICKS_COMPILER=$PWD/build/native/compiler.json "$PKC_IPOPT_PYTHON" -B tools/native_gate.py --output /Users/arvindmurty/CS/pkc-archive/gates/<new>
+python -B -m tools.profiling.run --input cases/real11/physical-anchors.json --output runs/<new> --seconds 300
+ctest --test-dir build/native/cpp -R EncounterTests && python -B -m unittest tools.tests.test_trace
 python -m tools.docs_index && python -m tools.validate_layout
 ```
 
@@ -106,14 +103,12 @@ python -m tools.docs_index && python -m tools.validate_layout
 
 ## 0. Per-request solve seconds
 
-- `tools/profiling/runtime.py` `invoke` and `tools/profiling/bookkeeping.py` `solve`:
-  add `seconds=result.get('elapsedSeconds')` to `row.update(...)` (the solver
-  returns `elapsedSeconds`, `numerics/solver.py`).
+- The request rows carry the solver's `elapsedSeconds` (`numerics/solver`) as `seconds`.
 - `tools/profiling/trace.py`: `request_owners` already copies request rows; show
   `seconds` in the alternatives table's Solves column ("request 7 feasible, IPOPT
   Solve_Succeeded, 0.18 s") and a per-movement total line after the table.
 - Test: extend `test_route_trace_links_alternatives_solves_and_inherited_rows`
-  (`tests/integration/test_profiling.py`) with a `seconds` field and its rendering.
+  (`tools/tests/test_trace.py`) with a `seconds` field and its rendering.
 - Docs: [solve reports](../RESULTS_AND_DEBUGGING.md#solve-reports).
 
 ## 1. Encounter prescreen (deferred)
@@ -140,14 +135,14 @@ rectangle (they touch at a corner), so `contact_regions` offers two landing opti
 and the line costs a decision and a screen rejection in every B5 frame.
 
 - `MIN_FREE_WIDTH` and `thin` already exist (step 1).
-- `canonical_cover` (`spatial/regions.py`): delete the block after the comment
+- `canonical_cover` (`spatial/regions`): delete the block after the comment
   "Preserve lower-dimensional free strata" (lines, points) and drop output rectangles
   whose X or Z extent is `thin`. Inherited by `support_components`,
   `free_transit_cover`, `surface_groups`, `refine_support_cells` and the face
   catalog's `_cover`.
-- `contact_patches` (`spatial/cells.py`): skip a patch whose extent along either axis
+- `contact_patches` (`spatial/cells`): skip a patch whose extent along either axis
   other than its own `axis` is `thin`.
-- `decompose` (`spatial/cells.py`): keep only strata whose two largest extents are
+- `decompose` (`spatial/cells`): keep only strata whose two largest extents are
   not `thin` (drops lines and points; keeps face strata, e.g. an exact 1.8 vertical
   slot).
 - Tests: replace `test_boundary_lines_points_and_exact_doubles_are_retained`
@@ -157,8 +152,7 @@ and the line costs a decision and a screen rejection in every B5 frame.
   slivers, and stays as is. Add a B5/B6-shaped scene whose B5 support cover is one
   rectangle. Keep
   `test_buried_block_has_no_support_from_merely_tangent_strata`
-  (`tests/integration/test_geometry_bounds.py`); rerun `tests.unit.spatial` and
-  `tests.integration.test_geometry_bounds` and update counts that change.
+  (`tools/tests/test_geometry_bounds.py`); rerun the spatial tests and update counts that change.
 - Identities: covers enter route, guide and anchor identities through content
   digests (`geometry_key`); there is no version constant to bump. Check a saved run
   directory resumes by rebuilding, not by reusing the old covers.
@@ -167,24 +161,24 @@ and the line costs a decision and a screen rejection in every B5 frame.
 
 ## 3. Obstacle footprints: one player-space representation
 
-The stages below are history: `spatial/surfaces.py` now replaces the footprints
+The stages below are history: `spatial/surfaces` now replaces the footprints
 for every consumer ([contract](SCENE_SURFACES.md)).
 
 ### What exists
 
 | Code | Space | Builds | Solver use |
 |---|---|---|---|
-| `decompose`, `contact_patches` (`spatial/cells.py`) | player | free cells, strata, per-solid patches | landing covers |
-| `canonical_cover` (`spatial/regions.py`) | X/Z plane | exact rectangle union | under the row above |
-| `contact_opportunities` (`movement/contact_profiles.py`), `movement/ceiling_generation.py`, `movement/cases.py`, `constraints/contacts.py` | player | contacts from raw faces | movement programs |
+| `decompose`, `contact_patches` (`spatial/cells`) | player | free cells, strata, per-solid patches | landing covers |
+| `canonical_cover` (`spatial/regions`) | X/Z plane | exact rectangle union | under the row above |
+| `contact_opportunities` (`movement/contact_profiles`), `movement/generation`, `movement/cases`, `constraints/contacts` | player | contacts from raw faces | movement programs |
 
-### Stage A (step 1): obstacle clusters, `spatial/surfaces.py`
+### Stage A (step 1): obstacle clusters, `spatial/surfaces`
 
 Pure geometry, standard library only; one memoized `SceneGeometry` per collision scene. Step 1 also adds to
-`scene/geometry.py`: `MIN_FREE_WIDTH = 0.012` and `thin(width)` (`width <
+`scene/geometry`: `MIN_FREE_WIDTH = 0.012` and `thin(width)` (`width <
 MIN_FREE_WIDTH/2`, see the rules above). API:
 
-```python
+```text
 scene_geometry(geometry) -> SceneGeometry              # memoized per collision scene; O(n²) clustering, n ≤ 64 solids
 SceneGeometry.clusters(solid_indices) -> tuple[Cluster] # Cluster(id=min(members), members=tuple(solid indices), solids=raw boxes, boxes=expanded boxes)
 SceneGeometry.cluster(cluster_id, solid_indices) -> Cluster
@@ -239,7 +233,7 @@ nested(a, b) -> bool                                    # one side's region cont
 ### Stage B (later): contacts from footprint boundaries
 
 Move `contact_opportunities`, `ceiling_generation`, `cases` and
-`constraints/contacts.py` from raw faces to the clusters' exposed boundary edges
+`constraints/contacts` from raw faces to the clusters' exposed boundary edges
 (hidden faces yield no contact; coplanar touching faces yield one, mapped back to
 their owners for block-named goals). Write its own plan section, with each
 consumer's current input and replacement, before starting.
@@ -254,7 +248,7 @@ in [spatial route research](../research/SPATIAL_ROUTE_RESEARCH.md)).
 Replace per-solid encounters with per-cluster encounters whose options are the
 cluster's sides.
 
-### `constraints/variants.py`
+### `constraints/variants`
 
 - `__init__`: `self.geometry = scene_geometry(geometry)` and
   `self.scope_indices = scope['solidIndices']` (not serialized; rebuilt from
@@ -265,10 +259,10 @@ cluster's sides.
 - Everything that tests `'solidIndex' in item` (`prepare_item`, `choose_item`)
   tests `'clusterId' in item`.
 - `GENERATION_POLICY = 9`, `STATE_VERSION = 4` (and the error text); in
-  `search/repair.py` `repair_context(..., avoidancePolicy=9)`. Old checkpoints do
+  `search/repair` `repair_context(..., avoidancePolicy=9)`. Old checkpoints do
   not resume across the bump, as with earlier bumps.
 
-### `constraints/encounters.py`
+### `constraints/encounters`
 
 A side dict (the walk's face): `dict(key=<list of [axis, direction, plane]>,
 bounds=[dict(axis, direction, plane), ...], owners=[solid indices], region=[x_lo,
@@ -327,19 +321,16 @@ accepts a bound dict.
 
 ### Passage consumers
 
-- `constraints/avoidance.py`: `gate_timeline` uses, for a corner side (`axis ==
+- `constraints/avoidance`: `gate_timeline` uses, for a corner side (`axis ==
   'XZ'`), the max (first side) or min (second side) of `phase_states` over X and Z,
   and drops `solidIndex` from its records; `blockage_counts` is unchanged (`axis !=
   'Y'`); `block_key` uses `blockId`. Authored route passages are refused by
   `validate_passages` ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
-- `search/repair.py` (`enrich`, `blockage_usage`, `gate_timeline`, `phaseReferences`)
+- `search/repair` (`enrich`, `blockage_usage`, `gate_timeline`, `phaseReferences`)
   needs no other change; run its tests.
-- `spatial/event_routes.py` `observed_route`: match features per bound of each side
+- `spatial/event_routes` `observed_route`: match features per bound of each side
   (`f['solidIndex'] in passage['members']`, then axis, side, plane as today; a
   pseudo-side matches the members' Y faces with its direction and plane).
-- `tools/audit_candidates.py` `interactions`: name passages by `blockId`.
-- `tools/profiling/enumeration.py` (and `enumeration_calibrate.py`): key rows and
-  captures by `clusterId` instead of `solidIndex`/`box`.
 - `tools/profiling/trace.py`: `encounter_trace` labels sides by bounds (`Z-`, `X+`,
   `X+Z+` for a corner, `over`/`under`) from `entry['sides']`; `item_label` and
   `repair_trace` read `clusterId`/`members` instead of `box`; `faceOwners` lists
@@ -357,7 +348,7 @@ accepts a bound dict.
   sampled path clear of both boxes satisfies some variant); a path that stays west
   of the lower box while rising over it and falling back is covered; update the
   existing tests that read `item['faces']` and `solidIndex`.
-- `tests/integration/test_profiling.py`: fixtures with cluster passages.
+- `tools/tests/test_trace.py`: fixtures with cluster passages.
 - Docs: [avoidance passages](AVOIDANCE_PASSAGES.md) (encounters are clusters; sides
   are maximal free rectangles; walk rule), [results and debugging](../RESULTS_AND_DEBUGGING.md#solve-reports).
 - Expected on Real11 (not measured): frame 4 keeps south then west with the switch
@@ -416,46 +407,46 @@ before the last; the last leg's best competes directly for the final route.
 
 ### What the code does today
 
-- `search/dfs.py:614` `score`: anchor legs other than the last use
+- `search/dfs:614` `score`: anchor legs other than the last use
   `stopOnFeasible=True, rankEqualCost=False`; the last leg uses `False, True`.
-- `search/repair.py:436` `solve_contact_branches`: without `rank_equal_cost` it
+- `search/repair:436` `solve_contact_branches`: without `rank_equal_cost` it
   returns at the first accepted alternative; with it, it solves every alternative and
-  keeps the best by `candidate_rank` (`search/ranking.py`: ticks, then objective).
-  Every accepted alternative is appended to `accepted_variants` (`repair.py:430`).
-- `search/dfs.py:691`: every entry of `repairState['acceptedVariants']` becomes a
+  keeps the best by `candidate_rank` (`search/ordered_route`: ticks, then objective).
+  Every accepted alternative is appended to `accepted_variants` (`repair:430`).
+- `search/dfs:691`: every entry of `repairState['acceptedVariants']` becomes a
   sibling record (`variantOf`), explored by the DFS when it backtracks.
-- `search/dfs.py:401-424` `evaluate_node`: decision checks use `purpose='node',
+- `search/dfs:401-424` `evaluate_node`: decision checks use `purpose='node',
   stopOnFeasible=True, rankEqualCost=False`; on success `commit_arrival(program,
   result['best'])` keeps every wall of the witness, including the rows of the
   alternative that happened to be feasible first, so the continuing program inherits
   that choice; the node is cached as feasible and never asked again.
-- `search/dfs.py:759-772` `close_frame`: a finished child leg with an oracle-rejected
+- `search/dfs:759-772` `close_frame`: a finished child leg with an oracle-rejected
   record (or its own `recoveryFailure`) sets `parent['recoveryFailure']`.
-  `search/dfs.py:949-975`: a leg with `recoveryFailure` and no validated finish
+  `search/dfs:949-975`: a leg with `recoveryFailure` and no validated finish
   restores one saved slower run-tick arrival.
 - Only the anchor search was changed; the other searches were later removed
   (2026-11-21). Node checks keep `rankEqualCost=False`.
 
-### 7.1 Generator tags families (`constraints/variants.py`)
+### 7.1 Generator tags families (`constraints/variants`)
 
-- `_next_variant`, where the child is built (`variants.py:285`): add `choices =
+- `_next_variant`, where the child is built (`variants:285`): add `choices =
   node.get('choices', []) + [choice]` to the child, where `choice` is
   `dict(item=node['chosenItem'], sides=[side['key'] for side in passage['faces']],
   switches=[at//3 for at in passage['switchPhases']])` when the option has a
   `passage`, else `dict(item=node['chosenItem'], key=self.effective_key(option['rows']))`
   (landing rectangle, contact check, or an encounter needing no rows).
   The pending root node starts with `choices=[]`. Items skipped as entailed
-  (`variants.py:265`) record no choice.
-- Emission (`variants.py:260`): with `ordered = sorted(node['choices'], key=lambda c:
+  (`variants:265`) record no choice.
+- Emission (`variants:260`): with `ordered = sorted(node['choices'], key=lambda c:
   c['item'])`, add `family=digest([[c['item'], c.get('sides', c.get('key'))] for c in
   ordered])` and `switches=[t for c in ordered for t in c.get('switches', [])]`.
   Nothing else changes: walk, screening and dedupe stay as they are.
 - `STATE_VERSION = 5` (pending nodes now carry `choices`); update the error text.
 
-### 7.2 Repair climbs families (`search/repair.py`)
+### 7.2 Repair climbs families (`search/repair`)
 
 Climbing runs only when the caller passes `climb_families=True` (new keyword of
-`solve_contact_branches` and `evaluate_program`; `dfs.py` `score` passes
+`solve_contact_branches` and `evaluate_program`; `dfs` `score` passes
 `anchor_route`) together with `rank_equal_cost`, and only for branches that carry a
 `family`. Branches without a family (no generator) are offered as
 today.
@@ -464,7 +455,7 @@ today.
   a seventh queue-tuple element (`serial` keeps comparisons from reaching it) and in
   `save_branch` (key `meta`), so it survives `snapshot` and resume. Branches derived
   from a popped branch carry the same `meta`: the contact-conflict re-offers
-  (`repair.py:447`), the candidate-filter alternatives (`repair.py:408`) and the
+  (`repair:447`), the candidate-filter alternatives (`repair:408`) and the
   `repair_sources` record (`repair_sources.append(..., meta=meta)`).
 - Variants from a `repair_sources` generator (`ConstraintVariants.for_plan`) get
   `family = digest([record branch key, variant family])`, so they climb separately.
@@ -479,7 +470,7 @@ today.
   (the report maps them to alternatives). A family's source is exhausted when it is
   the main source and `source_exhausted`, or its repair record is no longer in
   `repair_sources`. Visiting a held branch offers it with its arrival score.
-- Arrival (both sources, replacing the direct `offer` at `repair.py:212` and `repair.py:225`):
+- Arrival (both sources, replacing the direct `offer` at `repair:212` and `repair:225`):
   `arrive(branch, meta)`. Unknown family: create it, visit the point (offer it with
   `min(queue scores) - 1`). Known family: if the point is `visited`, offer it;
   otherwise append it to the point's `held` list and call `advance(family)`.
@@ -487,7 +478,7 @@ today.
   unknown, rejected, blocked, error), decrement the point's `pending`; on an accepted
   result set `rank = min(rank, candidate_rank)`. When `pending` is 0 mark it
   `settled` and call `advance(family)`. Implement it like `in_flight`: remember the
-  popped branch's `meta` (and the rank when the accepted path at `repair.py:441`
+  popped branch's `meta` (and the rank when the accepted path at `repair:441`
   runs) and settle it at the top of the next loop iteration, before `publish()`, so
   every `continue` path is covered without re-indenting the loop body. Branches
   re-offered from a popped branch (contact conflicts, candidate-filter alternatives)
@@ -499,13 +490,13 @@ today.
   ±1. Visit every neighbour that is held. The family is done when every neighbour is
   visited or settled, or missing while its source is exhausted; otherwise it waits
   (the loop pulls more variants whenever the queue is empty).
-- When `variant_source` raises `StopIteration` (`repair.py:219`) and when a
-  `repair_sources` record is popped (`repair.py:195`), call `advance` for every
+- When `variant_source` raises `StopIteration` (`repair:219`) and when a
+  `repair_sources` record is popped (`repair:195`), call `advance` for every
   family that is not done.
 - Held branches that are never visited are not solved. Count them in the avoidance
   metrics as `heldUnsolved`.
 - Snapshot `version=3`, with `families`; resume accepts only version 3
-  (`repair.py:42`), and the version-1 incumbent handling in the resume block is
+  (`repair:42`), and the version-1 incumbent handling in the resume block is
   deleted. `repair_context(..., avoidancePolicy=10)`.
 - Resume (whenever `resuming`, since the generator cursor resumes too): restore
   `families`, set every point's `pending` to 0, re-offer the saved pending, in-flight
@@ -513,7 +504,7 @@ today.
   `pending` and marks it `visited`), then call `advance` for every family that is not
   done.
 
-### 7.3 Best plus close fallbacks (`search/repair.py`)
+### 7.3 Best plus close fallbacks (`search/repair`)
 
 - Keep `accepted_variants` as the internal list of every accepted alternative, each
   with its `rank`.
@@ -523,15 +514,15 @@ today.
 - The snapshot keeps writing `acceptedVariants` (exact resume restores it) and, in
   rank mode, also writes `fallbackVariants = fallbacks()` (each `dict(branch,
   best)`). The final best is excluded by the branch key of `best_branch`.
-- `enrich` (`repair.py:301`) adds `best['alternativeRows'] = copy.deepcopy(rows)`,
+- `enrich` (`repair:301`) adds `best['alternativeRows'] = copy.deepcopy(rows)`,
   the rows this alternative added to the route (used by 7.6).
 
-### 7.4 Legs optimize and keep only the best (`search/dfs.py`)
+### 7.4 Legs optimize and keep only the best (`search/dfs`)
 
-- `score` (`dfs.py:613-614`): for `anchor_route`, non-final legs use
+- `score` (`dfs:613-614`): for `anchor_route`, non-final legs use
   `dict(purpose='anchor', stopOnFeasible=False, rankEqualCost=True,
   oracleRejection=True)`; the last leg is unchanged.
-- `dfs.py:691`: for `anchor_route`, do not create sibling records (on any leg; the
+- `dfs:691`: for `anchor_route`, do not create sibling records (on any leg; the
   last leg's siblings were never explored past the terminal frame). The fallbacks
   stay where the repair snapshot put them, `record['program']['repairState']
   ['fallbackVariants']`, so they are not copied a second time. Non-anchor routes keep the sibling loop. Move
@@ -541,14 +532,14 @@ today.
   `f['records']`, returns `None` for a missing arrival or a known child, and drops
   `fallbacks`/`restoredFallbacks` from the copy; used by both the old loop and 7.5.
 
-### 7.5 Fallbacks restore on a later failure (`search/dfs.py`)
+### 7.5 Fallbacks restore on a later failure (`search/dfs`)
 
-- `close_frame` (`dfs.py:770`): besides setting the parent's `recoveryFailure`,
+- `close_frame` (`dfs:770`): besides setting the parent's `recoveryFailure`,
   append `f['parent']['candidate']` to `parent['failedCandidates']` (no duplicates).
   A frame can explore several records (one per movement program) whose children all
   fail, and `recoveryFailure` keeps only the last, so the list is what lets every
   failed record's fallbacks be restored.
-- Restore block (`dfs.py:949`): before restoring a slower run-tick arrival, walk
+- Restore block (`dfs:949`): before restoring a slower run-tick arrival, walk
   `f['failedCandidates']` in order, map each to its original record (follow
   `variantOf`), and take the first fallback not yet restored
   (`record['restoredFallbacks']` counts them) for which `variant_record` returns a
@@ -558,13 +549,13 @@ today.
   existing run-tick restore run. Fallbacks keep the arrival tick, so they come
   before slower runs.
 
-### 7.6 Decision checks keep no chosen rows (`search/dfs.py` `evaluate_node`)
+### 7.6 Decision checks keep no chosen rows (`search/dfs` `evaluate_node`)
 
-- Before `commit_arrival(program, result['best'])` (`dfs.py:424`), remove the
+- Before `commit_arrival(program, result['best'])` (`dfs:424`), remove the
   alternative's rows from the witness walls: a wall `w` is dropped when `(w['mode'],
   w['t1'], w['cmp'], w['rhs'])` equals `(r['mode'], row_tick(events[r['leg']], r),
   r['cmp'], r['rhs'])` for some `r` in `best['alternativeRows']`. `row_tick(event,
-  row)` is factored out of `scene/route.py` `schedule` (`landed + offset` for a
+  row)` is factored out of `scene/route` `schedule` (`landed + offset` for a
   `run`-phase row, else `jump + offset`) so both use one mapping.
   The check still marks the node feasible or rejected; the leg's own solve chooses
   the sides by optimizing.
@@ -587,7 +578,7 @@ today.
   switch ticks share a family and differ in `switches`; with
   `required_alternatives` of two landing rectangles, variants with different
   rectangles have different families.
-- `native/cpp/tests/search/repair_test.cpp` (ported from the Python `RepairHarness.invoke`, which runs
+- `native/cpp/tests/search/repair_test.cpp` (its repair harness runs
   with `rank_equal_cost=True`, passing `initial_variants=` a list of variant dicts
   with `rows`, `selectedPassages=[]`, `family`, `switches`, `score`, and a stub
   `find` whose objective depends on the switch tick):
@@ -600,13 +591,13 @@ today.
   - resume mid-climb from a JSON round-tripped snapshot solves nothing twice;
   - with `rank_equal_cost=False`, or without `climb_families`, every branch is
     offered as today (the first accepted alternative returns without rank mode).
-- `native/cpp/tests/search/dfs_test.cpp` (ported from `test_anchor_dfs.py:118`): non-final anchor legs now dispatch
+- `native/cpp/tests/search/dfs_test.cpp`: non-final anchor legs now dispatch
   `stopOnFeasible=False`. Add: a leg whose repair returns two `fallbackVariants`
   creates no sibling records; a child leg with an oracle-rejected record restores the
   first fallback before any slower run-tick arrival; when two records' children both
   fail, the first record's fallbacks are still restored; a decision check's witness
   walls lose the `alternativeRows` before `commit_arrival`.
-- `tests/integration/test_profiling.py`: fixture with `families` and
+- `tools/tests/test_trace.py`: fixture with `families` and
   `fallbackVariants`; assert the families table and the fallback line.
 
 ### 7.9 Docs

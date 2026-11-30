@@ -22,7 +22,7 @@ control work; inclusion here is not authorization to implement a historical plan
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | Current navigation / implementation or evidence record: Tracked standalone file index |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | Current navigation / implementation or evidence record: IPOPT constraint cleanup |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | Current navigation / implementation or evidence record: Intermediate feasibility: objective, stopping and worker dispatch |
-| [docs/LAYOUT.md](LAYOUT.md) | Current navigation / implementation or evidence record: Standalone ownership and package layout |
+| [docs/LAYOUT.md](LAYOUT.md) | Current navigation / implementation or evidence record: Standalone ownership and source layout |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | Current navigation / implementation or evidence record: Reusing the broader Parkour Calculator |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | Current navigation / implementation or evidence record: Performance: measurements, hotspots and invariants |
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | Current navigation / implementation or evidence record: Real11 extended geometry and player bounds |

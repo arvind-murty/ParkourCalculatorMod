@@ -47,7 +47,7 @@ Hard-jump policy version3 and shared comparison policy1 are part of the outer/DF
 
 **Settled:** absolute T; J/R/A local to the current required-anchor span; J counts requested grounded jump impulses. The user clarified that named jump cancels retain the horizontal jump impulse while losing the vertical effect. They still count as J.
 
-```python
+```text
 J = count(grounded[t] and jump[t])
 R = count(grounded[t] and not jump[t])
 A = count(not grounded[t])
@@ -90,7 +90,7 @@ This changes collision geometry and terminal validation: B7 is now a real extend
 
 At arrival E, optimize in the onward direction to the next guide point N:
 
-```python
+```text
 d = normalize_xz(q_N - q_E)
 objective_E = maximize(d.x * X[T_E] + d.z * Z[T_E])
 ```
@@ -170,7 +170,7 @@ queued bounds. A different earlier history is a different candidate.
 
 Detect guide turns >110° as already agreed. For E between S/N, construct one horizontal normal pointing away from their approach side:
 
-```python
+```text
 u_S = normalize_xz(q_E - q_S)
 u_N = normalize_xz(q_E - q_N)
 n = normalize(u_S + u_N)  # approach bisector; away from S/N
@@ -191,7 +191,7 @@ The initial implementation uses the actual current DFS decision location: origin
 
 Choose one mode for the decision and use it for ordering that decision's alternatives:
 
-```python
+```text
 if is_turnaround:
     key = (absolute_T, -span_J, span_A, stable_id)
 else:
@@ -242,7 +242,7 @@ A → C → A → B      not generated now: inter-block return
 A → B → C → B      not generated now: inter-block return
 ```
 
-Use stable physical support provenance: a visit names the merged top face its contact stands on (`face_namer`, `search/anchors/policy.py`). A face's name joins its blocks' owners, so a block whose top touches no coplanar neighbour is named by its owner, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces (user, 2026-11-22): `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
+Use stable physical support provenance: a visit names the merged top face its contact stands on (`face_namer`, `search/anchors/policy`). A face's name joins its blocks' owners, so a block whose top touches no coplanar neighbour is named by its owner, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces (user, 2026-11-22): `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
 
 Track departed faces: the current face remains eligible for repeated local jumps; after another face is visited, the departed face is ineligible for every interaction at the feet (landings, lower landings and the blocks a stepping case steps onto, over or around), while ceiling hits, grinds and wall contacts with it stay allowed. Apply this before expensive contact generation (the `feetAllowed` context predicate) and audit emitted programs as well. Initialize from the original support and reconstruct the same state on resume; supplied roots violating this selected domain must be identified explicitly. Do not use a visited set that rejects the second landing on the **current** face. A feet touch that is itself a visit at that tick is that arrival, not a return: a blip that lands on a lower face and steps onto another in one input visits both.
 
@@ -269,7 +269,7 @@ all bounds/domain limits still enforced. No O7 design question remains.
 
 **Settled (user, 2026-11-18):** consecutive anchor pairs whose encounters are
 near each other form one group. `encounter_groups(scene, names)`
-(`search/anchors/policy.py`, stored in `guide_plan['groups']`) starts at a pair's
+(`search/anchors/policy`, stored in `guide_plan['groups']`) starts at a pair's
 end block and follows solids that touch (the obstacle-cluster test,
 `SceneGeometry.touching`). A touching solid joins when some landing block of the
 chain can hit it (`blocks` in its [block table](OBSTACLE_RELEVANCE.md)), and every
@@ -306,7 +306,7 @@ An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
 (`runTickChoices=False` in the generator context: `choice_approaches` and the
 stepping generator's `normal_step`); ladder walk-ins and virtual-goal finishes are
-unchanged. `minimum_runs` (`search/frontier.py`) then adds run ticks, bounded by
+unchanged. `minimum_runs` (`search/frontier`) then adds run ticks, bounded by
 time (user, 2026-11-19/20):
 
 - **Airtime** counts the jump input and the air inputs after it through the
@@ -327,7 +327,7 @@ time (user, 2026-11-19/20):
   there, else on any face other than P's own (a flush neighbour of P's block is P's face). "N is a heuristic for how many run
   ticks we tolerate": it bounds run ticks only, and a built move that lands past it
   is kept (user, 2026-11-21).
-- **Candidates** come from `advantageous_candidates` (`search/anchors/policy.py`)
+- **Candidates** come from `advantageous_candidates` (`search/anchors/policy`)
   without building anything: the launch tables (`face_table`, measured from every block of P's face) give the blocks and
   undersides, vertical replays give each move's airtime A (A = 2 for slab boosts;
   a corner jump cancel's is its fastest landing on a ledge past one of the block's
@@ -401,26 +401,26 @@ span's guide point to the next, horizontal) allows, and the turnaround margin (0
 blocks). A leg of zero horizontal length gives no filter.
 
 The allowed moves come from the leg's direction class (`leg_class`,
-`spatial/anchor_guides.py`, shared with O11; its one knob is `AXIS_LEG_DEGREES`, 22.5°).
+`search/anchors/policy`, shared with O11; its one knob is `AXIS_LEG_DEGREES`, 22.5°).
 Within 22.5° of an axis the leg is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
 landing is not known; run-off avoidance, which knows its landing, keeps its own
-beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts.py`).
+beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts`).
 
 A generated choice is skipped, or loses the rectangles concerned, for:
 
 - **a region behind the decision**: a rectangle the move must reach (a landing, lower
   landing, step or flight-case top, ceiling underside or grind underside), clipped to the
   reachable envelope at its input, that lies more than the margin beyond the decision
-  point in a disallowed direction (`behind_decision`, `reachability/service.py`). The
-  check runs in `reachable_option` (`movement/contact_combinations.py`), which every
+  point in a disallowed direction (`behind_decision`, `reachability/service`). The
+  check runs in `reachable_option` (`movement/contact_combinations`), which every
   region-carrying generator already calls, so a behind rectangle is dropped like an
   unreachable one and a move goes only when none is left;
 - **an entry by a disallowed move**: a move that crosses a block's side, or contacts
   a side wall, from outside it moves against that side's outward axis
-  (`entry_backward`). It covers grinds (`movement/ceiling_generation.py`), normal steps,
-  slab boosts, blip-ups, corner jump cancels, corner blips and corner blip-ups (`movement/stepping.py`;
+  (`entry_backward`). It covers grinds (`movement/generation`), normal steps,
+  slab boosts, blip-ups, corner jump cancels, corner blips and corner blip-ups (`movement/generation`;
   corner rows cross the X side and only pass the Z side). A blip's wall avoidance rows are
   not entries.
 
@@ -452,7 +452,7 @@ corner jump cancel's earliest landings) stands on exactly that face. A support w
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
 Minimum-run candidates (O9) keep their own reserves and are not tested. The test
-(`same_face_fit`, `search/anchors/policy.py`):
+(`same_face_fit`, `search/anchors/policy`):
 
 - **Direction:** the heading of the direction class of P's current guide leg d (the class
   O10 uses, `leg_class`): within 22.5° of an axis it is that axis; otherwise it is the
@@ -485,19 +485,19 @@ So the forward side is queued as usual and the others are held until it is limit
 Grinds, stair boosts, blips, blip-ups and corner cases are unchanged: an edge grind or
 stair boost is a real option.
 
-- **Move and sides** (`side_variants`, `movement/stepping.py`): one move is a case onto one
+- **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
   merged face with one set of top and ceiling-clearance rows; its sides differ only in
   their `case:outside` row. A side is **forward** when the decision point already
   satisfies that row. A move with a forward side and at least one other side tags each
   choice `sideVariant` (`forward`, the row, the case, face and side). A move without a
   forward side (it is covered, or O10 dropped it) or with one side is not tagged.
-- **Hold** (`queue_child`, `search/frontier.py`): at the end of the expansion
+- **Hold** (`queue_child`, `search/frontier`): at the end of the expansion
   (`hold_sides`) a move's other sides are reserved behind its queued forward nodes
   (`state['sideReserves']`, one per parent program and move). They are queued at once
   when no forward was queued (screened, or already queued elsewhere), when a forward is
   complete (it lands on the goal and has no node solve) or when the search has no node
   solves.
-- **Forward outcome** (`side_outcome`, `search/dfs.py`): once the forward node is fully
+- **Forward outcome** (`side_outcome`, `search/dfs`): once the forward node is fully
   solved, its kept solution's distance from its own row at the take-off is read; within
   1e-3 (`SIDE_SLACK`) it is `tight`, else `slack`. A node that is not solved (solve
   interval) counts as tight. An oracle-rejected, exhausted or deferred (numerically

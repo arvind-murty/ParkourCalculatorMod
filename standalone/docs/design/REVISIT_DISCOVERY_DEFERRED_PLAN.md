@@ -18,7 +18,7 @@ This document is a future design record, not permission to enable revisit famili
 6. Service repetition counts incrementally, preserve residual work, and avoid blanket generic visit-count caps or witness-based speed/position dominance.
 7. Test useful adjacent-block momentum loops, same-block chains, required-order preservation, different incoming/input/resource histories, interruption/resume and cold performance before default integration.
 
-Expected files: anchor_policy.py for visit eligibility/occurrences; movement_frontier.py/movement_generation.py for lazy choices/family cursors; depth_first.py for actual owners/latch/time-bound integration; solve_spec.py/repair_state.py for exact model identity; focused future revisit-family tests and source-specific experiments. Reuse the current engine.
+Expected files: `search/anchors/policy` for visit eligibility/occurrences; `search/frontier` and `movement/generation` for lazy choices/family cursors; `search/dfs_search` for actual owners/latch/time-bound integration; `search/identity` and `search/repair` for exact model identity; focused future revisit-family tests and source-specific experiments. Reuse the current engine.
 
 ## Preserved analysis and proposed controls
 

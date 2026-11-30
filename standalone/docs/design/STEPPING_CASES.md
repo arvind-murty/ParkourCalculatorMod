@@ -67,7 +67,7 @@ These are the landing analogues of corner jump cancel: a blip and a blip-up at a
 - **Corner blip:** 0 <= b-yL <= 0.6, as for a blip.
 - **Corner blip-up:** yL>b and yFreeH<a, as for a blip-up.
 
-Both retain yH=yL and become grounded, because H is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision.py`).
+Both retain yH=yL and become grounded, because H is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
 
 ## Supported family and rejected proposal
 
@@ -104,15 +104,15 @@ generators alongside normal movement; ordinary jumps are kept beside them.
 | ceiling | ceiling_hit | Normal upward air, or initial jump | Actual underside plane and zero vertical carry before gravity/drag |
 | ceiling | grind | Ground/jump into J | Outside before J, under low ceiling on J, zero rise; ordinary air follows |
 
-Owners: `movement/cases.py` builds named case constraints on `movement/vertical_profiles.py`,
+Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`,
 and the take-off ceiling rows (`ceiling_clearances`);
-`movement/stepping.py` proposes support and corner cases; `movement/ceiling_generation.py`
+`movement/generation` proposes support and corner cases; `movement/generation`
 proposes ceiling and grind cases (at an ordinary decision, none of either behind it or entered by a move its guide
 leg disallows: [O10](ANCHOR_POLICY_DECISIONS.md#o10--no-backward-moves-at-ordinary-decisions));
-`movement/ceiling_profiles.py` holds shared underside and
-sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize.py`).
+`movement/contact_profiles` holds shared underside and
+sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize`).
 
-Case geometry follows the exposed scene surfaces (`movement/cases.py`): approach,
+Case geometry follows the exposed scene surfaces (`movement/cases`): approach,
 outside and wall options exist only on a side face exposed at the feet height (a side
 flush against a neighbour yields none; feet exactly on a flush neighbour's top touch
 the face above it), corner cases only at convex corners whose two side faces are both

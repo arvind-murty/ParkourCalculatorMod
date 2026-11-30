@@ -1,6 +1,6 @@
 # Local Minecraft movement replay
 
-Replay runs locally in Java. It needs no Minecraft client, server, world directory or mod installation. The Python IPOPT solver is unchanged; replay is a separate optional consumer of a completed solve and an effective-input TAS template.
+Replay runs locally in Java. It needs no Minecraft client, server, world directory or mod installation. The IPOPT solver is unchanged; replay is a separate optional consumer of a completed solve and an effective-input TAS template.
 
 The initial profile is Minecraft 1.8.9. It reuses `ExactJumpModel` for float movement arithmetic, the Minecraft sine table, inertia and ladder caps, and `PlayerSprintMachine` for actual row input processing. A movement callback supplies collision results without changing the existing solver's default collision-free path.
 
@@ -58,7 +58,7 @@ Use the existing Gradle init script:
 
 Add `-PipoptScene=/path/to/scene.json` to enable discovery. Paths accept plain JSON or gzip inputs. Machines with the repository's Windows Gradle Java-home setting must override it with `-Dorg.gradle.java.home=/path/to/jdk-21` as for other Gradle commands. The CLI itself uses core/forge-core Java classes, not the MC loader classes. Its compilation currently shares the optional exporter's test harness classpath.
 
-`ipoptResult` accepts the Python CLI result with a `candidate`, or a candidate object containing `yaw` and `objective`. The template supplies keys/effects/start/resume/prefix and authored surface overrides. The adapter realizes KEEP or FORCE_45 policies, probes neighboring executable joint sine-table cells, preserves original hard facing rows and bounds objective loss by `ipoptGiveBack` (default 1e-4). This is a bounded local repair, not a global discrete optimizer; a repair miss is `unknown`, never a proof of infeasibility. A malformed or unsupported request is `error`.
+`ipoptResult` accepts a `pkc_ipopt` result with a `candidate`, or a candidate object containing `yaw` and `objective`. The template supplies keys/effects/start/resume/prefix and authored surface overrides. The adapter realizes KEEP or FORCE_45 policies, probes neighboring executable joint sine-table cells, preserves original hard facing rows and bounds objective loss by `ipoptGiveBack` (default 1e-4). This is a bounded local repair, not a global discrete optimizer; a repair miss is `unknown`, never a proof of infeasibility. A malformed or unsupported request is `error`.
 
 The output keeps the original prefix and truncates the unvalidated suffix. Solved rows use absolute float yaw locks to avoid delta-accumulation drift. `SaveIO` serializes the result, reloads it and independently replays all rows again before acceptance. Only a `validated` report writes an output; failed jobs leave any old output untouched, so an existing output file is not an acceptance signal. Read the report from the current invocation. Writes are atomic. The report includes backend/scope, baseline and final violation, failed check names/residuals, objective, path drift and evaluation count. Position/constraint tolerance is 1e-7; objective give-back is separately explicit.
 

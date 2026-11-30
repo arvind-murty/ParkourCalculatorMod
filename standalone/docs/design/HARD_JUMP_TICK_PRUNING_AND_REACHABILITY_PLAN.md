@@ -2,7 +2,7 @@
 
 Code named below without a link was removed (the legacy searches on 2026-11-21, `region_rows` on 2026-11-22); read it at `8266a38d`.
 
-Current user-facing combination/pruning/IPOPT tables, decisions/rationale and module ownership are consolidated in the [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md). This document remains the detailed implementation/caller-migration and acceptance record for `dd738c98`.
+Current user-facing combination/pruning/IPOPT tables, decisions/rationale and module ownership are consolidated in the [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md). This document remains the detailed implementation, caller-change and acceptance record for `dd738c98`.
 
 2026-11-11. **Implemented; final measured acceptance below.** Pre-edit runtime:
 `5d54f02b`. Work in the session's physical checkout and preserve unrelated edits
@@ -85,7 +85,7 @@ raw additional air/run time is not itself a retention advantage.
   declared scene, not an updated actual-world map. Correct B6 geometry is separate
   input needed before making that broader claim, not a reason to hardcode routes.
 
-## 2. Pre-edit code inventory and migration ownership
+## 2. Pre-edit code inventory and ownership
 
 The inspection found duplicated count extraction and sorting, a separate legacy
 protection engine, and a minimum-run decision that bypasses those protections.
@@ -97,15 +97,15 @@ now use the common module directly.
 | [identity.hpp](../../native/cpp/include/pkc/search/identity.hpp): `motion_record`, `processing_key` | Classifies whole histories as J/R/A; builds normal T/J/R key and schedule/phase metadata. | Delegate counts and key to the shared comparison module. Keep solve identity/scope and existing record formatting here. |
 | [policy.hpp](../../native/cpp/include/pkc/search/anchors/policy.hpp): `local_counts`, `priority`, `within_caps` | Independently classifies a span and constructs normal/turn keys. | Thin compatibility adapters using the same shared label/key. Keep anchor/owner/cap and hard-transfer structural rules here. |
 | [dfs.hpp](../../native/cpp/include/pkc/search/dfs.hpp): `arrival_key`, nested `priority`, `record_priority` | Another T/J/R tuple; chooses anchor versus non-anchor processing; score-loop key comparison. | Resolve context and delegate. Remove literal duplicate tuples; score-loop ordering must not become pruning. |
-| `depth_first.py`: `time_bound`, `run_bound`, `eligible`, `reachability.screen` | Applies finish bounds, run-family exclusion and saving at several boundaries. Queue filters also call the run rule. | Build one comparison request for new/selected work; persist/execute its returned action. No count or peer-dominance logic here. |
-| `minimum_runs.py`: `latest_jump`, `remember`, `exclusion` | Normalizes a matching latest-jump family, remembers least runs, decides extra-run exclusion itself. | Retain family normalization and peer references. Replace the decision arithmetic with the shared helper; no independent legacy exclusion algorithm. |
-| `time_progress.py`: `protections`, `clearly_worse`, `retain_two_goals` | Separate OR guards, common-clock compatibility/state checks and complete time/progress peer test. Production references to the first two are internal to this module; tests also call the retention API. | Adapt old records to the shared helper and format its result. Move all comparison predicates into that helper, including common-clock safeguards. Retain storage/selection orchestration here. |
+| `search/dfs_search`: `time_bound`, `run_bound`, `eligible`, `reachability.screen` | Applies finish bounds, run-family exclusion and saving at several boundaries. Queue filters also call the run rule. | Build one comparison request for new/selected work; persist/execute its returned action. No count or peer-dominance logic here. |
+| `minimum_runs`: `latest_jump`, `remember`, `exclusion` | Normalizes a matching latest-jump family, remembers least runs, decides extra-run exclusion itself. | Retain family normalization and peer references. Replace the decision arithmetic with the shared helper; no independent legacy exclusion algorithm. |
+| `time_progress`: `protections`, `clearly_worse`, `retain_two_goals` | Separate OR guards, common-clock compatibility/state checks and complete time/progress peer test. Production references to the first two are internal to this module; tests also call the retention API. | Adapt old records to the shared helper and format its result. Move all comparison predicates into that helper, including common-clock safeguards. Retain storage/selection orchestration here. |
 | [frontier.hpp](../../native/cpp/include/pkc/search/frontier.hpp) | Uses `processing_key` or an injected anchor key, then filters/solves a selected prefix. | Uses the common key and invokes the owning frame's common assessment at selection. No copied count guards. |
 | [service.hpp](../../native/cpp/include/pkc/reachability/service.hpp) | Persistent dispatch or older balanced/legacy queue; independent elapsed-versus-accepted-finish checks. | Use the common bound predicate wherever that bound applies; keep declared balanced service allocation separate from candidate inferiority. |
 | [turns.hpp](../../native/cpp/include/pkc/observability/turns.hpp) | Recomputes counts/key via anchor wrappers for diagnostics. | Record the actual shared label/key/verdict used at selection; no parallel interpretation. |
 | [remaining.hpp](../../native/cpp/include/pkc/search/bounds/remaining.hpp) | Divides remaining raw landing-cover distances by a speed bound, without recording contact-to-boundary phase offsets. | Establish a phase-correct bound, then supply bounds/provenance to the comparison helper. Add duration certificates as section 6 specifies; no peer pruning here. |
-| `two_goal_experiment.py`: `competitive_followup` | Independently filters unfinished audit entries by elapsed T versus the accepted finish. | Request the shared incumbent verdict for this test. Keep its explicitly declared reference-domain construction separate. |
-| [application.hpp](../../native/cpp/include/pkc/search/application.hpp), `route_queue.py` | Carry minimum-run policy identity and aggregate deferral/restoration counters. | Include the shared comparison version in resume identity and summarize the new decision records consistently. |
+| `two_goal_experiment`: `competitive_followup` | Independently filters unfinished audit entries by elapsed T versus the accepted finish. | Request the shared incumbent verdict for this test. Keep its explicitly declared reference-domain construction separate. |
+| [application.hpp](../../native/cpp/include/pkc/search/application.hpp), `route_queue` | Carry minimum-run policy identity and aggregate deferral/restoration counters. | Include the shared comparison version in resume identity and summarize the new decision records consistently. |
 
 The shared-helper scope is intermediate tick/count comparison and pruning.
 [`search.ranking.candidate_rank`](../../native/cpp/include/pkc/search/ordered_route.hpp) remains the terminal
@@ -123,7 +123,7 @@ current adapters, audits and tests rather than editing frozen experiment code.
 
 ### 3.1 API and dependency direction
 
-Add `src/parkour_solver/search/comparison.py`, below the cell-route layer and independent
+Add `search/comparison`, below the cell-route layer and independent
 of solvers, compilers, geometry and mutable queues. It owns:
 
 ```text
@@ -143,7 +143,7 @@ All structural protections and numerical comparison operators live there.
 pruning policies. No caller may implement a second `more_jumps`, `preferred_ticks`,
 `clearly_worse`, extra-run, or strict-incumbent comparison beside it.
 
-The module imports only basic Python utilities. `search.identity` and `anchor_policy`
+The module depends only on basic utilities. `search.identity` and `anchor_policy`
 import it, not vice versa; avoid a circular import through digest/physical keys.
 Adapters supply stable existing context/phase identities. The legacy
 `motion_record` serializer can retain its current field names and phase digest
@@ -364,7 +364,7 @@ services every protected root before a finite wall limit or prove final optimali
 
 ### 4.3 Deferred work and recovery transitions
 
-Use `parkour_solver/preparation_deferrals.py` only for storing/restoring work and
+Use `preparation_deferrals` only for storing/restoring work and
 peer-index ownership. It imports the common decision helper and contains no
 second count comparator, preference formula or legacy minimum-run fallback.
 
@@ -406,7 +406,7 @@ reopen a globally latched multi-transfer topology.
 
 ## 5. Shared optimistic reachability at proposal generation
 
-### 5.1 Pre-edit landscape and migration
+### 5.1 Pre-edit landscape and changes
 
 | Layer / file | Work currently performed | Refactor |
 | --- | --- | --- |
@@ -529,7 +529,7 @@ valid pair it must still generate the relevant side/corner branches.
 ### 5.4 One full-proposal boundary, with context reuse
 
 Add `propose_choices(kind, context)` alongside low-level `generate_choices` in
-`movement.generation.py`. The existing registry and profile/timeline API remain.
+`movement/generation`. The existing registry and profile/timeline API remain.
 For open search it yields a record containing the original choice, its composed
 full child, its explicitly owned candidate view, raw ordinal and a persisted
 projection flag. Exact analysis tokens live in the shared service cache. Producer-specific prerequisite checks run before the original choice is
@@ -622,7 +622,7 @@ an alternative that the same hard-transfer search continues to admit.
 
 ### 6.2 Derive a reusable duration certificate
 
-Add `parkour_solver/transfer_time_bounds.py` as a small consumer of the shared
+Add `transfer_time_bounds` as a small consumer of the shared
 proposal service. It derives a conservative duration; it does not solve routes.
 Keep its scalar mechanics in the existing movement/profile builders.
 
@@ -981,8 +981,7 @@ checkpoint-store suites:
     shared module, except thin adapters and preserved historical snapshots.
 
 Run focused standalone tests first, then the affected broad native gate and
-independent accepted-witness scene replay. Use the existing runbook/native
-Python/compiler environment. No mod build or Minecraft launch is required.
+independent accepted-witness scene replay. Use the runbook's build. No mod build or Minecraft launch is required.
 
 Measure new source-stable combined0/8 300-second and initial0-only cold controls
 in fresh output directories with unchanged geometry, required anchors, physical

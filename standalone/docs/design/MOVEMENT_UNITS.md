@@ -8,7 +8,7 @@ Latest extension, 2026-10-30: [GENERIC_COMPOSITION.md](GENERIC_COMPOSITION.md) d
 
 ## Implemented interface
 
-`movement_units.py` registers `normal`, `stepping`, `ceiling`, `ladder_climb` and `ladder_fall`. A unit has an input interval `[start,end)`, a type and its relevant relative anchors: region, occupied-state interval, hit inputs, Sneak inputs, planned climb-hit window and omitted endpoint hits. `compile_units` materializes occupied states and input masks. `validate_ladder_events` builds and checks the per-leg program, and ladder constraint compilation consumes its occupied-state mask. These units are part of the orchestrator/compiler contract, rather than display labels.
+`movement/units` registers `normal`, `stepping`, `ceiling`, `ladder_climb` and `ladder_fall`. A unit has an input interval `[start,end)`, a type and its relevant relative anchors: region, occupied-state interval, hit inputs, Sneak inputs, planned climb-hit window and omitted endpoint hits. `compile_units` materializes occupied states and input masks. `validate_ladder_events` builds and checks the per-leg program, and ladder constraint compilation consumes its occupied-state mask. These units are part of the orchestrator/compiler contract, rather than display labels.
 
 `route.movementUnits` holds relative programs per support-to-support leg. `schedule(...).movementUnits` exposes the absolute timeline, including inserted grounded normal/run units. Every duration, contact, occupied-state interval, stop and Sneak anchor shifts with run insertion. The global key/ground/contact history still goes through the existing shared movement compiler. Types do not replace its physics.
 

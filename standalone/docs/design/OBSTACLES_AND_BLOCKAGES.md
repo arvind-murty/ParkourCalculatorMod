@@ -31,7 +31,7 @@ The repository's mod sources supply the shared machinery:
 
 - `core/.../replay/StaticScene.java`: finite inert sub-boxes, sequential clipping, both step alternatives, collision flags, normal velocity reset and coverage checks. This class and its seven regression tests were imported unchanged from `f057c0c`; it now also exposes clipping and step-trigger diagnostics for orchestration.
 - `forge-core/.../replay/ReplayInputState.java`: the existing `PlayerSprintMachine`, processed inputs and previous air-factor state.
-- `forge-core/.../replay/FixedMovementCompiler.java`: movement arrays compiled from fixed keys, ground and contact assumptions, using the existing exact kernel. Its Python movement contract rejects changed contact/ground schedules.
+- `forge-core/.../replay/FixedMovementCompiler.java`: movement arrays compiled from fixed keys, ground and contact assumptions, using the existing exact kernel. The solver's movement contract rejects changed contact/ground schedules.
 
 The standalone Java bridge uses these classes; see [mod references](../MOD_REFERENCES.md).
 
@@ -232,7 +232,7 @@ Tangential overlap follows the Y-X-Z sweep:
 
 The contact mask is exact: selected hits are true on their result states and every
 other horizontal hit is false. `maxWallHits` defaults to 2 and
-`maxWallHitCandidates` to 24 (`scene/normalize.py`). A successful step can replace
+`maxWallHitCandidates` to 24 (`scene/normalize`). A successful step can replace
 provisional side clipping, so the shared scene helper confirms the final outcome.
 
 **Ceiling hit.** For underside b and player height h the feet plane is c = b - h.

@@ -1,23 +1,21 @@
 # Standalone parkour solver
 
-The installable Python solver lives in [`src/parkour_solver`](src/parkour_solver).
-Tests, research, native bridge sources and developer tools have separate roots.
-The [layout guide](docs/LAYOUT.md) explains ownership, public entrypoints and
-compatibility.
+The solver is C++ under [`native/cpp`](native/cpp): the core library, the `pkc_solve` and `pkc_ipopt`
+executables, the IPOPT worker and the GoogleTest suite. Tests' fixtures, research, the Java movement compiler
+adapters and developer tools have separate roots. The [layout guide](docs/LAYOUT.md) explains ownership.
 
-From `standalone/`, install into the existing numerical environment:
+From `standalone/`, build and test (CMake 3.18+, a C++17 compiler, cargo for Clarabel, SQLite and zlib; on macOS
+arm64 CMake fetches casadi, elsewhere set `PKC_CASADI_ROOT`):
 
 ```sh
-../.venv-guidance/bin/python -m pip install --editable . --no-deps
-../.venv-guidance/bin/python -m parkour_solver --help
+cmake -S native/cpp -B build/native/cpp
+cmake --build build/native/cpp -j2
+ctest --test-dir build/native/cpp
+build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /path/to/report.json.gz
 ```
 
-For a fresh environment, pinned extras are available; see the [runbook](docs/RUNBOOK.md).
-Search needs only Python and the numerical extras: the movement bridge runs in
-process. The Java bridge is an optional differential oracle and owns replay/export.
-The parent API uses the standard library. Numerical, Clarabel and plot dependencies load
-only when needed. Install the package in both interpreters if the worker uses a
-separate Python environment.
+The [runbook](docs/RUNBOOK.md) covers the sanitizer builds, resuming, replay and export. The Java movement compiler
+is the reference for movement coefficients and owns replay/export.
 
 | Need | Read |
 | --- | --- |

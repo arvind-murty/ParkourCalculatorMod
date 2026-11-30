@@ -24,9 +24,8 @@ everything not being worked on is in the [deferred-work register](DEFERRED_WORK.
   commits to it. Every frame examines its whole queue before it chooses, then chooses by ticks and objective, and
   unknown outcomes are infeasible and logged, never retried
   ([decision](DECISIONS_AND_PLANS.md)).
-- Merged as PR #4 (`feat/jvm-free-orchestrator`): search is JVM-free. The
-  in-process Python movement bridge is the default and the Java bridge an explicit
-  oracle ([evidence](../research/jvm-free-bridge/README.md)).
+- Search is JVM-free: coefficients come from tables generated from the Java movement compiler, and the scene and
+  footprint checks are the solver's own ([evidence](../research/jvm-free-bridge/README.md)).
 - Active: `feat/encounter-groups`, local. It removes caller-supplied decision
   windows, gives the block table per-kind sets, and searches each automatically
   found [encounter group](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups)
@@ -46,7 +45,7 @@ everything not being worked on is in the [deferred-work register](DEFERRED_WORK.
   alternatives with a switch-tick climb and keep close fallbacks
   ([evidence](../research/switch-climb/README.md)), anchor search under the global
   run budget instead of service-turn quotas, and ceiling moves in the Real11 case.
-- Native gate (`tools/native_gate.py`): the current result is in [testing](TESTING.md).
+- Tests: `ctest` in the three build trees ([testing](TESTING.md)).
 - Latest cold Real11 control from PR #3: T64 at 5.9 s with 18 solver requests; the
   DFS explores every runnable alternative and ends `exhausted` at 9.7 s. See
   [performance](PERFORMANCE.md) for the full series of controls.
@@ -58,7 +57,7 @@ everything not being worked on is in the [deferred-work register](DEFERRED_WORK.
 
 **Improving the avoidance generator**
 1. [Avoidance passages](design/AVOIDANCE_PASSAGES.md): the contract implemented by
-   `constraints/encounters.py` and `constraints/variants.py`.
+   `constraints/encounters` and `constraints/variants`.
 2. [Generation relevance](design/GENERATION_RELEVANCE_PLAN.md): one shared eligibility
    gate; required versus unwanted interactions; screen the whole proposal before truncation.
 3. [Obstacle relevance](design/OBSTACLE_RELEVANCE.md): interval and disk-relaxation reachability screens.
@@ -84,7 +83,7 @@ everything not being worked on is in the [deferred-work register](DEFERRED_WORK.
    and when it is excluded.
 5. [Automatic grouping](design/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving):
    every interaction type now reads one [shared scene geometry](design/SCENE_SURFACES.md)
-   (`spatial/surfaces.py`); grouping itself is to be re-planned on it. Commitment
+   (`spatial/surfaces`); grouping itself is to be re-planned on it. Commitment
    and cadence stay deferred. Other pruning gaps stay in the backlog.
 6. [Pruning research](research/PRUNING_RESEARCH.md): "why one best arrival fails",
    "how branch and bound could help", "candidate pruning and reuse mechanisms" and
@@ -114,10 +113,8 @@ everything not being worked on is in the [deferred-work register](DEFERRED_WORK.
 | Guide / turnaround | Backward nearest-point landing-cover guides, onward E→N objective, no discrete progress/slack score. >110° guide cue; one approach-facing physical/imaginary diagonal edge+0.3-block margin gives one frozen binary mode, with distances and replay flips logged. |
 | Visits / movement scope | Visits name merged top faces. Multiple current-face hops supported; departed-face returns and repeated mandatory anchors deferred. Intentional wall-hit generation deferred; required named-case contacts remain. Tasks are physical landings; the supplied-corridor, fixed-clock, virtual-goal and blocks searches were removed (2026-11-21). |
 
-Search needs only Python and the numerical extras: the default movement bridge
-(`bridge.python_compiler`) answers coefficient, footprint and scene requests in
-process with the Java bridge's replies, and the Java bridge is an explicit oracle
-([runbook](RUNBOOK.md#install-and-environment)).
+Search runs without a JVM: coefficient, footprint and scene requests are answered in process with the Java movement
+compiler's replies ([runbook](RUNBOOK.md#build)).
 
 All intermediate comparison predicates live in `search.comparison`; callers
 normalize evidence and execute its verdict.

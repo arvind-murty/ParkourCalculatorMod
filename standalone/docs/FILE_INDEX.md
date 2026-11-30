@@ -20,19 +20,19 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 6841 |
+| [AGENTS.md](../AGENTS.md) | 6868 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 6841 |
+| [CLAUDE.md](../CLAUDE.md) | 6868 |
 
 ## README.md
 
 | File | Bytes |
 | --- | ---: |
-| [README.md](../README.md) | 1967 |
+| [README.md](../README.md) | 1957 |
 
 ## cases
 
@@ -48,54 +48,54 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | File | Bytes |
 | --- | ---: |
 | [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3797 |
-| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 43299 |
-| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16448 |
-| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 9837 |
+| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 42338 |
+| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16310 |
+| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 7245 |
 | [docs/CODE_MAP.md](CODE_MAP.md) | 30266 |
-| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13681 |
-| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27301 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38994 |
-| [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11512 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29280 |
+| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13514 |
+| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27081 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
+| [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29279 |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | 311405 |
-| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5587 |
+| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
-| [docs/LAYOUT.md](LAYOUT.md) | 13583 |
-| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5355 |
-| [docs/PERFORMANCE.md](PERFORMANCE.md) | 24067 |
-| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12124 |
+| [docs/LAYOUT.md](LAYOUT.md) | 5335 |
+| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5358 |
+| [docs/PERFORMANCE.md](PERFORMANCE.md) | 18026 |
+| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12133 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
-| [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19344 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 24337 |
-| [docs/TESTING.md](TESTING.md) | 29857 |
-| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47558 |
-| [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21694 |
-| [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34070 |
+| [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19294 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 11916 |
+| [docs/TESTING.md](TESTING.md) | 13523 |
+| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47504 |
+| [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
+| [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34058 |
 | [docs/design/CONTACT_COMBINATIONS.md](design/CONTACT_COMBINATIONS.md) | 9645 |
-| [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | 41134 |
+| [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | 40109 |
 | [docs/design/GENERATION_RELEVANCE_PLAN.md](design/GENERATION_RELEVANCE_PLAN.md) | 11545 |
-| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8373 |
-| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66237 |
-| [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | 39077 |
-| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 6026 |
-| [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 13690 |
-| [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 25624 |
-| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 23096 |
-| [docs/design/OBSTACLE_SEARCH.md](design/OBSTACLE_SEARCH.md) | 11808 |
+| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8376 |
+| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66113 |
+| [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | 38848 |
+| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 5984 |
+| [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 13687 |
+| [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 25623 |
+| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 22844 |
+| [docs/design/OBSTACLE_SEARCH.md](design/OBSTACLE_SEARCH.md) | 11582 |
 | [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | 2449 |
 | [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3545 |
-| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10276 |
-| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 9236 |
+| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10296 |
+| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8138 |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2327 |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 6702 |
-| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14429 |
-| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 18625 |
+| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14399 |
+| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 18622 |
 | [docs/history/dependencies/autonomy-route_guidance-requirements-plot.txt](history/dependencies/autonomy-route_guidance-requirements-plot.txt) | 39 |
 | [docs/history/dependencies/autonomy-route_guidance-requirements.txt](history/dependencies/autonomy-route_guidance-requirements.txt) | 63 |
 | [docs/history/dependencies/ipopt-requirements.txt](history/dependencies/ipopt-requirements.txt) | 27 |
-| [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12360 |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 31036 |
-| [docs/reference/REPLAY.md](reference/REPLAY.md) | 8680 |
+| [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12332 |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 29313 |
+| [docs/reference/REPLAY.md](reference/REPLAY.md) | 8672 |
 | [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 68155 |
 | [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | 17131 |
 | [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | 15424 |
@@ -123,7 +123,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7498 |
+| [native/cpp/CMakeLists.txt](../native/cpp/CMakeLists.txt) | 7313 |
 | [native/cpp/LICENSE.cpython](../native/cpp/LICENSE.cpython) | 13936 |
 | [native/cpp/include/pkc/canonical.hpp](../native/cpp/include/pkc/canonical.hpp) | 1091 |
 | [native/cpp/include/pkc/coefficients.hpp](../native/cpp/include/pkc/coefficients.hpp) | 355 |
@@ -199,7 +199,6 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/value.hpp](../native/cpp/include/pkc/value.hpp) | 698 |
 | [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 2554 |
 | [native/cpp/include/pkc/work.hpp](../native/cpp/include/pkc/work.hpp) | 2188 |
-| [native/cpp/python/module.cpp](../native/cpp/python/module.cpp) | 125541 |
 | [native/cpp/src/canonical.cpp](../native/cpp/src/canonical.cpp) | 14854 |
 | [native/cpp/src/codec.hpp](../native/cpp/src/codec.hpp) | 11503 |
 | [native/cpp/src/coefficient_tables.inc](../native/cpp/src/coefficient_tables.inc) | 25831 |
@@ -2320,7 +2319,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 369379 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
-| [tools/native_cpp.py](../tools/native_cpp.py) | 2788 |
+| [tools/native_cpp.py](../tools/native_cpp.py) | 2645 |
 | [tools/paths.py](../tools/paths.py) | 567 |
 | [tools/profiling/__init__.py](../tools/profiling/__init__.py) | 60 |
 | [tools/profiling/run.py](../tools/profiling/run.py) | 4320 |

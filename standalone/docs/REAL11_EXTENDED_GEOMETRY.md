@@ -65,7 +65,7 @@ has been expanded. Touching boundaries do not mean overlapping solid interiors.
 Positions here mean **horizontal player center and feet Y**. Current standalone
 geometry uses `HALF_WIDTH = f32(0.6)/2 = 0.30000001192092896` and
 `BODY_HEIGHT = f32(1.8) = 1.7999999523162842`. Rounded prose uses0.3 and1.8.
-These are the existing Python spatial constants, not a new body model.
+These are the solver's spatial constants, not a new body model.
 
 For physical box [xmin,ymin,zmin,xmax,ymax,zmax], the existing
 [expanded_box](../native/cpp/include/pkc/scene/geometry.hpp) returns the forbidden
@@ -177,10 +177,10 @@ Existing production geometry helpers are sufficient; there was no maintained
 single-command neighbor-aware bounds report. The small
 [geometry_bounds tool](../tools/geometry_bounds.py) now wraps them without Java,
 IPOPT, routing or new collision formulas. It accepts a geometry scene or a task
-fixture with a `request` object. From `standalone/`, with the package installed:
+fixture with a `request` object. It runs only at revision `cc346ce2` or earlier until its C++ port (deferred item T1):
 
 ```sh
-../.venv-guidance/bin/python -B -m tools.geometry_bounds \
+python -B -m tools.geometry_bounds \
   --input cases/real11/extended-geometry.json \
   --output runs/real11-bounds-new/player-bounds.json \
   --markdown runs/real11-bounds-new/player-bounds.md

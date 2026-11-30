@@ -24,7 +24,7 @@ Phases report `simpleBoundExtraction: true` and `constraintRowsBeforeExtraction`
 ## Tests and measurements
 
 - **63 IPOPT tests pass**, native worker enabled, no skips, including all legacy capture, warm-start, inertia, ladder, relative/facing/nonlinear, cancellation and seed-retention checks.
-- **109 src/parkour_solver tests pass**, compiler/IPOPT enabled, no skips: checkpoint/store/repair continuation, DFS, local-run pruning, terminal goals, stepping, ceilings and contact combinations.
+- **109 solver tests pass**, compiler/IPOPT enabled, no skips: checkpoint/store/repair continuation, DFS, local-run pruning, terminal goals, stepping, ceilings and contact combinations.
 - New [pure reduction tests](../native/cpp/tests/numerics/constraints_test.cpp) cover source mapping, contradictory bounds/equalities, angular/relative distinctions, exact float values, input immutability and translated random trajectories with known feasible controls.
 - New [native worker tests](../native/cpp/tests/numerics/worker_test.cpp) cover a misleading supplied constraint vector, nonlinear expression checks, mixed extracted/non-simple rows, final-point preservation with iteration reporting disabled, and feasibility early stopping. Returned candidates are checked against the full original request.
 
