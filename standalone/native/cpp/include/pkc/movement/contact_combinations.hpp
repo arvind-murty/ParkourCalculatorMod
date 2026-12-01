@@ -19,12 +19,14 @@ namespace pkc {
 // merge_contacts(contacts, scene=scene) on (state, axis) keys; `axis` stands in for every contact's own.
 Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis = std::nullopt);
 void validate_contact_events(Object& route);  // edits the route in place
-Value bounding_region(const Array& regions);
-Value expanded_face(const Array& box, int axis, const Num& clearance);
+// The smallest rectangle holding every region.
+Region bounding_region(const std::vector<Region>& regions);
+// The tangent rectangle of the player-space face of `box` on `axis`, shrunk by `clearance`.
+Region expanded_face(const Box& box, int axis, const Num& clearance);
 // The rows that keep the position on the tangent rectangle `region` of a face on `axis`, at state t1.
-std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t t1);
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1);
 // The same rows addressed by leg and input offset.
-std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t leg, std::int64_t offset);
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t leg, std::int64_t offset);
 struct CompiledContacts {
     std::vector<ConstraintRow> rows;
     Array horizontal, scene, vertical;
@@ -34,10 +36,10 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
 // spatial/surfaces.ContactOption: one connected face of the member solids.
 struct FaceOption {
     std::string surface;
-    Value plane;
+    Num plane;
     std::vector<std::int64_t> members;
-    Array boxes;    // the members' collision solids
-    Array regions;  // player-space rectangles [u0, v0, u1, v1]
+    std::vector<Box> boxes;       // the members' collision solids
+    std::vector<Region> regions;  // player-space rectangles [u0, v0, u1, v1]
 };
 
 // A contact option of `solids` (the solids its member indices refer to) as a FaceOption.

@@ -118,15 +118,12 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const
     auto landed = [&](Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support.value != goal) return false;
         auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), std::nullopt);
-        if (!is_null(selection)) {
-            Object v = fields(to_value(p));
-            const Value* walk_offs = get(v, "walkOffs");
-            Array all = walk_offs ? items(*walk_offs) : Array{};
-            all.push_back(selection);
-            put(v, "walkOffs", array(all));
-            p = program_from_value(object(v));
+        if (selection) {
+            std::vector<WalkOff> walk_offs = p.walk_offs.value_or(std::vector<WalkOff>{});
+            walk_offs.push_back(std::move(*selection));
+            p.walk_offs = std::move(walk_offs);
         }
-        return is_null(proof);
+        return !proof;
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);
@@ -453,7 +450,7 @@ TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
 }
 
 TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
-    const Array box = items(json("[0.85, 1, 0, 1.15, 1.5, 0.55]"));
+    const Box box = codec::from_value<Box>(json("[0.85, 1, 0, 1.15, 1.5, 0.55]"), "box");
     for (std::int64_t direction : {-1, 1})
         for (std::int64_t escape : {-1, 1}) {
             const auto rows = corner_rows(box, 4, 5, direction, escape, {});
@@ -786,8 +783,8 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         const Program program = empty_program(to_value(scene.initial));
         InteractionGate gate(scene);
         std::vector<std::string> owners;
-        gate.answer_query = [&owners](const Object& label, bool) -> std::optional<ReachVerdict> {
-            owners.push_back(as_text(at(label, "owner")));
+        gate.answer_query = [&owners](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+            owners.push_back(label.owner);
             return ReachVerdict{false};
         };
         GenerationContext c = context(program, gate);
@@ -854,7 +851,8 @@ TEST(ExposureTests, AFlushSeamIsNotACorner) {
 }
 
 TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
-    const Value target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
+    const Box target = codec::from_value<Box>(json("[2, 0, 0, 3, 1.5, 2]"), "box"),
+              wall = codec::from_value<Box>(json("[2, 0, 2, 3, 1.5, 3]"), "box");
     auto tangent = [](const std::vector<ConstraintRow>& rows) {
         std::vector<std::pair<std::string, double>> found;
         for (const ConstraintRow& r : rows) {
@@ -865,11 +863,11 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
         for (const auto& [cmp, rhs] : found) out.push_back(array({text(cmp), real(rhs)}));
         return array(out);
     };
-    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(items(target), 0, 1, 1, -1, {}))));
+    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(target, 0, 1, 1, -1, {}))));
     EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
-                      tangent(corner_rows(items(target), 0, 1, 1, -1, {target, wall}))));
-    EXPECT_TRUE(json_eq(to_value(corner_rows(items(target), 0, 1, 1, -1, {})),
-                      to_value(corner_rows(items(target), 0, 1, 1, -1, {target}))));
+                      tangent(corner_rows(target, 0, 1, 1, -1, {target, wall}))));
+    EXPECT_TRUE(json_eq(to_value(corner_rows(target, 0, 1, 1, -1, {})),
+                      to_value(corner_rows(target, 0, 1, 1, -1, {target}))));
 }
 
 

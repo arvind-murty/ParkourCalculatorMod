@@ -20,6 +20,11 @@ namespace pkc {
 
 class InteractionGate;
 
+// Who asks the gate a generation query, and in what role (landing, top, ceiling, a case name, ...).
+struct GateLabel {
+    std::string owner, role;
+};
+
 struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
     std::array<double, 2> point;
     std::set<std::pair<std::string, std::int64_t>> allowed;
@@ -48,7 +53,7 @@ struct GenerationContext {
     std::optional<std::set<std::string>> cases;           // the allowed cases (unset: every case)
     std::optional<Forward> forward;
     std::optional<std::vector<Num>> decision_point;  // the decision's X and Z, absent without a decision or its point
-    Value frame_id;  // the context's frameId, null when absent
+    std::optional<std::int64_t> frame_id;  // the expanding frame's
     bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)

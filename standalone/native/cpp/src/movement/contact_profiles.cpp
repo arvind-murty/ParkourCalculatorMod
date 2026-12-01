@@ -6,6 +6,7 @@
 
 #include "../schema.hpp"
 #include "../codec.hpp"
+#include "../program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -86,7 +87,8 @@ Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
     Array out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const FaceOption& option : options)
-            out.push_back(contact_event(option, "Y", 1, tick, "ceiling", {{"blockId", text(solid_names(option, std::nullopt))}}));
+            out.push_back(
+                codec::encode(contact_event(option, "Y", 1, tick, "ceiling", solid_names(option, std::nullopt))));
     return out;
 }
 
@@ -111,7 +113,7 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
     const Array& hit = items(at(trace, "hit"));
     Num y = num(items(at(trace, "position"))[0]), vy = num(items(at(trace, "velocity"))[0]);
     bool ground = is_truthy(items(at(trace, "onGround"))[0]);
-    const double plane = num(option.plane).value;
+    const double plane = option.plane.value;
     Array selected;
     for (std::int64_t tick = 0; tick < n; ++tick) {
         const bool on_ladder = is_truthy(ladder.at(static_cast<std::size_t>(tick)));
@@ -123,15 +125,15 @@ Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::in
                     existing = &c;
                     break;
                 }
-            if (existing && (!json_equal(at(fields(*existing), "plane"), option.plane) ||
+            if (existing && (!json_equal(at(fields(*existing), "plane"), value(option.plane)) ||
                              !json_equal(at(fields(*existing), "direction"), integer_value(1))))
                 return {};
             if (!existing) {
-                contacts.push_back(object({{"state", integer_value(tick + 1)}, {"plane", option.plane},
+                contacts.push_back(object({{"state", integer_value(tick + 1)}, {"plane", value(option.plane)},
                                            {"direction", integer_value(1)}}));
                 put(config, "contacts", array(contacts));
             }
-            selected.push_back(contact_event(option, "Y", 1, tick, "ceiling"));
+            selected.push_back(codec::encode(contact_event(option, "Y", 1, tick, "ceiling")));
         }
         const StepResult step = vertical_step(vertical_rows(vertical_contacts_from_value(array(contacts))), jumps, sneak, threshold, tick, y, vy, on_ladder,
                                               ground, 0);
@@ -233,8 +235,9 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, const std
     Array out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Face& face : faces)
-            out.push_back(contact_event(face.option, face.axis, face.direction, tick, face.axis == "Y" ? "ceiling" : "contact",
-                                        {{"blockId", text(solid_names(face.option, block_ids))}}));
+            out.push_back(codec::encode(contact_event(face.option, face.axis, face.direction, tick,
+                                                      face.axis == "Y" ? "ceiling" : "contact",
+                                                      solid_names(face.option, block_ids))));
     return out;
 }
 

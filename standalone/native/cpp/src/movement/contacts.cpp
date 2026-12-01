@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_profiles.hpp"
@@ -153,7 +154,7 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
     for (const Value& s : schedules)
         for (const FaceOption& option : options) {
             if (stops.box_allowed && std::none_of(option.boxes.begin(), option.boxes.end(),
-                                                  [&](const Value& box) { return stops.box_allowed(items(box)); }))
+                                                  [&](const Box& box) { return stops.box_allowed(box); }))
                 continue;
             for (const Value& p : predict_ceiling_sequences(fields(s), option, start, end)) predictions.push_back(p);
         }
@@ -170,7 +171,9 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
         Array allowed;
         for (const Value& e : opportunities) {
             const Array& boxes = items(at(fields(e), "boxes"));
-            if (std::any_of(boxes.begin(), boxes.end(), [&](const Value& box) { return stops.box_allowed(items(box)); }))
+            if (std::any_of(boxes.begin(), boxes.end(), [&](const Value& box) {
+                    return stops.box_allowed(codec::from_value<Box>(box, "box"));
+                }))
                 allowed.push_back(e);
         }
         opportunities = std::move(allowed);

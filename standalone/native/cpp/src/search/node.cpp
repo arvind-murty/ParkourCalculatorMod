@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../program_records.hpp"
+#include "../screen_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"
 #include "exclusion_records.hpp"
@@ -69,16 +70,10 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);
     for (const auto& e : profile.contact_events) {
         if (!e.regions || e.regions->empty()) continue;
-        Array regions;
-        for (const auto& r : *e.regions) {
-            Array row;
-            for (const Num& n : r) row.push_back(value(n));
-            regions.push_back(array(std::move(row)));
-        }
         const std::int64_t offset = e.offset + (e.axis == "Z" || (e.axis == "Y" && e.role == "step"));
         if (offset != 0) continue;
         for (const ConstraintRow& r :
-             finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, items(bounding_region(regions)), offset))
+             finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, bounding_region(*e.regions), offset))
             apply(r.mode, r.cmp, r.rhs.value);
     }
     return x[0] <= x[1] && z[0] <= z[1];
@@ -246,16 +241,15 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
 }
 
 Value same_face_fit(const std::vector<Num>& point, const std::vector<Num>& velocity, const std::array<double, 2>& leg,
-                    const Array& regions, const std::vector<Num>& magnitudes, const std::vector<Num>& frictions) {
+                    const std::vector<Region>& regions, const std::vector<Num>& magnitudes,
+                    const std::vector<Num>& frictions) {
     const auto [dx, dz] = leg;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
     const double px = point[0].value, pz = point[1].value;
     double room = -INFINITY;
-    for (const auto& rv : regions) {
-        const Array& r = items(rv);
-        for (double x : {num(r[0]).value, num(r[2]).value})
-            for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-    }
+    for (const Region& r : regions)
+        for (double x : {r[0].value, r[2].value})
+            for (double z : {r[1].value, r[3].value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
     double speed = velocity[0].value * dx + velocity[1].value * dz, radius = 0.;
     for (std::size_t t = 0; t < magnitudes.size(); ++t) {
         const double move = speed + magnitudes[t].value + 0.;  // travel_radii
@@ -297,17 +291,12 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     auto shared = std::make_shared<const Program>(program);
     auto [proof, selection] =
         gate->check_program(shared, anchors->program_objective(program, f.guide_plan, f.anchors));
-    if (!is_null(selection)) {
+    if (selection) {
         std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
-        const Object& s = fields(selection);
-        WalkOff w;
-        w.offset = as_int(at(s, "offset"));
-        for (const auto& i : items(at(s, "solids"))) w.solids.push_back(as_int(i));
-        w.options = constraint_rows_from_value(at(s, "options"));
-        walk_offs.push_back(std::move(w));
+        walk_offs.push_back(std::move(*selection));
         program.walk_offs = std::move(walk_offs);
     }
-    return proof;
+    return proof ? codec::encode(*proof) : kNull;
 }
 
 namespace {
@@ -329,7 +318,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
-    context.frame_id = integer_value(f.frame_id);
+    context.frame_id = f.frame_id;
     context.decision_point = decision.notes.decision_point;
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
@@ -406,9 +395,10 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     if (proposal.owned) {  // assess_proposal
         const Value proof = search.screen(*proposal.owned, effects);
         if (is_null(proof) && proposal.projected && !search.screen_fn) {
-            const Value full_proof =
+            const std::optional<ProgramProof> full_proof =
                 search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt).first;
-            if (!is_null(full_proof)) out.exclusions.push_back(exclusion(*proposal.full, full_proof, "unused_extension"));
+            if (full_proof)
+                out.exclusions.push_back(exclusion(*proposal.full, codec::encode(*full_proof), "unused_extension"));
         }
         if (!is_null(proof)) {
             out.screened = 1;
@@ -443,7 +433,8 @@ std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& p
     const auto found = search.anchors->launch(program);
     if (!found) return out;
     for (const auto& o : search.gate->top_faces())
-        if (num(o.plane).value == program.profile.position.back().value && face_name(o, search.gate->owners()) == found->second)
+        if (o.plane.value == program.profile.position.back().value &&
+            face_name(o, search.gate->owners()) == found->second)
             out.push_back(o);
     return out;
 }
@@ -455,11 +446,9 @@ std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& d
     double best_key = INFINITY;
     for (auto& o : program_faces(search, decision)) {
         double key = INFINITY;
-        for (const auto& rv : o.regions) {
-            const Array& r = items(rv);
-            key = std::min(key, std::hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
-                                             std::max({num(r[1]).value - z, 0., z - num(r[3]).value})));
-        }
+        for (const Region& r : o.regions)
+            key = std::min(key, std::hypot(std::max({r[0].value - x, 0., x - r[2].value}),
+                                             std::max({r[1].value - z, 0., z - r[3].value})));
         if (!best || key < best_key) {
             best = o;
             best_key = key;
@@ -695,14 +684,14 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         if (std::none_of(option.members.begin(), option.members.end(), [&](std::int64_t i) { return kinds.ceiling_solids.count(i); }))
             continue;
         std::set<std::string> owners;
-        for (const auto& b : option.boxes) {
+        for (const Box& b : option.boxes) {
             std::vector<double> key;
-            for (const auto& v : items(b)) key.push_back(num(v).value);
+            for (const Num& v : b) key.push_back(v.value);
             if (auto o = by_box.find(key); o != by_box.end()) owners.insert(o->second);
         }
         std::string names;
         for (const auto& o : owners) names += (names.empty() ? "" : "+") + o;
-        const double plane = num(option.plane).value;
+        const double plane = option.plane.value;
         std::optional<std::int64_t> hit;
         for (std::size_t h = 0; h < trace.movement.size(); ++h)
             if (trace.movement[h].value > 0 && trace.position[h].value <= plane && plane < trace.position[h + 1].value) {
@@ -712,11 +701,11 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         if (hit) {
             VerticalContact contact;
             contact.state = *hit + 1;
-            contact.plane = num(option.plane);
+            contact.plane = option.plane;
             contact.direction = 1;
             add_jump("ceiling", text(names), landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
         }
-        const Num clearance = sub(num(option.plane), top);
+        const Num clearance = sub(option.plane, top);
         if (0 <= clearance.value && clearance.value < f32(.42)) {
             // case_profile(top, u, grind at input 0): the duration of a grind landing on each top
             std::optional<std::int64_t> best;
@@ -749,7 +738,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         for (const Support& block : scene.blocks) {
             if (block.id != name) continue;
             const std::int64_t index = block.solid_index.value();
-            Array boxes;
+            std::vector<Box> boxes;
             for (const auto& option : gate.top_faces())
                 if (std::count(option.members.begin(), option.members.end(), index)) {
                     boxes = option.boxes;
@@ -758,7 +747,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
             for (std::int64_t xdir : {-1, 1})
                 for (std::int64_t zdir : {-1, 1}) {
                     if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
-                    for (double u : corner_ledges(context, items(to_value(solids.at(index))), xdir, zdir, top.value, boxes)) {
+                    for (double u : corner_ledges(context, solids.at(index), xdir, zdir, top.value, boxes)) {
                         Array jump(200, Value{nullptr});
                         jump[0] = real(kJumpVelocity);
                         const Value contact = object({{"case", text("corner_jump_cancel")}, {"plane", value(top)},

@@ -221,7 +221,8 @@ Value landing_on(const Box6& support) {
     return object({{"contactEvents",
                     array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
                                    {"role", text("landing")}, {"boxes", array({box_value(support)})},
-                                   {"regions", array({expanded_face(items(box_value(support)), 1, flt(1e-6))})}})})}});
+                                   {"regions",
+                                    array({test::face_region(items(box_value(support)), 1, flt(1e-6))})}})})}});
 }
 
 VariantItem clustered_item(ConstraintVariants& owner) {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <set>
 
+#include "../../codec.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -171,7 +172,9 @@ Array climb_contacts(const Object& schedule, const Object& wall) {
                                    {"direction", at(wall, "direction")},
                                    {"boxes", array({box})},
                                    {"surface", kNull},
-                                   {"regions", array({expanded_face(items(box), axis_index(axis), flt(kSolverMargin))})},
+                                   {"regions", array({codec::encode(expanded_face(codec::from_value<Box>(box, "box"),
+                                                                                   axis_index(axis),
+                                                                                   flt(kSolverMargin)))})},
                                    {"role", text("climb")}}));
     }
     return contacts;

@@ -1059,7 +1059,9 @@ TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfIts
     const Schedule sprint{sprint_m, sprint_f};
     auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
                   const Schedule& schedule) {
-        return same_face_fit(nums(point), nums(velocity), leg, items(regions), schedule.magnitudes, schedule.frictions);
+        return same_face_fit(nums(point), nums(velocity), leg,
+                             codec::from_value<std::vector<Region>>(regions, "regions"), schedule.magnitudes,
+                             schedule.frictions);
     };
     auto radius = [](double speed, const Schedule& schedule) {
         return travel_radii(speed, schedule.magnitudes, schedule.frictions, 0.).back();

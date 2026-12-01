@@ -49,7 +49,7 @@ Object event(const std::string& axis, std::int64_t tick = 0, std::int64_t direct
                                     : add(num(b[a + 3]), axis == "Y" ? whole(0) : flt(width));
     return {{"leg", integer_value(0)}, {"offset", integer_value(tick)}, {"axis", text(axis)},
             {"direction", integer_value(direction)}, {"plane", value(plane)}, {"boxes", array({box})},
-            {"surface", kNull}, {"regions", array({expanded_face(b, a, flt(1e-6))})}, {"role", text(role)}};
+            {"surface", kNull}, {"regions", array({test::face_region(b, a, flt(1e-6))})}, {"role", text(role)}};
 }
 
 Value ev(const std::string& axis, std::int64_t tick = 0, std::int64_t direction = 1, Value box = kNull,
@@ -191,8 +191,8 @@ TEST(CombinationTests, TouchingCoplanarCeilingsAreOneContactWithBothMembers) {
     ASSERT_EQ(1u, events.size());
     EXPECT_TRUE(json_eq(array({integer_value(4), boxes}), array({key(events[0], "offset"), key(events[0], "boxes")})));
     const Num margin = flt(kSolverMargin);
-    const Value region = concat(slice(expanded_face(items(items(boxes)[0]), 1, margin), 0, 2),
-                                slice(expanded_face(items(items(boxes)[1]), 1, margin), 2, 4));
+    const Value region = concat(slice(test::face_region(items(items(boxes)[0]), 1, margin), 0, 2),
+                                slice(test::face_region(items(items(boxes)[1]), 1, margin), 2, 4));
     EXPECT_TRUE(json_eq(array({region}), key(events[0], "regions")));
 }
 

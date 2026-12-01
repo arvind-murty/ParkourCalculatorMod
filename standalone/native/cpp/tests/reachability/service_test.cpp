@@ -24,6 +24,7 @@
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "reachability/records.hpp"
+#include "screen_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "support/compiler.hpp"
@@ -39,6 +40,9 @@ using test::identical;
 using test::json;
 using test::key;
 using test::json_eq;
+
+// A gate proof as the fixtures record it: null without one.
+Value proof_value(const std::optional<ProgramProof>& proof) { return proof ? codec::encode(*proof) : kNull; }
 
 // A gate analysis as JSON, its envelopes carrying the model.
 Value analysis_value(const GateAnalysis& analysis) {
@@ -73,11 +77,11 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
             std::size_t i = 0;
             for (const Value& choice : items(key(node, "choices"))) {
                 ASSERT_LT(i, sequences.size());
-                EXPECT_TRUE(identical(sequences[i++], gate.sequence(context, choice_from_value(choice))));
+                EXPECT_TRUE(identical(sequences[i++], proof_value(gate.sequence(context, choice_from_value(choice)))));
             }
             EXPECT_EQ(sequences.size(), i);
             if (!get(fields(node), "required")) continue;
-            const Value required = gate.required(program);
+            const Value required = proof_value(gate.required(program));
             EXPECT_TRUE(identical(key(node, "required"), required));
             proofs.insert(is_null(required) ? "" : as_text(key(required, "reason")));
             const auto [prepared, analysis] = gate.analyzed(program);
@@ -88,11 +92,11 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
                 EXPECT_TRUE(identical(key(node, "analysis"), analysis_value(*analysis)));
             }
             const auto [proof, selection] = gate.check_program(program, std::nullopt);
-            EXPECT_TRUE(identical(key(node, "check"), proof));
+            EXPECT_TRUE(identical(key(node, "check"), proof_value(proof)));
             Object checked_program = fields(key(node, "program"));
-            if (!is_null(selection)) {
+            if (selection) {
                 Array walk_offs = get(checked_program, "walkOffs") ? items(at(checked_program, "walkOffs")) : Array{};
-                walk_offs.push_back(selection);
+                walk_offs.push_back(codec::encode(*selection));
                 put(checked_program, "walkOffs", array(walk_offs));
             }
             EXPECT_TRUE(identical(key(node, "checkedProgram"), object(checked_program)));
@@ -176,8 +180,8 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     put(p, "profile", object(profile));
     InteractionGate gate(scene);
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
-    const Value first = gate.check_program(program, std::nullopt).first;
-    const Value second = gate.check_program(program, std::nullopt).first;
+    const Value first = proof_value(gate.check_program(program, std::nullopt).first);
+    const Value second = proof_value(gate.check_program(program, std::nullopt).first);
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
@@ -204,11 +208,11 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
-    EXPECT_TRUE(is_null(proof));
-    if (!is_null(selection)) {  // a run-off's selection joins the program's walkOffs
+    EXPECT_FALSE(proof);
+    if (selection) {  // a run-off's selection joins the program's walkOffs
         const Value* walk_offs = get(fields(p), "walkOffs");
         Array all = walk_offs ? items(*walk_offs) : Array{};
-        all.push_back(selection);
+        all.push_back(codec::encode(*selection));
         p = object(with(fields(p), "walkOffs", array(all)));
     }
     // A decision check's bare branch: the prepared route optimizing the decision objective.
@@ -347,9 +351,10 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     InteractionGate gate(scene);
     const CountingCompiler compiler;
     gate.coefficient_compiler = compiler;
-    const Value proof = gate.check_program(std::make_shared<const Program>(*owned), std::nullopt).first;
+    const Value proof = proof_value(gate.check_program(std::make_shared<const Program>(*owned), std::nullopt).first);
     Value full_proof = kNull;  // the full program is screened when the owned one passes
-    if (is_null(proof)) full_proof = gate.check_program(std::make_shared<const Program>(full), std::nullopt).first;
+    if (is_null(proof))
+        full_proof = proof_value(gate.check_program(std::make_shared<const Program>(full), std::nullopt).first);
     ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
     EXPECT_TRUE(is_null(proof));
     EXPECT_FALSE(is_null(full_proof));

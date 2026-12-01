@@ -37,6 +37,7 @@
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "constraints/contact_records.hpp"
+#include "screen_records.hpp"
 
 namespace pkc {
 namespace {
@@ -410,8 +411,8 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
             }
         }
     }
-    const Array far = items(json("[10000.0, 0.0, 10000.0, 10001.0, 1.0, 10001.0]"));
-    const Object label = fields(json(R"({"owner": "far", "role": "test"})"));
+    const Box far{flt(10000.), flt(0.), flt(10000.), flt(10001.), flt(1.), flt(10001.)};
+    const GateLabel label{"far", "test"};
     const std::vector<std::string> phases{"Y", "X", "Z"};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(gate.query_many(ctx, {far}, 3, label, true, phases).at(0).ruled_out);
@@ -509,11 +510,11 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Envelopes envelopes;
     envelopes.states = {state, state};
     envelopes.phases = {{state, unknown, unknown}, {state, unknown, unknown}};
-    Array landing_boxes;
+    std::vector<Box> landing_boxes;
     for (const Support& b : scene.blocks)
-        if (b.id == landing) landing_boxes.push_back(to_value(solids.at(b.solid_index.value())));
+        if (b.id == landing) landing_boxes.push_back(solids.at(b.solid_index.value()));
     const std::optional<WalkOffFaces> found =
-        walk_off_faces(scene, SceneGeometry(solids), program, 1, envelopes, array(landing_boxes));
+        walk_off_faces(scene, SceneGeometry(solids), program, 1, envelopes, landing_boxes);
     if (!found) return std::nullopt;
     Faces out{*found, {}, {}};
     for (const ConstraintRow& r : found->options) out.faces.emplace_back(r.mode, r.cmp);
@@ -572,23 +573,21 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
 // The gate's proof for the program, appending a run-off's launch-support selection to the program's walkOffs.
 Value check_program(InteractionGate& gate, Program& program) {
     auto [proof, selection] = gate.check_program(std::make_shared<const Program>(program), std::nullopt);
-    if (!is_null(selection)) {
-        Object v = fields(to_value(program));
-        const Value* walk_offs = get(v, "walkOffs");
-        Array all = walk_offs ? items(*walk_offs) : Array{};
-        all.push_back(selection);
-        put(v, "walkOffs", array(all));
-        program = program_from_value(object(v));
+    if (selection) {
+        std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
+        walk_offs.push_back(std::move(*selection));
+        program.walk_offs = std::move(walk_offs);
     }
-    return proof;
+    return proof ? codec::encode(*proof) : kNull;
 }
 
 std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std::optional<std::string>& owner = std::nullopt) {
     std::vector<std::int64_t> out;
-    for (const Value& e : gate.exclusions)
-        if (json_equal(key(key(e, "proof"), "reason"), text("launch_support_not_left")) &&
-            (!owner || json_equal(key(e, "owner"), text(*owner))))
-            out.push_back(as_int(key(e, "input")));
+    for (const GateExclusion& e : gate.exclusions) {
+        const auto* proof = std::get_if<ReachVerdict>(&e.proof);
+        if (proof && proof->reason == "launch_support_not_left" && (!owner || e.owner == *owner))
+            out.push_back(e.input);
+    }
     return out;
 }
 

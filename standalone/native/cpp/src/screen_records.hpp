@@ -10,6 +10,7 @@ namespace pkc::codec {
 PKC_RECORD(InteractionWindow);
 PKC_RECORD(InteractionQuery);
 PKC_RECORD(InteractionProof);
+PKC_RECORD(ProgramProof);
 
 template <class R, class V>
 void describe(R& w, V& v, InteractionWindow*) {
@@ -39,6 +40,17 @@ void describe(R& p, V& v, InteractionProof*) {
     v.req("owner", p.owner);
     v.req("interior", p.interior);
     v.req("invalidation", p.invalidation);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, ProgramProof*) {
+    v.req("reason", p.reason);
+    v.opt("input", p.input);
+    v.opt("boxes", p.boxes);
+    v.opt("proof", p.proof);
+    v.opt("solids", p.solids);
+    v.opt("relaxation", p.relaxation);
+    v.opt("status", p.status);
 }
 
 }  // namespace pkc::codec

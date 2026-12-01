@@ -464,12 +464,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     Object root = fields(empty_program(to_value(s.initial), 0.));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    const Value box_value = to_value(typed);
-    const Array& box = items(box_value);
-    const Value expanded = expanded_face(box, 1, Num{1e-6, false});
-    const Array& face = items(expanded);
-    Region region;
-    for (std::size_t i = 0; i < 4; ++i) region[i] = num(face.at(i));
+    const Region region = expanded_face(typed, 1, Num{1e-6, false});
     GenerationContext threshold;
     threshold.threshold = Num{0., false};
     ChoiceParts parts;

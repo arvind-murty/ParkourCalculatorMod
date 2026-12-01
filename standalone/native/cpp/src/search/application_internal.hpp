@@ -141,7 +141,7 @@ struct GateCache {
 // A session gate's share of the core's checks and exclusions, its metrics, and the disk solves since it began.
 struct GateSummary {
     std::int64_t checked = 0, excluded = 0;
-    Array exclusions;  // the core's exclusion proofs
+    std::vector<GateExclusion> exclusions;  // the core's exclusion proofs
     GateMetrics metrics;
     OrderedMap<OrderedMap<std::int64_t>> relaxation;  // by disk solve kind
 };
@@ -201,7 +201,7 @@ public:
     GateSummary summary() const {
         GateSummary out;
         out.checked = core->checked - core_checked_;
-        const Array& all = core->exclusions;
+        const std::vector<GateExclusion>& all = core->exclusions;
         out.exclusions.assign(
             all.begin() + std::min<std::int64_t>(core_excluded_, static_cast<std::int64_t>(all.size())), all.end());
         out.excluded = static_cast<std::int64_t>(out.exclusions.size());

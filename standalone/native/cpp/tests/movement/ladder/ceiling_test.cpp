@@ -46,6 +46,8 @@
 #include "support/ladder.hpp"
 #include "tools/executable.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
 
 namespace pkc {
 namespace {
@@ -70,7 +72,9 @@ using test::flags;
 std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return solid_contact_options(solids, 1, -1, flt(kSolverMargin), members);
 }
-Value ceiling_contact(const FaceOption& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
+Value ceiling_contact(const FaceOption& option, std::int64_t tick) {
+    return codec::encode(contact_event(option, "Y", 1, tick, "ceiling"));
+}
 
 // trace_ladder_schedule's arguments, with their defaults.
 struct TraceArgs {
@@ -131,7 +135,7 @@ Value current_events(const Value& node) {
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
             put(o, "surface", kNull);
-            put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
+            put(o, "regions", array({test::face_region(items(box), axis, flt(kSolverMargin))}));
         }
     }
     if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
@@ -409,7 +413,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value box = json("[1, 0, 0, 2, 3, 1]");
     const Value wall = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
-                               {"surface", kNull}, {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
+                               {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, flt(1e-6))})},
                                {"role", text("contact")}});
     const Value ceiling = ceiling_contact(pkc::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
     ChoiceParts parts;

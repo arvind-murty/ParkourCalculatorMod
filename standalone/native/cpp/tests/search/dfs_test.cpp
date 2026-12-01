@@ -1023,7 +1023,7 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
         if (face_name(o, gate.owners()) == name) found.push_back(&o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
-    for (const Value& region : found[0]->regions) edge = std::max(edge, num(items(region).at(2)).value);
+    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2).value);
     return edge;
 }
 

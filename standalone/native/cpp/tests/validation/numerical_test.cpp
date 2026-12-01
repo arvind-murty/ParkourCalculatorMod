@@ -67,7 +67,8 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
             const std::string axis = as_text(at(v, "axis"));
             const int index = axis == "X" ? 0 : axis == "Y" ? 1 : axis == "Z" ? 2 : throw std::invalid_argument("axis");
             put(v, "surface", kNull);
-            put(v, "regions", array({expanded_face(items(box), index, is_null(clearance) ? flt(kSolverMargin) : num(clearance))}));
+            const Num shrink = is_null(clearance) ? flt(kSolverMargin) : num(clearance);
+            put(v, "regions", array({test::face_region(items(box), index, shrink)}));
         }
     }
     const Value& reason = get_or_null(v, "reason");

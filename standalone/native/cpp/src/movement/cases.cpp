@@ -33,32 +33,29 @@ double height(const GenerationContext& context, const Support& block, double y) 
     return std::min(std::max(y, box[1].value + 1e-7), box[4].value - 1e-7);
 }
 
-double n(const Value& v) { return num(v).value; }
-
-std::vector<ConstraintRow> tangent_rows(const Array& box, const std::string& axis, std::int64_t state) {
+std::vector<ConstraintRow> tangent_rows(const Box& box, const std::string& axis, std::int64_t state) {
     const std::size_t a = axis == "X" ? 0 : 2;
-    return {ConstraintRow{"GE", axis, "case:finite", add(sub(num(box[a]), flt(kHalfWidth)), flt(kSolverMargin)), state},
-            ConstraintRow{"LE", axis, "case:finite", sub(add(num(box[a + 3]), flt(kHalfWidth)), flt(kSolverMargin)),
-                          state}};
+    return {ConstraintRow{"GE", axis, "case:finite", add(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin)), state},
+            ConstraintRow{"LE", axis, "case:finite", sub(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin)), state}};
 }
 
-Array side_run(const Array& box, const Array& boxes, const std::string& axis, std::int64_t sign, const std::string& along) {
+Box side_run(const Box& box, const std::vector<Box>& boxes, const std::string& axis, std::int64_t sign,
+             const std::string& along) {
     const std::size_t s = axis == "X" ? 0 : 2, a = along == "X" ? 0 : 2;
-    auto plane = [&](const Array& b) { return sign > 0 ? n(b[s + 3]) : n(b[s]); };
-    Value lo = box[a], hi = box[a + 3];
+    auto plane = [&](const Box& b) { return sign > 0 ? b[s + 3].value : b[s].value; };
+    Num lo = box[a], hi = box[a + 3];
     for (bool grown = true; grown;) {
         grown = false;
-        for (const auto& bv : boxes) {
-            const Array& b = items(bv);
-            if (plane(b) == plane(box) && n(b[a]) <= n(hi) && n(b[a + 3]) >= n(lo) &&
-                (n(b[a]) < n(lo) || n(b[a + 3]) > n(hi))) {
-                if (n(b[a]) < n(lo)) lo = b[a];  // min()/max() keep the first of equals
-                if (n(b[a + 3]) > n(hi)) hi = b[a + 3];
+        for (const Box& b : boxes) {
+            if (plane(b) == plane(box) && b[a].value <= hi.value && b[a + 3].value >= lo.value &&
+                (b[a].value < lo.value || b[a + 3].value > hi.value)) {
+                if (b[a].value < lo.value) lo = b[a];  // min()/max() keep the first of equals
+                if (b[a + 3].value > hi.value) hi = b[a + 3];
                 grown = true;
             }
         }
     }
-    Array result = box;
+    Box result = box;
     result[a] = lo;
     result[a + 3] = hi;
     return result;
@@ -71,11 +68,11 @@ std::vector<ConstraintRow> named_rows(std::vector<ConstraintRow> rows, const std
 
 }  // namespace
 
-ConstraintRow outside_row(const Array& box, const std::string& axis, std::int64_t sign, std::int64_t state,
+ConstraintRow outside_row(const Box& box, const std::string& axis, std::int64_t sign, std::int64_t state,
                           const std::string& name) {
     const std::size_t a = axis == "X" ? 0 : 2;
-    const Num rhs = sign > 0 ? add(add(num(box[a + 3]), flt(kHalfWidth)), flt(kSolverMargin))
-                             : sub(sub(num(box[a]), flt(kHalfWidth)), flt(kSolverMargin));
+    const Num rhs = sign > 0 ? add(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin))
+                             : sub(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin));
     return ConstraintRow{sign > 0 ? "GE" : "LE", axis, name, rhs, state};
 }
 
@@ -105,9 +102,10 @@ bool convex_corner(const GenerationContext& context, const Support& block, std::
     return z_side;
 }
 
-std::vector<ConstraintRow> corner_rows(const Array& box, std::int64_t first, std::int64_t second,
-                                       std::int64_t x_direction, std::int64_t z_escape, const Array& boxes_given) {
-    const Array boxes = boxes_given.empty() ? Array{array(box)} : boxes_given;
+std::vector<ConstraintRow> corner_rows(const Box& box, std::int64_t first, std::int64_t second,
+                                       std::int64_t x_direction, std::int64_t z_escape,
+                                       const std::vector<Box>& boxes_given) {
+    const std::vector<Box> boxes = boxes_given.empty() ? std::vector<Box>{box} : boxes_given;
     std::vector<ConstraintRow> result{outside_row(box, "X", -x_direction, first),
                                       outside_row(box, "Z", z_escape, second)};
     for (auto& r : tangent_rows(side_run(box, boxes, "X", -x_direction, "Z"), "Z", first)) result.push_back(r);
@@ -125,15 +123,14 @@ std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> to
     const GenerationContext& context, const FaceOption& face, const std::string& owner, std::int64_t state,
     const std::string& name, bool jumping) {
     auto option = reachable_option(context, face, state, jumping,
-                                   {{"owner", text(owner)},
-                                    {"role", text(name == "case:lower_landing" ? "lower landing" : "top")}});
+                                   {owner, name == "case:lower_landing" ? "lower landing" : "top"});
     if (!option) return {};
-    std::vector<ConstraintRow> rows = named_rows(finite_rows(1, items(bounding_region(option->regions)), state), name);
+    std::vector<ConstraintRow> rows = named_rows(finite_rows(1, bounding_region(option->regions), state), name);
     std::vector<RegionChoice> choices;
     if (option->regions.size() > 1 && context.region_items) {
         RegionChoice choice{state, owner, option->surface, {}};
         for (const auto& region : option->regions)
-            choice.options.push_back(named_rows(finite_rows(1, items(region), 0, state), name));
+            choice.options.push_back(named_rows(finite_rows(1, region, 0, state), name));
         choices.push_back(std::move(choice));
     }
     return {{std::move(rows), std::move(choices)}};
@@ -147,19 +144,19 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<std::vector<ConstraintRow>> choices;
     for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
-        if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
+        const double plane = option.plane.value;
+        if (!(feet <= plane && plane < top) || !candidate_option(context, option, "ceilingSolids"))
             continue;
         std::vector<std::string> ids;
         for (std::int64_t i : option.members) ids.push_back(blocks.at(i)->id);
         std::sort(ids.begin(), ids.end());
         std::string owner;
         for (const auto& id : ids) owner += (owner.empty() ? "" : "+") + id;
-        const Object label{{"owner", text(owner)}, {"role", text("take-off ceiling")}};
+        const GateLabel label{owner, "take-off ceiling"};
         bool reachable = false;  // the first reachable region stops the queries
-        for (const auto& rv : option.regions) {
-            const Array& r = items(rv);
-            if (bounds_allowed_many(context, {Array{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]}}, 0,
-                                    label, jumping, {"Y"})[0]) {
+        for (const Region& r : option.regions) {
+            if (bounds_allowed_many(context, {Box{r[0], whole(0), r[1], r[2], whole(0), r[3]}}, 0, label, jumping,
+                                    {"Y"})[0]) {
                 reachable = true;
                 break;
             }
@@ -170,9 +167,8 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
         for (std::int64_t index : option.members)
             for (const std::string axis : {"X", "Z"})
                 for (std::int64_t sign : {-1, 1})
-                    if (exposed_side(context, *blocks.at(index), axis, sign, n(option.plane))) {
-                        ConstraintRow row =
-                            outside_row(items(to_value(solids.at(index))), axis, sign, 0, "ceiling_clear:" + owner);
+                    if (exposed_side(context, *blocks.at(index), axis, sign, plane)) {
+                        ConstraintRow row = outside_row(solids.at(index), axis, sign, 0, "ceiling_clear:" + owner);
                         if (sides.insert({axis, sign, row.rhs.value}).second) rows.push_back(std::move(row));
                     }
         choices.push_back(std::move(rows));
@@ -192,8 +188,8 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
     return product;
 }
 
-std::vector<double> corner_ledges(const GenerationContext& context, const Array& box, std::int64_t x_direction,
-                                  std::int64_t z_escape, double feet, const Array& boxes) {
+std::vector<double> corner_ledges(const GenerationContext& context, const Box& box, std::int64_t x_direction,
+                                  std::int64_t z_escape, double feet, const std::vector<Box>& boxes) {
     double lo = -INFINITY, hi = INFINITY;
     std::optional<double> z;
     for (const ConstraintRow& r : corner_rows(box, 0, 1, x_direction, z_escape, boxes)) {
@@ -204,47 +200,50 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Array&
     }
     std::set<double> planes;
     for (const auto& option : context_top_faces(context))
-        if (n(option.plane) <= feet)
-            for (const auto& rv : option.regions) {
-                const Array& r = items(rv);
-                if (n(r[0]) <= hi && n(r[2]) >= lo && n(r[1]) <= *z && *z <= n(r[3])) planes.insert(n(option.plane));
-            }
+        if (option.plane.value <= feet)
+            for (const Region& r : option.regions)
+                if (r[0].value <= hi && r[2].value >= lo && r[1].value <= *z && *z <= r[3].value)
+                    planes.insert(option.plane.value);
     return {planes.begin(), planes.end()};
 }
 
-Value contact_event(const FaceOption& option, const std::string& axis, std::int64_t direction, std::int64_t offset,
-                    const std::string& role, Object extra) {
-    Object event{{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"axis", text(axis)},
-                 {"direction", integer_value(direction)}, {"plane", option.plane}, {"boxes", array(option.boxes)},
-                 {"surface", text(option.surface)}, {"regions", array(option.regions)}, {"role", text(role)}};
-    for (auto& f : extra) event.push_back(std::move(f));
-    return object(std::move(event));
+ContactEvent contact_event(const FaceOption& option, const std::string& axis, std::int64_t direction,
+                           std::int64_t offset, const std::string& role, std::optional<std::string> block_id) {
+    ContactEvent event;
+    event.leg = 0;
+    event.offset = offset;
+    event.axis = axis;
+    event.direction = direction;
+    event.plane = option.plane;
+    event.boxes = option.boxes;
+    event.surface = Nullable<std::string>{option.surface};
+    event.regions = option.regions;
+    event.role = role;
+    event.block_id = std::move(block_id);
+    return event;
 }
 
-std::vector<RegionChoice> region_choices(const GenerationContext& context, const Value& event_value,
+std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event,
                                          const std::string& owner) {
-    const Object& event = fields(event_value);
-    const Array& regions = items(at(event, "regions"));
+    const std::vector<Region>& regions = event.regions.value();
     if (regions.size() == 1 || !context.region_items) return {};
-    const std::string& axis = as_text(at(event, "axis"));
-    const std::int64_t offset = as_int(at(event, "offset")) +
-                                (axis == "Z" || (axis == "Y" && json_equal(get_or_null(event, "role"), text("step"))));
-    RegionChoice choice{offset, owner, as_text(at(event, "surface")), {}};
-    for (const auto& r : regions)
-        choice.options.push_back(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, items(r), 0, offset));
+    const std::string& axis = event.axis;
+    const std::int64_t offset = event.offset + (axis == "Z" || (axis == "Y" && event.role == "step"));
+    RegionChoice choice{offset, owner, event.surface.value().value.value(), {}};
+    for (const Region& r : regions)
+        choice.options.push_back(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, r, 0, offset));
     return {std::move(choice)};
 }
 
 std::optional<FaceOption> reachable_option(const GenerationContext& context, const FaceOption& option,
-                                           std::int64_t tick, bool jumping, const Object& label) {
+                                           std::int64_t tick, bool jumping, const GateLabel& label) {
     FaceOption kept = option;
     kept.regions.clear();
-    for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check
-        const Array& r = items(rv);
-        const Array bounds{r[0], integer_value(0), r[1], r[2], integer_value(0), r[3]};
-        if (bounds_allowed_many(context, {bounds}, tick, label, jumping, {"Y"})[0] &&
+    for (const Region& r : option.regions) {  // each region's reachability, then its O10 check
+        if (bounds_allowed_many(context, {Box{r[0], whole(0), r[1], r[2], whole(0), r[3]}}, tick, label, jumping,
+                                {"Y"})[0] &&
             !behind_decision(context, r, tick, jumping, label))
-            kept.regions.push_back(rv);
+            kept.regions.push_back(r);
     }
     if (kept.regions.empty()) return std::nullopt;
     return kept;

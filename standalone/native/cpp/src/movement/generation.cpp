@@ -17,17 +17,26 @@
 namespace pkc {
 namespace {
 
-Object label(const std::string& owner, const std::string& role) { return {{"owner", text(owner)}, {"role", text(role)}}; }
+GateLabel label(const std::string& owner, const std::string& role) { return {owner, role}; }
 
-double n(const Value& v) { return num(v).value; }
-
-// The named choice of a JSON event, rows, finite events and region choices.
-std::optional<MovementChoice> named(const GenerationContext& context, const std::string& kind, const Object& event,
-                                    bool jumping, const std::vector<ConstraintRow>& rows, const Array& finite,
+// The named choice of a case event in the context's state.
+std::optional<MovementChoice> named(const GenerationContext& context, const std::string& kind, CaseEvent event,
+                                    bool jumping, const std::vector<ConstraintRow>& rows,
                                     std::optional<std::string> support, const std::vector<RegionChoice>& regions) {
-    return named_choice(context, kind, context.state,
-                        case_events_from_value(array({object(with(event, "type", text(kind)))})).front(), jumping, rows,
-                        contact_events_from_value(array(finite)), std::move(support), regions);
+    return named_choice(context, kind, context.state, std::move(event), jumping, rows, {}, std::move(support),
+                        regions);
+}
+
+// A case event at `input` on `plane` against `boxes`, with its anchors.
+CaseEvent case_event(const std::string& movement_case, std::int64_t input, const Num& plane,
+                     const std::vector<Box>& boxes, Anchors anchors) {
+    CaseEvent event;
+    event.movement_case = movement_case;
+    event.input = input;
+    event.plane = plane;
+    event.boxes = boxes;
+    event.anchors = std::move(anchors);
+    return event;
 }
 
 bool fresh(std::set<std::string>& made, const Array& key) {  // _fresh
@@ -56,24 +65,24 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             context.budget();
             const std::string name = face_name(face, owners);
             if (!context.feet_allowed(name)) continue;
-            const auto t = first_descent(trace, n(face.plane));
+            const auto t = first_descent(trace, face.plane.value);
             if (!t) continue;
             const auto option = reachable_option(context, face, *t, jumping, label(name, "landing"));
             if (!option) continue;
-            const Value event = contact_event(*option, "Y", -1, *t, "landing");
-            if (context.state.on_ground && !jumping && n(face.plane) < context.state.position.value &&
-                !walk_off_allowed(context, at(fields(event), "boxes"), label(name, "landing")))
+            ContactEvent event = contact_event(*option, "Y", -1, *t, "landing");
+            if (context.state.on_ground && !jumping && face.plane.value < context.state.position.value &&
+                !walk_off_allowed(context, event.boxes.value(), label(name, "landing")))
                 continue;
             ChoiceParts parts;
             VerticalContact landing;
             landing.state = *t + 1;
             landing.direction = -1;
-            landing.plane = num(face.plane);
+            landing.plane = face.plane;
             parts.vertical = {landing};
-            parts.finite = contact_events_from_value(array({event}));
+            parts.region_choices = region_choices(context, event, name);
+            parts.finite = {std::move(event)};
             parts.support = name;
             parts.landing_phase = "pre";
-            parts.region_choices = region_choices(context, event, name);
             if (auto choice = event_choice(context, "normal", context.state, *t + 1, jumping, std::move(parts)))
                 out.push_back(std::move(*choice));
         }
@@ -82,47 +91,48 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 }
 
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<Face>& faces, const Face& lower,
-                  const Array& lower_boxes, const std::vector<ConstraintRow>& lower_rows,
-                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing,
-                  const Value& y_value, std::vector<MovementChoice>& out) {  // _open_flight_cases
-    const double y = n(y_value);
+                  const std::vector<Box>& lower_boxes, const std::vector<ConstraintRow>& lower_rows,
+                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing, const Num& y_value,
+                  std::vector<MovementChoice>& out) {  // _open_flight_cases
+    const double y = y_value.value;
     for (const Face& entry : faces) {  // named references, not structured bindings: the lambdas below capture them
         const FaceOption& higher = entry.face;
         const std::string& name = entry.name;
         const std::vector<const Support*>& members = entry.members;
-        if (n(higher.plane) <= n(lower.face.plane) || !context.feet_allowed(name)) continue;
-        const Array boxes = higher.boxes;
+        if (higher.plane.value <= lower.face.plane.value || !context.feet_allowed(name)) continue;
+        const std::vector<Box>& boxes = higher.boxes;
         std::set<std::string> made;
         std::map<std::string, bool> sequenced;
-        auto sequence_allowed = [&](const Object& event, const std::vector<ConstraintRow>& rows,
+        auto sequence_allowed = [&](const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                                     std::optional<std::string> support) {
             // The common outcome is the same for every member of the face.
-            const std::string key = dumps(array({at(event, "case"), to_value(rows)}), true, false);
+            const std::string key = dumps(array({text(event.movement_case), to_value(rows)}), true, false);
             auto found = sequenced.find(key);
             if (found == sequenced.end()) {
                 // the stepping sequence check: no gate, no screen.
                 bool allowed = true;
                 if (context.gate) {
-                    auto common = named(context, "stepping", event, jumping, rows, {}, support, {});
-                    allowed = common && is_null(context.gate->sequence(context, *common));
+                    auto common = named(context, "stepping", event, jumping, rows, support, {});
+                    allowed = common && !context.gate->sequence(context, *common);
                 }
                 found = sequenced.emplace(key, allowed).first;
             }
             return found->second;
         };
-        auto event_of = [&](const std::string& c, const Value& plane) {
-            return Object{{"case", text(c)}, {"input", integer_value(landing)}, {"plane", plane},
-                          {"lowerHeight", lower.face.plane}, {"higherHeight", higher.plane}, {"boxes", array(boxes)},
-                          {"lowerBoxes", array(lower_boxes)},
-                          {"anchors", object({{"landing", integer_value(landing)}, {"hit", integer_value(landing + 1)}})}};
+        auto event_of = [&](const std::string& c, const Num& plane) {
+            CaseEvent event = case_event(c, landing, plane, boxes, {{"landing", landing}, {"hit", landing + 1}});
+            event.lower_height = lower.face.plane;
+            event.higher_height = higher.plane;
+            event.lower_boxes = lower_boxes;
+            return event;
         };
-        const Array bounding = items(bounding_region(higher.regions));
+        const Region bounding = bounding_region(higher.regions);
         for (const Support* block : members) {
-            const Value box_value = to_value(context_scene(context).collision_scene.value().solids.at(*block->solid_index));
-            const Array& box = items(box_value);
+            const Box& box = context_scene(context).collision_scene.value().solids.at(*block->solid_index);
             const std::string& id = block->id;
-            if (!interaction_allowed(context, box_value, landing, label(id, "flight case"), jumping)) continue;
-            if (enabled(context, "blip") && 0 <= n(higher.plane) - y && n(higher.plane) - y <= f32(.6)) {
+            if (!interaction_allowed(context, box, landing, label(id, "flight case"), jumping)) continue;
+            const double rise = higher.plane.value - y;
+            if (enabled(context, "blip") && 0 <= rise && rise <= f32(.6)) {
                 for (const auto& [top, regions] : top_choices(context, higher, name, landing + 1, "case:region", jumping)) {
                     // On the lower landing the player keeps clear of each exposed side of the higher block; a hit on
                     // it before the blip is a wall hit followed by a blip.
@@ -135,7 +145,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     for (const auto& rows : options) {
                         if (!fresh(made, {text("blip"), to_value(rows), to_value(top)})) continue;
                         if (auto choice = named(context, "stepping", event_of("blip", higher.plane), jumping,
-                                                concat(concat(lower_rows, rows), top), {}, name,
+                                                concat(concat(lower_rows, rows), top), name,
                                                 concat(lower_regions, regions)))
                             out.push_back(std::move(*choice));
                     }
@@ -144,10 +154,9 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             // A corner blip (landing at most 0.6 below the higher top) and a corner blip-up (landing above it) keep
             // the landing height: the player ends beside the block, past its corner.
             for (const std::string c : {"blip_up", "corner_blip", "corner_blip_up"}) {
-                const double gap = n(higher.plane) - y;
                 const bool above = c == "blip_up" || c == "corner_blip_up";
-                if (!enabled(context, c) || !(above ? y > n(higher.plane) : 0 <= gap && gap <= f32(.6))) continue;
-                const Object shared = event_of(c, y_value);
+                if (!enabled(context, c) || !(above ? y > higher.plane.value : 0 <= rise && rise <= f32(.6))) continue;
+                const CaseEvent shared = event_of(c, y_value);
                 const auto tops = c == "blip_up" ? top_choices(context, higher, name, landing + 1, "case:region", jumping)
                                                  : std::vector<std::pair<std::vector<ConstraintRow>,
                                                                          std::vector<RegionChoice>>>{{{}, {}}};
@@ -180,7 +189,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 for (const auto& [constraint, regions] : options) {
                     if (!fresh(made, {text(c), to_value(constraint)})) continue;
                     if (auto choice = named(context, "stepping", event_of(c, y_value), jumping,
-                                            concat(lower_rows, constraint), {}, std::nullopt,
+                                            concat(lower_rows, constraint), std::nullopt,
                                             concat(lower_regions, regions)))
                         out.push_back(std::move(*choice));
                 }
@@ -243,20 +252,19 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
     if (context.state.on_ground) {
         for (const auto& [face, name, members] : faces) {
             if (!context.feet_allowed(name)) continue;
-            const double rise = n(face.plane) - y0;
-            const Array bounding = items(bounding_region(face.regions));
+            const double rise = face.plane.value - y0;
+            const Region bounding = bounding_region(face.regions);
             std::set<std::string> made;
             std::vector<Found> found;
             for (const Support* block : members) {
-                const Value box_value = to_value(solids.at(*block->solid_index));
-                const Array& box = items(box_value);
+                const Box& box = solids.at(*block->solid_index);
                 const std::string& id = block->id;
                 for (const auto& [c, jumping] : {std::pair<std::string, bool>{"normal_step", false}, {"slab_boost", true}}) {
                     if (!enabled(context, c) || !(0 < rise && rise <= f32(.6)) || (jumping && rise <= f32(.42)) ||
                         (!jumping && !context.run_tick_choices))
                         continue;
-                    if (!interaction_allowed(context, box_value, 0, label(id, c), jumping)) continue;
-                    const auto clearances = ceiling_clearances(context, y0, n(face.plane), jumping);
+                    if (!interaction_allowed(context, box, 0, label(id, c), jumping)) continue;
+                    const auto clearances = ceiling_clearances(context, y0, face.plane.value, jumping);
                     for (const std::string axis : {"X", "Z"})
                         for (std::int64_t direction : {-1, 1}) {
                             if (!exposed_side(context, *block, axis, -direction, y0) ||
@@ -267,12 +275,10 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     const auto rows =
                                         concat(concat({outside_row(box, axis, -direction, 0)}, clear), top);
                                     if (!fresh(made, {text(c), to_value(rows)})) continue;
-                                    const Object event{
-                                        {"case", text(c)}, {"input", integer_value(0)}, {"plane", face.plane},
-                                        {"boxes", array(face.boxes)},
-                                        {"anchors", object({{jumping ? "beforeJump" : "beforeStep", integer_value(0)},
-                                                            {jumping ? "jump" : "hit", integer_value(1)}})}};
-                                    if (auto choice = named(context, "stepping", event, jumping, rows, {},
+                                    CaseEvent event = case_event(c, 0, face.plane, face.boxes,
+                                                                 {{jumping ? "beforeJump" : "beforeStep", 0},
+                                                                  {jumping ? "jump" : "hit", 1}});
+                                    if (auto choice = named(context, "stepping", std::move(event), jumping, rows,
                                                             jumping ? std::nullopt : std::optional<std::string>(name),
                                                             regions))
                                         found.push_back({std::move(*choice),
@@ -283,9 +289,9 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                         }
                 }
                 if (enabled(context, "corner_jump_cancel") && f32(.42) < rise && rise <= f32(.6) &&
-                    interaction_allowed(context, box_value, 0, label(id, "corner_jump_cancel"), true)) {
+                    interaction_allowed(context, box, 0, label(id, "corner_jump_cancel"), true)) {
                     // Its zero rise is the step's, so a low ceiling over the take-off stops it as it stops a slab boost.
-                    const auto clearances = ceiling_clearances(context, y0, n(face.plane), true);
+                    const auto clearances = ceiling_clearances(context, y0, face.plane.value, true);
                     for (std::int64_t xdir : {-1, 1})
                         for (std::int64_t zdir : {-1, 1}) {
                             // corner_rows enter across the X side facing -xdir; the Z side is only passed.
@@ -297,11 +303,11 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 if (context.observe_corner_rows) context.observe_corner_rows();
                                 const auto rows = concat(corner_rows(box, 0, 1, xdir, zdir, face.boxes), clear);
                                 if (!fresh(made, {text("corner_jump_cancel"), to_value(rows)})) continue;
-                                const Object event{{"case", text("corner_jump_cancel")}, {"input", integer_value(0)},
-                                                   {"plane", value(context.state.position)}, {"higherHeight", face.plane},
-                                                   {"boxes", array(face.boxes)},
-                                                   {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
-                                if (auto choice = named(context, "stepping", event, true, rows, {}, std::nullopt, {}))
+                                CaseEvent event = case_event("corner_jump_cancel", 0, context.state.position,
+                                                             face.boxes, {{"beforeJump", 0}, {"jump", 1}});
+                                event.higher_height = face.plane;
+                                if (auto choice = named(context, "stepping", std::move(event), true, rows, std::nullopt,
+                                                        {}))
                                     found.push_back({std::move(*choice), std::nullopt, std::nullopt, std::nullopt});
                             }
                         }
@@ -314,21 +320,21 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
         for (const auto& lower : faces) {
             context.budget();
             if (!context.feet_allowed(lower.name)) continue;
-            const auto landing = first_descent(trace, n(lower.face.plane));
+            const auto landing = first_descent(trace, lower.face.plane.value);
             if (!landing) continue;
             bool reachable = false;
             for (const Support* b : lower.members)
-                if (interaction_allowed(context, to_value(solids.at(*b->solid_index)), *landing,
-                                        label(b->id, "lower landing"), jumping)) {
+                if (interaction_allowed(context, solids.at(*b->solid_index), *landing, label(b->id, "lower landing"),
+                                        jumping)) {
                     reachable = true;
                     break;
                 }
             if (!reachable) continue;
-            const Array lower_boxes = lower.face.boxes;
-            if (context.state.on_ground && !jumping && n(lower.face.plane) < y0 &&
-                !walk_off_allowed(context, array(lower_boxes), label(lower.name, "lower landing")))
+            const std::vector<Box>& lower_boxes = lower.face.boxes;
+            if (context.state.on_ground && !jumping && lower.face.plane.value < y0 &&
+                !walk_off_allowed(context, lower_boxes, label(lower.name, "lower landing")))
                 continue;
-            const Value y = value(trace.position[*landing]);
+            const Num& y = trace.position[*landing];
             for (const auto& [lower_rows, lower_regions] :
                  top_choices(context, lower.face, lower.name, *landing, "case:lower_landing", jumping))
                 flight_cases(context, jumping, faces, lower, lower_boxes, lower_rows, lower_regions, *landing, y, out);
@@ -359,7 +365,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     for (const auto& option : undersides) {
         context.budget();
         if (!candidate_option(context, option, "ceilingSolids")) continue;
-        const double plane = n(option.plane);
+        const double plane = option.plane.value;
         const std::string owner = owner_of(option);
         for (const auto& [jumping, trace] : choice_approaches(context)) {
             std::optional<std::int64_t> hit;
@@ -371,15 +377,15 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             if (!hit) continue;
             const auto reached = reachable_option(context, option, *hit, jumping, label(owner, "ceiling"));
             if (!reached) continue;
-            const Value event = contact_event(*reached, "Y", 1, *hit, "ceiling", {{"blockId", text(owner)}});
+            ContactEvent event = contact_event(*reached, "Y", 1, *hit, "ceiling", owner);
             ChoiceParts parts;
             VerticalContact contact;
             contact.state = *hit + 1;
-            contact.plane = num(option.plane);
+            contact.plane = option.plane;
             contact.direction = 1;
             parts.vertical = {contact};
-            parts.finite = contact_events_from_value(array({event}));
             parts.region_choices = region_choices(context, event, owner);
+            parts.finite = {std::move(event)};
             if (auto choice = event_choice(context, "ceiling", context.state, *hit + 1, jumping, std::move(parts)))
                 out.push_back(std::move(*choice));
         }
@@ -390,7 +396,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     for (const auto& underside : undersides) {
         context.budget();
         if (!candidate_option(context, underside, "ceilingSolids")) continue;
-        const Num clearance = sub(num(underside.plane), feet);
+        const Num clearance = sub(underside.plane, feet);
         const std::string owner = owner_of(underside);
         if (!(0 <= clearance.value && clearance.value < f32(.42))) continue;
         bool allowed = false;
@@ -402,14 +408,14 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         if (!allowed) continue;
         const auto option = reachable_option(context, underside, 1, true, label(owner, "grind"));
         if (!option) continue;
-        const Array bounding = items(bounding_region(option->regions));
+        const Region bounding = bounding_region(option->regions);
         std::vector<ConstraintRow> under = finite_rows(1, bounding, 1);
         for (auto& r : under) r.name = "case:finite";
         std::vector<RegionChoice> regions;
         if (option->regions.size() > 1 && context.region_items) {
             RegionChoice choice{1, owner, option->surface, {}};
             for (const auto& region : option->regions) {
-                std::vector<ConstraintRow> rows = finite_rows(1, items(region), 0, 1);
+                std::vector<ConstraintRow> rows = finite_rows(1, region, 0, 1);
                 for (auto& r : rows) r.name = "case:finite";
                 choice.options.push_back(std::move(rows));
             }
@@ -417,19 +423,18 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         }
         std::set<std::tuple<std::string, std::int64_t, double>> sides;
         for (auto index : option->members) {
-            const Value box_value = to_value(scene.collision_scene->solids.at(index));
-            const Array& box = items(box_value);
+            const Box& box = scene.collision_scene->solids.at(index);
             for (const std::string axis : {"X", "Z"})
                 for (std::int64_t sign : {-1, 1}) {
-                    if (!exposed_side(context, *blocks.at(index), axis, sign, n(option->plane)) ||
+                    if (!exposed_side(context, *blocks.at(index), axis, sign, option->plane.value) ||
                         entry_backward(context, axis, sign, bounding, label(owner, "grind")))
                         continue;
                     const ConstraintRow row = outside_row(box, axis, sign, 0, "grind:outside");
                     if (!sides.insert({axis, sign, row.rhs.value}).second) continue;
-                    const Object event{{"case", text("grind")}, {"input", integer_value(0)}, {"plane", value(feet)},
-                                       {"clearance", value(clearance)}, {"boxes", array(option->boxes)},
-                                       {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
-                    if (auto choice = named(context, "ceiling", event, true, concat({row}, under), {}, std::nullopt, regions))
+                    CaseEvent event = case_event("grind", 0, feet, option->boxes, {{"beforeJump", 0}, {"jump", 1}});
+                    event.clearance = clearance;
+                    if (auto choice = named(context, "ceiling", std::move(event), true, concat({row}, under),
+                                            std::nullopt, regions))
                         out.push_back(std::move(*choice));
                 }
         }

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "pkc/envelopes.hpp"
@@ -62,7 +63,21 @@ struct InteractionProof {
 InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
                                    const std::string& context);
 
-// The rejection proof of the contacts the analysed program still requires, or null.
-Value required_proof(const GateAnalysis& analysis, const Program& program);
+// Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
+// the boxes and the reach verdict or interaction proof), its run-off cannot leave the launch support
+// (launch_support_not_left at an input, with the solids), its vertical schedule fails (vertical_schedule), its choice
+// does not compose (composition_rejected), or the disk relaxation is infeasible (disk_control_relaxation_infeasible,
+// with the relaxation and the solve status).
+struct ProgramProof {
+    std::string reason;
+    std::optional<std::int64_t> input;
+    std::optional<std::vector<Box>> boxes;
+    std::optional<std::variant<ReachVerdict, InteractionProof>> proof;
+    std::optional<std::vector<std::int64_t>> solids;
+    std::optional<std::string> relaxation, status;
+};
+
+// The rejection proof of the contacts the analysed program still requires, if any.
+std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program);
 
 }  // namespace pkc

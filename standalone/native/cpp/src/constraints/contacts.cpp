@@ -27,9 +27,9 @@ Box box_of(const Value& value) {
 }
 
 // Whether the envelopes rule out the collision box at `tick` in `phases`.
-bool ruled_out(const Envelopes& envelopes, const Value& solid, std::int64_t tick,
+bool ruled_out(const Envelopes& envelopes, const Box& solid, std::int64_t tick,
                const std::vector<std::string>& phases) {
-    const Interaction interaction = phase_alternatives(tick, expanded_box(box_of(solid)), phases, false);
+    const Interaction interaction = phase_alternatives(tick, expanded_box(solid), phases, false);
     return interaction_reachability(envelopes, interaction).ruled_out;
 }
 
@@ -139,7 +139,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                                          (json_equal(role, text("landing")) || json_equal(role, text("step"))) &&
                                          n(at(event, "plane")) == top && contains(items(at(event, "boxes")), solid());
                     }
-                if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
+                if (planned_floor || (envelopes && ruled_out(*envelopes, box_of(solid()), offset, {"Y"}))) continue;
                 emit(offset, block, "earlier_floor");
             }
         }
@@ -163,7 +163,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
             const bool stair_fails = vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)),
                                                    num(velocity.at(0)), false, true, 0)
                                          .failed;
-            if (stair_fails || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
+            if (stair_fails || (envelopes && ruled_out(*envelopes, box_of(solid()), 0, {"Y", "X", "Z"}))) continue;
             emit(1, block, "unplanned_stair");
         }
     }
@@ -171,7 +171,8 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
 }
 
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                    std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes) {
+                                           std::int64_t cut, const Envelopes& envelopes,
+                                           const std::vector<Box>& landing_boxes) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
     const double y0 = profile.position.at(cut).value;
@@ -179,7 +180,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     std::vector<const Support*> feet;
     for (const Support& block : scene.blocks)
         if (std::fabs(block.top.value - y0) < 1e-7 &&
-            !ruled_out(envelopes, to_value(solids.at(block.solid_index.value())), cut, {"Y"}))
+            !ruled_out(envelopes, solids.at(block.solid_index.value()), cut, {"Y"}))
             feet.push_back(&block);
     std::vector<std::pair<const Support*, Region>> regions;
     for (const Support* b : feet)
@@ -273,12 +274,12 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     }
     int beyond[2] = {0, 0};
     double displacement[2] = {0., 0.};
-    if (!is_null(landing_boxes) && !items(landing_boxes).empty())
+    if (!landing_boxes.empty())
         for (int k = 0; k < 2; ++k) {
             double lo = INFINITY, hi = -INFINITY;
-            for (const auto& b : items(landing_boxes)) {
-                lo = std::min(lo, n(items(b)[2 * k]));
-                hi = std::max(hi, n(items(b)[2 * k + 3]));
+            for (const Box& b : landing_boxes) {
+                lo = std::min(lo, b[2 * k].value);
+                hi = std::max(hi, b[2 * k + 3].value);
             }
             beyond[k] = lo >= high[k] ? 1 : hi <= low[k] ? -1 : 0;
             displacement[k] = (lo + hi) / 2 - (low[k] + high[k]) / 2;

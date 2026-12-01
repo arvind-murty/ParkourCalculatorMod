@@ -1,6 +1,7 @@
 // Route hit-event validation and compiled hit rows.
 #include "pkc/constraints/hit_events.hpp"
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
@@ -63,7 +64,8 @@ CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& even
         out.scene_contacts.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(1)},
                                              {"plane", at(contact, "plane")}, {"direction", integer_value(1)},
                                              {"boxes", at(contact, "boxes")}, {"regions", at(contact, "regions")}}));
-        for (auto& row : finite_rows(1, items(bounding_region(items(at(contact, "regions")))), tick))
+        const auto regions = codec::from_value<std::vector<Region>>(at(contact, "regions"), "regions");
+        for (auto& row : finite_rows(1, bounding_region(regions), tick))
             out.rows.push_back(std::move(row));
         for (ConstraintRow choice : constraint_rows_from_value(array(listed(contact, "avoidBefore")))) {
             *choice.t1 += jump;

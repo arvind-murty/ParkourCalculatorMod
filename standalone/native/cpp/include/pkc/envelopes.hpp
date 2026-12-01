@@ -86,7 +86,8 @@ struct RowRequirement {
 // Ruled out: the envelopes' contradiction (its fields), every alternative excluded (all_interaction_alternatives_
 // excluded with their verdicts), a row or region outside the reachable range at a tick and phase on an axis
 // (interaction_row_unreachable, interaction_region_unreachable), a region farther than the travel radius
-// (interaction_distance_unreachable), or the disk relaxation infeasible (disk_control_relaxation_infeasible).
+// (interaction_distance_unreachable), or the disk relaxation infeasible (disk_control_relaxation_infeasible). The gate
+// adds a run-off's launch support it cannot leave (launch_support_not_left, with the support's solids).
 struct ReachVerdict {
     bool ruled_out = false;
     std::string reason;
@@ -97,6 +98,7 @@ struct ReachVerdict {
     std::optional<std::variant<RowRequirement, std::array<Num, 2>>> required;  // a row's, or a region's range
     std::optional<Num> gap, travel_upper_bound;
     std::optional<std::string> relaxation, status;
+    std::optional<std::vector<std::int64_t>> solids;
     std::optional<std::vector<ReachVerdict>> alternatives;
 };
 

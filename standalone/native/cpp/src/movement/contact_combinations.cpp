@@ -7,6 +7,7 @@
 #include <tuple>
 #include <vector>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/vertical.hpp"
 
@@ -26,14 +27,14 @@ Array listed(const Object& event, const char* key) {
 
 }  // namespace
 
-Value expanded_face(const Array& box, int axis, const Num& clearance) {
+Region expanded_face(const Box& box, int axis, const Num& clearance) {
     Num half = flt(kHalfWidth);
-    std::array<Num, 6> expanded = {sub(num(box[0]), half), sub(num(box[1]), flt(kBodyHeight)), sub(num(box[2]), half),
-                                   add(num(box[3]), half), num(box[4]), add(num(box[5]), half)};
+    std::array<Num, 6> expanded = {sub(box[0], half), sub(box[1], flt(kBodyHeight)), sub(box[2], half),
+                                   add(box[3], half), box[4], add(box[5], half)};
     int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
     Num shrink_u = u == 1 ? whole(0) : clearance, shrink_v = v == 1 ? whole(0) : clearance;
-    return array({value(add(expanded[u], shrink_u)), value(add(expanded[v], shrink_v)),
-                  value(sub(expanded[u + 3], shrink_u)), value(sub(expanded[v + 3], shrink_v))});
+    return {add(expanded[u], shrink_u), add(expanded[v], shrink_v), sub(expanded[u + 3], shrink_u),
+            sub(expanded[v + 3], shrink_v)};
 }
 
 Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis) {
@@ -107,7 +108,8 @@ void validate_contact_events(Object& route) {
             erase(event, "box");
             put(event, "boxes", array({held}));
             put(event, "surface", kNull);
-            put(event, "regions", array({expanded_face(items(held), axis, flt(kSolverMargin))}));
+            put(event, "regions",
+                array({codec::encode(expanded_face(codec::from_value<Box>(held, "box"), axis, flt(kSolverMargin)))}));
         }
         const Value* boxes = get(event, "boxes");
         if (!boxes || !is_list(*boxes) || items(*boxes).empty()) fail("A contact needs its actual finite collision boxes");
@@ -171,21 +173,20 @@ void validate_contact_events(Object& route) {
     put(route, "contactEvents", array(std::move(events)));
 }
 
-Value bounding_region(const Array& regions) {
+Region bounding_region(const std::vector<Region>& regions) {
     auto pick = [&](int k, bool smallest) {
-        Value best = items(regions.at(0))[k];
+        Num best = regions.at(0)[k];
         for (std::size_t i = 1; i < regions.size(); ++i) {
-            const Value& candidate = items(regions[i])[k];
-            if (smallest ? num(candidate).value < num(best).value : num(candidate).value > num(best).value)
-                best = candidate;
+            const Num& candidate = regions[i][k];
+            if (smallest ? candidate.value < best.value : candidate.value > best.value) best = candidate;
         }
         return best;
     };
-    return array({pick(0, true), pick(1, true), pick(2, false), pick(3, false)});
+    return {pick(0, true), pick(1, true), pick(2, false), pick(3, false)};
 }
 
 namespace {
-std::vector<ConstraintRow> finite_rows(int axis, const Array& region, const ConstraintRow& at) {
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, const ConstraintRow& at) {
     std::vector<ConstraintRow> rows;
     for (int k = 0; k < 2; ++k) {
         int a = kTangentAxes[axis][k];
@@ -196,7 +197,7 @@ std::vector<ConstraintRow> finite_rows(int axis, const Array& region, const Cons
             row.cmp = cmp;
             row.mode = std::string(1, "XYZ"[a]);
             row.name = "contact:region";
-            row.rhs = num(region.at(k + 2 * le));
+            row.rhs = region.at(k + 2 * le);
             rows.push_back(std::move(row));
         }
     }
@@ -204,13 +205,13 @@ std::vector<ConstraintRow> finite_rows(int axis, const Array& region, const Cons
 }
 }  // namespace
 
-std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t t1) {
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1) {
     ConstraintRow at;
     at.t1 = t1;
     return finite_rows(axis, region, at);
 }
 
-std::vector<ConstraintRow> finite_rows(int axis, const Array& region, std::int64_t leg, std::int64_t offset) {
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t leg, std::int64_t offset) {
     ConstraintRow at;
     at.leg = leg;
     at.offset = offset;
@@ -246,7 +247,8 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
                                              {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
         }
         std::int64_t region_offset = offset + (axis_name == "Z" || (axis_name == "Y" && step));
-        for (auto& row : finite_rows(axis, items(bounding_region(items(at(event, "regions")))), jump + region_offset))
+        const auto regions = codec::from_value<std::vector<Region>>(at(event, "regions"), "regions");
+        for (auto& row : finite_rows(axis, bounding_region(regions), jump + region_offset))
             out.rows.push_back(std::move(row));
         std::int64_t direction = as_int(at(event, "direction"));
         const char* away = direction > 0 ? "LE" : "GE";
@@ -269,10 +271,8 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
 }
 
 FaceOption face_option(const ContactOption& option, const std::vector<Box>& solids) {
-    FaceOption out{option.surface, value(option.plane), option.members, {}, {}};
-    for (std::int64_t m : option.members) out.boxes.push_back(to_value(solids.at(m)));
-    for (const Rect& r : option.regions)
-        out.regions.push_back(array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}));
+    FaceOption out{option.surface, option.plane, option.members, {}, option.regions};
+    for (std::int64_t m : option.members) out.boxes.push_back(solids.at(m));
     return out;
 }
 

@@ -19,15 +19,6 @@
 #include "value_ops.hpp"
 
 namespace pkc {
-namespace {
-
-Value box_value(const Box& box) {
-    Array out;
-    for (const Num& n : box) out.push_back(value(n));
-    return array(std::move(out));
-}
-
-}  // namespace
 
 Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal) {
     const Plan& plan = prepared.plan;
@@ -91,35 +82,30 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     return proof;
 }
 
-Value required_proof(const GateAnalysis& analysis, const Program& program) {
-    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value)
-        return object({{"reason", text("required_interaction_unreachable")},
-                       {"input", integer_value(contradiction->state)},
-                       {"proof", codec::encode(contradiction_verdict(*contradiction))}});
-    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> Value {
-        std::optional<InteractionProof> first;
+std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
+    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value) {
+        ProgramProof out{"required_interaction_unreachable", contradiction->state};
+        out.proof = contradiction_verdict(*contradiction);
+        return out;
+    }
+    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
+        ProgramProof out{"required_interaction_unreachable", tick, boxes};
         for (const Box& box : boxes) {
             const InteractionQuery query{box, "required_contact", false, std::nullopt,
                                          {{tick, "Y"}, {tick, "X"}, {tick, "Z"}}};
             InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
-            if (proof.status != "absent") return kNull;
-            if (!first) first = std::move(proof);
+            if (proof.status != "absent") return std::nullopt;
+            if (!out.proof) out.proof = std::move(proof);
         }
-        Array listed;
-        for (const Box& box : boxes) listed.push_back(box_value(box));
-        return object({{"reason", text("required_interaction_unreachable")}, {"input", integer_value(tick)},
-                       {"boxes", array(std::move(listed))}, {"proof", first ? codec::encode(*first) : kNull}});
+        return out;
     };
     for (const auto& event : program.profile.contact_events) {
         if (!event.boxes) continue;
-        Value proof = check(*event.boxes, event.offset);
-        if (!is_null(proof)) return proof;
+        if (auto proof = check(*event.boxes, event.offset)) return proof;
     }
-    for (const auto& event : program.profile.case_events) {
-        Value proof = check(event.boxes, event.input);
-        if (!is_null(proof)) return proof;
-    }
-    return kNull;
+    for (const auto& event : program.profile.case_events)
+        if (auto proof = check(event.boxes, event.input)) return proof;
+    return std::nullopt;
 }
 
 }  // namespace pkc

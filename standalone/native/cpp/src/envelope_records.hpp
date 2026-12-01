@@ -71,6 +71,7 @@ void describe(R& r, V& v, ReachVerdict*) {
     v.opt("travelUpperBound", r.travel_upper_bound);
     v.opt("relaxation", r.relaxation);
     v.opt("status", r.status);
+    v.opt("solids", r.solids);
     v.opt("alternatives", r.alternatives);
 }
 

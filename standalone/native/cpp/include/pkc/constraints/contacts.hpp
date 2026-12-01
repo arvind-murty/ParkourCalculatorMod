@@ -43,8 +43,9 @@ struct WalkOffFaces {
     std::vector<ConstraintRow> options;
 };
 
-// The faces the program can walk off at `cut`, or nullopt when there are none; `landing_boxes` may be null.
+// The faces the program can walk off at `cut`, or nullopt when there are none; `landing_boxes` may be empty.
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                           std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes);
+                                           std::int64_t cut, const Envelopes& envelopes,
+                                           const std::vector<Box>& landing_boxes);
 
 }  // namespace pkc

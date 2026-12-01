@@ -14,6 +14,7 @@
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/route.hpp"
+#include "codec.hpp"
 #include "schema.hpp"
 
 namespace pkc::test {
@@ -186,7 +187,7 @@ Value current_events(const Value& node) {
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
             put(o, "surface", kNull);
-            put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
+            put(o, "regions", array({face_region(items(box), axis, flt(kSolverMargin))}));
         }
     }
     const Value* reason = get(o, "reason");
@@ -253,6 +254,10 @@ Value replaced(const Value& root, const std::vector<std::string>& path, std::siz
 
 Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement) {
     return replaced(root, path, 0, replacement);
+}
+
+Value face_region(const Array& box, int axis, const Num& clearance) {
+    return codec::encode(expanded_face(codec::from_value<Box>(array(box), "box"), axis, clearance));
 }
 
 Value head(const Value& list, std::size_t n) {
