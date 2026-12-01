@@ -263,21 +263,19 @@ std::int64_t settled_through(const Object& profile, std::int64_t through) {
     return segments.empty() ? 0 : segments.back().first;
 }
 
-Array canonical_rows(const Array& rows) {
+std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {
     using Key = std::tuple<std::int64_t, std::int64_t, std::string, std::string>;
-    std::vector<std::pair<Key, Object>> bounds;
-    for (const auto& r : rows) {
-        const Object& row = fields(r);
-        const Value* t1 = get(row, "t1");
-        const Value t = t1 ? *t1 : get_or_null(row, "offset");
-        const Value* leg = get(row, "leg");
-        const std::string& cmp = as_text(at(row, "cmp"));
-        const Key key{leg ? i64(*leg) : 0, i64(t), as_text(at(row, "mode")), cmp};
+    std::vector<std::pair<Key, ConstraintRow>> bounds;
+    for (const ConstraintRow& row : rows) {
+        const std::int64_t t = row.t1 ? *row.t1 : row.offset.value();
+        const Key key{row.leg.value_or(0), t, row.mode, row.cmp};
         auto found = std::find_if(bounds.begin(), bounds.end(), [&](const auto& b) { return b.first == key; });
-        const double rhs = d(at(row, "rhs"));
+        const double rhs = row.rhs.value;
         if (found == bounds.end() ||
-            (cmp == "GE" ? rhs > d(at(found->second, "rhs")) : rhs < d(at(found->second, "rhs")))) {
-            Object entry = with(with(with(row, "leg", integer_value(std::get<0>(key))), "offset", t), "t1", t);
+            (row.cmp == "GE" ? rhs > found->second.rhs.value : rhs < found->second.rhs.value)) {
+            ConstraintRow entry = row;
+            entry.leg = std::get<0>(key);
+            entry.offset = entry.t1 = t;
             if (found == bounds.end())
                 bounds.emplace_back(key, std::move(entry));
             else
@@ -285,12 +283,14 @@ Array canonical_rows(const Array& rows) {
         }
     }
     std::stable_sort(bounds.begin(), bounds.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    Array out;
-    for (auto& [_, row] : bounds) out.push_back(object(std::move(row)));
+    std::vector<ConstraintRow> out;
+    out.reserve(bounds.size());
+    for (auto& [_, row] : bounds) out.push_back(std::move(row));
     return out;
 }
 
-bool rows_entailed(const Envelopes& envelopes, const Array& selected, const Array& required) {
+bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,
+                   const std::vector<ConstraintRow>& required) {
     const std::vector<SpaceBox>& states = envelopes.states;
     std::vector<std::pair<std::pair<std::int64_t, std::string>, std::pair<double, double>>> bounds;
     auto lookup = [&](std::int64_t t, const std::string& axis) -> std::pair<double, double>& {
@@ -299,24 +299,16 @@ bool rows_entailed(const Envelopes& envelopes, const Array& selected, const Arra
         bounds.push_back({{t, axis}, range_of(states.at(t), axis)});
         return bounds.back().second;
     };
-    auto tick = [](const Object& row) {
-        const Value* t1 = get(row, "t1");
-        return i64(t1 ? *t1 : at(row, "offset"));
-    };
-    for (const auto& r : selected) {
-        const Object& row = fields(r);
-        auto& [lo, hi] = lookup(tick(row), as_text(at(row, "mode")));
-        const double rhs = d(at(row, "rhs"));
-        const std::string& cmp = as_text(at(row, "cmp"));
-        if (cmp == "GE") lo = std::max(lo, rhs);
-        if (cmp == "LE") hi = std::min(hi, rhs);
+    auto tick = [](const ConstraintRow& row) { return row.t1 ? *row.t1 : row.offset.value(); };
+    for (const ConstraintRow& row : selected) {
+        auto& [lo, hi] = lookup(tick(row), row.mode);
+        if (row.cmp == "GE") lo = std::max(lo, row.rhs.value);
+        if (row.cmp == "LE") hi = std::min(hi, row.rhs.value);
     }
-    for (const auto& r : required) {
-        const Object& row = fields(r);
-        const auto [lo, hi] = lookup(tick(row), as_text(at(row, "mode")));
-        const double rhs = d(at(row, "rhs"));
-        const std::string& cmp = as_text(at(row, "cmp"));
-        if ((cmp == "GE" && lo < rhs) || (cmp == "LE" && hi > rhs)) return false;
+    for (const ConstraintRow& row : required) {
+        const auto [lo, hi] = lookup(tick(row), row.mode);
+        const double rhs = row.rhs.value;
+        if ((row.cmp == "GE" && lo < rhs) || (row.cmp == "LE" && hi > rhs)) return false;
     }
     return true;
 }
@@ -422,9 +414,9 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
                 continue;
             }
             const auto states_x = phase_states(tick, phase, "X"), states_z = phase_states(tick, phase, "Z");
-            std::vector<std::pair<std::int64_t, Array>> faces;
+            std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             for (auto i : sides_of(reachable)) {
-                Array rows;
+                std::vector<ConstraintRow> rows;
                 for (const auto& b : items(at(sides[i], "bounds"))) {
                     const Object& bound = fields(b);
                     for (auto t : as_text(at(bound, "axis")) == "X" ? states_x : states_z)
@@ -434,7 +426,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
             }
             std::vector<Interaction> face_queries;
             for (const auto& [_, rows] : faces)
-                face_queries.push_back({constraint_rows_from_value(array(rows)), {}, {}});
+                face_queries.push_back({rows, {}, {}});
             const Array face_checks = interaction_reachability_many(envelopes, face_queries);
             Object options, costs;
             for (std::size_t n = 0; n < faces.size(); ++n) {
@@ -444,13 +436,11 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
                     excluded_faces.push_back(array({integer_value(at_phase), integer_value(i)}));
                     continue;
                 }
-                options.emplace_back(std::to_string(i), array(rows));
+                options.emplace_back(std::to_string(i), to_value(rows));
                 std::vector<double> terms;
-                for (const auto& r : rows) {
-                    const Object& row = fields(r);
-                    const double sign = as_text(at(row, "cmp")) == "GE" ? 1 : -1;
-                    const double gap = sign * (d(at(row, "rhs")) -
-                                               owner.coordinate(as_text(at(row, "mode")), i64(at(row, "t1")), envelopes).value);
+                for (const ConstraintRow& row : rows) {
+                    const double sign = row.cmp == "GE" ? 1 : -1;
+                    const double gap = sign * (row.rhs.value - owner.coordinate(row.mode, *row.t1, envelopes).value);
                     const double positive = std::max(0., gap);
                     terms.push_back(positive * positive);
                 }
@@ -604,10 +594,10 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
     const Array& suffix = items(at(item, "suffixCost"));
     const auto phase_count = static_cast<std::int64_t>(phases.size());
     auto& state = owner.mutable_state();
-    auto dropped = [&](const char* reason, const Array& rows) {
+    auto dropped = [&](const char* reason, const std::vector<ConstraintRow>& rows) {
         state.dropped_options.push_back(object({{"clusterId", at(item, "clusterId")}, {"members", at(item, "members")},
                                                 {"segment", array({at(item, "begin"), at(item, "end")})},
-                                                {"reason", text(reason)}, {"rows", array(rows)}}));
+                                                {"reason", text(reason)}, {"rows", to_value(rows)}}));
     };
     while (!cursor.pending->empty()) {
         owner.check();
@@ -617,7 +607,7 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
         while (at_index < phase_count) {
             bool covered = false;
             for (const auto& [_, rows] : fields(at(fields(phases[at_index]), "options")))
-                if (rows_entailed(envelopes, node.rows, items(rows))) {
+                if (rows_entailed(envelopes, node.rows, constraint_rows_from_value(rows))) {
                     covered = true;
                     break;
                 }
@@ -625,7 +615,7 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
             ++at_index;
         }
         if (at_index == phase_count) {
-            const Array rows = canonical_rows(node.rows);
+            const std::vector<ConstraintRow> rows = canonical_rows(node.rows);
             const std::string key = owner.effective_key(rows);
             cursor.pending->pop_back();
             owner.metric("optionLeaves");
@@ -639,7 +629,7 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
             bool dominated = false;
             if (cursor.covers)
                 for (const auto& weaker : *cursor.covers)
-                    if (rows_entailed(envelopes, rows, items(weaker))) {
+                    if (rows_entailed(envelopes, rows, weaker)) {
                         dominated = true;
                         break;
                     }
@@ -650,8 +640,8 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
             }
             cursor.completed->push_back(key);
             if (!cursor.covers) cursor.covers.emplace();
-            cursor.covers->push_back(array(rows));
-            Object option{{"rows", array(rows)}};
+            cursor.covers->push_back(rows);
+            Object option{{"rows", to_value(rows)}};
             if (!node.spans.empty()) option.emplace_back("passage", describe(item, node.spans));
             return object(std::move(option));
         }
@@ -692,18 +682,17 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
             }
             const auto following = continuation(item, walk_history, face);
             if (!following) continue;
-            Array rows = node.rows;
+            std::vector<ConstraintRow> rows = node.rows;
             double paid = 0.;
             for (std::int64_t stop = at_index; stop < phase_count; ++stop) {
                 owner.check();
                 const Object& phase = fields(phases[stop]);
                 const Value* face_rows = get(fields(at(phase, "options")), face_string);
                 if (!face_rows) break;
-                Array joined = rows;
-                for (const auto& r : items(*face_rows)) joined.push_back(r);
+                std::vector<ConstraintRow> joined = rows;
+                for (ConstraintRow& r : constraint_rows_from_value(*face_rows)) joined.push_back(std::move(r));
                 rows = canonical_rows(joined);
-                if (ruled_out(interaction_reachability(envelopes, {constraint_rows_from_value(array(rows)), {}, {}})))
-                    break;
+                if (ruled_out(interaction_reachability(envelopes, {rows, {}, {}}))) break;
                 paid += d(at(fields(at(phase, "costs")), face_string));
                 Array spans = node.spans;
                 spans.push_back(array({integer_value(phase_at_value), at(phase, "at"), integer_value(face)}));

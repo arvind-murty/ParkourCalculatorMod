@@ -42,12 +42,14 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const Value row = json(R"({"mode": "Z", "offset": 1, "cmp": "GE", "rhs": -0.0})");
-    EXPECT_NE(owner->effective_key({row}), owner->effective_key({object(with(fields(row), "rhs", real(0.)))}));
+    const ConstraintRow row{"GE", "Z", {}, flt(-0.0), {}, {}, {}, {}, 1};
+    ConstraintRow positive = row;
+    positive.rhs = flt(0.);
+    EXPECT_NE(owner->effective_key({row}), owner->effective_key({positive}));
     const std::vector<Value> options = drain(*owner);
     EXPECT_GT(options.size(), 1u);
     std::set<std::string> keys;
-    for (const Value& o : options) keys.insert(owner->effective_key(items(key(o, "rows"))));
+    for (const Value& o : options) keys.insert(owner->effective_key(constraint_rows_from_value(key(o, "rows"))));
     EXPECT_EQ(options.size(), keys.size());
 }
 
@@ -242,7 +244,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
                       array(restored->mutable_state().items)));
     VariantNode legacy;
     legacy.item = 1;
-    legacy.rows = items(rows);
+    legacy.rows = constraint_rows_from_value(rows);
     legacy.cursor.emplace();
     legacy.cursor->index = 0;
     restored->mutable_state().pending = {legacy};

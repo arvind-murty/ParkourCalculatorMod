@@ -129,7 +129,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/constraints/avoidance.hpp](../native/cpp/include/pkc/constraints/avoidance.hpp) | 957 |
 | [native/cpp/include/pkc/constraints/contacts.hpp](../native/cpp/include/pkc/constraints/contacts.hpp) | 1415 |
 | [native/cpp/include/pkc/constraints/hit_events.hpp](../native/cpp/include/pkc/constraints/hit_events.hpp) | 373 |
-| [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 5037 |
+| [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 5126 |
 | [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 2963 |
 | [native/cpp/include/pkc/gate.hpp](../native/cpp/include/pkc/gate.hpp) | 1307 |
 | [native/cpp/include/pkc/io/capture.hpp](../native/cpp/include/pkc/io/capture.hpp) | 512 |
@@ -206,10 +206,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/coefficients.cpp](../native/cpp/src/coefficients.cpp) | 9410 |
 | [native/cpp/src/constraints/avoidance.cpp](../native/cpp/src/constraints/avoidance.cpp) | 2563 |
 | [native/cpp/src/constraints/contacts.cpp](../native/cpp/src/constraints/contacts.cpp) | 18465 |
-| [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 36618 |
+| [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 36285 |
 | [native/cpp/src/constraints/hit_events.cpp](../native/cpp/src/constraints/hit_events.cpp) | 3888 |
-| [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 2392 |
-| [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 35239 |
+| [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 2581 |
+| [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 35423 |
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 19293 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 565 |
 | [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 5086 |
@@ -275,7 +275,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
 | [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9258 |
-| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 18805 |
+| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 18838 |
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 86161 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14219 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13792 |
@@ -311,8 +311,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4084 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1309 |
 | [native/cpp/tests/constraints/contacts_test.cpp](../native/cpp/tests/constraints/contacts_test.cpp) | 47950 |
-| [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 42577 |
-| [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 16034 |
+| [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 42759 |
+| [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 16091 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1283 |
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2918 |
 | [native/cpp/tests/integration/orchestrator_continuation_test.cpp](../native/cpp/tests/integration/orchestrator_continuation_test.cpp) | 27857 |

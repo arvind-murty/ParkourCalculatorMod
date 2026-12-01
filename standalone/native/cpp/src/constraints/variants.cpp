@@ -111,13 +111,14 @@ Obstacles obstacles_of(const Value& value) {
 // ---- state <-> its JSON form
 
 Value walk_value(const EncounterWalk& walk) {
-    return object({{"at", integer_value(walk.at)}, {"rows", array(walk.rows)}, {"history", ints(walk.history)},
+    return object({{"at", integer_value(walk.at)}, {"rows", to_value(walk.rows)}, {"history", ints(walk.history)},
                    {"spans", array(walk.spans)}});
 }
 
 EncounterWalk walk_of(const Value& value) {
     const Object& w = fields(value);
-    return {i64(at(w, "at")), items(at(w, "rows")), int_list(at(w, "history")), items(at(w, "spans"))};
+    return {i64(at(w, "at")), constraint_rows_from_value(at(w, "rows")), int_list(at(w, "history")),
+            items(at(w, "spans"))};
 }
 
 Value cursor_value(const VariantCursor& cursor) {
@@ -129,7 +130,11 @@ Value cursor_value(const VariantCursor& cursor) {
     }
     if (cursor.seen) out.emplace_back("seen", strings(*cursor.seen));
     if (cursor.completed) out.emplace_back("completed", strings(*cursor.completed));
-    if (cursor.covers) out.emplace_back("covers", array(*cursor.covers));
+    if (cursor.covers) {
+        Array covers;
+        for (const auto& rows : *cursor.covers) covers.push_back(to_value(rows));
+        out.emplace_back("covers", array(std::move(covers)));
+    }
     if (cursor.index) out.emplace_back("index", integer_value(*cursor.index));
     return object(std::move(out));
 }
@@ -144,14 +149,17 @@ VariantCursor cursor_of(const Value& value) {
     }
     if (const Value* seen = get(c, "seen")) out.seen = string_list(*seen);
     if (const Value* completed = get(c, "completed")) out.completed = string_list(*completed);
-    if (const Value* covers = get(c, "covers")) out.covers = items(*covers);
+    if (const Value* covers = get(c, "covers")) {
+        out.covers.emplace();
+        for (const auto& rows : items(*covers)) out.covers->push_back(constraint_rows_from_value(rows));
+    }
     return out;
 }
 
 Value node_value(const VariantNode& node) {
     Object out{{"item", integer_value(node.item)}};
     if (node.remaining) out.emplace_back("remaining", ints(*node.remaining));
-    out.emplace_back("rows", array(node.rows));
+    out.emplace_back("rows", to_value(node.rows));
     out.emplace_back("passages", array(node.passages));
     out.emplace_back("choices", array(node.choices));
     if (node.chosen_item) out.emplace_back("chosenItem", integer_value(*node.chosen_item));
@@ -166,7 +174,7 @@ VariantNode node_of(const Value& value) {
     VariantNode out;
     out.item = i64(at(n, "item"));
     if (const Value* remaining = get(n, "remaining")) out.remaining = int_list(*remaining);
-    out.rows = items(at(n, "rows"));
+    out.rows = constraint_rows_from_value(at(n, "rows"));
     out.passages = items(at(n, "passages"));
     out.choices = items(at(n, "choices"));
     if (const Value* chosen = get(n, "chosenItem")) out.chosen_item = i64(*chosen);
@@ -399,35 +407,31 @@ Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, c
     return flt((range[0].value + range[1].value) / 2);
 }
 
-Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
+ConstraintRow ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
     const Object& route = fields(inputs_.route);
     const Num margin = face_clearance(route, 0, t, face);
     const std::int64_t direction = i64(at(face, "direction"));
     const Value& plane_value = at(face, "plane");
     const Num plane = std::holds_alternative<std::int64_t>(plane_value.data) ? whole(i64(plane_value)) : flt(d(plane_value));
-    return object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", at(face, "axis")},
-                   {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
-                   {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text("avoidance")}});
+    return ConstraintRow{direction > 0 ? "GE" : "LE", as_text(at(face, "axis")), "avoidance",
+                         add(plane, mul(whole(direction), margin)), t, {}, {}, 0, t};
 }
 
-std::string ConstraintVariants::effective_key(const Array& rows) const {
+std::string ConstraintVariants::effective_key(const std::vector<ConstraintRow>& rows) const {
     // Base-context entailment only: sibling branches never borrow one another's tightened bounds.
     const std::vector<SpaceBox>& states = inputs_.envelopes.states;
     Array bounds;
-    for (const auto& r : canonical_rows(rows)) {
-        const Object& row = fields(r);
-        const std::int64_t t = i64(at(row, "t1"));
-        const std::string& axis = as_text(at(row, "mode"));
-        const Interval& range = axis == "X" ? states.at(t).x : states.at(t).z;
-        const double lo = range[0].value, hi = range[1].value, rhs = d(at(row, "rhs"));
-        const std::string& cmp = as_text(at(row, "cmp"));
-        if ((cmp == "GE" && lo >= rhs) || (cmp == "LE" && hi <= rhs)) continue;
-        bounds.push_back(array({integer_value(t), text(axis), text(cmp), at(row, "rhs")}));
+    for (const ConstraintRow& row : canonical_rows(rows)) {
+        const std::int64_t t = *row.t1;
+        const Interval& range = row.mode == "X" ? states.at(t).x : states.at(t).z;
+        const double lo = range[0].value, hi = range[1].value, rhs = row.rhs.value;
+        if ((row.cmp == "GE" && lo >= rhs) || (row.cmp == "LE" && hi <= rhs)) continue;
+        bounds.push_back(array({integer_value(t), text(row.mode), text(row.cmp), value(row.rhs)}));
     }
     return digest(array(std::move(bounds)));
 }
 
-std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const Array& rows) {
+std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const std::vector<ConstraintRow>& rows) {
     check();
     const std::string key = effective_key(rows);
     for (const auto& [k, v] : analysis_cache_)
@@ -438,7 +442,7 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const Ar
     Timed timed(state_->analysis_seconds);
     metric("analysisMisses");
     auto result = std::make_shared<const ConditionedEnvelopes>(
-        condition_envelopes(inputs_.envelopes, constraint_rows_from_value(array(rows)), !obstacles_,
+        condition_envelopes(inputs_.envelopes, rows, !obstacles_,
                             is_null(inputs_.objective) ? nullptr : &inputs_.objective));
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
@@ -446,8 +450,9 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const Ar
     return result;
 }
 
-void ConstraintVariants::excluded(const Array& rows, const Value& proof, const Value* item, const Value* option) {
-    Object entry{{"rowsHash", text(digest(array(rows)))}, {"proof", proof}};
+void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const Value* item,
+                                  const Value* option) {
+    Object entry{{"rowsHash", text(digest(to_value(rows)))}, {"proof", proof}};
     if (option) {
         entry.emplace_back("item", *item);
         entry.emplace_back("optionRows", at(fields(*option), "rows"));
@@ -557,7 +562,7 @@ Value ConstraintVariants::branch_choice(const Object& item, const Object& option
         }
         return Value{nullptr};
     }
-    const Value rows = text(digest(array(canonical_rows(items(at(option, "rows"))))));
+    const Value rows = text(digest(to_value(canonical_rows(constraint_rows_from_value(at(option, "rows"))))));
     const Value& role = get_or_null(item, "role");
     if (json_equal(role, text("contact_region")))
         return object({{"kind", text("region")}, {"surface", at(item, "surface")}, {"offset", at(item, "offset")},
@@ -600,7 +605,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
             for (auto i = node.item; i < static_cast<std::int64_t>(s.items.size()); ++i) node.remaining->push_back(i);
         }
         if (node.remaining->empty()) {
-            const Array rows = canonical_rows(node.rows);
+            const std::vector<ConstraintRow> rows = canonical_rows(node.rows);
             const std::string key = effective_key(rows);
             const VariantNode done = std::move(s.pending.back());
             s.pending.pop_back();
@@ -623,11 +628,9 @@ std::optional<Value> ConstraintVariants::next_variant() {
             s.seen.push_back(key);
             ++s.emitted;
             Array out_rows, observations, family, switches;
-            for (const auto& r : rows) {
-                Object row;
-                for (const auto& field : fields(r))
-                    if (field.first != "t1") row.push_back(field);
-                out_rows.push_back(object(std::move(row)));
+            for (ConstraintRow row : rows) {
+                row.t1.reset();
+                out_rows.push_back(to_value(row));
             }
             for (const auto& p : done.passages) observations.push_back(object(with(fields(p), "kind", text("passage"))));
             for (const auto& c_value : ordered) {
@@ -652,7 +655,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
         if (const Value* item_rows = get(item, "rows")) {
             bool entailed = false;
             for (const auto& rows : items(*item_rows))
-                if (rows_entailed(analyzed->envelopes, {}, items(rows))) {
+                if (rows_entailed(analyzed->envelopes, {}, constraint_rows_from_value(rows))) {
                     entailed = true;
                     break;
                 }
@@ -680,9 +683,10 @@ std::optional<Value> ConstraintVariants::next_variant() {
         const Value option_value = *node.selected;
         const Object& option = fields(option_value);
         const Value& passage = get_or_null(option, "passage");
-        Array joined = node.rows;
-        for (const auto& r : items(at(option, "rows"))) joined.push_back(r);
-        const Array rows = canonical_rows(joined);
+        const std::vector<ConstraintRow> option_rows = constraint_rows_from_value(at(option, "rows"));
+        std::vector<ConstraintRow> joined = node.rows;
+        joined.insert(joined.end(), option_rows.begin(), option_rows.end());
+        const std::vector<ConstraintRow> rows = canonical_rows(joined);
         const std::shared_ptr<const ConditionedEnvelopes> child_analysis = analyze(rows);
         VariantNode& current = s.pending.back();
         if (ruled_out(child_analysis->proof)) {
@@ -699,7 +703,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
             choice = {{"item", integer_value(*current.chosen_item)}, {"sides", array(std::move(sides))},
                       {"switches", array(std::move(switches))}};
         } else {
-            choice = {{"item", integer_value(*current.chosen_item)}, {"key", text(effective_key(items(at(option, "rows"))))}};
+            choice = {{"item", integer_value(*current.chosen_item)}, {"key", text(effective_key(option_rows))}};
         }
         const Value branch = branch_choice(item, option, choice);
         if (!is_null(branch)) choice.emplace_back("branch", branch);

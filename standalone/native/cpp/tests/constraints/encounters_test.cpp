@@ -359,8 +359,9 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     Source s = source(a);
     const Value base = to_value(s.owner->envelopes());
     const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
-    const auto av = s.owner->analyze(items(rows));
-    const auto bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
+    const auto av = s.owner->analyze(constraint_rows_from_value(rows));
+    const auto bv = s.owner->analyze(
+        constraint_rows_from_value(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
     std::vector<Value> prepared;
     std::vector<Source> preparers;
     for (const auto& analysis : {av, bv}) {
@@ -401,8 +402,9 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
     for (std::size_t i = 0; i < rows.size(); ++i)
         for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(is_truthy(key(s.owner->analyze({rows[i], rows[j]})->proof, "ruledOut")));
-    EXPECT_TRUE(is_truthy(key(s.owner->analyze(rows)->proof, "ruledOut")));
+            EXPECT_FALSE(is_truthy(
+                key(s.owner->analyze(constraint_rows_from_value(array({rows[i], rows[j]})))->proof, "ruledOut")));
+    EXPECT_TRUE(is_truthy(key(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof, "ruledOut")));
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
     s.owner->mutable_state().items = replaced;
@@ -429,7 +431,8 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     }
     ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
-    EXPECT_FALSE(is_truthy(key(s.owner->analyze({near, rows[1], rows[2]})->proof, "ruledOut")));
+    EXPECT_FALSE(is_truthy(
+        key(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof, "ruledOut")));
     Array replaced{all[*region_index]};
     for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
     s.owner->mutable_state().items = replaced;

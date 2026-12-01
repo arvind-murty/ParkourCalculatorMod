@@ -15,7 +15,7 @@ namespace pkc {
 // One partial side walk of an encounter cover (encounter_option's pending entries).
 struct EncounterWalk {
     std::int64_t at = 0;
-    Array rows;
+    std::vector<ConstraintRow> rows;
     std::vector<std::int64_t> history;
     Array spans;  // [first phase, last phase, side index]
 };
@@ -25,13 +25,14 @@ struct VariantCursor {
     std::optional<std::int64_t> index;
     std::optional<std::vector<EncounterWalk>> pending;
     std::optional<std::vector<std::string>> seen, completed;
-    std::optional<Array> covers;  // completed rows lists
+    std::optional<std::vector<std::vector<ConstraintRow>>> covers;  // completed rows lists
 };
 
 struct VariantNode {
     std::int64_t item = 0;
     std::optional<std::vector<std::int64_t>> remaining;
-    Array rows, passages, choices;
+    std::vector<ConstraintRow> rows;
+    Array passages, choices;
     std::optional<std::int64_t> chosen_item;
     std::optional<Value> prepared, selected;
     std::optional<VariantCursor> cursor;
@@ -58,7 +59,8 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item, const Enve
 std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& item, VariantCursor& cursor,
                                       const Envelopes& envelopes);
 // Rows in canonical form, and whether one row set entails another.
-Array canonical_rows(const Array& rows);
-bool rows_entailed(const Envelopes& envelopes, const Array& selected, const Array& required);
+std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows);
+bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,
+                   const std::vector<ConstraintRow>& required);
 
 }  // namespace pkc

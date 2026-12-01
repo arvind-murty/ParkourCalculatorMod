@@ -64,21 +64,22 @@ public:
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
     Num coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const;
-    Value face_row(const Object& face, std::int64_t t) const;
-    std::string effective_key(const Array& rows) const;
+    ConstraintRow face_row(const Object& face, std::int64_t t) const;
+    std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
     const Object& profile() const;
     State& mutable_state() { return *state_; }
     const Envelopes& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
     // ConstraintVariants.analyze(rows); public for the C++ tests
-    std::shared_ptr<const ConditionedEnvelopes> analyze(const Array& rows);
+    std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
     Value prepare_item(Value item);    // ConstraintVariants.prepare_item(item); public for the C++ tests
     // ConstraintVariants.option(item, cursor); public for the C++ tests
     std::optional<Value> option(const Value& item, VariantCursor& cursor);
 
 private:
-    void excluded(const Array& rows, const Value& proof, const Value* item = nullptr, const Value* option = nullptr);
+    void excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const Value* item = nullptr,
+                  const Value* option = nullptr);
     void choose_item(VariantNode& node);
     Value branch_choice(const Object& item, const Object& option, const Object& choice) const;
     std::optional<Value> next_variant();
