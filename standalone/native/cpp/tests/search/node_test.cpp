@@ -391,8 +391,8 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     EXPECT_EQ(std::set<std::string>{"scan"}, kinds);
 }
 
-// The generation-time search records leave the search unchanged and reconcile with its counters.
-TEST(SearchRecordsTests, CandidateEventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
+// The frontier's search records leave the search unchanged and reconcile with its counters.
+TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
     const Value s = step35();
     Options o = screened(late(3));  // screens the early run counts, so the minimum-run search scans past them
     const Outcome off = frontier(s, o);
@@ -406,11 +406,13 @@ TEST(SearchRecordsTests, CandidateEventsLeaveTheSearchUnchangedAndReconcileWithT
     std::map<std::string, std::int64_t> fates, sources;
     for (const Value& event : events) {
         ++fates[as_text(key(event, "fate"))];
-        ++sources[as_text(key(event, "source"))];
+        if (as_text(key(event, "event")) == "candidate") ++sources[as_text(key(event, "source"))];
     }
     EXPECT_EQ(on.state.generated, sources["expansion"]);
     EXPECT_EQ(on.state.screened, fates["screened"]);
-    EXPECT_EQ(on.state.policy_rejections, fates["policy_rejected"]);  // no take-time filter here
+    EXPECT_EQ(on.state.policy_rejections, fates["policy_rejected"] + fates["policy_rejected_at_take"]);
+    EXPECT_EQ(on.state.expanded, fates["expanded"]);
+    EXPECT_EQ(on.state.emitted, fates["emitted"]);
     EXPECT_GT(fates["screened"], 0);
     EXPECT_GT(fates["queued"], 0);
     EXPECT_GT(sources["minimum_runs"], 0);

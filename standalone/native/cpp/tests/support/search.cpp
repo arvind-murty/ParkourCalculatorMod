@@ -113,7 +113,7 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
         return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
     };
-    hooks.eligible = [this](Value& p) { return eligible ? eligible(p) : true; };
+    hooks.ineligibility = [this](Value& p) { return !eligible || eligible(p) ? Value{nullptr} : json(R"({"reason": "test_filter"})"); };
     hooks.live_programs = [this] { return live ? live() : std::vector<Value>{}; };
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](Value&) { return node_search(); };

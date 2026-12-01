@@ -77,6 +77,7 @@ struct NodeSearch {
     bool eligible(Program& program, NodeEffects& effects) const;
     Value ineligibility(Program& program, NodeEffects& effects) const;  // the proof eligible rejects with, else null
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
+    Value refusal(const Program& program) const;   // why admitted refuses the program, else null
     Value screen(Program& program, NodeEffects& effects) const;  // check_program may add a walk-off selection
 };
 

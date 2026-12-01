@@ -208,13 +208,6 @@ Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
 
 bool NodeSearch::eligible(Program& program, NodeEffects& effects) const { return is_null(ineligibility(program, effects)); }
 
-namespace {
-
-// Why admitted refuses a program, else null.
-Value refusal(const NodeSearch& search, const Program& program);
-
-}  // namespace
-
 Value NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
     const Value proof = time_bound(program);  // reject_time
     if (!is_null(proof)) {
@@ -224,7 +217,7 @@ Value NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
     if (Value latch = hard_bound(program); is_truthy(latch)) return latch;
     if (Value slower = reserve_slower(program, effects); !is_null(slower)) return slower;
     if (Value run = run_bound(program, effects); !is_null(run)) return run;
-    return refusal(*this, program);
+    return refusal(program);
 }
 
 bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
@@ -267,13 +260,10 @@ Value same_face_fit(const Array& point, const Array& velocity, const std::array<
     return object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)}});
 }
 
-bool NodeSearch::admitted(const Program& program) const { return is_null(refusal(*this, program)); }
+bool NodeSearch::admitted(const Program& program) const { return is_null(refusal(program)); }
 
-namespace {
-
-Value refusal(const NodeSearch& search, const Program& program) {
-    const NodeFrame& frame = search.frame;
-    if (!search.anchors->within_caps(frame.request, program)) return object({{"reason", text("accepted_program")}});
+Value NodeSearch::refusal(const Program& program) const {
+    if (!anchors->within_caps(frame.request, program)) return object({{"reason", text("accepted_program")}});
     if (const Value* allowed = get(frame.request, "initialJumpInputs"); allowed && !is_null(*allowed)) {  // InitialJumpDomain
         const Profile& p = program.profile;
         std::optional<std::int64_t> first;
@@ -287,12 +277,10 @@ Value refusal(const NodeSearch& search, const Program& program) {
         }
         if (!(first ? ok : p.duration <= latest)) return object({{"reason", text("initial_jump_inputs")}});
     }
-    if (!program_allowed(*search.anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program))
+    if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program))
         return object({{"reason", text("stage_policy")}});
     return Value{nullptr};
 }
-
-}  // namespace
 
 Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (screen_fn) return screen_fn(program, effects);
