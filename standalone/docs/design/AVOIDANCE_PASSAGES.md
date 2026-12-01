@@ -276,8 +276,8 @@ hit (`obstacle_key`, `grow`).
 The other choices are held, not queued (`search/repair` `node_alternatives`):
 accepted variants are grouped by `branchKey` (open stretches are re-decided
 later, so families that differ only there are one choice), and each group keeps
-its best point plus up to `FALLBACK_LIMIT` (2) others with the same ticks and an
-objective within `FALLBACK_GAP` (0.3) of it, all ordered by `candidate_rank`
+its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
+objective within `kFallbackGap` (0.3) of it, all ordered by `candidate_rank`
 without the winner. Each becomes a solved program built like the winner (its own
 settled rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
