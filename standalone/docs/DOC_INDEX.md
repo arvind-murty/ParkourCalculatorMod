@@ -22,7 +22,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | Current navigation / implementation or evidence record: Documentation index |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | Current navigation / implementation or evidence record: Tracked standalone file index |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | Current navigation / implementation or evidence record: IPOPT constraint cleanup |
-| [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | Current navigation / implementation or evidence record: Intermediate feasibility: objective, stopping and worker dispatch |
+| [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | Current navigation / implementation or evidence record: Objective modes and early stopping |
 | [docs/LAYOUT.md](LAYOUT.md) | Current navigation / implementation or evidence record: Standalone ownership and source layout |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | Current navigation / implementation or evidence record: Reusing the broader Parkour Calculator |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | Current navigation / implementation or evidence record: Performance: measurements, hotspots and invariants |
