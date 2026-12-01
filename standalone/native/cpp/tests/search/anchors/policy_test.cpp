@@ -513,7 +513,9 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
     replay(observations, g, "n", 0, {flt(1.), flt(0.)}, "later");
-    EXPECT_TRUE(json_eq(json("1"), key(key(turns_summary(observations_value(observations)), "0"), "replayFlips")));
+    const TurnsSummary turns = turns_summary(observations);
+    ASSERT_NE(nullptr, turns.find("0"));
+    EXPECT_EQ(1, turns.find("0")->replay_flips);
     EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);
     Observations disabled;

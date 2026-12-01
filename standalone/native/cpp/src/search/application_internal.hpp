@@ -30,6 +30,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/search/application.hpp"
+#include "pkc/search/dfs_state.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
 
@@ -296,14 +297,47 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a profile {duration, landingPhase, position, velocity, grounded,
 // contacts, jump}, or null.
 Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
+// A window of an interaction query: a tick and its Y, X or Z phase.
+struct InteractionWindow {
+    std::int64_t tick = 0;
+    std::string phase;
+};
+// Whether the context's motion can touch `box` in the windows, asked in a role.
+struct InteractionQuery {
+    Box box;
+    std::string role;  // required_contact, unwanted_contact or approach_prerequisite
+    std::optional<bool> interior;  // default: true for an unwanted contact only
+    std::optional<std::int64_t> owner;  // the solid's index
+    std::vector<InteractionWindow> windows;
+};
+// The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
+struct InteractionProof {
+    std::int64_t policy = 0;
+    std::string id, context, role;
+    bool ruled_out = false;
+    std::string status, reason;
+    Array phases;  // each window's reachability verdict
+    Nullable<std::int64_t> owner;
+    bool interior = false;
+    std::string invalidation = "exact_context_only";
+};
 // One interaction query without a session or budget; its context is {envelopes}.
-Value query_interaction(const Value& request_value, const Envelopes& envelopes);
+InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,
                              const std::function<void()>& check);
+// One guide span's decision observations: their modes, query outcomes and costs, distances and replay flips.
+struct SpanTurns {
+    std::int64_t ordinary = 0, turnaround = 0;
+    OrderedMap<std::int64_t> outcomes;  // query counts by status
+    Num solver_seconds;
+    std::vector<Num> raw_distances, shifted_distances;
+    std::int64_t replay_flips = 0, selected = 0, wrapper_calls = 0, worker_launches = 0, feasible_seed_returns = 0;
+};
+using TurnsSummary = OrderedMap<SpanTurns>;  // by span
 // The summary of the state's decision observations.
-Value turns_summary(const Value& observations);
+TurnsSummary turns_summary(const Observations& observations);
 // The checks on a saved route domain.
 void check_route_domain(const Value& domain);
 // The scene's movement settings with only the generators the event route search runs.

@@ -47,7 +47,11 @@ namespace codec {
 PKC_RECORD(CheckpointIdentity);
 PKC_RECORD(CompilerSummary);
 PKC_RECORD(GateSummary);
+PKC_RECORD(InteractionProof);
+PKC_RECORD(InteractionQuery);
+PKC_RECORD(InteractionWindow);
 PKC_RECORD(RouteAllocation);
+PKC_RECORD(SpanTurns);
 PKC_RECORD(EventSearchState);
 
 template <class R, class V>
@@ -72,6 +76,36 @@ void describe(R& g, V& v, GateSummary*) {
 }
 
 template <class R, class V>
+void describe(R& w, V& v, InteractionWindow*) {
+    v.req("tick", w.tick);
+    v.req("phase", w.phase);
+}
+
+template <class R, class V>
+void describe(R& q, V& v, InteractionQuery*) {
+    v.req("box", q.box);
+    v.req("role", q.role);
+    v.opt("interior", q.interior);
+    v.opt("owner", q.owner);
+    v.req("windows", q.windows);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, InteractionProof*) {
+    v.req("policy", p.policy);
+    v.req("id", p.id);
+    v.req("context", p.context);
+    v.req("role", p.role);
+    v.req("ruledOut", p.ruled_out);
+    v.req("status", p.status);
+    v.req("reason", p.reason);
+    v.req("phases", p.phases);
+    v.req("owner", p.owner);
+    v.req("interior", p.interior);
+    v.req("invalidation", p.invalidation);
+}
+
+template <class R, class V>
 void describe(R& a, V& v, RouteAllocation*) {
     v.req("calls", a.calls);
     v.req("expanded", a.expanded);
@@ -79,6 +113,21 @@ void describe(R& a, V& v, RouteAllocation*) {
     v.req("beforeDepth", a.before_depth);
     v.req("afterDepth", a.after_depth);
     v.req("advanced", a.advanced);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, SpanTurns*) {
+    v.req("ordinary", t.ordinary);
+    v.req("turnaround", t.turnaround);
+    v.req("outcomes", t.outcomes);
+    v.req("solverSeconds", t.solver_seconds);
+    v.req("rawDistances", t.raw_distances);
+    v.req("shiftedDistances", t.shifted_distances);
+    v.req("replayFlips", t.replay_flips);
+    v.req("selected", t.selected);
+    v.req("wrapperCalls", t.wrapper_calls);
+    v.req("workerLaunches", t.worker_launches);
+    v.req("feasibleSeedReturns", t.feasible_seed_returns);
 }
 
 template <class R, class V>

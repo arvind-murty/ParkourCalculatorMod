@@ -213,63 +213,46 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
 }
 
 // One interaction query without a session or budget.
-Value query_interaction(const Value& request_value, const Envelopes& envelopes) {
-    const Object& request = fields(request_value);
-    const std::string& role = as_text(at(request, "role"));
-    if (role != "required_contact" && role != "unwanted_contact" && role != "approach_prerequisite")
+InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes) {
+    if (query.role != "required_contact" && query.role != "unwanted_contact" && query.role != "approach_prerequisite")
         throw std::invalid_argument("Unknown interaction role");
-    const Array& windows = items(at(request, "windows"));
-    for (const Value& w : windows) {
-        const Object& window = fields(w);
-        const auto* tick = std::get_if<std::int64_t>(&at(window, "tick").data);
-        const std::string& phase = as_text(at(window, "phase"));
-        if (!tick || *tick < 0 || (phase != "Y" && phase != "X" && phase != "Z"))
+    for (const InteractionWindow& w : query.windows)
+        if (w.tick < 0 || (w.phase != "Y" && w.phase != "X" && w.phase != "Z"))
             throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
-    }
-    const std::string context_key = interaction_context_key(object({{"envelopes", to_value(envelopes)}}));
-    const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
-                                           {"context", text(context_key)},
-                                           {"request", request_value}}));
-    const Value* interior_value = get(request, "interior");
-    const bool interior = interior_value ? is_truthy(*interior_value) : role == "unwanted_contact";
-    Array phases;
+    InteractionProof proof;
+    proof.policy = kProofPolicy;
+    proof.context = interaction_context_key(object({{"envelopes", to_value(envelopes)}}));
+    proof.id = digest(object({{"policy", integer_value(kProofPolicy)},
+                              {"context", text(proof.context)},
+                              {"request", codec::encode(query)}}));
+    proof.role = query.role;
+    proof.interior = query.interior.value_or(query.role == "unwanted_contact");
+    proof.owner = {query.owner};
     std::string status = "unknown", reason = "unknown_motion_family";
-    if (!windows.empty()) {
-        Box box;
-        const Array& raw = items(at(request, "box"));
-        for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw.at(i));
-        const Box expanded = expanded_box(box);
+    if (!query.windows.empty()) {
+        const Box expanded = expanded_box(query.box);
         bool all = true;
-        for (const Value& w : windows) {
-            const Object& window = fields(w);
-            const std::int64_t tick = as_int(at(window, "tick"));
-            if (tick >= static_cast<std::int64_t>(envelopes.phases.size())) {
-                phases.push_back(object(with(with(window, "ruledOut", boolean(false)), "reason",
-                                             text("window_outside_context"))));
+        for (const InteractionWindow& w : query.windows) {
+            const Object window{{"tick", integer_value(w.tick)}, {"phase", text(w.phase)}};
+            if (w.tick >= static_cast<std::int64_t>(envelopes.phases.size())) {
+                proof.phases.push_back(object(with(with(window, "ruledOut", boolean(false)), "reason",
+                                                   text("window_outside_context"))));
                 all = false;
                 continue;
             }
-            const Interaction interaction =
-                phase_alternatives(tick, expanded, {as_text(at(window, "phase"))}, interior);
+            const Interaction interaction = phase_alternatives(w.tick, expanded, {w.phase}, proof.interior);
             Object checked = fields(interaction_reachability(envelopes, interaction));
             for (const auto& [k, v] : window) put(checked, k, v);
             all = all && is_truthy(at(checked, "ruledOut"));
-            phases.push_back(object(std::move(checked)));
+            proof.phases.push_back(object(std::move(checked)));
         }
         status = all ? "absent" : "not_ruled_out";
         reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
     }
-    return object({{"policy", integer_value(kProofPolicy)},
-                   {"id", text(key)},
-                   {"context", text(context_key)},
-                   {"role", text(role)},
-                   {"ruledOut", boolean(status == "absent")},
-                   {"status", text(status)},
-                   {"reason", text(reason)},
-                   {"phases", array(std::move(phases))},
-                   {"owner", get_or_null(request, "owner")},
-                   {"interior", boolean(interior)},
-                   {"invalidation", text("exact_context_only")}});
+    proof.ruled_out = status == "absent";
+    proof.status = status;
+    proof.reason = reason;
+    return proof;
 }
 
 namespace {
@@ -323,7 +306,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     const double body = f32(1.8);  // the player's height
     struct Possible {
         std::int64_t solid;
-        Value box;
+        Box box;
         std::int64_t tick;
     };
     std::vector<Possible> possible;
@@ -332,7 +315,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         const double plane = solids[i][1].value - body;
         for (std::int64_t t = 0; t + 1 < duration; ++t)
             if (positions[t] <= plane && plane < positions[t + 1]) {
-                possible.push_back({static_cast<std::int64_t>(i), to_value(solids[i]), t});
+                possible.push_back({static_cast<std::int64_t>(i), solids[i], t});
                 break;
             }
     }
@@ -380,18 +363,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                                                              {flt(speed), flt(speed)}}});
         for (const Possible& c : possible) {
             if (check) check();
-            const Value request = object(
-                {{"box", c.box},
-                 {"role", text("approach_prerequisite")},
-                 {"interior", boolean(false)},
-                 {"owner", integer_value(c.solid)},
-                 {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
-            const Value proof = query_interaction(request, analysis->envelopes);
-            const std::string& status = as_text(at(fields(proof), "status"));
-            const std::string& id = as_text(at(fields(proof), "id"));
-            record.ceilings.push_back({c.solid, c.tick, status, id});
-            record.proof_ids.push_back(id);
-            if (status != "absent") return with_reason("shortening_ceiling_not_excluded");
+            const InteractionProof proof = query_interaction(
+                {c.box, "approach_prerequisite", false, c.solid, {{c.tick, "Y"}}}, analysis->envelopes);
+            record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
+            record.proof_ids.push_back(proof.id);
+            if (proof.status != "absent") return with_reason("shortening_ceiling_not_excluded");
         }
     }
     record.ticks = duration;
@@ -421,60 +397,30 @@ TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, cons
 }  // namespace
 
 // The summary of the decision observations.
-Value turns_summary(const Value& observations) {
-    Object result;
-    const Value* decisions = get(fields(observations), "decisions");
-    if (!decisions) return object({});
-    struct Group {
-        std::int64_t ordinary = 0, turnaround = 0, replay_flips = 0;
-        Num selected = whole(0), solver_seconds = flt(0.), wrapper_calls = whole(0), worker_launches = whole(0),
-            feasible_seed_returns = whole(0);
-        Object outcomes;
-        Array raw, shifted;
-    };
-    std::vector<std::pair<std::string, Group>> groups;
-    const auto metric = [](const Object& query, const char* name) {
-        const Value* metrics = get(query, "metrics");
-        const Value* v = metrics ? get(fields(*metrics), name) : nullptr;
-        return v ? num(*v) : whole(0);
-    };
-    for (const auto& [_, e_value] : fields(*decisions)) {
-        const Object& e = fields(e_value);
-        const std::string key = std::to_string(as_int(at(e, "span")));
-        auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == key; });
-        if (found == groups.end()) found = groups.insert(groups.end(), {key, Group{}});
-        Group& g = found->second;
-        (as_text(at(e, "mode")) == "turnaround" ? g.turnaround : g.ordinary) += 1;
-        if (const Value* selected = get(e, "selected")) g.selected = add(g.selected, num(*selected));
-        for (const Value& d : items(at(e, "distances"))) {
-            g.raw.push_back(at(fields(d), "rawDistance"));
-            g.shifted.push_back(at(fields(d), "shiftedDistance"));
+TurnsSummary turns_summary(const Observations& observations) {
+    TurnsSummary result;
+    for (const auto& [_, e] : observations.decisions.items) {
+        SpanTurns& g = result[std::to_string(e.span)];
+        (e.mode == "turnaround" ? g.turnaround : g.ordinary) += 1;
+        if (e.selected) g.selected += *e.selected;
+        for (const TurnDistance& d : e.distances) {
+            g.raw_distances.push_back(d.raw_distance);
+            g.shifted_distances.push_back(d.shifted_distance);
         }
-        for (const Value& q_value : items(at(e, "queries"))) {
-            const Object& q = fields(q_value);
-            const std::string& status = as_text(at(q, "status"));
-            const Value* seen = get(g.outcomes, status);
-            put(g.outcomes, status, integer_value(seen ? as_int(*seen) + 1 : 1));
-            g.solver_seconds = add(g.solver_seconds, num(at(q, "elapsedSeconds")));
-            g.wrapper_calls = add(g.wrapper_calls, metric(q, "solverCalls"));
-            g.worker_launches = add(g.worker_launches, metric(q, "workerLaunches"));
-            g.feasible_seed_returns = add(g.feasible_seed_returns, metric(q, "feasibleSeedReturns"));
+        for (const ObservationQuery& q : e.queries) {
+            ++g.outcomes[q.status];
+            g.solver_seconds = add(g.solver_seconds, q.elapsed_seconds);
+            const auto metric = [&q](const char* name) {
+                const std::int64_t* n = q.metrics.counts.find(name);
+                return n ? *n : 0;
+            };
+            g.wrapper_calls += metric("solverCalls");
+            g.worker_launches += metric("workerLaunches");
+            g.feasible_seed_returns += metric("feasibleSeedReturns");
         }
-        for (const Value& r : items(at(e, "replays"))) g.replay_flips += is_truthy(at(fields(r), "wouldFlip"));
+        for (const ObservationReplay& r : e.replays) g.replay_flips += r.would_flip;
     }
-    for (auto& [key, g] : groups)
-        result.emplace_back(key, object({{"ordinary", integer_value(g.ordinary)},
-                                         {"turnaround", integer_value(g.turnaround)},
-                                         {"outcomes", object(std::move(g.outcomes))},
-                                         {"solverSeconds", value(g.solver_seconds)},
-                                         {"rawDistances", array(std::move(g.raw))},
-                                         {"shiftedDistances", array(std::move(g.shifted))},
-                                         {"replayFlips", integer_value(g.replay_flips)},
-                                         {"selected", value(g.selected)},
-                                         {"wrapperCalls", value(g.wrapper_calls)},
-                                         {"workerLaunches", value(g.worker_launches)},
-                                         {"feasibleSeedReturns", value(g.feasible_seed_returns)}}));
-    return object(std::move(result));
+    return result;
 }
 
 namespace {
@@ -492,7 +438,6 @@ Value replay_witness(const Scene& scene, const Value& best, Compiler& compiler);
 
 }  // namespace
 
-// RouteDomain.from_dict(value)'s checks on a saved domain.
 MovementSettings event_movement_settings(const Scene& scene) {
     MovementSettings cfg = movement_settings(scene);
     std::vector<std::string>& types = cfg.domain.types;
@@ -502,6 +447,7 @@ MovementSettings event_movement_settings(const Scene& scene) {
     return cfg;
 }
 
+// A saved route domain's schema and its content digest.
 void check_route_domain(const Value& domain) {
     const Object& d = fields(domain);
     if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
@@ -925,7 +871,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
                     {"comparisonWork", dfs->comparison_work ? codec::encode(*dfs->comparison_work) : object({})},
                     {"comparisonPolicy", integer_value(kComparisonPolicy)},
                     {"nodes", codec::encode(dfs->node_results)},
-                    {"observations", turns_summary(codec::encode(dfs->observations))},
+                    {"observations", codec::encode(turns_summary(dfs->observations))},
                     {"runDeferrals", integer_value(static_cast<std::int64_t>(dfs->minimum_run_exclusions.size()))},
                     {"runRestorations", integer_value(restorations)},
                     {"unresolvedBranches", integer_value(unresolved)}}));

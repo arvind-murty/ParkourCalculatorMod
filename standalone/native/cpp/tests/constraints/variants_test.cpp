@@ -19,7 +19,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
-#include "search/application_internal.hpp"
+#include "search/application_records.hpp"
 #include "support/repair.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
@@ -262,11 +262,13 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
 
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
     const Envelopes context = context_envelopes();
-    const Value request = json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
-                                   "windows": [{"tick": 0, "phase": "Y"}]})");
-    EXPECT_TRUE(json_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
-    const Value contact = query_interaction(object(with(fields(request), "role", text("required_contact"))), context);
-    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(contact, "status")));
+    InteractionQuery request = codec::from_value<InteractionQuery>(
+        json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
+                 "windows": [{"tick": 0, "phase": "Y"}]})"),
+        "request");
+    EXPECT_EQ("absent", query_interaction(request, context).status);
+    request.role = "required_contact";
+    EXPECT_EQ("not_ruled_out", query_interaction(request, context).status);
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
@@ -295,12 +297,14 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
 
 
 TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
-    const Value request = json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
-                                   "windows": [{"tick": 0, "phase": "X"}]})");
-    const Value a = query_interaction(request, context_envelopes());
-    const Value b = query_interaction(request, widened(context_envelopes()));
-    EXPECT_FALSE(json_equal(key(a, "context"), key(b, "context")));
-    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(b, "status")));
+    const InteractionQuery request = codec::from_value<InteractionQuery>(
+        json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
+                 "windows": [{"tick": 0, "phase": "X"}]})"),
+        "request");
+    const InteractionProof a = query_interaction(request, context_envelopes());
+    const InteractionProof b = query_interaction(request, widened(context_envelopes()));
+    EXPECT_NE(a.context, b.context);
+    EXPECT_EQ("not_ruled_out", b.status);
 }
 
 TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {
