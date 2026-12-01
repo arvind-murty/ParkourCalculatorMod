@@ -37,12 +37,6 @@ Scene with_goal(Scene scene, const std::string& block) {
     return scene;
 }
 
-Value set_key(const Value& base, std::string_view key, Value value) {
-    Object out = fields(base);
-    put(out, key, std::move(value));
-    return object(std::move(out));
-}
-
 // The program without its repair state.
 Program without_repair(Program program) {
     program.repair_state.reset();

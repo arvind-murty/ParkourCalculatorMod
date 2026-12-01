@@ -23,18 +23,6 @@ namespace {
 constexpr const char* kPhases[3] = {"Y", "X", "Z"};
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-double d(const Value& v) {
-    double out = 0.;
-    if (!numeric(v, out)) fail("expected a number");
-    return out;
-}
-
-std::int64_t i64(const Value& v) {
-    auto* held = std::get_if<std::int64_t>(&v.data);
-    if (!held) fail("expected an integer");
-    return *held;
-}
-
 using Region = std::array<double, 4>;
 
 Region region(const EncounterSide& side) {

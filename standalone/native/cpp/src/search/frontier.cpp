@@ -15,12 +15,6 @@
 namespace pkc {
 namespace {
 
-Value set_key(const Value& base, std::string_view key, Value value) {
-    Object out = fields(base);
-    put(out, key, std::move(value));
-    return object(std::move(out));
-}
-
 // The program's decision node, null when it has none.
 Value node_of(const Program& program) {
     const auto& node = program.notes.decision_node;

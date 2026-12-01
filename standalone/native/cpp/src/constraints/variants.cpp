@@ -26,33 +26,10 @@ constexpr std::size_t kAnalysisCache = 128, kPreparationCache = 256;
 constexpr std::int64_t kProofPolicy = 5;  // the policy version in proof ids
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-double d(const Value& v) {
-    double out = 0.;
-    if (!numeric(v, out)) fail("expected a number");
-    return out;
-}
-
-std::int64_t i64(const Value& v) {
-    auto* held = std::get_if<std::int64_t>(&v.data);
-    if (!held) fail("expected an integer");
-    return *held;
-}
-
 Value ints(const std::vector<std::int64_t>& values) {
     Array out;
     for (auto v : values) out.push_back(integer_value(v));
     return array(std::move(out));
-}
-
-std::vector<std::int64_t> int_list(const Value& v) {
-    std::vector<std::int64_t> out;
-    for (const auto& x : items(v)) out.push_back(i64(x));
-    return out;
-}
-
-Array listed(const Object& object, const char* key) {
-    const Value* value = get(object, key);
-    return value ? items(*value) : Array{};
 }
 
 // Adds the elapsed seconds to a timing on scope exit, also when the scope throws.

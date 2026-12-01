@@ -39,12 +39,6 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 
 using StateBox = std::array<Interval, 3>;  // X, Z, Y
 
-Num num(const Value& value) {  // an integer or real operand
-    if (auto* integer = std::get_if<std::int64_t>(&value.data)) return whole(*integer);
-    if (auto* real_value = std::get_if<double>(&value.data)) return flt(*real_value);
-    fail("expected a number");
-}
-
 Num clamp(const Num& value) { return num_max(flt(-kCap), num_min(flt(kCap), value)); }  // the vertical clamp
 
 SpaceBox space(const StateBox& box) { return {box[0], box[2], box[1]}; }

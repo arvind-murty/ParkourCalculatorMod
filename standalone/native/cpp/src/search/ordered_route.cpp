@@ -29,12 +29,6 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-double d(const Value& v) {
-    double out = 0.;
-    if (!numeric(v, out)) fail("expected a number");
-    return out;
-}
-
 std::int64_t sum(const std::vector<std::int64_t>& values, std::size_t from = 0) {
     std::int64_t total = 0;
     for (std::size_t i = from; i < values.size(); ++i) total += values[i];
