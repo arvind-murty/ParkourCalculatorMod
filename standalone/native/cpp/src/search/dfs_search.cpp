@@ -450,6 +450,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.max_inputs = as_int(at(fields(options_.cfg), "maxInputs"));
     for (const Value& t : items(at(fields(options_.cfg), "types"))) n.types.push_back(as_text(t));
     n.policy_context = policy_context;
+    search.records = options_.records != nullptr;
     for (const auto& [frame_id, candidate] : excluded_runs_)
         if (frame_id == f.id) n.excluded_runs.insert(candidate);
     if (context_id) *context_id = n.comparison_context_id;
@@ -656,6 +657,7 @@ void DfsSearch::generate(Frame& f) {
                !is_truthy(get_or_null(fields(p), "decisionTurnaround"));
     };
     h.termination = [this] { return hooks_.termination(); };
+    if (options_.records) h.record = [this](const Value& event) { options_.records->write(event); };
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
     for (const SharedValue& p : f.ready) seen.insert(candidate_key(*p));

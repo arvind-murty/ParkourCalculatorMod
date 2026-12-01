@@ -244,6 +244,8 @@ void Frontier::minimum_runs(ExpansionState& e) {
                           options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
                           seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
+    if (hooks_.record)
+        for (const Value& event : result.candidates) hooks_.record(event);
     for (const Value& found : result.exclusions) {
         const Object& f = fields(found);
         commit(at(f, "exclusions"), as_int(at(f, "screened")), as_int(at(f, "policyRejections")), node);
@@ -407,6 +409,7 @@ void Frontier::expand(ExpansionState& e) {
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const Value node = node_of(e.program);
     for (const ProposalRecord& record : batch.records) {
+        if (hooks_.record) hooks_.record(record.candidate);
         ++state_->generated;
         e.cursor = record.ordinal + 1;
         commit(record.exclusions, record.screened, record.policy_rejections, node);

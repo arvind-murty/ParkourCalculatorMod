@@ -111,6 +111,7 @@ struct FrontierHooks {
     std::function<void(const NodeEffects& effects, const Value& context_id)> apply;
     std::function<bool(const Value& program)> ordinary;  // the run policy's ordinary test
     std::function<Value()> termination;                  // the work budget's termination
+    std::function<void(const Value& event)> record;      // writes a search-records event; empty when records are off
 };
 
 struct FrontierOptions {

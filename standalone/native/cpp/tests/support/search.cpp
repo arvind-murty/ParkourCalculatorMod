@@ -66,6 +66,7 @@ FrontierRun::FrontierRun(const Value& s) : scene(s), gate(s), anchors(s), policy
 
 NodeSearch FrontierRun::node_search() {
     NodeSearch search;
+    search.records = static_cast<bool>(record);
     NodeFrame& f = search.frame;
     f.scene = scene;
     f.goal_block = as_text(key(scene, "goalBlock"));
@@ -119,6 +120,7 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     hooks.apply = [](const NodeEffects&, const Value&) {};
     hooks.ordinary = [this](const Value& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return Value{nullptr}; };
+    hooks.record = record;
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 

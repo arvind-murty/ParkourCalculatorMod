@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "pkc/io/search_checkpoint.hpp"
+#include "pkc/io/search_records.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -97,6 +98,7 @@ struct DfsOptions {
     std::string numerical_backend = "ipopt";
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
+    std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
 };
 
 class DfsSearch {
