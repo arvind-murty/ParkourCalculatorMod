@@ -4,8 +4,9 @@ python research/learned-search/move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]
 
 Needs LightGBM and numpy (the training environment). A state's candidates are the moves the search's screen allows
 (the others are provably impossible). Its positives are the allowed moves an arrival took toward a useful arrival
-(`labels.py`). Its negatives are the other allowed moves the search itself offered there (a move's `offered` flag,
-when the dataset has it); without the flag every other allowed move is a negative. States without a positive or with
+(`labels.py`). With search records (a rerun, `oracle_rerun.py`), its negatives are the other allowed moves the search
+solved or proved impossible, and every other move is unlabelled; without records, the other allowed moves the search
+itself offered there (a move's `offered` flag), or every other allowed move when there is no flag. States without a positive or with
 a single candidate are left out of training and scoring.
 
 Scores, each ranking a state's candidates:
@@ -25,6 +26,9 @@ from pathlib import Path
 FAMILIES = {'ip': 'ip', 'p2a': 'p2', 'p2b': 'p2', 'p3a1': 'p3', 'p3a2': 'p3', 'p3b1': 'random', 'p3b2': 'random'}
 KINDS = ('run', 'jump', 'slab_boost', 'normal_step', 'blip', 'blip_up', 'grind', 'corner_jump_cancel', 'corner_blip',
          'corner_blip_up', 'ceiling')
+# Record classes that make an untaken move a negative: the search solved it, or proved it impossible. The others
+# (an unknown solve, the search's own pruning, never checked) leave it unlabelled.
+NEGATIVE_CLASSES = ('solved_feasible', 'solved_infeasible', 'physics_impossible')
 FEATURES = ('kind', 'ticks', 'jumps', 'airborne', 'progress', 'offset', 'progressGap', 'progressRank', 'extraTicks',
             'forward', 'sideways', 'backward', 'unreachedSide', 'candidates')
 
@@ -54,10 +58,13 @@ def state_groups(states, useful):
                 continue
             if index in positive:
                 label = 1
-            elif index in taken or not move.get('offered', True):
-                label = None  # taken toward an arrival that was not useful, or never offered by the search
+            elif index in taken:
+                label = None  # taken toward an arrival that was not useful
+            elif 'record' in move:  # a rerun with search records: only what the search solved or proved labels
+                record = move['record']
+                label = 0 if record and record['class'] in NEGATIVE_CLASSES else None
             else:
-                label = 0
+                label = 0 if move.get('offered', True) else None  # never offered by the search: unlabelled
             candidates.append({'index': index, 'move': move['move'], 'facts': move['facts'], 'label': label})
         if positive and len(candidates) > 1:
             groups.append({'set': run_set, 'run': run, 'family': FAMILIES.get(run_set, run_set),

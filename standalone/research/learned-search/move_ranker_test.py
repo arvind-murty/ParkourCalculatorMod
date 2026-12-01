@@ -38,6 +38,14 @@ class MoveRankerTest(unittest.TestCase):
         self.assertEqual([1, 0, 0, None, None], [c['label'] for c in group['candidates']])
         self.assertEqual('ip', group['family'])
 
+    def test_with_records_only_solved_or_impossible_moves_are_negatives(self):
+        s = state()
+        classes = [None, None, 'solved_infeasible', 'policy', 'solved_feasible', None]
+        for m, c in zip(s['moves'], classes):
+            m['record'] = {'class': c} if c else None
+        [group] = move_ranker.state_groups([('ip', 'seed1', s)], USEFUL)
+        self.assertEqual([1, 0, None, 0, None], [c['label'] for c in group['candidates']])
+
     def test_a_state_without_a_useful_taken_move_is_left_out(self):
         s = state()
         s['taken'] = [{'move': 5, 'records': ['bad']}]
