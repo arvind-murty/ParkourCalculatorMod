@@ -62,12 +62,11 @@ Value frame_parent(const Nullable<FrameParent>& parent) {
 }
 
 // The sum of the timings, an integer while every term is one.
-Num sum_values(const Value& timings) {
+Num sum_values(const OrderedMap<Num>& timings) {
     std::vector<double> reals;
     std::int64_t whole_sum = 0;
     bool integral = true;
-    for (const auto& [_, v] : fields(timings)) {
-        const Num n = num(v);
+    for (const auto& [_, n] : timings.items) {
         if (integral && n.integral) {
             whole_sum += static_cast<std::int64_t>(n.value);
             continue;
@@ -693,25 +692,13 @@ LegArgs DfsSearch::evaluation_args(Frame& f, const Program& program) {
     return args;
 }
 
-Object DfsSearch::node_service(const Program& program, std::int64_t span, Frame& f) {
+QueryService DfsSearch::node_service(const Program& program, std::int64_t span, Frame& f) {
     const bool latched = group_latched(f);
     const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    return {{"latchRevision", integer_value(state_.latch_revision)},
-            {"hardLatched", boolean(state_.hard_latches.contains(pair_key(span)))},
-            {"runDeferralEnabled", boolean(options_.minimum_run_pruning && !turnaround && latched)},
-            {"tickDeferralEnabled", boolean(options_.minimum_run_pruning && latched)},
-            {"comparisonPolicy", integer_value(options_.comparison_policy)}};
+    return {state_.latch_revision, state_.hard_latches.contains(pair_key(span)),
+            options_.minimum_run_pruning && !turnaround && latched, options_.minimum_run_pruning && latched,
+            options_.comparison_policy};
 }
-
-namespace {
-
-QueryService query_service(const Object& s) {
-    return {as_int(at(s, "latchRevision")), std::get<bool>(at(s, "hardLatched").data),
-            std::get<bool>(at(s, "runDeferralEnabled").data), std::get<bool>(at(s, "tickDeferralEnabled").data),
-            as_int(at(s, "comparisonPolicy"))};
-}
-
-}  // namespace
 
 SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
     const double started = hooks_.monotonic();
@@ -747,7 +734,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     eo.policy = args.policy;
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
-    eo.timings = {{"programCompilation", real(prepared_at - started)}};
+    eo.timings["programCompilation"] = flt(prepared_at - started);
     return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, array(prepared->profiles),
                              prepared->vertical, evaluate, eo);
 }
@@ -794,7 +781,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
             result.timings ? sum_values(*result.timings) : whole(0), "anchor", result.work,
-            query_service(node_service(*program, span, f)));
+            node_service(*program, span, f));
     const std::optional<RouteBest>& best = result.best.value;
     if (best) replay_ancestors(*program, best->candidate.positions, model);
     const SearchNotes& notes = program->notes;
@@ -1246,7 +1233,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.observe = [&](const std::string& model, const std::string& status, double elapsed,
                     const std::optional<WorkSummary>& metrics) {
         pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
-                     "node", metrics, query_service(node_service(program, span, f)));
+                     "node", metrics, node_service(program, span, f));
     };
     h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const std::string& model) {
         replay_ancestors(program, positions, model);

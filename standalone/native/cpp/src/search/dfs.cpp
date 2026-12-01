@@ -168,7 +168,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         eo.adapter_identity = solve.adapter_identity;
         eo.node_query = true;
         eo.climb_families = true;
-        eo.timings = {{"programCompilation", real(prepared_at - t)}};
+        eo.timings["programCompilation"] = flt(prepared_at - t);
         result = evaluate_prepared(scene, program, route, array(prepared->profiles), prepared->vertical,
                                    evaluate, eo);
     }

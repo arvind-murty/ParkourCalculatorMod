@@ -86,11 +86,11 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
                         const Value& profiles, const VerticalCheck& vertical, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
-    Object timings = options.timings;
+    OrderedMap<Num> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
         const double now = monotonic();
-        put(timings, name, real(now - marked));
+        timings[name] = flt(now - marked);
         marked = now;
     };
     const Value program_value = to_value(program);
@@ -218,8 +218,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Object& generation = fields(generation_value);
     const std::vector<RouteAttempt> no_attempts;
     hooks.record_counts(numerical_counts(result.attempts ? *result.attempts : no_attempts));
-    for (const auto& [key, seconds] : fields(at(generation, "timings"))) put(timings, key, seconds);
-    result.timings = object(std::move(timings));
+    for (const auto& [key, seconds] : fields(at(generation, "timings"))) timings[key] = num(seconds);
+    result.timings = std::move(timings);
     const bool has_best = result.best.value.has_value();
     const bool complete = scope.purpose == "complete";
     if (has_best && complete) hooks.accepted();

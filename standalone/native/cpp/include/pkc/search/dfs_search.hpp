@@ -189,7 +189,7 @@ private:
     bool restore_alternatives(Frame& f);
     NodeSearch node_search(Frame& f, std::string* context_id, const Value& policy_context = Value{nullptr});
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
-    Object node_service(const Program& program, std::int64_t span, Frame& f);
+    QueryService node_service(const Program& program, std::int64_t span, Frame& f);
     void replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
                           const std::string& model);
     void publish();

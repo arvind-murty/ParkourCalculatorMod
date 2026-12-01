@@ -228,7 +228,7 @@ struct SolveResult {
     std::optional<Value> avoidance_metrics;
     std::optional<RepairResume> repair_resume;
     // The node solve's (engine.cpp evaluate_prepared).
-    std::optional<Value> timings;
+    std::optional<OrderedMap<Num>> timings;  // seconds by phase
     std::optional<WorkSummary> work;
     std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
