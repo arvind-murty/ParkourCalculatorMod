@@ -19,6 +19,7 @@
 #include "codec.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
+#include "search/comparison_records.hpp"
 #include "search/result_records.hpp"
 #include "schema.hpp"
 #include "value_ops.hpp"

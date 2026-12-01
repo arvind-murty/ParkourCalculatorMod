@@ -32,6 +32,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "envelopes_internal.hpp"
 #include "search/anchors/policy_internal.hpp"
+#include "search/comparison_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "schema.hpp"
@@ -133,15 +134,14 @@ CaseEvent case_event(std::int64_t input, const std::string& type, const std::str
 
 // comparison_label's T, J, R, A and start.
 Value local_counts(const Program& p, std::int64_t start = 0) {
-    const Value c = comparison_label(p, start, std::nullopt, "", "ordinary", {}, {});
-    Object out;
-    for (const char* name : {"T", "J", "R", "A", "start"}) out.emplace_back(name, key(c, name));
-    return object(out);
+    const ComparisonLabel c = comparison_label(p, start, std::nullopt, "", "ordinary");
+    return codec::encode(ComparisonCounts{c.T, c.J, c.R, c.A, c.start});
 }
 
 // priority_key of comparison_label.
 Value priority(const Program& p, std::int64_t start, bool turnaround, const std::string& identity = "") {
-    return priority_key(comparison_label(p, start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary", {}, {}));
+    return codec::encode(
+        priority_key(comparison_label(p, start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary")));
 }
 
 Value head(const Value& list, std::size_t n) {

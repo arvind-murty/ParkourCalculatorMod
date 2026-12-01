@@ -96,7 +96,7 @@ struct Frame {  // make_frame
     std::string owner;
     std::optional<Value> guide, score_context_key;
     std::optional<std::string> comparison_context_id;
-    std::optional<Value> tick_peers;  // the peer index assess reads
+    std::optional<TickPeers> tick_peers;  // the peer index assess reads
     std::optional<std::int64_t> tick_peer_revision;
     std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
@@ -114,7 +114,8 @@ struct Transition {
     std::optional<std::int64_t> count, inputs, revision;
     std::optional<bool> exhausted, refinement, cached_witness;
     std::optional<GoalSpec> goal;
-    std::optional<Value> proof, key, parent;
+    std::optional<Value> proof, parent;
+    std::optional<PriorityKey> key;
     std::optional<Recovery> recovery;
 };
 
@@ -185,9 +186,9 @@ struct ObservationDecision {  // an observation's event
     std::vector<Num> point;
     bool is_turnaround = false;
     std::vector<TurnDistance> distances;
-    Value counts;
+    ComparisonCounts counts;
     std::string mode;
-    Value key;
+    PriorityKey key;
     std::string kind;
     std::vector<ObservationQuery> queries;
     std::vector<ObservationReplay> replays;
@@ -269,7 +270,7 @@ struct DfsState {
     std::vector<MinimumRunExclusion> minimum_run_exclusions;
     std::optional<DiscoveryWork> discovery_work;  // set when a session's loop starts
     std::optional<ComparisonWork> comparison_work;
-    std::optional<OrderedMap<Value>> comparison_decisions;
+    std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::optional<std::vector<LocalSetupAlias>> local_setup_aliases;
     std::optional<std::string> pending_goal_owner;
     std::optional<TransferBounds> transfer_time_bounds;

@@ -350,7 +350,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
     };
     hooks.eligible = [](Program&) { return true; };
     hooks.live_programs = [] { return std::vector<Program>{}; };
@@ -359,7 +359,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         throw std::runtime_error("no node evaluator");
     };
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](Value&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](std::string&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
@@ -384,7 +384,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
         return search;
     };
-    hooks.apply = [](const NodeEffects&, const Value&) {};
+    hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));

@@ -117,23 +117,26 @@ struct Generation {  // a frame's generation: {} until its frontier first report
 // The node a frame's initial program decides at: every node of the frame descends from it.
 inline constexpr const char* kFrameStart = "frameStart";
 
+// A program's queue key; `identity` names it when the caller already keyed it, else empty.
+using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
+
 // restore_alternatives(state, extra_live, priority): queues each held decision-node alternative whose branch died;
 // whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
 // included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
-                          const std::function<Value(const Program& program, const std::string& identity)>& priority);
+                          const PriorityHook& priority);
 
 struct FrontierHooks {
     std::function<void()> budget;  // throws Timeout when cancelled, out of work or past the deadline
-    std::function<Value(const Program& program, const std::string& identity)> priority;  // priority_key
+    PriorityHook priority;
     std::function<bool(Program& program)> eligible;                                      // program_filter
     std::function<std::vector<Program>()> live_programs;
     // The decision check of the program in flight against the node table, which its hooks update in place.
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate_node;
     // The node search: the screen and eligibility on the frame's current state, with the
     // comparison context id its effects record; apply(effects, context_id) makes those DFS state changes.
-    std::function<NodeSearch(Value& context_id)> node_search;
-    std::function<void(const NodeEffects& effects, const Value& context_id)> apply;
+    std::function<NodeSearch(std::string& context_id)> node_search;
+    std::function<void(const NodeEffects& effects, const std::string& context_id)> apply;
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<Value()> termination;                  // the work budget's termination
 };

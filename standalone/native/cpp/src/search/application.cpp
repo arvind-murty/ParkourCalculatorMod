@@ -626,13 +626,12 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         const Program typed = program_from_value(p);
         bool accepted = anchors->within_caps(s.request, typed);
         if (accepted) {
-            const Value label = comparison_label(typed, 0, std::nullopt, "", "ordinary", {}, {});
-            const Object& c = fields(label);
-            if (!is_null(at(c, "J"))) {
-                for (const auto& [name, field] : {std::pair<const char*, const char*>{"maxTotalRunTicks", "R"},
-                                                  std::pair<const char*, const char*>{"maxJumps", "J"}})
+            const ComparisonLabel c = comparison_label(typed, 0, std::nullopt, "", "ordinary");
+            if (c.J.value) {
+                for (const auto& [name, count] : {std::pair<const char*, std::int64_t>{"maxTotalRunTicks", *c.R.value},
+                                                  std::pair<const char*, std::int64_t>{"maxJumps", *c.J.value}})
                     if (const Value* cap = get(s.request, name))
-                        accepted = accepted && !(num(at(c, field)).value > num(*cap).value);
+                        accepted = accepted && !(static_cast<double>(count) > num(*cap).value);
             }
         }
         if (accepted && !is_null(s.initial_jump_inputs)) {  // InitialJumpDomain(program)

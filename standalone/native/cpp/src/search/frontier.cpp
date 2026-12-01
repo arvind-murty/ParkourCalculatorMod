@@ -42,7 +42,7 @@ bool minimum_run_search(const Program& program) {
 }  // namespace
 
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
-                          const std::function<Value(const Program& program, const std::string& identity)>& priority) {
+                          const PriorityHook& priority) {
     if (!state.alternatives) return false;
     std::set<std::string> succeeded;
     if (state.succeeded_nodes) succeeded.insert(state.succeeded_nodes->begin(), state.succeeded_nodes->end());
@@ -53,7 +53,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
     }
     if (waiting.empty()) return false;
     if (priority) {
-        std::vector<Value> keys;
+        std::vector<PriorityKey> keys;
         for (std::size_t i : waiting) {
             const HeldAlternative& held = state.alternatives->items[i].second;
             keys.push_back(priority(held.programs.at(static_cast<std::size_t>(held.next)), ""));
@@ -61,7 +61,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         std::vector<std::size_t> order(waiting.size());
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::stable_sort(order.begin(), order.end(),
-                         [&](std::size_t a, std::size_t b) { return json_compare(keys[a], keys[b]) < 0; });
+                         [&](std::size_t a, std::size_t b) { return keys[a] < keys[b]; });
         std::vector<std::size_t> sorted;
         for (std::size_t i : order) sorted.push_back(waiting[i]);
         waiting = std::move(sorted);
@@ -182,10 +182,10 @@ bool Frontier::complete(const Program& p) const {
 // take_first: pop the item with the smallest key, list order breaking ties.
 Program Frontier::take(std::vector<Program>& programs) const {
     std::size_t best = 0;
-    Value best_key = hooks_.priority(programs[0], "");
+    PriorityKey best_key = hooks_.priority(programs[0], "");
     for (std::size_t i = 1; i < programs.size(); ++i) {
-        Value key = hooks_.priority(programs[i], "");
-        if (json_compare(key, best_key) < 0) {
+        PriorityKey key = hooks_.priority(programs[i], "");
+        if (key < best_key) {
             best = i;
             best_key = std::move(key);
         }
@@ -239,7 +239,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
         reached = object(std::move(r));
     }
     if (e.landings) landings = array(Array(e.landings->begin(), e.landings->end()));
-    Value context_id;
+    std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const MinimumRuns result =
         pkc::minimum_runs(native, e.program, reached, landings,
@@ -399,7 +399,7 @@ void Frontier::settle_sides(const Value& node, const NodeEvaluation* result) {
 void Frontier::expand(ExpansionState& e) {
     // One batch per movement type (search/node.hpp): it commits nothing when the budget stops it. It stops where a
     // ready program is emitted (the cursor check in run()).
-    Value context_id;
+    std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
     const Expansion batch =
         expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor,

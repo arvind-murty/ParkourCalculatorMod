@@ -15,6 +15,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
+#include "pkc/search/comparison.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -24,15 +25,16 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 // The frame and search state the node search reads.
 struct NodeFrame {
     Scene scene;  // the frame's target scene
-    Value frame_id;
+    std::int64_t frame_id = 0;
     std::string goal_kind, goal_block;
     std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
-    Value comparison_context_id, tick_peers;
+    std::string comparison_context_id;
+    TickPeers tick_peers;
     // Whether the frame already holds comparisonContextId: run_bound reads it before tick_label first sets it.
     mutable bool comparison_context_set = false;
     std::int64_t tick_peer_revision = 0;
-    Value incumbent;  // {T} of the state's best, or null
+    std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
     Value expanding_node;                    // the decision node of the program the frontier is expanding, or null
     Value hard_latches;
@@ -53,7 +55,8 @@ struct NodeFrame {
 
 // State changes of dfs screens and eligibility, in call order.
 struct NodeEffects {
-    Array time_bound_exclusions, comparison_decisions, minimum_run_exclusions;
+    Array time_bound_exclusions, minimum_run_exclusions;
+    std::vector<std::pair<std::string, ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0, viability_checked = 0, viability_excluded = 0;
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };

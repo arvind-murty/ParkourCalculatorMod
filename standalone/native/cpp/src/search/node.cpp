@@ -8,6 +8,7 @@
 
 #include "../program_records.hpp"
 #include "anchors/guide_records.hpp"
+#include "comparison_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -26,9 +27,10 @@ namespace pkc {
 namespace {
 
 // Whether a program's restoredRun note names this frame: a restored run is never bounded again in its frame.
-bool restored_here(const Program& p, const Value& frame_id) {
+bool restored_here(const Program& p, std::int64_t frame_id) {
     const std::optional<Value>& restored = p.notes.restored_run;
-    return restored && is_object(*restored) && json_equal(get_or_null(fields(*restored), "frame"), frame_id);
+    return restored && is_object(*restored) &&
+           json_equal(get_or_null(fields(*restored), "frame"), integer_value(frame_id));
 }
 
 Value nullable_text(const std::optional<Nullable<std::string>>& v) {
@@ -53,10 +55,10 @@ Value with_fields(Value base, const Object& extra) {
     return object(std::move(out));
 }
 
-Value incumbent_proof(const Value& decision, std::int64_t T, const Value* proof = nullptr) {
-    Object extra{{"reason", at(fields(decision), "reason")}, {"elapsedInputs", integer_value(T)},
-                 {"incumbentTick", at(fields(decision), "incumbentT")}};
-    return proof ? with_fields(*proof, extra) : object(std::move(extra));
+Value incumbent_proof(const ComparisonDecision& decision, std::int64_t T, const RemainingBound* bound = nullptr) {
+    Object extra{{"reason", text(decision.reason.value())}, {"elapsedInputs", integer_value(T)},
+                 {"incumbentTick", integer_value(decision.incumbent_T.value())}};
+    return bound ? with_fields(codec::encode(*bound), extra) : object(std::move(extra));
 }
 
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
@@ -95,19 +97,16 @@ std::string NodeSearch::candidate_key(const Program& program) const {
 
 Value NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
-    if (is_null(f.incumbent)) return Value{nullptr};
-    const std::int64_t T = program.profile.duration;
-    Value decision = compare_candidates(object({{"T", integer_value(T)}}), Value{nullptr}, Object{}, f.incumbent);
-    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
+    if (!f.incumbent) return Value{nullptr};
+    ComparisonLabel label;
+    label.T = program.profile.duration;
+    ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
+    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
-    const Value proof =
-        remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
-    const Value* ids = get(fields(proof), "proofIds");
-    const Value label = object({{"T", integer_value(T)},
-                                {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},
-                                                                 {"proofIds", ids ? *ids : array({})}})}});
-    decision = compare_candidates(label, Value{nullptr}, Object{}, f.incumbent);
-    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
+    const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
+    label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
+    decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
+    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T, &bound);
     return Value{nullptr};
 }
 
@@ -140,42 +139,39 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
     if (!hard_latched || !supported_by(program, f.goal_blocks)) return Value{nullptr};
-    const Object context{{"purpose", text("hard_anchor")}, {"backend", text("automatic_anchor")},
-                         {"localDeferralEnabled", boolean(true)}, {"hardLatched", boolean(true)},
-                         {"comparisonContextId", f.comparison_context_set ? f.comparison_context_id : Value{nullptr}}};
+    ComparisonContext context{"automatic_anchor", true, true, {}};
+    if (f.comparison_context_set) context.id.value = f.comparison_context_id;
     // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
     const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
     const std::string identity = candidate_key(program);
     const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    const Value label = comparison_label(
-        program, f.span_start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary",
-        {{"comparisonContext", f.comparison_context_id},
-         {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
-         {"scope", program.solve_scope ? codec::encode(*program.solve_scope) : kNull},
-         {"milestone", text(f.goal_block)},
-         {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
-        {{"validated", boolean(false)}});
-    const Object& l = fields(label);
-    const Value token = array({f.frame_id, integer_value(f.tick_peer_revision), integer_value(f.latch_revision),
-                               at(l, "id"), at(l, "mode")});
-    Value decision;
+    ComparisonLabel label =
+        comparison_label(program, f.span_start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary");
+    label.comparison_context = f.comparison_context_id;
+    label.basis = complete ? "anchor_arrival" : "open_prefix";
+    label.scope = Nullable<ScopeRequest>{program.solve_scope};
+    label.milestone = f.goal_block;
+    label.landing_phase = program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase;
+    label.validated = false;
+    const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
+                                                  label.mode};
     SearchNotes& notes = program.notes;
-    if (notes.comparison_cache_token && json_equal(*notes.comparison_cache_token, token)) {
-        decision = notes.comparison_decision.value_or(kNull);
+    if (notes.comparison_cache_token == token && notes.comparison_decision) {
         ++effects.cache_hits;
     } else {
-        decision = assess(label, f.tick_peers, context);
+        ComparisonDecision assessed = assess(label, f.tick_peers, context);
         ++effects.assessments;
-        if (const Value* checks = get(fields(decision), "peerChecks")) effects.peer_checks += as_int(*checks);
+        effects.peer_checks += assessed.peer_checks.value_or(0);
         notes.comparison_cache_token = token;
+        notes.comparison_decision = std::make_shared<const ComparisonDecision>(std::move(assessed));
     }
-    notes.comparison_decision = decision;
-    effects.comparison_decisions.push_back(array({text(dumps(f.frame_id, false, false) + ":" + as_text(at(l, "id"))), decision}));
-    if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
-    const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")}, {"heuristic", boolean(true)},
-                                {"comparison", decision}});
+    const ComparisonDecision& decision = *notes.comparison_decision;
+    effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
+    if (decision.action != "defer_preparation") return Value{nullptr};
+    const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")},
+                                {"heuristic", boolean(true)}, {"comparison", codec::encode(decision)}});
     reserve(program, proof, effects);
     return proof;
 }
@@ -190,8 +186,9 @@ void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects
     const Value decision = program.notes.decision_node ? nullable_text(program.notes.decision_node) : f.expanding_node;
     const std::optional<bool>& turnaround = program.notes.priority_turnaround;
     effects.minimum_run_exclusions.push_back(object(
-        {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
-         {"span", integer_value(f.anchor_index)}, {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
+        {{"frame", integer_value(f.frame_id)}, {"candidate", text(identity)}, {"proof", proof},
+         {"program", to_value(program)}, {"span", integer_value(f.anchor_index)},
+         {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
          {"isTurnaround", boolean(turnaround.value_or(false))}, {"latchRevision", integer_value(f.latch_revision)}}));
 }
 
@@ -335,7 +332,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
-    context.frame_id = f.frame_id;
+    context.frame_id = integer_value(f.frame_id);
     context.decision_point = decision.notes.decision_point;
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;

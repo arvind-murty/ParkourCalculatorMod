@@ -51,8 +51,9 @@ bool same_box(const Box& a, const Box& b) {
 
 }  // namespace
 
-Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program, const MotionBound& motion,
-                      const TransferBounds& transfers, const Value& hard_latches_value) {
+RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program,
+                               const MotionBound& motion, const TransferBounds& transfers,
+                               const Value& hard_latches_value) {
     const std::vector<std::string>& names = guides.anchors;
     const Profile& p = program.profile;
     const std::int64_t target = span + 1, count = static_cast<std::int64_t>(names.size());
@@ -63,7 +64,7 @@ Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program&
     const bool reached = supported_by(target) && p.grounded.back();
     std::int64_t first = reached ? target : target - 1;
     if (!reached && (!p.grounded.back() || !supported_by(first))) first = target;
-    Array segments;
+    std::vector<CoverSegment> segments;
     bool unknown = false;
     std::vector<double> distances;
     for (std::int64_t i = first; i < count - 1; ++i) {
@@ -75,18 +76,18 @@ Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program&
         }
         const double distance = cover_distance(left, right);
         distances.push_back(distance);
-        segments.push_back(object({{"source", text(a)}, {"target", text(b)}, {"distance", real(distance)}}));
+        segments.push_back({a, b, flt(distance)});
     }
     const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // an integer 0 when empty
     const Num speed = motion.movement_after_support_check.value_or(flt(0.));
     const double s = speed.value;
     const std::int64_t horizontal =
         std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap.value - 1e-7) / s))) : 0;
-    // _vertical_remaining
+    // The latched transfers' ticks still to pay.
     const Object latches = is_null(hard_latches_value) ? Object{} : fields(hard_latches_value);
     const std::int64_t n_ticks = p.duration;
     const bool vertical_reached = reached;
-    Array terms;
+    std::vector<TransferTerm> terms;
     std::int64_t vertical = 0;
     for (std::int64_t i = span + (vertical_reached ? 1 : 0); i < count - 1; ++i) {
         const std::string key = names[static_cast<std::size_t>(i)] + "→" + names[static_cast<std::size_t>(i + 1)];
@@ -126,14 +127,12 @@ Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program&
             }
         }
         vertical += ticks;
-        terms.push_back(object({{"source", text(names[static_cast<std::size_t>(i)])},
-                                {"target", text(names[static_cast<std::size_t>(i + 1)])},
-                                {"ticks", integer_value(ticks)},
-                                {"reason", text(reason)}, {"proof", text(r->id)}}));
+        terms.push_back(
+            {names[static_cast<std::size_t>(i)], names[static_cast<std::size_t>(i + 1)], ticks, reason, r->id});
     }
-    Array proofs;
-    for (const auto& t : terms)
-        if (is_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
+    std::vector<std::string> proofs;
+    for (const TransferTerm& t : terms)
+        if (!t.proof.empty()) proofs.push_back(t.proof);
     std::vector<double> legs;
     for (std::int64_t i = first; i < count - 1; ++i) {
         const GuidePoint& a = guides.points.at(static_cast<std::size_t>(i));
@@ -141,16 +140,18 @@ Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program&
         legs.push_back(std::hypot(b[0].value - a[0].value, b[2].value - a[2].value));
     }
     const Num estimate = legs.empty() ? whole(0) : flt(std::accumulate(legs.begin(), legs.end(), 0.));
-    return object({{"remainingTicks", integer_value(std::max(horizontal, vertical))},
-                   {"horizontalTicks", integer_value(horizontal)},
-                   {"verticalTicks", integer_value(vertical)},
-                   {"transferTerms", array(std::move(terms))},
-                   {"proofIds", array(std::move(proofs))},
-                   {"reason", text(unknown ? "partial_unknown_landing_enclosure" : "relaxed_remaining_time")},
-                   {"distanceLowerBound", value(gap)},
-                   {"movementUpperBound", value(speed)},
-                   {"segments", array(std::move(segments))},
-                   {"guideDistanceEstimate", value(estimate)}});
+    RemainingBound out;
+    out.remaining_ticks = std::max(horizontal, vertical);
+    out.horizontal_ticks = horizontal;
+    out.vertical_ticks = vertical;
+    out.transfer_terms = std::move(terms);
+    out.proof_ids = std::move(proofs);
+    out.reason = unknown ? "partial_unknown_landing_enclosure" : "relaxed_remaining_time";
+    out.distance_lower_bound = gap;
+    out.movement_upper_bound = speed;
+    out.segments = std::move(segments);
+    out.guide_distance_estimate = estimate;
+    return out;
 }
 
 }  // namespace pkc

@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "pkc/value.hpp"
@@ -17,6 +18,7 @@
 namespace pkc {
 
 struct RepairState;  // search/repair.hpp
+struct ComparisonDecision;  // search/comparison.hpp
 
 // The scope a program asks its solves to model: their purpose (preliminary or complete), the blocks and the prefix of
 // ticks; a field left out takes the full program's.
@@ -171,7 +173,10 @@ struct SearchNotes {
     std::optional<std::int64_t> decision_point_tick;
     std::optional<bool> decision_turnaround, priority_turnaround;
     std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
-    std::optional<Value> comparison_cache_token, comparison_decision;
+    // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
+    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, std::string>;
+    std::optional<ComparisonCacheToken> comparison_cache_token;
+    std::shared_ptr<const ComparisonDecision> comparison_decision;
     std::optional<std::int64_t> decision_depth, last_solved_depth;
     std::optional<Nullable<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;

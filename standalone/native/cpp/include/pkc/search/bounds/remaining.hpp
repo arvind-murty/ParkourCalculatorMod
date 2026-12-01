@@ -47,9 +47,35 @@ struct TransferBound {
 
 using TransferBounds = OrderedMap<TransferBound>;  // by "source→target"
 
+// A latched transfer's ticks the remaining time still pays, and why: a future transfer, a grounded source or the
+// launch inputs already paid in the air.
+struct TransferTerm {
+    std::string source, target;
+    std::int64_t ticks = 0;
+    std::string reason;
+    std::string proof;  // the transfer bound's id
+};
+
+// The landing-cover distance between consecutive anchors.
+struct CoverSegment {
+    std::string source, target;
+    Num distance;
+};
+
+// The larger of the horizontal ticks (cover distance at the largest movement) and the latched transfers' ticks.
+struct RemainingBound {
+    std::int64_t remaining_ticks = 0, horizontal_ticks = 0, vertical_ticks = 0;
+    std::vector<TransferTerm> transfer_terms;
+    std::vector<std::string> proof_ids;
+    std::string reason;  // "relaxed_remaining_time", or "partial_unknown_landing_enclosure" when a cover is missing
+    Num distance_lower_bound, movement_upper_bound;
+    std::vector<CoverSegment> segments;
+    Num guide_distance_estimate;  // the guide points' straight-line distance, for reports
+};
+
 // The optimistic remaining time of `program` from guide span `span`; `hard_latches` may be null and is read for its
 // keys.
-Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program, const MotionBound& motion,
-                      const TransferBounds& transfers, const Value& hard_latches);
+RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program,
+                               const MotionBound& motion, const TransferBounds& transfers, const Value& hard_latches);
 
 }  // namespace pkc

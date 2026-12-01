@@ -107,7 +107,7 @@ Value value_of(const HeldAlternative& h) {
 using test::saved_and_resumed;
 
 // take_first(items, key) is the frontier's take with `key` as its priority hook; nothing else of the frontier runs.
-Frontier taking(Generation& generation, std::function<Value(const Program& program, const std::string& identity)> priority) {
+Frontier taking(Generation& generation, PriorityHook priority) {
     FrontierOptions options;
     options.scene = test::flat_scene();
     options.settings = movement_settings(options.scene);
@@ -128,7 +128,7 @@ Program item(std::int64_t T, std::int64_t J, const char* id, bool copy = false) 
 TEST(FrontierTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
     Generation generation;
     Frontier frontier = taking(generation, [](const Program& p, const std::string& identity) {
-        return array({integer_value(*p.notes.decision_depth), integer_value(-*p.notes.last_solved_depth), text(identity)});
+        return PriorityKey{*p.notes.decision_depth, -*p.notes.last_solved_depth, 0, identity};
     });
     const std::vector<std::pair<std::vector<Program>, Value>> cases{
         {{item(3, 1, "a"), item(2, 1, "z"), item(2, 2, "y"), item(2, 2, "b")}, text("y")},
@@ -232,7 +232,7 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     alternatives["short"] = held({timed("short", 2)}, std::vector<Nullable<std::string>>{named("P")});
     Continuation s = state(parents({{"long", "P"}, {"short", "P"}}), std::move(alternatives));
     EXPECT_TRUE(restore_alternatives(s, {}, [](const Program& p, const std::string& identity) {
-        return array({integer_value(*p.notes.decision_depth), text(identity)});
+        return PriorityKey{*p.notes.decision_depth, 0, 0, identity};
     }));
     EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
 }

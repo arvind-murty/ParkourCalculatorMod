@@ -57,8 +57,8 @@ Continuation saved_and_resumed(const Continuation& continuation) {
 }
 
 Counts local_counts(const Program& program) {
-    const Value c = comparison_label(program, 0, std::nullopt, "", "ordinary", {}, {});
-    return {as_int(key(c, "T")), as_int(key(c, "J")), as_int(key(c, "R")), as_int(key(c, "A"))};
+    const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", "ordinary");
+    return {c.T, c.J.value.value(), c.R.value.value(), c.A.value.value()};
 }
 
 Counts local_counts(const Value& program) { return local_counts(program_from_value(program)); }
@@ -111,13 +111,13 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
     };
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
     };
     hooks.eligible = [this](Program& p) { return eligible ? eligible(p) : true; };
     hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };
     hooks.evaluate_node = evaluate;
-    hooks.node_search = [this](Value&) { return node_search(); };
-    hooks.apply = [](const NodeEffects&, const Value&) {};
+    hooks.node_search = [this](std::string&) { return node_search(); };
+    hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));

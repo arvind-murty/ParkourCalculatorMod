@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "search/anchors/guide_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -26,7 +27,7 @@ Program program(const std::string& support, bool ground = true) {
 }
 
 Value bound(const Value& guides, std::int64_t span, const Program& p, const Value& motion) {
-    return remaining_bound(test::guide_plan(guides), span, p, test::motion(motion), {}, kNull);
+    return codec::encode(remaining_bound(test::guide_plan(guides), span, p, test::motion(motion), {}, kNull));
 }
 
 TEST(AnchorTimeBoundTests, WideRegionsRelaxGuidesAndKeepMomentumSpeed) {

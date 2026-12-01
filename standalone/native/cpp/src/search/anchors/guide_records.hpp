@@ -11,6 +11,39 @@ namespace pkc::codec {
 PKC_RECORD(MotionBound);
 PKC_RECORD(CeilingCheck);
 PKC_RECORD(TransferBound);
+PKC_RECORD(TransferTerm);
+PKC_RECORD(CoverSegment);
+PKC_RECORD(RemainingBound);
+
+template <class R, class V>
+void describe(R& t, V& v, TransferTerm*) {
+    v.req("source", t.source);
+    v.req("target", t.target);
+    v.req("ticks", t.ticks);
+    v.req("reason", t.reason);
+    v.req("proof", t.proof);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, CoverSegment*) {
+    v.req("source", s.source);
+    v.req("target", s.target);
+    v.req("distance", s.distance);
+}
+
+template <class R, class V>
+void describe(R& b, V& v, RemainingBound*) {
+    v.req("remainingTicks", b.remaining_ticks);
+    v.req("horizontalTicks", b.horizontal_ticks);
+    v.req("verticalTicks", b.vertical_ticks);
+    v.req("transferTerms", b.transfer_terms);
+    v.req("proofIds", b.proof_ids);
+    v.req("reason", b.reason);
+    v.req("distanceLowerBound", b.distance_lower_bound);
+    v.req("movementUpperBound", b.movement_upper_bound);
+    v.req("segments", b.segments);
+    v.req("guideDistanceEstimate", b.guide_distance_estimate);
+}
 
 template <class R, class V>
 void describe(R& c, V& v, CeilingCheck*) {

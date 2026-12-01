@@ -150,8 +150,8 @@ private:
     Value guide_objective(Frame& f);
     std::pair<std::int64_t, std::int64_t> span_info(Frame& f);
     std::tuple<std::int64_t, std::int64_t, std::int64_t> group_span(Frame& f);
-    Value priority(const Program& program, Frame& f, const std::string& identity = "");
-    Value record_priority(const Record& r, Frame& f);
+    PriorityKey priority(const Program& program, Frame& f, const std::string& identity = "");
+    PriorityKey record_priority(const Record& r, Frame& f);
     std::string pair_key(std::int64_t k) const;
     Audit visited(const Program& program) const;
     std::int64_t pair_of(const Program& program, Frame& f);
@@ -160,7 +160,7 @@ private:
     Value hard_bound(const Program& program, Frame& f);
     std::string score_key(const Program& program, Frame& f);
     Value time_bound(const Program& program, Frame& f);
-    Value tick_label(const Program& program, Frame& f, const std::string& identity, bool validated);
+    ComparisonLabel tick_label(const Program& program, Frame& f, const std::string& identity, bool validated);
     Value run_bound(const SharedProgram& program, Frame& f);
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     Value reserve_slower(const SharedProgram& program, Frame& f);
@@ -186,7 +186,7 @@ private:
     void confirm_at_budget_end();
     void succeed(Frame& f, const Program& program);
     bool restore_alternatives(Frame& f);
-    NodeSearch node_search(Frame& f, Value* context_id, const Value& policy_context = Value{nullptr});
+    NodeSearch node_search(Frame& f, std::string* context_id, const Value& policy_context = Value{nullptr});
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
     Object node_service(const Program& program, std::int64_t span, Frame& f);
     void replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
@@ -200,7 +200,7 @@ private:
     RepairTargets active_targets();
     std::vector<Program> live_programs(Frame& f);
     Value latches_value() const;
-    void apply(const NodeEffects& effects, Frame& f, const Value& context_id);
+    void apply(const NodeEffects& effects, Frame& f, const std::string& context_id);
     Frame& current();
 
     DfsState state_;

@@ -288,7 +288,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
     FrontierHooks hooks;
     hooks.budget = [] {};
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
     };
     hooks.eligible = [](Program&) { return true; };
     hooks.live_programs = [] { return std::vector<Program>{}; };
@@ -296,7 +296,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };
-    hooks.node_search = [scene, settings, &gate, &anchors, choices, screen](Value&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, choices, screen](std::string&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.scene = scene;
@@ -315,7 +315,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         search.screen_fn = [screen](Program& p, NodeEffects&) { return screen ? screen(p) : Value{nullptr}; };
         return search;
     };
-    hooks.apply = [](const NodeEffects&, const Value&) {};
+    hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
@@ -514,7 +514,7 @@ TEST(QueueKeyTests, QueueKeyCountsEffectiveGroundedInputs) {
     p.profile.duration = 4;
     p.profile.grounded = {true, true, false, false, false};
     p.profile.jump = {false, true, true, false};
-    EXPECT_TRUE(json_eq(json(R"([4, -1, 1, "x"])"), priority_key(comparison_label(p, 0, std::nullopt, "x", "ordinary", {}, {}))));
+    EXPECT_EQ((PriorityKey{4, -1, 1, "x"}), priority_key(comparison_label(p, 0, std::nullopt, "x", "ordinary")));
 }
 
 }  // namespace

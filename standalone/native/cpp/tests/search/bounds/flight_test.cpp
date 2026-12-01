@@ -98,14 +98,14 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     const Real11 r = real11();
     const MotionBound m = test::motion(key(data(), "motion"));
     Program p = partial("b3", 7.);
-    const Value b = remaining_bound(r.g, 2, p, m, r.table, r.latches());
-    EXPECT_TRUE(json_eq(json("34"), key(b, "verticalTicks")));
-    EXPECT_TRUE(json_eq(json("34"), key(b, "remainingTicks")));
-    EXPECT_EQ(72, 38 + std::get<std::int64_t>(key(b, "remainingTicks").data));
-    EXPECT_TRUE(json_eq(json("0"), key(remaining_bound(r.g, 2, p, m, r.table, kNull), "verticalTicks")));
+    const RemainingBound b = remaining_bound(r.g, 2, p, m, r.table, r.latches());
+    EXPECT_EQ(34, b.vertical_ticks);
+    EXPECT_EQ(34, b.remaining_ticks);
+    EXPECT_EQ(72, 38 + b.remaining_ticks);
+    EXPECT_EQ(0, remaining_bound(r.g, 2, p, m, r.table, kNull).vertical_ticks);
     p.terminal_support.value = "b4";
     p.profile.position = {flt(7.5)};
-    EXPECT_TRUE(json_eq(json("24"), key(remaining_bound(r.g, 2, p, m, r.table, r.latches()), "verticalTicks")));
+    EXPECT_EQ(24, remaining_bound(r.g, 2, p, m, r.table, r.latches()).vertical_ticks);
 }
 
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
@@ -121,15 +121,15 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     std::optional<Program> p = append_choice(parent, *flight);
     ASSERT_TRUE(p.has_value());
     const MotionBound motion = test::motion(key(data(), "motion"));
-    const Value b = remaining_bound(r.g, 2, *p, motion, r.table, r.latches());
+    const RemainingBound b = remaining_bound(r.g, 2, *p, motion, r.table, r.latches());
     EXPECT_EQ(31, p->profile.duration);
-    EXPECT_TRUE(json_eq(json("31"), key(b, "verticalTicks")));  // 7 paid-flight residual + 15 + 9.
+    EXPECT_EQ(31, b.vertical_ticks);  // 7 paid-flight residual + 15 + 9.
     CaseEvent grind;
     grind.input = 28;
     grind.type = "ceiling";
     grind.movement_case = "grind";
     p->profile.case_events.push_back(grind);
-    EXPECT_TRUE(json_eq(json("24"), key(remaining_bound(r.g, 2, *p, motion, r.table, r.latches()), "verticalTicks")));
+    EXPECT_EQ(24, remaining_bound(r.g, 2, *p, motion, r.table, r.latches()).vertical_ticks);
 }
 
 TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {

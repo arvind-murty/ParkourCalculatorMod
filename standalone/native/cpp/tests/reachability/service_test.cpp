@@ -340,7 +340,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     ASSERT_TRUE(owned.has_value());  // min of nothing raises
     EXPECT_EQ(n, owned->profile.duration);
     EXPECT_EQ("pre", owned->profile.landing_phase);
-    EXPECT_TRUE(json_eq(json("0"), key(comparison_label(*owned, 0, std::nullopt, "", "ordinary", {}, {}), "R")));
+    EXPECT_EQ(std::optional<std::int64_t>(0), comparison_label(*owned, 0, std::nullopt, "", "ordinary").R.value);
     bool tail_row = false;
     for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
     EXPECT_FALSE(tail_row);
