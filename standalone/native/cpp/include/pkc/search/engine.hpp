@@ -10,6 +10,7 @@
 
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/reachability/service.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -26,8 +27,7 @@ struct EvaluateHooks {
     std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
                                                       const VerticalCheck& vertical, const SolveScope& scope)>
         analyze_model;
-    // the gate's reachable faces of `face` as {ticks, solids (sorted)}
-    std::function<Value(const std::string& face)> reachable_faces;
+    std::function<const FaceTable&(const std::string& face)> reachable_faces;  // the gate's table of `face`
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
     CandidateCheck candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check

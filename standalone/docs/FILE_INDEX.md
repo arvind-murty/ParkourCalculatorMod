@@ -57,7 +57,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29279 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 312491 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 312492 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -183,7 +183,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3487 |
 | [native/cpp/include/pkc/search/dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | 11660 |
 | [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 9167 |
-| [native/cpp/include/pkc/search/engine.hpp](../native/cpp/include/pkc/search/engine.hpp) | 3331 |
+| [native/cpp/include/pkc/search/engine.hpp](../native/cpp/include/pkc/search/engine.hpp) | 3341 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 885 |
 | [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 9300 |
 | [native/cpp/include/pkc/search/goals.hpp](../native/cpp/include/pkc/search/goals.hpp) | 1204 |
@@ -273,7 +273,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/anchors/adapter_records.hpp](../native/cpp/src/search/anchors/adapter_records.hpp) | 847 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 36346 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 347 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 76178 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 75949 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 15868 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
@@ -281,8 +281,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 16649 |
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 84558 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 15755 |
-| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13430 |
-| [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 606 |
+| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13303 |
+| [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 617 |
 | [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5036 |
 | [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 29103 |
 | [native/cpp/src/search/goals.cpp](../native/cpp/src/search/goals.cpp) | 4190 |
@@ -319,7 +319,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/canonical_test.cpp](../native/cpp/tests/canonical_test.cpp) | 4084 |
 | [native/cpp/tests/coefficients_test.cpp](../native/cpp/tests/coefficients_test.cpp) | 1309 |
 | [native/cpp/tests/constraints/contacts_test.cpp](../native/cpp/tests/constraints/contacts_test.cpp) | 47950 |
-| [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 43182 |
+| [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 42962 |
 | [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 16400 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1283 |
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2918 |

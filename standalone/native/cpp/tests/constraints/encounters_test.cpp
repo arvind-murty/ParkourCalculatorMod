@@ -833,11 +833,8 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
     GateCache cache;
     Compiler compiler(false);
     Gate gate(core, cache, compiler, 10);
-    const auto reachable_faces = [core](const std::string& face) {
-        const FaceTable& table = core->reachable_faces(face);
-        Array members;
-        for (std::int64_t solid : table.solids) members.push_back(Value{solid});
-        return object({{"ticks", table.ticks ? Value{*table.ticks} : kNull}, {"solids", array(std::move(members))}});
+    const auto reachable_faces = [core](const std::string& face) -> const FaceTable& {
+        return core->reachable_faces(face);
     };
     const std::vector<NumBox>& boxes = core->geometry().boxes();
     for (const Program& node : test::nodes(roots, *core)) {

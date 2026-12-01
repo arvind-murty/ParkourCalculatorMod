@@ -577,12 +577,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
                              const SolveScope& scope) {
         return core->analyze_model(route, plan, vertical, codec::encode(scope));
     };
-    h.reachable_faces = [core](const std::string& face) {
-        const FaceTable& table = core->reachable_faces(face);
-        Array solids;
-        for (std::int64_t solid : table.solids) solids.push_back(Value{solid});
-        return object({{"ticks", table.ticks ? Value{*table.ticks} : kNull}, {"solids", array(std::move(solids))}});
-    };
+    h.reachable_faces = [core](const std::string& face) -> const FaceTable& { return core->reachable_faces(face); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout("cancelled");
         scoped->check();

@@ -38,7 +38,7 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     const Scene& scene, const Program& program, const Object& profile, std::int64_t through,
-    const std::function<Value(const std::string&)>& reachable_faces) {
+    const std::function<const FaceTable&(const std::string&)>& reachable_faces) {
     std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
     const auto segments = landing_segments(profile, through);
     if (segments.empty()) return result;
@@ -46,12 +46,10 @@ std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     for (const auto& [begin, end] : segments) {
         const auto found = anchors.launch(program, begin, end);
         if (!found) continue;
-        const Value table = reachable_faces(found->second);
-        if (end - found->first > as_int(at(fields(table), "ticks"))) continue;
-        std::vector<std::int64_t> solids;
-        for (const auto& s : items(at(fields(table), "solids"))) solids.push_back(as_int(s));
-        std::sort(solids.begin(), solids.end());
-        result.emplace_back(begin, std::move(solids));  // landing_segments ascend, so the list stays sorted by begin
+        const FaceTable& table = reachable_faces(found->second);
+        if (end - found->first > table.ticks.value()) continue;
+        // landing_segments ascend, so the list stays sorted by begin
+        result.emplace_back(begin, std::vector<std::int64_t>(table.solids.begin(), table.solids.end()));
     }
     return result;
 }
