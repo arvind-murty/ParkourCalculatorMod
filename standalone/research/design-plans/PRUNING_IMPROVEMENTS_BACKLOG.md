@@ -57,5 +57,5 @@ plan. Current cadence, anchor comparison and retention remain unchanged.
   existing movement implementation rather than reimplementing collision physics.
 
 Measured numerical-row and checkpoint costs are recorded in
-[IPOPT constraint reduction](../../docs/IPOPT_CONSTRAINT_REDUCTION.md) and
+[IPOPT row reduction](../../docs/reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction) and
 [checkpoint storage](../../docs/CHECKPOINT_STORAGE.md); see [performance](../../docs/PERFORMANCE.md).

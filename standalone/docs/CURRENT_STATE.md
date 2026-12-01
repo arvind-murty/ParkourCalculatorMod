@@ -76,7 +76,7 @@ solver's own.
 
 **Improving performance**
 1. [Performance](PERFORMANCE.md): controls, hotspots, owners and invariants.
-2. [IPOPT constraint reduction](IPOPT_CONSTRAINT_REDUCTION.md), [feasibility mode](IPOPT_FEASIBILITY_MODE.md)
+2. [IPOPT row reduction](reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction), [objective modes](OBJECTIVE_MODES.md)
    and [checkpoint storage](CHECKPOINT_STORAGE.md).
 3. [Stratfinder investigation](../research/literature/STRATFINDER_INVESTIGATION.md): coefficient caching
    and early prefix rejection.

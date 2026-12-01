@@ -9,8 +9,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | File | Bytes |
 | --- | ---: |
 | [.claude/rules/numerics.md](../.claude/rules/numerics.md) | 1116 |
-| [.claude/rules/research.md](../.claude/rules/research.md) | 1192 |
-| [.claude/rules/search.md](../.claude/rules/search.md) | 1395 |
+| [.claude/rules/research.md](../.claude/rules/research.md) | 1321 |
+| [.claude/rules/search.md](../.claude/rules/search.md) | 1425 |
 | [.claude/settings.json](../.claude/settings.json) | 102 |
 
 ## .gitignore
@@ -55,36 +55,36 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 5512 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 5842 |
 | [docs/CODE_MAP.md](CODE_MAP.md) | 30471 |
-| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5654 |
-| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25437 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 28893 |
+| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5733 |
+| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30467 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30478 |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | 314950 |
-| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 3324 |
-| [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 2858 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
-| [docs/PERFORMANCE.md](PERFORMANCE.md) | 7885 |
+| [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
+| [docs/PERFORMANCE.md](PERFORMANCE.md) | 7930 |
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 9446 |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 1648 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 18028 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 10639 |
 | [docs/TESTING.md](TESTING.md) | 12622 |
-| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42744 |
+| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42741 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 22108 |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8166 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 7941 |
+| [docs/design/MULTI_JUMP_TRANSFERS_PLAN.md](design/MULTI_JUMP_TRANSFERS_PLAN.md) | 6133 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 17917 |
 | [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 22019 |
-| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8142 |
+| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8122 |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2329 |
-| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 3286 |
+| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 3454 |
 | [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 7458 |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14264 |
-| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 3125 |
+| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 3189 |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12312 |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 29892 |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 32883 |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | 8672 |
 
 ## native
@@ -868,11 +868,11 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/decision-windows/fixtures/step-or-jump.json](../research/decision-windows/fixtures/step-or-jump.json) | 2501 |
 | [research/decision-windows/fixtures/turn-blockage.json](../research/decision-windows/fixtures/turn-blockage.json) | 2436 |
 | [research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md](../research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md) | 34301 |
-| [research/design-plans/GENERATION_FOLLOWUPS.md](../research/design-plans/GENERATION_FOLLOWUPS.md) | 40582 |
+| [research/design-plans/GENERATION_FOLLOWUPS.md](../research/design-plans/GENERATION_FOLLOWUPS.md) | 40575 |
 | [research/design-plans/GENERATION_RELEVANCE_PLAN.md](../research/design-plans/GENERATION_RELEVANCE_PLAN.md) | 11762 |
 | [research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](../research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66350 |
 | [research/design-plans/LADDER_STRATEGY_PLAN.md](../research/design-plans/LADDER_STRATEGY_PLAN.md) | 39093 |
-| [research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3810 |
+| [research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3848 |
 | [research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md](../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10571 |
 | [research/dfs-interactions/CALLS.md](../research/dfs-interactions/CALLS.md) | 2766 |
 | [research/dfs-interactions/README.md](../research/dfs-interactions/README.md) | 11020 |
@@ -1292,7 +1292,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/last-jump-runs/evidence/real11-retry-after-handoff.log](../research/last-jump-runs/evidence/real11-retry-after-handoff.log) | 1250 |
 | [research/last-jump-runs/evidence/real11-retry-manifest.json](../research/last-jump-runs/evidence/real11-retry-manifest.json) | 435 |
 | [research/last-jump-runs/evidence/real11-retry-summary.json](../research/last-jump-runs/evidence/real11-retry-summary.json) | 11774 |
-| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26819 |
+| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26851 |
 | [research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md](../research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md) | 6760 |
 | [research/last-jump-runs/row-benchmark/benchmark.py](../research/last-jump-runs/row-benchmark/benchmark.py) | 8464 |
 | [research/last-jump-runs/row-benchmark/callback-results.json](../research/last-jump-runs/row-benchmark/callback-results.json) | 2120 |

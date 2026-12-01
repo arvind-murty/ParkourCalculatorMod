@@ -24,10 +24,9 @@ current revision; files under `research/` are dated evidence.
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | Current navigation / implementation or evidence record: Writing code and fixes |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | Current navigation / implementation or evidence record: Documentation index |
 | [docs/FILE_INDEX.md](FILE_INDEX.md) | Current navigation / implementation or evidence record: Tracked standalone file index |
-| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | Current navigation / implementation or evidence record: IPOPT constraint cleanup |
-| [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | Current navigation / implementation or evidence record: Objective modes and early stopping |
 | [docs/LAYOUT.md](LAYOUT.md) | Current navigation / implementation or evidence record: Standalone ownership and source layout |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | Current navigation / implementation or evidence record: Reusing the broader Parkour Calculator |
+| [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | Current navigation / implementation or evidence record: Objective modes and early stopping |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | Current navigation / implementation or evidence record: Performance: measurements, hotspots and invariants |
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | Current navigation / implementation or evidence record: Real11 extended geometry and player bounds |
 | [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | Current navigation / implementation or evidence record: Real11 guide |
@@ -38,6 +37,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | Design contract: Geometry-driven avoidance passages |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | Design contract: Generic movement programs |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | Design contract: Movement units and airborne composition |
+| [docs/design/MULTI_JUMP_TRANSFERS_PLAN.md](design/MULTI_JUMP_TRANSFERS_PLAN.md) | Design contract: Multi-jump transfers and chains of hops on one face |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | Design contract: Obstacles, contacts and directed blockages |
 | [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | Design contract: Shared block-interaction reachability |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract: Route event evaluation (deprecated) |
@@ -47,7 +47,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract: Stepping terminology and cases |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract: Comparing candidates: ticks, inputs and progress |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solvers: IPOPT and the disk relaxation |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solver: the relaxed Clarabel pipeline and the IPOPT final solve |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
 | [research/README.md](../research/README.md) | Research evidence / prototype; see research guide: Research and preserved evidence |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate inventory |

@@ -609,7 +609,7 @@ today.
   only prune) and "Switch ticks"; add "Feasibility never chooses".
 - [Execution reference](../../docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) ("Guided
   intermediate feasibility" row and the leg description), [feasibility
-  mode](../../docs/IPOPT_FEASIBILITY_MODE.md) table, [avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md)
+  mode](../../docs/OBJECTIVE_MODES.md) table, [avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md)
   (families, climb), [results and debugging](../../docs/RESULTS_AND_DEBUGGING.md#solve-reports)
   (families table, fallbacks), [performance](../../docs/PERFORMANCE.md) (new control row and
   the line on feasibility-only solves), [current state](../../docs/CURRENT_STATE.md),

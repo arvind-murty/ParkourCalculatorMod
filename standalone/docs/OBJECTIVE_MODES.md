@@ -23,7 +23,7 @@ Normal momentum is kept with zero inertia thresholds. Every descendant re-solves
 initial state; no position/velocity/yaw seam is frozen.
 
 With early stopping, a valid seed can return without improvement and without starting a worker, so the solver-call
-count can exceed worker launches. Neither early stopping nor IPOPT feasibility replaces vertical/event and
+count can exceed worker launches. Neither early stopping nor a feasible numerical verdict replaces vertical/event and
 supplied-scene acceptance.
 
 ## Outcomes

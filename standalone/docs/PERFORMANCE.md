@@ -39,7 +39,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
   ([evidence](../research/jvm-free-bridge/README.md)).
 - Clarabel iterative refinement is off in every disk solve: same verdicts and decisions, faster solves
   ([evidence](../research/clarabel-refinement/README.md)).
-- IPOPT row reduction ([constraint reduction](IPOPT_CONSTRAINT_REDUCTION.md)).
+- IPOPT row reduction ([constraint reduction](reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction)).
 - Content-addressed manifest plus SQLite checkpoints ([checkpoint storage](CHECKPOINT_STORAGE.md)); progress is saved
   during a run only with `--save-progress`.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
