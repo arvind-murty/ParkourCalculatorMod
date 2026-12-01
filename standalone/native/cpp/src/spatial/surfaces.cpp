@@ -25,7 +25,6 @@ const int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};
 
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 
-
 Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }  // `a` on ties
 Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  // `a` on ties
 
