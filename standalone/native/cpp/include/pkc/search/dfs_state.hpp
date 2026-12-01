@@ -68,6 +68,14 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<Value> frame_end;  // the frame-end re-solve's record once it ran
 };
 
+// Why a frame's held options were released: the failure that ran its other options out.
+struct Recovery {
+    std::string reason;
+    std::optional<std::string> candidate, model;
+    std::optional<std::int64_t> frame;
+    std::optional<Nullable<std::int64_t>> frame_best_tick;
+};
+
 struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
     std::vector<Program> parents;
@@ -87,16 +95,23 @@ struct Frame {  // make_frame
     std::optional<std::string> comparison_context_id;
     std::optional<Value> tick_peers;  // the peer index assess reads
     std::optional<std::int64_t> tick_peer_revision;
-    std::optional<Value> recovery_failure;
+    std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
     std::optional<std::vector<std::string>> failed_candidates;
 };
 
-struct Transition {  // transition(kind, frame, **fields); each kind adds its own fields
+// One search event: its kind, where and when, and the fields that kind records.
+struct Transition {
     std::string kind;
     std::int64_t frame = 0, depth = 0, session = 0;
     Num elapsed_seconds;
-    Object annotations;
+    std::optional<std::string> candidate, status, termination, span;
+    std::optional<Nullable<std::int64_t>> arrival;
+    std::optional<Num> objective;
+    std::optional<std::int64_t> count, inputs, revision;
+    std::optional<bool> exhausted, refinement, cached_witness;
+    std::optional<Value> goal, proof, key, parent;
+    std::optional<Recovery> recovery;
 };
 
 struct WindowCheckpoint {
@@ -193,7 +208,7 @@ struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
     bool is_turnaround = false;
     std::int64_t latch_revision = 0;
     std::optional<bool> restored;
-    std::optional<Value> recovery;
+    std::optional<Recovery> recovery;
     std::optional<bool> retired;
     std::optional<Value> restoration_exclusion;
 };

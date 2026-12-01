@@ -27,6 +27,7 @@ PKC_RECORD(InFlight);
 PKC_RECORD(Evaluation);
 PKC_RECORD(Record);
 PKC_RECORD(Frame);
+PKC_RECORD(Recovery);
 PKC_RECORD(Transition);
 PKC_RECORD(WindowCheckpoint);
 PKC_RECORD(Retention);
@@ -228,12 +229,38 @@ void describe(R& f, V& v, Frame*) {
 }
 
 template <class R, class V>
+void describe(R& r, V& v, Recovery*) {
+    v.req("reason", r.reason);
+    v.opt("candidate", r.candidate);
+    v.opt("model", r.model);
+    v.opt("frame", r.frame);
+    v.opt("frameBestTick", r.frame_best_tick);
+}
+
+template <class R, class V>
 void describe(R& t, V& v, Transition*) {
     v.req("kind", t.kind);
     v.req("frame", t.frame);
     v.req("depth", t.depth);
     v.req("session", t.session);
     v.req("elapsedSeconds", t.elapsed_seconds);
+    v.opt("candidate", t.candidate);
+    v.opt("status", t.status);
+    v.opt("termination", t.termination);
+    v.opt("span", t.span);
+    v.opt("arrival", t.arrival);
+    v.opt("objective", t.objective);
+    v.opt("count", t.count);
+    v.opt("inputs", t.inputs);
+    v.opt("revision", t.revision);
+    v.opt("exhausted", t.exhausted);
+    v.opt("refinement", t.refinement);
+    v.opt("cachedWitness", t.cached_witness);
+    v.opt("goal", t.goal);
+    v.opt("proof", t.proof);
+    v.opt("key", t.key);
+    v.opt("parent", t.parent);
+    v.opt("recovery", t.recovery);
 }
 
 template <class R, class V>

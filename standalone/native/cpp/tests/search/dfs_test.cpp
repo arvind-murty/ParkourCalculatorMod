@@ -863,7 +863,8 @@ struct NodeCheck {
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.observe = [](const Value&, const std::string&, double, const Value&) {};
         h.replay = [](const Value&, const Value&) {};
-        h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&, const Value&) {
+        h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
+                         const std::optional<pkc::Recovery>&) {
             nodes[identity] = record;
         };
         h.solve_override = [this](const Program& typed) {

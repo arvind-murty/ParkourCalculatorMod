@@ -47,7 +47,7 @@ struct NodeHooks {
     std::function<void(const Value& positions, const Value& model)> replay;
     // stores the frame's recovery failure (when not null), the node record and its node result, then publishes
     std::function<void(const std::string& identity, const NodeEntry& record, const NodeResult& node_result,
-                       const Value& recovery)>
+                       const std::optional<Recovery>& recovery)>
         store;
     // Tests only, unset in production: a prepared program's result in place of the node solve.
     std::function<SolveResult(const Program& program)> solve_override;

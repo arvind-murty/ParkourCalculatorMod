@@ -122,7 +122,7 @@ private:
     using Stage = StageFacts;
 
     // search_goals' closures, in its order.
-    void transition(const std::string& kind, const Frame& f, Object fields);
+    void transition(const std::string& kind, const Frame& f, Transition event = {});
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
                    const std::optional<EventCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
@@ -147,7 +147,7 @@ private:
     Value run_bound(const SharedProgram& program, Frame& f);
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     Value reserve_slower(const SharedProgram& program, Frame& f);
-    bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Value>& recovery);
+    bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Recovery>& recovery);
     bool eligible(const SharedProgram& program, Frame& f);
     Value reject_time(const Program& program, Frame& f);
     bool numerical_pending(const Record& r) const;
@@ -159,7 +159,7 @@ private:
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
     std::vector<RecordPtr> fallback_sources(Frame& f);
-    bool restore_fallback(Frame& f, const Value& recovery);
+    bool restore_fallback(Frame& f, const Recovery& recovery);
     void mark_failed(Frame& f, const std::string& candidate);
     void close_frame(const FramePtr& f);
     bool frame_end(Frame& f, Record& chosen);
