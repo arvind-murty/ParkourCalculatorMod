@@ -84,7 +84,7 @@ struct TraceArgs {
     Value threshold = real(.005);
 };
 Value trace(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit, const TraceArgs& a = {}) {
-    return trace_ladder_schedule(initial, ladder, sneak, hit, a.jump, a.target_top, a.min_landing_state, a.contacts,
+    return test::traced(initial, ladder, sneak, hit, a.jump, a.target_top, a.min_landing_state, a.contacts,
                                  a.occupied_y_bounds, a.stop_on_landing, a.threshold);
 }
 

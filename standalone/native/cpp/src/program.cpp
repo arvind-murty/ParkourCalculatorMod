@@ -246,8 +246,9 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
     std::vector<bool> hit(size, false);
     for (const auto& c : contacts)
         if (c.axis != "Y" && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
-    Trace trace = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit, tail.jump,
-                                        tail.contacts, program.threshold.value_or(kDefaultThreshold));
+    Trace trace = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
+                                        jump_impulses(tail.jump), tail.contacts,
+                                        program.threshold.value_or(kDefaultThreshold));
     if (trace.status == "invalid" || trace.ticks != size) return std::nullopt;
     if (!same_numbers({trace.position.front()}, old.position) || trace.on_ground.front() != old.grounded.front())
         pkc::fail("Appending a choice rewrote a prior position or ground state");
@@ -395,12 +396,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         hit.push_back(boolean(std::any_of(contacts.begin(), contacts.end(), [&](const Value& c) {
             return !json_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
         })));
-    Array jumps;
-    for (const auto& j : jump) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
-    const Value threshold = value(program.threshold.value_or(kDefaultThreshold));
-    const Value trace_value = trace_ladder_schedule(encode(program.initial), array(ladder), array(sneak), array(hit),
-                                                    array(jumps), Value{nullptr}, integer_value(0), array(vertical),
-                                                    Value{nullptr}, false, threshold);
+    const Value trace_value = codec::encode(trace_ladder_schedule(
+        program.initial, flag_list(array(ladder), "ladder"), flag_list(array(sneak), "Sneak"),
+        flag_list(array(hit), "hit"), jump_impulses(flag_list(array(jump), "jump")),
+        vertical_contacts_from_value(array(vertical)), program.threshold.value_or(kDefaultThreshold)));
     const Object& trace = fields(trace_value);
     if (as_text(at(trace, "status")) == "invalid" || as_int(at(trace, "ticks")) != cut + size) return std::nullopt;
     auto slice = [](const Array& values, std::size_t first, std::size_t end) {
@@ -547,8 +546,9 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     std::vector<bool> hit(size, false);
     for (const auto& c : contacts)
         if (c.axis != "Y" && c.offset >= cut && c.offset < cut + size) hit[c.offset - cut] = true;
-    Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit, tail.jump,
-                                        tail.contacts, program.threshold.value_or(kDefaultThreshold));
+    Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
+                                        jump_impulses(tail.jump), tail.contacts,
+                                        program.threshold.value_or(kDefaultThreshold));
     if (piece.status == "invalid" || piece.ticks != size) return std::nullopt;
     if (!same_numbers(piece.position, tail.position) || !same_numbers(piece.velocity, tail.velocity) ||
         piece.on_ground != tail.grounded)

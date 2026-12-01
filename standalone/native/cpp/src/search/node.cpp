@@ -679,6 +679,23 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     const FaceTable& kinds = gate.reachable_faces(launch);
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
+    // case_profile(top, u, a case at input 0)'s duration: the ticks a jump with `contact` takes to land on height u.
+    auto case_airtime = [&](VerticalContact contact, const Num& u) -> std::optional<std::int64_t> {
+        contact.state = 1;
+        contact.direction = -1;
+        contact.plane = top;
+        std::vector<Nullable<Num>> jump(200);
+        jump[0].value = flt(kJumpVelocity);
+        TraceOptions options;
+        options.target_top = u;
+        options.min_landing_state = 2;
+        options.stop_on_landing = true;
+        const Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
+                                              std::vector<bool>(200, false), jump, {contact}, threshold, options);
+        if (t.status == "invalid" || !t.on_ground.back() || std::fabs(t.position.back().value - u.value) > 1e-8)
+            return std::nullopt;
+        return t.ticks;
+    };
     if (enabled("normal"))
         add_jump("anchor", next_owner,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return anchors.owner(b) == next_owner; })));
@@ -713,20 +730,11 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             std::optional<std::int64_t> best;
             for (const auto& [name, u] : tops) {
                 if (!kinds.landing.count(name)) continue;
-                Array jump(200, Value{nullptr});
-                jump[0] = real(kJumpVelocity);
-                const Value contact = object({{"case", text("grind")}, {"plane", value(top)}, {"clearance", value(clearance)},
-                                              {"state", integer_value(1)}, {"direction", integer_value(-1)}});
-                const Value t = trace_ladder_schedule(
-                    object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
-                    array(Array(201, boolean(false))), array(Array(200, boolean(false))), array(Array(200, boolean(false))),
-                    array(std::move(jump)), value(u), integer_value(2), array({contact}), Value{nullptr}, true, value(threshold));
-                const Object& tr = fields(t);
-                if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
-                    std::fabs(num(items(at(tr, "position")).back()).value - u.value) > 1e-8)
-                    continue;
-                const std::int64_t duration = as_int(at(tr, "ticks"));
-                if (!best || duration < *best) best = duration;
+                VerticalContact grind;
+                grind.movement_case = "grind";
+                grind.clearance = clearance;
+                const std::optional<std::int64_t> duration = case_airtime(grind, u);
+                if (duration && (!best || *duration < *best)) best = duration;
             }
             add_jump("grind", names, best);
         }
@@ -750,22 +758,11 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
                 for (std::int64_t zdir : {-1, 1}) {
                     if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
                     for (double u : corner_ledges(context, solids.at(index), xdir, zdir, top.value, boxes)) {
-                        Array jump(200, Value{nullptr});
-                        jump[0] = real(kJumpVelocity);
-                        const Value contact = object({{"case", text("corner_jump_cancel")}, {"plane", value(top)},
-                                                      {"higherHeight", value(block.top)}, {"state", integer_value(1)},
-                                                      {"direction", integer_value(-1)}});
-                        const Value t = trace_ladder_schedule(
-                            object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
-                            array(Array(201, boolean(false))), array(Array(200, boolean(false))),
-                            array(Array(200, boolean(false))), array(std::move(jump)), real(u), integer_value(2),
-                            array({contact}), Value{nullptr}, true, value(threshold));
-                        const Object& tr = fields(t);
-                        if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
-                            std::fabs(num(items(at(tr, "position")).back()).value - u) > 1e-8)
-                            continue;
-                        const std::int64_t duration = as_int(at(tr, "ticks"));
-                        if (!best || duration < *best) best = duration;
+                        VerticalContact cancel;
+                        cancel.movement_case = "corner_jump_cancel";
+                        cancel.higher_height = block.top;
+                        const std::optional<std::int64_t> duration = case_airtime(cancel, flt(u));
+                        if (duration && (!best || *duration < *best)) best = duration;
                     }
                 }
         }

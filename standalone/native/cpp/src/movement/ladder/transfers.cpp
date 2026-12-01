@@ -6,6 +6,8 @@
 #include <set>
 #include <tuple>
 
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
@@ -149,8 +151,12 @@ Value program_seed(const Value& program_value, std::int64_t horizon) {
                                 {"onGround", items(at(initial, "onGround"))[0]},
                                 {"previousHorizontalCollision",
                                  at(fields(at(initial, "vertical")), "previousHorizontalCollision")}});
-    const Value trace = trace_ladder_schedule(start, array(ladder), array(sneak), array(hits), array(jump), kNull,
-                                              integer_value(0), at(profile, "contacts"), kNull, true, real(.005));
+    TraceOptions landing;
+    landing.stop_on_landing = true;
+    const Value trace = codec::encode(trace_ladder_schedule(
+        initial_y_state(start), flag_list(array(ladder), "ladder"), flag_list(array(sneak), "Sneak"),
+        flag_list(array(hits), "hit"), impulse_list(array(jump), jump.size()),
+        vertical_contacts_from_value(at(profile, "contacts")), flt(.005), landing));
     const std::int64_t ticks = as_int(at(fields(trace), "ticks"));
     return object({{"ticks", integer_value(ticks)},
                    {"trace", trace},

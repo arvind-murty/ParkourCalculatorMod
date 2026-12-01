@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -33,14 +34,6 @@ struct StepResult {
     bool failed;
 };
 
-// A vertical step's failure: the state and why, with the invalid movement case or how far a missed contact was short.
-struct VerticalFailure {
-    std::int64_t state = 0;
-    std::string reason;
-    std::optional<std::string> movement_case;  // key "case"
-    std::optional<Num> short_by;
-};
-
 // One tick's vertical step; jumps[t] is the config's jumpVelocity[t]. `failures`, when given, receives the
 // itemized failures.
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
@@ -56,11 +49,24 @@ Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal
 // Vertical contacts as vertical_step rows (a case is a nonempty `case`, else `step`); callers have checked them.
 std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>& contacts);
 
-// A ladder schedule's vertical trace with a 0.42 (f32) jump on each jump tick, not stopping on landing: the form
-// append_choice traces, without a target top or occupied y bounds. Failures are not itemized; callers read only the status.
+// A traced schedule's landing and region rules: a descent through `target_top` from `min_landing_state` on gains a
+// landing contact there, every ladder state must keep its height inside `occupied_y` ([lower, upper)), and
+// `stop_on_landing` ends the trace at its first landing.
+struct TraceOptions {
+    std::optional<Num> target_top;
+    std::int64_t min_landing_state = 0;
+    std::optional<std::pair<Num, Num>> occupied_y;
+    bool stop_on_landing = false;
+};
+
+// The vertical trace of a ladder schedule; `jump` holds each tick's jump impulse (null on a tick without one), and the
+// failures are itemized. Malformed input throws std::invalid_argument.
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
-                            const std::vector<bool>& jump, const std::vector<VerticalContact>& contacts,
-                            const Num& threshold);
+                            const std::vector<Nullable<Num>>& jump, const std::vector<VerticalContact>& contacts,
+                            const Num& threshold, const TraceOptions& options = {});
+
+// A jump schedule's impulses: 0.42 (f32) on each jump tick.
+std::vector<Nullable<Num>> jump_impulses(const std::vector<bool>& jump);
 
 }  // namespace pkc

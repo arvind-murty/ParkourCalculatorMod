@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 
+#include "../program_records.hpp"
 #include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
@@ -292,8 +293,12 @@ Value mixed_schedule_pool(const Value& request_value, const Array& solids, const
     Array jump{is_truthy(get_or_null(request, "jumpAtStart")) ? real(f32(.42)) : kNull};
     for (std::int64_t t = 1; t < n; ++t) jump.push_back(kNull);
     const Array no_ladder(static_cast<std::size_t>(n + 1), boolean(false)), none(static_cast<std::size_t>(n), boolean(false));
-    const Value raw = trace_ladder_schedule(at(request, "initial"), array(no_ladder), array(none), array(none), array(jump),
-                                            kNull, integer_value(0), kNull, kNull, true, real(.005));
+    TraceOptions landing;
+    landing.stop_on_landing = true;
+    const Value raw = codec::encode(trace_ladder_schedule(
+        initial_y_state(at(request, "initial")), std::vector<bool>(static_cast<std::size_t>(n + 1), false),
+        std::vector<bool>(static_cast<std::size_t>(n), false), std::vector<bool>(static_cast<std::size_t>(n), false),
+        impulse_list(array(jump), static_cast<std::size_t>(n)), {}, flt(.005), landing));
     seeds.push_back(object({{"ticks", integer_value(n)}, {"trace", raw}, {"ladderTicks", array(no_ladder)}}));
     const Value proposals = contact_variants(solids, n, seeds, 0, std::nullopt, {}, std::min<std::int64_t>(256, max_variants),
                                              max_events, stops);

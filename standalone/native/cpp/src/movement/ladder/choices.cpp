@@ -1,4 +1,5 @@
 #include "pkc/movement/ladder/choices.hpp"
+#include "../../program_records.hpp"
 #include "choices_internal.hpp"
 
 #include <algorithm>
@@ -231,10 +232,15 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
         })));
     Array jump;
     for (const Value& j : items(at(profile, "jump"))) jump.push_back(is_truthy(j) ? real(f32(.42)) : kNull);
-    const Value traced = trace_ladder_schedule(
-        object({{"position", ys[0]}, {"velocity", items(at(profile, "velocity"))[0]}, {"onGround", items(at(profile, "grounded"))[0]}}),
-        at(profile, "ladderTicks"), at(profile, "sneak"), array(actual), array(jump), kNull, integer_value(0),
-        at(profile, "contacts"), kNull, true, real(.005));
+    TraceOptions landing;
+    landing.stop_on_landing = true;
+    const Value traced = codec::encode(trace_ladder_schedule(
+        initial_y_state(object({{"position", ys[0]},
+                               {"velocity", items(at(profile, "velocity"))[0]},
+                               {"onGround", items(at(profile, "grounded"))[0]}})),
+        flag_list(at(profile, "ladderTicks"), "ladder"), flag_list(at(profile, "sneak"), "Sneak"),
+        flag_list(array(actual), "hit"), impulse_list(array(jump), jump.size()),
+        vertical_contacts_from_value(at(profile, "contacts")), flt(.005), landing));
     if (as_text(at(fields(traced), "status")) != (is_null(target_top) ? "simulated" : "landed")) return kNull;
     Array hit = items(at(s, "hit"));
     hit.resize(hit.size() + static_cast<std::size_t>(n), boolean(false));
@@ -294,10 +300,11 @@ Value ladder_event_choice(const Value& event_value, std::int64_t start) {
         const std::int64_t state = as_int(at(fields(c), "state"));
         if (start < state && state <= stop) contacts.push_back(object(with(fields(c), "state", integer_value(state - start))));
     }
-    const Value trace_value = trace_ladder_schedule(
-        initial, array(ladder), array(slice(items(at(schedule, "sneak")), start, stop)), array(hits),
-        array(slice(items(at(vertical, "jumpVelocity")), start, stop)), kNull, integer_value(0), array(contacts), kNull,
-        false, real(.005));
+    const Array jumps = slice(items(at(vertical, "jumpVelocity")), start, stop);
+    const Value trace_value = codec::encode(trace_ladder_schedule(
+        initial_y_state(initial), flag_list(array(ladder), "ladder"),
+        flag_list(array(slice(items(at(schedule, "sneak")), start, stop)), "Sneak"), flag_list(array(hits), "hit"),
+        impulse_list(array(jumps), jumps.size()), vertical_contacts_from_value(array(contacts)), flt(.005)));
     const Object& trace = fields(trace_value);
     if (as_text(at(trace, "status")) == "invalid") return kNull;
     Object local = event;

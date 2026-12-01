@@ -14,7 +14,6 @@ PKC_RECORD(WrongSideContact);
 PKC_RECORD(PatternMismatch);
 PKC_RECORD(CapMismatch);
 PKC_RECORD(MovementMismatch);
-PKC_RECORD(VerticalFailure);
 PKC_RECORD(Candidate);
 
 template <class R, class V>
@@ -59,14 +58,6 @@ template <class R, class V>
 void describe(R& m, V& v, MovementMismatch*) {
     v.req("state", m.state);
     v.req("reason", m.reason);
-}
-
-template <class R, class V>
-void describe(R& f, V& v, VerticalFailure*) {
-    v.req("state", f.state);
-    v.req("reason", f.reason);
-    v.opt("case", f.movement_case);
-    v.opt("shortBy", f.short_by);
 }
 
 template <class R, class V>

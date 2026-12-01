@@ -40,6 +40,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
+#include "support/ladder.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
@@ -285,7 +286,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     const Value original = to_value(*program);
     const Value state = scalar_value(boundary_state(*program, true));
     EXPECT_TRUE(json_eq(real(kClimbCarry), key(state, "velocity")));
-    const Value trace = trace_ladder_schedule(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
+    const Value trace = test::traced(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
                                               kNull, integer_value(0), json("[]"), kNull, false, real(.005));
     Object event = fields(json(R"({"column": {"id": "ladder", "x": 0, "z": 0, "minY": 1, "maxY": 2},
         "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},

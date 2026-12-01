@@ -141,6 +141,14 @@ struct Profile {
     std::optional<Num> threshold;
 };
 
+// A vertical step's failure: the state and why, with the invalid movement case or how far a missed contact was short.
+struct VerticalFailure {
+    std::int64_t state = 0;
+    std::string reason;
+    std::optional<std::string> movement_case;  // key "case"
+    std::optional<Num> short_by;
+};
+
 struct TraceResume {
     bool on_ground = false, on_ladder = false, previous_horizontal_collision = false;
     Num position, velocity;
@@ -160,7 +168,7 @@ struct Trace {  // trace_ladder_schedule output
     std::int64_t ticks = 0;
     std::vector<Num> position, velocity, movement;
     std::vector<bool> on_ground, ladder_ticks, hit, sneak, climb_refreshed;
-    std::vector<Value> failures;
+    std::vector<VerticalFailure> failures;
     TraceResume resume;
     VerticalTrace vertical;
 };

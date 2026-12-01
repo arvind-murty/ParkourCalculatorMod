@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "schedules_internal.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -186,10 +188,15 @@ private:
     MaskItem trace_item(const std::vector<bool>& sneak) {
         Array jump{is_truthy(at(config_, "jumpAtStart")) ? real(f32(.42)) : kNull};
         for (std::int64_t t = 1; t < n_; ++t) jump.push_back(kNull);
-        const Value trace_value = trace_ladder_schedule(
-            at(config_, "initial"), array(flag_values(ladder_)), array(flag_values(sneak)), array(actual_hits_),
-            array(jump), finish_ ? kNull : at(config_, "targetTop"), integer_value(min_landing_), array(vertical_),
-            array({integer_value(min_y_), integer_value(max_y_)}), true, real(.005));
+        TraceOptions options;
+        if (!finish_ && !is_null(at(config_, "targetTop"))) options.target_top = num(at(config_, "targetTop"));
+        options.min_landing_state = min_landing_;
+        options.occupied_y = std::make_pair(whole(min_y_), whole(max_y_));
+        options.stop_on_landing = true;
+        const Value trace_value = codec::encode(trace_ladder_schedule(
+            initial_y_state(at(config_, "initial")), ladder_, sneak, flag_list(array(actual_hits_), "hit"),
+            impulse_list(array(jump), jump.size()), vertical_contacts_from_value(array(vertical_)), flt(.005),
+            options));
         const Object& trace = fields(trace_value);
         const std::string& status = as_text(at(trace, "status"));
         const std::int64_t ticks = as_int(at(trace, "ticks"));
@@ -320,8 +327,7 @@ Value prepare_ladder_request(const Value& request) {
     integer(at(region, "maxY"), "region maxY", as_int(at(region, "minY")) + 1, 30000001);
     const Value initial = get_or_null(config, "initial");  // a copy: the defaults filled below grow `config`
     if (!is_object(initial)) fail("Supply an initial scalar Y state");
-    trace_ladder_schedule(initial, array({boolean(false), boolean(false)}), array({boolean(false)}),
-                          array({boolean(false)}), kNull, kNull, integer_value(0), kNull, kNull, true, real(.005));
+    initial_y_state(initial);
     setdefault_boolean(config, "allowPrimaryClimb", true, "allowPrimaryClimb must be boolean");
     if (setdefault_boolean(config, "jumpAtStart", false, "jumpAtStart must be boolean") &&
         !is_truthy(get_or_null(fields(initial), "onGround")))

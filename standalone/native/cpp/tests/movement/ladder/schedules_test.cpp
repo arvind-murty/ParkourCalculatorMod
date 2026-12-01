@@ -22,6 +22,7 @@
 #include "movement/ladder/schedules_internal.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/random.hpp"
 #include "support/values.hpp"
 
@@ -112,7 +113,7 @@ Value scalar(double position, double velocity) { return object({{"position", rea
 // trace_ladder_schedule with its keyword defaults (jump, target_top as given).
 Value trace_ladder(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit, const Value& jump = kNull,
                    const Value& target_top = kNull) {
-    return trace_ladder_schedule(initial, ladder, sneak, hit, jump, target_top, integer_value(0), kNull, kNull, true,
+    return test::traced(initial, ladder, sneak, hit, jump, target_top, integer_value(0), kNull, kNull, true,
                                  real(.005));
 }
 

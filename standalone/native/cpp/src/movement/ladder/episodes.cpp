@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <set>
 
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_profiles.hpp"
@@ -81,9 +83,14 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     const Value initial = object({{"position", source_top}, {"velocity", velocity}, {"onGround", boolean(options.initial_ground)}});
     Array jump{options.jump_at_start ? real(f32(.42)) : kNull};
     for (std::int64_t t = 1; t < max_inputs; ++t) jump.push_back(kNull);
-    const Value preview_value = trace_ladder_schedule(initial, array(flag_values(ladder, ladder.size())), array(sneak),
-                                                      array(flags), array(jump), target_top, integer_value(last_exit),
-                                                      array(vertical), kNull, true, real(.005));
+    TraceOptions preview_options;
+    if (!is_null(target_top)) preview_options.target_top = num(target_top);
+    preview_options.min_landing_state = last_exit;
+    preview_options.stop_on_landing = true;
+    const Value preview_value = codec::encode(trace_ladder_schedule(
+        initial_y_state(initial), ladder, flag_list(array(sneak), "Sneak"), flag_list(array(flags), "hit"),
+        impulse_list(array(jump), jump.size()), vertical_contacts_from_value(array(vertical)), flt(.005),
+        preview_options));
     const Object& preview = fields(preview_value);
     const char* expected = is_null(target_top) ? "simulated" : "landed";
     if (as_text(at(preview, "status")) != expected) return kNull;
@@ -113,9 +120,13 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     for (std::int64_t t = 0; t < n; ++t)
         hits.push_back(boolean(climbing.at(static_cast<std::size_t>(t)) || horizontal_contact_at(options.contacts, t)));
     for (const Value& j : items(at(profile, "jump"))) profile_jump.push_back(is_truthy(j) ? real(f32(.42)) : kNull);
-    const Value trace_value = trace_ladder_schedule(initial, at(profile, "ladderTicks"), at(profile, "sneak"), array(hits),
-                                                    array(profile_jump), kNull, integer_value(0), at(profile, "contacts"),
-                                                    kNull, true, real(.005));
+    TraceOptions landing;
+    landing.stop_on_landing = true;
+    const Value trace_value = codec::encode(trace_ladder_schedule(
+        initial_y_state(initial), flag_list(at(profile, "ladderTicks"), "ladder"),
+        flag_list(at(profile, "sneak"), "Sneak"),
+        flag_list(array(hits), "hit"), impulse_list(array(profile_jump), profile_jump.size()),
+        vertical_contacts_from_value(at(profile, "contacts")), flt(.005), landing));
     const Object& trace = fields(trace_value);
     const Array& position = items(at(trace, "position"));
     Array events;

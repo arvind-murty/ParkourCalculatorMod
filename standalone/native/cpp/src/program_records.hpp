@@ -17,6 +17,7 @@ PKC_RECORD(MovementUnit);
 PKC_RECORD(RegionChoice);
 PKC_RECORD(WalkOff);
 PKC_RECORD(Profile);
+PKC_RECORD(VerticalFailure);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
@@ -226,6 +227,14 @@ void describe(R& p, V& v, Profile*) {
     v.req("composition", p.composition);
     v.req("landingPhase", p.landing_phase);
     v.opt("threshold", p.threshold);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, VerticalFailure*) {
+    v.req("state", f.state);
+    v.req("reason", f.reason);
+    v.opt("case", f.movement_case);
+    v.opt("shortBy", f.short_by);
 }
 
 template <class R, class V>

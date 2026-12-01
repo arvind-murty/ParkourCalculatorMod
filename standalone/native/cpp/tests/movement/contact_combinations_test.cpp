@@ -20,6 +20,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -249,7 +250,7 @@ Value flags(std::initializer_list<bool> values) {
 Value repeated(bool v, std::size_t n) { return array(Array(n, boolean(v))); }
 
 Value trace(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit, const Value& contacts) {
-    return trace_ladder_schedule(initial, ladder, sneak, hit, kNull, kNull, integer_value(0), contacts, kNull, true,
+    return test::traced(initial, ladder, sneak, hit, kNull, kNull, integer_value(0), contacts, kNull, true,
                                  real(.005));
 }
 

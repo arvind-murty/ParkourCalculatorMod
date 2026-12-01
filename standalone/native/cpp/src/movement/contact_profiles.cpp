@@ -171,11 +171,16 @@ Value contact_profile(const Value& source_top, const Value& target_top, const Ar
     const Value velocity = is_null(options.initial_velocity) ? real(-kGravity * kYDrag) : options.initial_velocity;
     Value trace_value;
     try {
-        trace_value = trace_ladder_schedule(
-            object({{"position", source_top}, {"velocity", velocity}, {"onGround", boolean(options.initial_ground)}}),
-            array(Array(ladder.begin(), ladder.begin() + n + 1)), array(Array(sneak.begin(), sneak.begin() + n)),
-            array(hit), array(jump), target_top, integer_value(options.min_landing_state), array(vertical), kNull, true,
-            real(.005));
+        TraceOptions trace_options;
+        if (!is_null(target_top)) trace_options.target_top = num(target_top);
+        trace_options.min_landing_state = options.min_landing_state;
+        trace_options.stop_on_landing = true;
+        trace_value = codec::encode(trace_ladder_schedule(
+            ScalarState{options.initial_ground, num(source_top), false, num(velocity)},
+            flag_list(array(Array(ladder.begin(), ladder.begin() + n + 1)), "ladder"),
+            flag_list(array(Array(sneak.begin(), sneak.begin() + n)), "Sneak"), flag_list(array(hit), "hit"),
+            impulse_list(array(jump), static_cast<std::size_t>(n)), vertical_contacts_from_value(array(vertical)),
+            flt(.005), trace_options));
     } catch (const std::invalid_argument&) {
         return kNull;
     }

@@ -1,8 +1,10 @@
 // Vertical physics and vertical profiles. Arithmetic that reaches a trace uses Num, keeping integer and real kinds (canonical digests tell 1 from 1.0).
 #include "pkc/vertical.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <type_traits>
 
 #include "schema.hpp"
 #include "value_ops.hpp"
@@ -145,13 +147,17 @@ Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal
 
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
-                            const std::vector<bool>& jump, const std::vector<VerticalContact>& contacts,
-                            const Num& threshold) {
+                            const std::vector<Nullable<Num>>& jump, const std::vector<VerticalContact>& contacts,
+                            const Num& threshold, const TraceOptions& options) {
     const auto n = static_cast<std::int64_t>(hit.size());
     if (n < 1 || n > 200) fail("ticks is out of range");
     if (static_cast<std::int64_t>(ladder.size()) != n + 1) fail("ladder has the wrong length");
     if (static_cast<std::int64_t>(sneak.size()) != n) fail("Sneak has the wrong length");
     if (static_cast<std::int64_t>(jump.size()) != n) fail("Jump impulses have the wrong length");
+    if (options.min_landing_state < 0 || options.min_landing_state > n)
+        fail("minimum landing state is out of range");
+    if (options.occupied_y && options.occupied_y->first.value >= options.occupied_y->second.value)
+        fail("Occupied Y bounds must be nonempty");
     for (const auto& contact : contacts) {
         if (contact.state < 1 || contact.state > n) fail("vertical contact state is out of range");
         if (contact.direction != -1 && contact.direction != 1) fail("Vertical contact direction must be -1 or 1");
@@ -159,21 +165,45 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     std::vector<VerticalContact> selected = merge_vertical(contacts);
     if (threshold.value < 0) fail("Velocity threshold must be nonnegative");
     std::vector<std::optional<Num>> jumps;
-    for (bool j : jump) jumps.push_back(j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
-    const std::vector<VerticalContactRow> rows = vertical_rows(selected);
+    for (const Nullable<Num>& j : jump) jumps.push_back(j.value);
+    std::vector<VerticalContactRow> rows = vertical_rows(selected);
+    auto inside = [&](const Num& y) {
+        return options.occupied_y->first.value <= y.value && y.value < options.occupied_y->second.value;
+    };
 
     Trace trace;
-    trace.position.reserve(n + 1);
-    trace.velocity.reserve(n + 1);
-    trace.on_ground.reserve(n + 1);
     Num y = initial.position, vy = initial.velocity;
-    bool ground = initial.on_ground, failed = false, landed = false;
+    bool ground = initial.on_ground, landed = false;
     trace.position.push_back(y);
     trace.velocity.push_back(vy);
     trace.on_ground.push_back(ground);
     for (std::int64_t t = 0; t < n; ++t) {
-        StepResult step = vertical_step(rows, jumps, sneak, threshold, t, y, vy, ladder[t], ground, 0);
-        failed |= step.failed;
+        if (options.occupied_y && ladder[t] && !inside(y)) {
+            trace.failures.push_back({t, "occupied_y_outside_region"});
+            break;
+        }
+        if (options.target_top) {
+            // The tick's movement before contacts (vertical_move).
+            Num movement = std::fabs(vy.value) < threshold.value ? flt(0.0) : vy;
+            if (jumps[t]) movement = *jumps[t];
+            if (ladder[t]) {
+                if (-0.15 > movement.value) movement = flt(-0.15);
+                if (sneak[t] && movement.value < 0) movement = flt(0.0);
+            }
+            const Num& top = *options.target_top;
+            if (t + 1 >= options.min_landing_state && movement.value < 0 && y.value >= top.value &&
+                add(y, movement).value < top.value &&
+                std::none_of(selected.begin(), selected.end(),
+                             [&](const VerticalContact& c) { return c.state == t + 1; })) {
+                VerticalContact landing;
+                landing.state = t + 1;
+                landing.plane = top;
+                landing.direction = -1;
+                selected.push_back(landing);
+                rows = vertical_rows(selected);
+            }
+        }
+        StepResult step = vertical_step(rows, jumps, sneak, threshold, t, y, vy, ladder[t], ground, 0, &trace.failures);
         y = step.proposed;
         ground = step.ground;
         vy = vertical_carry(step.carry, ladder[t + 1], hit[t]);
@@ -182,21 +212,34 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
         trace.on_ground.push_back(ground);
         trace.movement.push_back(step.carry);
         trace.climb_refreshed.push_back(ladder[t + 1] && hit[t]);
-        if (ground)
-            for (const auto& c : selected)
-                if (c.state == t + 1 && c.direction < 0 && !c.movement_case) landed = true;
+        if (options.occupied_y && ladder[t + 1] && !inside(y)) {
+            trace.failures.push_back({t + 1, "occupied_y_outside_region"});
+            break;
+        }
+        if (ground && std::any_of(selected.begin(), selected.end(), [&](const VerticalContact& c) {
+                return c.state == t + 1 && c.direction < 0 && (!c.movement_case || c.movement_case->empty());
+            })) {
+            landed = true;
+            if (options.stop_on_landing) break;
+        }
     }
-    trace.status = failed ? "invalid" : landed ? "landed" : "simulated";
-    trace.ticks = n;
-    trace.ladder_ticks = ladder;
-    trace.sneak = sneak;
-    trace.hit = hit;
-    trace.resume = {trace.on_ground.back(), ladder[n], hit[n - 1], trace.position.back(), trace.velocity.back()};
+    const auto count = static_cast<std::int64_t>(trace.movement.size());
+    const auto first = [count](const auto& values, std::int64_t extra) {
+        using T = std::decay_t<decltype(values)>;
+        return T(values.begin(), values.begin() + count + extra);
+    };
+    trace.status = !trace.failures.empty() ? "invalid" : landed ? "landed" : "simulated";
+    trace.ticks = count;
+    trace.ladder_ticks = first(ladder, 1);
+    trace.sneak = first(sneak, 0);
+    trace.hit = first(hit, 0);
+    const bool previous = count ? hit[count - 1] : initial.previous_horizontal_collision;
+    trace.resume = {trace.on_ground.back(), ladder[count], previous, trace.position.back(), trace.velocity.back()};
     VerticalTrace& vertical = trace.vertical;
-    vertical.contacts = std::move(selected);
-    vertical.jump_velocity.reserve(n);
-    for (bool j : jump) vertical.jump_velocity.push_back(j ? Nullable<Num>{flt(kJumpVelocity)} : Nullable<Num>{});
-    vertical.sneak = sneak;
+    for (const VerticalContact& c : selected)
+        if (c.state <= count) vertical.contacts.push_back(c);
+    vertical.jump_velocity = first(jump, 0);
+    vertical.sneak = trace.sneak;
     vertical.on_ground = initial.on_ground;
     vertical.previous_horizontal_collision = initial.previous_horizontal_collision;
     vertical.position = initial.position;
@@ -204,6 +247,12 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     vertical.threshold = threshold;
     vertical.profile = "minecraft-1.8.9";
     return trace;
+}
+
+std::vector<Nullable<Num>> jump_impulses(const std::vector<bool>& jump) {
+    std::vector<Nullable<Num>> out;
+    for (bool j : jump) out.push_back(j ? Nullable<Num>{flt(kJumpVelocity)} : Nullable<Num>{});
+    return out;
 }
 
 std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>& contacts) {

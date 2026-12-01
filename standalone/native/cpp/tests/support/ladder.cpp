@@ -8,7 +8,11 @@
 #include "pkc/movement/ladder/episodes.hpp"
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/vertical.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
+#include "schema.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -59,6 +63,23 @@ Airborne airborne_case() {
     options.initial_velocity = real(kRestCarry);
     const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
     return {scene, array(episodes), program};
+}
+
+Value traced(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit, const Value& jump,
+             const Value& target_top, const Value& min_landing_state, const Value& contacts,
+             const Value& occupied_y_bounds, bool stop_on_landing, const Value& threshold) {
+    const std::vector<bool> hits = flag_list(hit, "hit");
+    TraceOptions options;
+    if (!is_null(target_top)) options.target_top = num(target_top);
+    options.min_landing_state = as_int(min_landing_state);
+    if (!is_null(occupied_y_bounds))
+        options.occupied_y = std::make_pair(num(items(occupied_y_bounds).at(0)), num(items(occupied_y_bounds).at(1)));
+    options.stop_on_landing = stop_on_landing;
+    return codec::encode(trace_ladder_schedule(
+        initial_y_state(initial), flag_list(ladder, "ladder"), flag_list(sneak, "Sneak"), hits,
+        impulse_list(jump, hits.size()),
+        is_null(contacts) ? std::vector<VerticalContact>{} : vertical_contacts_from_value(contacts), num(threshold),
+        options));
 }
 
 }  // namespace pkc::test
