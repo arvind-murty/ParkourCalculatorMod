@@ -28,9 +28,9 @@ namespace {
 // work-only run lifts it.
 const double kFrameEndSeconds = 600.;
 
-// The scene with `goal` as its goal block.
-Scene with_goal(Scene scene, const Value& goal) {
-    scene.goal_block = as_text(goal);
+// The scene with `block` as its goal block.
+Scene with_goal(Scene scene, const std::string& block) {
+    scene.goal_block = block;
     return scene;
 }
 
@@ -44,18 +44,6 @@ Value set_key(const Value& base, std::string_view key, Value value) {
 Program without_repair(Program program) {
     program.repair_state.reset();
     return program;
-}
-
-// The goal's blocks, else its one block.
-std::vector<std::string> goal_blocks(const Value& goal) {
-    std::vector<std::string> out;
-    const Object& g = fields(goal);
-    if (const Value* blocks = get(g, "blocks")) {
-        for (const Value& b : items(*blocks)) out.push_back(as_text(b));
-    } else {
-        out.push_back(as_text(at(g, "block")));
-    }
-    return out;
 }
 
 bool lands_in(const Program& program, const std::vector<std::string>& blocks) {
@@ -283,7 +271,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
 }
 
 DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<Program>& parents,
-                                          const Nullable<FrameParent>& parent, const Value& goal,
+                                          const Nullable<FrameParent>& parent, const GoalSpec& goal,
                                           const GoalRequest& goal_request, const EventCursor& semantic_cursor,
                                           const std::string& owner) {
     auto f = std::make_shared<Frame>();
@@ -403,11 +391,11 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     search.gate = gate_.get();
     search.anchors = anchors_.get();
     NodeFrame& n = search.frame;
-    n.scene = with_goal(options_.scene, at(fields(f.goal), "block"));
+    n.scene = with_goal(options_.scene, f.goal.block);
     n.frame_id = integer_value(f.id);
-    n.goal_kind = as_text(at(fields(f.goal), "kind"));
-    n.goal_block = as_text(at(fields(f.goal), "block"));
-    n.goal_blocks = goal_blocks(f.goal);
+    n.goal_kind = f.goal.kind;
+    n.goal_block = f.goal.block;
+    n.goal_blocks = f.goal.landing_blocks();
     n.anchor_index = f.semantic_cursor.anchor_index.value();
     n.group_end = f.semantic_cursor.group_end.value();
     n.span_start = f.semantic_cursor.span_start.value();
@@ -417,7 +405,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
         Array roots;
         for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         n.comparison_context_id = text(digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
-                                                      {"start", integer_value(start)}, {"goal", f.goal},
+                                                      {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                       {"score", view.score_context}})));
     }
     n.comparison_context_set = f.comparison_context_id.has_value();
@@ -498,17 +486,17 @@ Value DfsSearch::tick_label(const Program& program, Frame& f, const std::string&
         Array roots;
         for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         f.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
-                                                 {"start", integer_value(start)}, {"goal", f.goal},
+                                                 {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                  {"score", stage(f).score_context}}));
     }
-    const bool complete = lands_in(program, goal_blocks(f.goal)) && program.profile.grounded.back();
+    const bool complete = lands_in(program, f.goal.landing_blocks()) && program.profile.grounded.back();
     return comparison_label(
         program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
         program.notes.priority_turnaround.value_or(false) ? "turnaround" : "ordinary",
         {{"comparisonContext", text(*f.comparison_context_id)},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", program.solve_scope ? codec::encode(*program.solve_scope) : kNull},
-         {"milestone", at(fields(f.goal), "block")},
+         {"milestone", text(f.goal.block)},
          {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
         {{"validated", boolean(validated)}});
 }
@@ -569,7 +557,7 @@ bool DfsSearch::numerical_pending(const Record& r) const {
 // ---- generation
 
 void DfsSearch::generate(Frame& f) {
-    const Scene target_scene = with_goal(options_.scene, at(fields(f.goal), "block"));
+    const Scene target_scene = with_goal(options_.scene, f.goal.block);
     const auto expanded_of = [&f] {
         const Continuation* continuation = f.generation.continuation();
         return continuation ? continuation->expanded : 0;
@@ -601,7 +589,7 @@ void DfsSearch::generate(Frame& f) {
     frontier_options.scene = target_scene;
     frontier_options.settings = settings;
     frontier_options.initial_programs = f.parents;
-    if (get(fields(f.goal), "blocks")) frontier_options.stop_supports = goal_blocks(f.goal);
+    if (f.goal.blocks) frontier_options.stop_supports = *f.goal.blocks;
     frontier_options.policy_context = policy_context;
     frontier_options.comparison_policy = options_.comparison_policy;
     FrontierHooks h;
@@ -689,13 +677,11 @@ void DfsSearch::generate(Frame& f) {
 LegArgs DfsSearch::evaluation_args(Frame& f, const Program& program) {
     stage(f);  // the solve's adapter
     const std::optional<std::string>& support = program.terminal_support.value;
-    const Value* listed = get(fields(f.goal), "blocks");
-    bool in_blocks = false;
-    if (listed && support)
-        for (const Value& b : items(*listed)) in_blocks = in_blocks || as_text(b) == *support;
+    const bool in_blocks = f.goal.blocks && support &&
+                           std::find(f.goal.blocks->begin(), f.goal.blocks->end(), *support) != f.goal.blocks->end();
     const bool final = final_frame(f);
     LegArgs args;
-    args.landing = in_blocks ? *support : as_text(at(fields(f.goal), "block"));
+    args.landing = in_blocks ? *support : f.goal.block;
     args.policy = policy_spec(object({{"purpose", text(final ? "terminal" : "anchor")},
                                       {"stopOnFeasible", boolean(false)},
                                       {"rankEqualCost", boolean(true)},
@@ -727,9 +713,8 @@ QueryService query_service(const Object& s) {
 }  // namespace
 
 SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
-    const Value landing = text(args.landing);
     const double started = hooks_.monotonic();
-    const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, landing);
+    const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, args.landing);
     if (!prepared) {
         SolveResult unscheduled;
         unscheduled.status = "unknown";
@@ -762,7 +747,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(with_goal(options_.scene, landing), program, route, array(prepared->profiles),
+    return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, array(prepared->profiles),
                              prepared->vertical, evaluate, eo);
 }
 
@@ -835,7 +820,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (best) record->value.value = best->candidate.objective;
     record->work = work;
     record->goal = f.goal;
-    record->goal_key = is_truthy(f.goal) ? text(goal_key(options_.scene, f.goal, active.corridor)) : Value{nullptr};
+    record->goal_key = text(goal_key(options_.scene, f.goal, active.corridor));
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
@@ -1047,7 +1032,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
             prior->preparation_deferral.reset();
             prior->tried = false;
             cached = true;
-        } else if (lands_in(p, goal_blocks(f.goal))) {
+        } else if (lands_in(p, f.goal.landing_blocks())) {
             f.ready.push_back(std::make_shared<Program>(p));
         } else {
             if (Continuation* continuation = f.generation.continuation()) {

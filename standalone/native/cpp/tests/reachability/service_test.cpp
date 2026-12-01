@@ -385,7 +385,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     EXPECT_EQ(anchor_index, group_end);
     const std::vector<std::string>& anchors = policy.anchors;
     context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
-                                              as_text(key(domain.task, "block")), p);
+                                              domain.task.value.value().block, p);
     std::int64_t corner_calls = 0;
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
     GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs

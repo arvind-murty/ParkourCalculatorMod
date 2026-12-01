@@ -47,4 +47,14 @@ void describe(R& t, V& v, GeometryTransition*) {
     v.req("evidence", t.evidence);
 }
 
+PKC_RECORD(GoalSpec);
+
+template <class R, class V>
+void describe(R& g, V& v, GoalSpec*) {
+    v.req("kind", g.kind);
+    v.req("block", g.block);
+    v.opt("blocks", g.blocks);
+    v.opt("surface", g.surface);
+}
+
 }  // namespace pkc::codec

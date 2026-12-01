@@ -40,7 +40,7 @@ Scene task_scene(const Value& solids_value, const std::vector<std::string>& owne
     return scene;
 }
 
-Value domain_of(const Scene& scene, const Value& task) {
+Value domain_of(const Scene& scene, const Nullable<GoalSpec>& task = {}) {
     return to_value(build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes));
 }
 
@@ -59,7 +59,7 @@ TEST(EventDomainTests, RimOnlyOverlapIsNotACertifiedSurfaceConnection) {
     const Value solids = array({json("[0, 0, 0, 1, 1, 1]"),
                                 array({real(1 + gap), integer_value(0), integer_value(0), real(2 + gap), integer_value(1),
                                        integer_value(1)})});
-    const Value domain = domain_of(task_scene(solids), kNull);
+    const Value domain = domain_of(task_scene(solids));
     EXPECT_EQ(2u, items(key(domain, "surfaces")).size());
 }
 
@@ -67,7 +67,7 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
     const Decomposition d = decomposed(scene);
     const std::vector<SupportComponent> supports = support_components(d);
-    const GeometryGraph graph = build_geometry_graph(scene, d, supports, kNull);
+    const GeometryGraph graph = build_geometry_graph(scene, d, supports, {});
     Array air_covers, cell_bounds;
     for (const GeometryRegion& r : graph.regions)
         if (r.kind == "air_volume") air_covers.push_back(value_of(r.cover.at(0)));
@@ -88,7 +88,7 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
 // A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value domain = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
+    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{"landing", "1"}});
     const Value saved = loads(dumps(domain, false, false));
     check_route_domain(saved);
     EXPECT_TRUE(test::identical(domain, saved));
@@ -111,15 +111,15 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     // A deadline at the monotonic clock's zero: the call gets a negative budget.
     const double monotonic =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    EXPECT_THROW(build_route_domain(scene, kNull, 0 - monotonic, 20000, kMovementTypes), Timeout);
-    EXPECT_THROW(build_route_domain(scene, kNull, std::nullopt, 1, kMovementTypes), std::invalid_argument);
+    EXPECT_THROW(build_route_domain(scene, {}, 0 - monotonic, 20000, kMovementTypes), Timeout);
+    EXPECT_THROW(build_route_domain(scene, {}, std::nullopt, 1, kMovementTypes), std::invalid_argument);
 }
 
 TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
     Scene s = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
     put(s.initial.annotations, "onGround", boolean(false));
     const Decomposition d = decomposed(s);
-    const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), kNull);
+    const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), {});
     std::map<std::string, std::string> kinds;
     for (const GeometryRegion& r : graph.regions) kinds[r.key] = r.kind;
     EXPECT_FALSE(graph.starts.empty());
@@ -128,7 +128,7 @@ TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     const Scene scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
-    const Value data = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
+    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{"landing", "1"}});
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);
@@ -146,7 +146,7 @@ TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
     const Scene a = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
     const Scene b = task_scene(json("[[1, 0, 0, 2, 1, 1], [0, 0, 0, 1, 1, 1]]"), {"floor", "floor"});
     auto id_cover = [](const Scene& scene) {
-        const Value surfaces = key(domain_of(scene, kNull), "surfaces");
+        const Value surfaces = key(domain_of(scene), "surfaces");
         Array out;
         for (const Value& s : items(surfaces)) out.push_back(array({key(s, "id"), key(s, "cover")}));
         return array(out);
@@ -157,7 +157,7 @@ TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
 
 TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvive) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
-    const RouteDomain domain = build_route_domain(scene, kNull, std::nullopt, 20000, kMovementTypes);
+    const RouteDomain domain = build_route_domain(scene, {}, std::nullopt, 20000, kMovementTypes);
     const Box solid = scene.collision_scene.value().solids.at(0);
     Profile profile;
     profile.duration = 4;

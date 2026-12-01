@@ -56,9 +56,20 @@ struct GeometryGraph {
     std::string context;
 };
 
-// `task_goal` may be null.
+// A landing goal: its block, the blocks of its physical support that also count, and the surface it names, if any.
+struct GoalSpec {
+    std::string kind = "landing";
+    std::string block;
+    std::optional<std::vector<std::string>> blocks;
+    std::optional<std::string> surface;
+
+    // The blocks a landing may end on: `blocks`, else `block`.
+    std::vector<std::string> landing_blocks() const { return blocks ? *blocks : std::vector<std::string>{block}; }
+};
+
+// `task_goal` may be null: the scene's goal block.
 GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& decomposition,
-                                   const std::vector<SupportComponent>& supports, const Value& task_goal);
+                                   const std::vector<SupportComponent>& supports, const Nullable<GoalSpec>& task_goal);
 
 Value to_value(const SupportComponent& component);
 Value to_value(const GeometryRegion& region);

@@ -100,7 +100,7 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
     return result;
 }
 
-RouteDomain build_route_domain(const Scene& scene, const Value& task, std::optional<double> seconds,
+RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
                                std::int64_t max_cells, const std::vector<std::string>& registered) {
     const Decomposition d = decompose(scene, max_cells, seconds, true);
     const std::vector<SupportComponent> supports = support_components(d);
@@ -147,28 +147,26 @@ RouteDomain build_route_domain(const Scene& scene, const Value& task, std::optio
 
 EventGraph build_event_graph(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    const Value task = is_truthy(data.task) ? data.task
-                                            : object({{"kind", text("landing")}, {"block", text(scene.goal_block)}});
-    const Object& t = fields(task);
+    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{"landing", scene.goal_block};
     EventGraph graph;
     for (const SurfaceGroup& surface : data.surfaces) {
         std::vector<std::string> names;
         for (const Support& b : scene.blocks)
             if (b.solid_index && has(surface.solids, *b.solid_index)) names.push_back(b.id);
         std::sort(names.begin(), names.end());
-        if (as_text(at(t, "kind")) == "landing" && names.size() == 1 && names[0] == as_text(at(t, "block")))
+        if (task.kind == "landing" && names.size() == 1 && names[0] == task.block)
             // This exact contact already is the task; do not score it twice under a generic visit and an identical
             // terminal request.
             continue;
         if (names.empty()) throw std::out_of_range("A target with no blocks");
         const std::string id = "visit:" + surface.id;
         graph.events.push_back({id, "support_visit", surface.id, surface.components, surface.cover,
-                                object({{"kind", text("landing")}, {"block", text(names[0])},
-                                        {"blocks", codec::encode(names)}, {"surface", text(surface.id)}}),
+                                GoalSpec{"landing", names[0], names, surface.id},
                                 false});
     }
     // Keep an explicit owner-specific task even on a shared coplanar surface.
-    graph.events.push_back({"finish:" + geometry_key(task), "finish", std::nullopt, data.geometry.goals, {}, task, true});
+    graph.events.push_back(
+        {"finish:" + geometry_key(codec::encode(task)), "finish", std::nullopt, data.geometry.goals, {}, task, true});
     std::stable_sort(graph.events.begin(), graph.events.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     graph.domain_id = data.domain_id.value();
     graph.backing_context = data.geometry.context;

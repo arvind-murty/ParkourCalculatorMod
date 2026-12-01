@@ -476,9 +476,9 @@ std::vector<NumBox> landing_cover(const RouteDomain& data, const std::string& bl
 
 GuidePoint terminal_point(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    const Object& task = fields(data.task);
-    if (as_text(at(task, "kind")) != "landing") fail("Anchor search requires a finite physical landing task");
-    const Support& b = block_named(scene, as_text(at(task, "block")));
+    if (!data.task.value || data.task.value->kind != "landing")
+        fail("Anchor search requires a finite physical landing task");
+    const Support& b = block_named(scene, data.task.value->block);
     const Box& box = solid_of(scene, b);
     const std::size_t axis = scene.objective.axis == "X" ? 0 : 2, other = 2 - axis;
     const bool high = scene.objective.sense == "MAX";
@@ -515,7 +515,7 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
     std::vector<std::string>& names = plan.anchors;
     names.push_back(scene.start_block);
     names.insert(names.end(), policy.anchors.begin(), policy.anchors.end());
-    names.push_back(as_text(at(fields(data.task), "block")));
+    names.push_back(data.task.value.value().block);
     const std::size_t n = names.size();
     std::vector<GuidePoint>& points = plan.points;
     points.resize(n);

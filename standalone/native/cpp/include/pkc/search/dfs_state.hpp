@@ -48,7 +48,8 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     Nullable<std::int64_t> arrival;
     Nullable<Num> value;
     Nullable<WorkSummary> work;
-    Value goal, goal_key;
+    GoalSpec goal;
+    Value goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
     Nullable<SolveScope> solve_scope;
@@ -82,7 +83,7 @@ struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
     std::vector<Program> parents;
     Nullable<FrameParent> parent;
-    Value goal;
+    GoalSpec goal;
     std::string phase;
     Generation generation;
     std::vector<SharedProgram> ready;
@@ -112,7 +113,8 @@ struct Transition {
     std::optional<Num> objective;
     std::optional<std::int64_t> count, inputs, revision;
     std::optional<bool> exhausted, refinement, cached_witness;
-    std::optional<Value> goal, proof, key, parent;
+    std::optional<GoalSpec> goal;
+    std::optional<Value> proof, key, parent;
     std::optional<Recovery> recovery;
 };
 
@@ -126,7 +128,7 @@ struct Retention {
 
 struct Window {  // a frame's saved siblings when it opens a child
     WindowCheckpoint checkpoint;
-    Value goal;
+    GoalSpec goal;
     std::int64_t frame = 0;
     std::vector<Record> candidates;  // copies
     std::vector<std::string> retained, deferred;

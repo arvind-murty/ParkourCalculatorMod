@@ -778,9 +778,9 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         return transfer_bounds(s.scene, codec::encode(s.guide_plan), s.motion, gate, saved, [work] { work->check(); });
     };
     h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
-    h.prepare_leg = [&gate, scene_value](const Program& program, const Value& landing) {
+    h.prepare_leg = [&gate, scene_value](const Program& program, const std::string& landing) {
         Scene leg = scene_value;
-        leg.goal_block = as_text(landing);
+        leg.goal_block = landing;
         return gate.prepare(program, leg, true);
     };
     h.begin_solve = [&run, &gate, &s, work](const Program&) {
@@ -801,7 +801,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.policy_settings = policy_settings;
     o.domain_id = text(s.data.domain_id.value());
     for (const Value& p : roots) o.roots.push_back(program_from_value(p));
-    o.task_block = as_text(at(fields(s.data.task), "block"));
+    o.task_block = s.data.task.value.value().block;
     o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
@@ -925,8 +925,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const Object limits = discovery_settings(discovery);
     Value request_value = fixture_request;  // a resumed run's is the saved effectiveRequest
     Scene scene = prepare_scene(request_value);
-    const Value task = goal_spec(scene, task_goal);
-    if (as_text(at(fields(task), "kind")) != "landing")
+    const GoalSpec task = goal_spec(scene, task_goal);
+    if (task.kind != "landing")
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const AnchorPolicy anchor_policy =
         anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
@@ -946,7 +946,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                                                {"constraintPolicy", integer_value(16)},
                                                {"numericalPolicy", integer_value(1)},
                                                {"scene", scene_without_search(scene)},
-                                               {"task", task},
+                                               {"task", codec::encode(task)},
                                                {"roots", kNull},
                                                {"filter", checkpoint_identity},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
@@ -971,7 +971,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         scene = prepare_scene(request_value);
         scene.movement_search = cfg_value;
     } else {
-        data = build_route_domain(scene, task, deadline - seconds_now(), 20000, kMovementTypes);
+        data = build_route_domain(scene, Nullable<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
         state = Object{{"schema", integer_value(2)},
                        {"kind", text("event_route_search")},
                        {"context", text(context)},
@@ -1107,7 +1107,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     put(report, "best", best);
     put(report, "searchState", object(state));
     put(report, "effectiveRequest", request_value);
-    put(report, "taskGoal", task);
+    put(report, "taskGoal", codec::encode(task));
     Object work;
     for (const char* k : kNumericalCounts) work.emplace_back(k, integer_value(0));
     for (const auto& [name, n] : numerical) put(work, name, integer_value(n));

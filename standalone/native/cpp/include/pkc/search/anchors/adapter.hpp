@@ -25,7 +25,7 @@ struct GoalConnector {
 struct GoalRequest {
     std::int64_t schema = 1;
     std::string id, event;
-    Value goal;
+    GoalSpec goal;
     bool terminal = false;
     Array commitments, semantic_prefix;
     std::int64_t after_tick = 0;

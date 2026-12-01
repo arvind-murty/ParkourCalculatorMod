@@ -72,7 +72,7 @@ struct DfsHooks {
     // outside the run's budget when `own_work`, as a frame-end re-solve runs); the anchor adapter serves the candidate
     // check. A prepared route with wall
     // hits or ladder events throws Unsupported. With progress, the solve reports through DfsSearch::score_progress.
-    std::function<std::shared_ptr<const Preparation>(const Program& program, const Value& landing)> prepare_leg;
+    std::function<std::shared_ptr<const Preparation>(const Program& program, const std::string& landing)> prepare_leg;
     std::function<NodeSolve(const Program& program, const std::string& numerical, double seconds, bool own_work)>
         begin_leg;
     // The transfer-time bounds (search/bounds/flight.hpp), continuing from the `saved` records; returns the records
@@ -141,7 +141,7 @@ private:
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
                    const std::optional<EventCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
-                        const Value& goal, const GoalRequest& goal_request, const EventCursor& semantic_cursor,
+                        const GoalSpec& goal, const GoalRequest& goal_request, const EventCursor& semantic_cursor,
                         const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);

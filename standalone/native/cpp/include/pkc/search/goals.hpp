@@ -6,6 +6,7 @@
 
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/spatial/event_routes.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
@@ -17,10 +18,10 @@ struct LandingPrefix {
 };
 
 // The landing task (null spec: the scene's goal block); an invalid spec throws std::invalid_argument.
-Value goal_spec(const Scene& scene, const Value& spec);
+GoalSpec goal_spec(const Scene& scene, const Value& spec);
 
 // The goal's key; `corridor` is the corridor's JSON, or null without one.
-std::string goal_key(const Scene& scene, const Value& spec, const Value& corridor);
+std::string goal_key(const Scene& scene, const GoalSpec& spec, const Value& corridor);
 
 // Whether the vertical schedule ends on the ground at the top of block `block_id`.
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical);

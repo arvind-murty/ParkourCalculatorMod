@@ -34,17 +34,13 @@ FilterVerdict events_verdict(bool required, bool task, const char* validation) {
     return verdict;
 }
 
-Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one block
-    const Value& block = at(goal, "block");
-    const Value* blocks = get(goal, "blocks");
-    return blocks ? *blocks : array({block});
-}
 
 }  // namespace
 
 Value to_value(const GoalRequest& request) { return codec::encode(request); }
 
-AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPolicy& anchor_policy, GuidePlan guide_plan,
+AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPolicy& anchor_policy,
+                             GuidePlan guide_plan,
                              Value policy_settings,
                              std::shared_ptr<AnchorScene> scene)
     : data_(std::move(data)),
@@ -88,19 +84,21 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
     const bool terminal = end == static_cast<std::int64_t>(anchors_.size());
     const std::string target = end < static_cast<std::int64_t>(anchors_.size())
                                    ? anchors_[static_cast<std::size_t>(end)]
-                                   : as_text(at(fields(data_.task), "block"));
+                                   : data_.task.value.value().block;
     std::int64_t after = parents.front().profile.duration;
     for (const Program& p : parents) after = std::min(after, p.profile.duration);
     const Value cursor_value = to_value(cursor);
     GoalBatch batch;
     for (const RouteEvent& event : graph_.events) {
         if (event.terminal != terminal) continue;
-        const Object& goal = fields(event.goal);
-        if (as_text(at(goal, "kind")) != "landing" || !contains(items(goal_blocks(goal)), text(target))) continue;
+        const std::vector<std::string> blocks = event.goal.landing_blocks();
+        if (event.goal.kind != "landing" || std::find(blocks.begin(), blocks.end(), target) == blocks.end()) continue;
         GoalRequest request;
         request.id = "anchor-request:" + digest(array({cursor_value, text(event.id), text(target)}));
         request.event = event.id;
-        request.goal = object(with(with(goal, "block", text(target)), "blocks", array({text(target)})));
+        request.goal = event.goal;
+        request.goal.block = target;
+        request.goal.blocks = std::vector<std::string>{target};
         request.terminal = terminal;
         request.after_tick = after;
         request.connector = {cursor.attachments, event.attachments};
@@ -160,13 +158,11 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         };
     }
     // EventGuideAdapter.candidate: the program's support episodes are the same for every candidate of the solve.
-    const Object& goal = fields(request.goal);
-    const Value blocks = goal_blocks(goal);
-    const Array& names = items(blocks);
+    const std::vector<std::string> names = request.goal.landing_blocks();
     std::vector<std::string> target_owners;
     std::vector<std::int64_t> solids;
     for (const Support& b : data_.scene.blocks) {
-        if (!contains(names, text(b.id))) continue;
+        if (std::find(names.begin(), names.end(), b.id) == names.end()) continue;
         target_owners.push_back(b.source_block ? *b.source_block : b.id);
         solids.push_back(b.solid_index.value());
     }
@@ -183,9 +179,9 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         states.push_back(e.input + (e.kind == "named_contact"));
     }
     std::optional<SurfaceGroup> surface;
-    if (const Value* id = get(goal, "surface"); id && observed) {
+    if (request.goal.surface && observed) {
         for (const SurfaceGroup& s : data_.surfaces)
-            if (s.id == as_text(*id)) {
+            if (s.id == *request.goal.surface) {
                 surface = s;
                 break;
             }

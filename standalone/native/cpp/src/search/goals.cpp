@@ -5,6 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
+#include "../spatial/event_route_records.hpp"
 #include "pkc/canonical.hpp"
 
 namespace pkc {
@@ -21,7 +22,7 @@ bool holds(const std::vector<Box>& boxes, const Box& box) {  // `box` is one of 
 
 }  // namespace
 
-Value goal_spec(const Scene& scene, const Value& spec_value) {
+GoalSpec goal_spec(const Scene& scene, const Value& spec_value) {
     const Value spec = is_truthy(spec_value) ? spec_value
                                              : object({{"kind", text("landing")}, {"block", text(scene.goal_block)}});
     const Object& s = fields(spec);
@@ -39,11 +40,13 @@ Value goal_spec(const Scene& scene, const Value& spec_value) {
             for (const auto& b : items(*blocks)) valid = valid && contains(ids, b);
         if (!valid) fail("Landing surface requires its physical support alternatives");
     }
-    return spec;
+    return codec::from_value<GoalSpec>(spec, "goal");
 }
 
-std::string goal_key(const Scene& scene, const Value& spec, const Value& corridor) {
-    return dumps(object({{"goal", spec}, {"route", corridor}, {"initial", to_value(scene.initial)}}), true, false);
+std::string goal_key(const Scene& scene, const GoalSpec& spec, const Value& corridor) {
+    const Value key =
+        object({{"goal", codec::encode(spec)}, {"route", corridor}, {"initial", to_value(scene.initial)}});
+    return dumps(key, true, false);
 }
 
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical) {

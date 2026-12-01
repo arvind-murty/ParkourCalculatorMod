@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "../value_ops.hpp"
+#include "region_records.hpp"
 #include "pkc/canonical.hpp"
 #include "sorted_set.hpp"
 
@@ -189,7 +190,7 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
 }
 
 GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& decomposition,
-                                   const std::vector<SupportComponent>& supports, const Value& task_goal) {
+                                   const std::vector<SupportComponent>& supports, const Nullable<GoalSpec>& task_goal) {
     const std::vector<NumBox>& cells = decomposition.cells;
     const std::vector<Portal>& portals = decomposition.portals;
     const std::vector<ContactPatch>& patches = decomposition.contacts;
@@ -273,18 +274,17 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             if (contains(cells[c], start)) graph.starts.push_back(air_keys[c]);
         std::sort(graph.starts.begin(), graph.starts.end());
     }
-    if (!is_null(task_goal) && !json_equal(get_or_null(fields(task_goal), "kind"), text("landing")))
+    if (task_goal.value && task_goal.value->kind != "landing")
         fail("Route graph requires a physical landing task goal");
-    const Value goal_id = is_null(task_goal) || !get(fields(task_goal), "block") ? text(scene.goal_block)
-                                                                                  : at(fields(task_goal), "block");
+    const std::string goal_id = task_goal.value ? task_goal.value->block : scene.goal_block;
     const Support* goal_block = nullptr;
     for (const Support& b : scene.blocks)
-        if (json_equal(text(b.id), goal_id)) {
+        if (b.id == goal_id) {
             goal_block = &b;
             break;
         }
     if (!goal_block) fail("No goal block");
-    const std::string goal_owner = goal_block->source_block.value_or(as_text(goal_id));
+    const std::string goal_owner = goal_block->source_block.value_or(goal_id);
     for (const SupportComponent& s : supports)
         if (s.owner == goal_owner && s.height.value == goal_block->top.value &&
             std::count(s.solids.begin(), s.solids.end(), goal_block->solid_index.value()))
@@ -297,7 +297,8 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
     for (const auto& k : graph.goals) goals.push_back(text(k));
     graph.context = geometry_key(object({{"schema", integer_value(1)}, {"bounds", box_value(decomposition.bounds)},
                                          {"regions", array(region_values)}, {"transitions", array(transition_values)},
-                                         {"starts", array(starts)}, {"goals", array(goals)}, {"taskGoal", task_goal}}));
+                                         {"starts", array(starts)}, {"goals", array(goals)},
+                                         {"taskGoal", codec::encode(task_goal)}}));
     return graph;
 }
 

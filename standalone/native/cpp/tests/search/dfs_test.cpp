@@ -285,7 +285,7 @@ struct Session {
 Session session_of(const Value& request, const Value& anchor_search, double seconds) {
     Session s;
     Scene scene = prepare_scene(request);
-    const Value task = goal_spec(scene, kNull);
+    const GoalSpec task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
@@ -294,7 +294,7 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     put(cfg, "types", array(std::move(types)));
     s.scene = scene;
     s.scene.movement_search = object(std::move(cfg));
-    s.data = build_route_domain(s.scene, task, seconds, 20000, kMovementTypes);
+    s.data = build_route_domain(s.scene, Nullable<GoalSpec>{task}, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     s.guide_plan = build_guides(s.data, s.policy);
     const Scene& domain_scene = s.data.scene;
@@ -312,7 +312,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     auto adapter = std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan,
                                                    settings, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_block = as_text(key(session.data.task, "block"));
+    out.task_block = session.data.task.value.value().block;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
     Object seed = fields(empty_program(to_value(scene.initial), 0.));
@@ -395,7 +395,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     if (t.frame_source) {
         h.prepare = [](const Program&) { return faked_preparation(); };
-        h.prepare_leg = [](const Program&, const Value&) { return faked_preparation(); };
+        h.prepare_leg = [](const Program&, const std::string&) { return faked_preparation(); };
     } else {
         // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
         auto prepared = [](std::shared_ptr<const Preparation> p) {
@@ -405,9 +405,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         h.prepare = [&preparation, scene, prepared](const Program& program) {
             return prepared(preparation.prepare(program, scene, false));
         };
-        h.prepare_leg = [&preparation, scene, prepared](const Program& program, const Value& landing) {
+        h.prepare_leg = [&preparation, scene, prepared](const Program& program, const std::string& landing) {
             Scene leg = scene;
-            leg.goal_block = as_text(landing);
+            leg.goal_block = landing;
             return prepared(preparation.prepare(program, leg, true));
         };
     }
@@ -1435,7 +1435,7 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"constraintPolicy", integer_value(16)},
                           {"numericalPolicy", integer_value(1)},
                           {"scene", scene_without_search(scene)},
-                          {"task", goal_spec(scene, get_or_null(fields(fixture), "terminalGoal"))},
+                          {"task", codec::encode(goal_spec(scene, get_or_null(fields(fixture), "terminalGoal")))},
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull},
                                              {"searchHorizon", key(movement_settings(scene), "maxInputs")}})},

@@ -264,7 +264,7 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
 
 // The landing route domain of block goal, with every movement type.
 RouteDomain landing_domain(const Scene& s) {
-    return build_route_domain(s, json(R"({"kind": "landing", "block": "goal"})"), std::nullopt, 20000,
+    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{"landing", "goal"}}, std::nullopt, 20000,
                               {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"});
 }
 
@@ -302,7 +302,7 @@ struct AdapterView {
         adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan,
                                                   semantic_settings(policy), guide.scene);
     }
-    std::string task_block() const { return as_text(key(data.task, "block")); }
+    std::string task_block() const { return data.task.value.value().block; }
     bool program_allowed(const EventCursor& cursor, const Program& program) const {
         return pkc::program_allowed(*guide.scene, guide.anchors, cursor.group_end.value(), cursor.anchor_index.value(),
                                     task_block(), program);
@@ -316,7 +316,7 @@ const Value kPositions = json(R"({"positions": [[0.5, 0.5], [0.5, 0.5]]})");
 
 std::set<std::string> goal_blocks(const std::vector<GoalRequest>& requests) {
     std::set<std::string> out;
-    for (const GoalRequest& r : requests) out.insert(as_text(key(r.goal, "block")));
+    for (const GoalRequest& r : requests) out.insert(r.goal.block);
     return out;
 }
 
