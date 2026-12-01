@@ -110,9 +110,20 @@ HeldStrat arrive(const HeldStrat& from, HeldStrat to, const std::string& face) {
     return to;
 }
 
+// `base` with the generators building only moves whose feet land or step on `faces`: the rest of the scene is no
+// move of a held strat, and screening it is most of the cost.
+GenerationContext confined(const GenerationContext& base, const std::set<std::string>& faces) {
+    GenerationContext context = base;
+    context.feet_allowed_fn = [faces, outer = base.feet_allowed_fn](const std::string& name) {
+        return faces.count(name) && (!outer || outer(name));
+    };
+    return context;
+}
+
 // The ways to land on any of `faces` (see `landings`), per shape the steps across a meeting edge first.
-std::vector<HeldStrat> landings_on(const GenerationContext& base, const HeldStrat& from,
+std::vector<HeldStrat> landings_on(const GenerationContext& unconfined, const HeldStrat& from,
                                    const std::set<std::string>& faces, const std::string& move) {
+    const GenerationContext base = confined(unconfined, faces);
     std::vector<HeldStrat> out;
     std::set<std::string> seen;
     auto keep = [&](const HeldStrat& strat, const std::string& face) {
@@ -155,14 +166,26 @@ bool keeps_direction(const HeldStrat& from, HeldStrat& to, const std::optional<L
         const std::int64_t sign = row.cmp == "GE" ? -1 : 1;
         const int a = row.mode == "X" ? 0 : 1;
         if (!leg->allowed.count({row.mode, sign})) {
-            if (to.forward) return false;
+            if (from.forward) return false;
             continue;
         }
         if (leg->heading[a] * static_cast<double>(sign) <= 0.) continue;
-        const double plane = row.rhs.value * static_cast<double>(sign);
-        if (to.forward && plane <= *to.forward + kSameEdge) return false;
-        to.forward = plane;
+        if (from.reached[a] > row.rhs.value * static_cast<double>(sign)) return false;
+        to.forward = true;
     }
+    // How far forward the new ticks' rows hold the player.
+    const std::int64_t begin = from.program.profile.duration, end = to.program.profile.duration;
+    for (std::int64_t t = begin; t <= end; ++t)
+        for (int a = 0; a < 2; ++a) {
+            if (leg->heading[a] == 0.) continue;
+            const bool up = leg->heading[a] > 0.;
+            double held = -INFINITY;
+            for (const PositionConstraint& row : rows)
+                if (row.t1 == t && !row.t2 && row.mode == (a == 0 ? "X" : "Z") &&
+                    (row.cmp == "EQ" || row.cmp == (up ? "GE" : "LE")))
+                    held = std::max(held, up ? row.rhs.value : -row.rhs.value);
+            to.reached[a] = std::max(to.reached[a], held);
+        }
     return true;
 }
 
@@ -242,11 +265,13 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
                                    const std::vector<std::string>& faces, const std::string& takeoff,
                                    const std::array<double, 2>& progress, std::int64_t max_held) {
     const std::set<std::string> set(faces.begin(), faces.end());
+    const GenerationContext on_faces = confined(base, set);
     const std::optional<LegClass> leg =
         std::hypot(progress[0], progress[1]) > 0. ? std::optional<LegClass>(leg_class(progress[0], progress[1]))
                                                   : std::nullopt;
     std::vector<HeldStrat> level;
-    for (const HeldStrat& entered : landings(base, HeldStrat{start, {}, 0, 0, 0, ""}, entry.face, entry.entry)) {
+    for (const HeldStrat& entered :
+         landings(base, HeldStrat{start, {}, 0, 0, 0, ""}, entry.face, entry.entry)) {
         const std::int64_t landed = entered.program.profile.duration;
         HeldStrat on_set = entered;
         on_set.entry = entered.moves.size();
@@ -270,12 +295,12 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
             for (const HeldStrat& strat : ends) {
                 if (held_of(strat) >= max_held) continue;
                 std::set<std::string> ran_onto;
-                for (const MovementChoice& choice : choices_from(base, strat.program)) {
+                for (const MovementChoice& choice : choices_from(on_faces, strat.program)) {
                     const std::string* onto = lands_on(choice);
                     if (jumps(choice) || choice.profile.duration != 1 || !onto || !set.count(*onto) ||
                         ran_onto.count(*onto))
                         continue;
-                    if (const std::optional<Program> child = append_screened(base, strat.program, choice)) {
+                    if (const std::optional<Program> child = append_screened(on_faces, strat.program, choice)) {
                         HeldStrat ran = arrive(strat, appended(strat, *child, choice), *onto);
                         if (!keeps_direction(strat, ran, leg)) continue;
                         next.push_back(std::move(ran));

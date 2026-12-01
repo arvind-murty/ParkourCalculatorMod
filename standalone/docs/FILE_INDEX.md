@@ -100,7 +100,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 4845 |
 | [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 961 |
 | [native/cpp/include/pkc/frame/guide_points.hpp](../native/cpp/include/pkc/frame/guide_points.hpp) | 2202 |
-| [native/cpp/include/pkc/frame/held_strats.hpp](../native/cpp/include/pkc/frame/held_strats.hpp) | 4775 |
+| [native/cpp/include/pkc/frame/held_strats.hpp](../native/cpp/include/pkc/frame/held_strats.hpp) | 5051 |
 | [native/cpp/include/pkc/gate.hpp](../native/cpp/include/pkc/gate.hpp) | 765 |
 | [native/cpp/include/pkc/io/capture.hpp](../native/cpp/include/pkc/io/capture.hpp) | 476 |
 | [native/cpp/include/pkc/io/checkpoint_store.hpp](../native/cpp/include/pkc/io/checkpoint_store.hpp) | 3029 |
@@ -183,7 +183,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 21925 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 510 |
 | [native/cpp/src/frame/guide_points.cpp](../native/cpp/src/frame/guide_points.cpp) | 11640 |
-| [native/cpp/src/frame/held_strats.cpp](../native/cpp/src/frame/held_strats.cpp) | 16159 |
+| [native/cpp/src/frame/held_strats.cpp](../native/cpp/src/frame/held_strats.cpp) | 17482 |
 | [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 5476 |
 | [native/cpp/src/gate_internal.hpp](../native/cpp/src/gate_internal.hpp) | 324 |
 | [native/cpp/src/io/capture.cpp](../native/cpp/src/io/capture.cpp) | 10945 |
@@ -1353,7 +1353,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
 | [research/learned-search/chain_eval.py](../research/learned-search/chain_eval.py) | 8894 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9905 |
-| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 19311 |
+| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 19586 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |

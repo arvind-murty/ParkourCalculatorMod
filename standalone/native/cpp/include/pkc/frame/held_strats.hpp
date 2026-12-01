@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,7 +23,10 @@ struct HeldStrat {
     std::string face;                // the face the program ends grounded on, empty before the first landing
     std::vector<std::int64_t> ends;  // the program's duration after each move
     std::size_t entry = 0;           // moves before the first landing on the held set
-    std::optional<double> forward;   // the furthest plane, along the direction of progress, a move entered forward across
+    bool forward = false;            // a move entered a region forward along the direction of progress
+    // Per axis, how far forward along it (the coordinate times the direction's sign there) the rows have held the
+    // player at some tick.
+    std::array<double, 2> reached{-INFINITY, -INFINITY};
 };
 
 struct HeldFace {
@@ -40,10 +44,11 @@ std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& 
 // S12). From `start`, land on `entry`'s face by its entry move (an ordinary move, not held), then over the set run ticks
 // while fewer than the shortest jump from the landing onto a face of the set, then run ticks followed by one, two, ...
 // such jumps (all run ticks first; a slab boost from one face of the set to another is one of these jumps), ending
-// grounded on `takeoff`. Moves keep to the direction of `progress` (a horizontal vector; zero for none): a move that
-// enters a region across a plane forward along it (its outside row's side, the leg's class as O10 reads it) must cross
-// one further along than any before, and none enters backward after a forward one; sideways entries are free (user,
-// 2026-11-30: one z+ grind into b15's strip, then any number of x+ grinds). Strats of at most `max_held` ticks from the
+// grounded on `takeoff`. Moves keep to the direction of `progress` (a horizontal vector; zero for none), read from
+// their outside rows' sides with the leg's class as O10 reads it: no move enters a region across a plane forward along
+// it once earlier rows held the player past that plane (getting behind it again means going back), and none enters
+// backward after a forward one; sideways entries are free (user, 2026-11-30: at most one z+ grind into b15's strip,
+// first, then any number of x+ grinds). Strats of at most `max_held` ticks from the
 // entry landing, ordered by held ticks, then jumps, then most meeting steps (a step across the edge where two faces'
 // regions meet is the natural one; geometry orders, never excludes).
 std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start, const HeldFace& entry,

@@ -127,8 +127,11 @@ Array obstacle_sides(const Value& scene, const Object& repair) {
     std::set<std::tuple<std::int64_t, std::string, std::string, double>> seen;
     for (const Value& obstacle : items(get_or_null(fields(generation), "obstacles"))) {
         const std::int64_t solid = as_int(items(obstacle).at(1));
-        for (const Value& contact : items(get_or_null(repair, "contactLog")))
-            for (const Value& group : items(get_or_null(fields(contact), "branch")))
+        for (const Value& contact : items(get_or_null(repair, "contactLog"))) {
+            // The contact log records its branch as JSON text.
+            const Value& recorded = get_or_null(fields(contact), "branch");
+            const Value branch = std::holds_alternative<std::string>(recorded.data) ? loads(as_text(recorded)) : recorded;
+            for (const Value& group : items(branch))
                 for (const Value& row_value : items(group)) {
                     const Array& row = items(row_value);  // [leg, tick, axis, cmp, rhs]
                     const std::string& axis = as_text(row.at(2));
@@ -140,6 +143,7 @@ Array obstacle_sides(const Value& scene, const Object& repair) {
                     out.push_back(object({{"solid", integer_value(solid)}, {"axis", text(axis)}, {"cmp", text(cmp)},
                                           {"rhs", real(rhs)}, {"corners", corners}}));
                 }
+        }
     }
     return out;
 }
@@ -206,10 +210,9 @@ int probe(const std::string& case_path, const std::string& entry_text, const std
     std::stringstream list(set_text);
     for (std::string face; std::getline(list, face, ',');) faces.push_back(face);
     const frame::HeldFace goal = held_face(target);
-    // The search's interaction gate: its reachability screens prune the generators' choices and the appended programs.
-    InteractionGate gate(scene);
+    // No reachability gate: the variants are listed from the generators alone (a gate screens each appended program
+    // with a relaxed solve); a strat is screened and solved only when it is solved below.
     GenerationContext base;
-    base.gate = &gate;
     base.scene = std::make_shared<const GenerationScene>(scene);
     base.threshold = Num{0., false};
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
