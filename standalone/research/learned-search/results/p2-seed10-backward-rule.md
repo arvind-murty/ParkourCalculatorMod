@@ -71,7 +71,7 @@ came from such a point, and the oracle's two extra hops are what put it there.
 
 ## The fastest plan found
 
-The natural-jump chain's plan, with ticks counted from the start:
+A hand-built plan, with ticks counted from the start (checked in the horizontal plane only, never solved):
 1. A hop on B1 to z 3.05 (lands t11).
 2. A run tick, then the jump to B2 (lands t22 at x -0.05, z 6.513).
 3. 7 run ticks on B2, then a jump to B3's x- edge (lands t41 at x 4.763, z 6.112).
@@ -79,7 +79,7 @@ The natural-jump chain's plan, with ticks counted from the start:
 That is 16 ticks before the oracle's t57.
 - The solver's numerics confirm the plan exists in the horizontal plane: the last jump can land 0.165 past B3's x-
   edge, so it clears that edge with 0.165 to spare.
-- The vertical timing is the chain's, which matches the oracle's on flat and +0.5 jumps.
+- Its vertical timing is assumed, not solved.
 - This is the fastest plan found, not a proven optimum.
 
 The jump from B2 to B3 moves 4.4 in x and -0.4 in z. It is the 7-run-tick jump to the next anchor that the

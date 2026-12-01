@@ -60,8 +60,7 @@ hops (1,434).
 
 ## Bare-bones lookahead (graph features)
 
-The natural-jump chain carries hand-set preferences and physics shortcuts, so instead of adding its outputs, a
-bare-bones lookahead was tested. It comes from the automatic-anchor jump graph (a sound over-approximation of reach),
+A bare-bones lookahead was tested. It comes from the automatic-anchor jump graph (a sound over-approximation of reach),
 from the candidate's support block to the frame's anchor:
 - the fewest jumps;
 - the fewest air ticks, using each edge's shortest airtime;

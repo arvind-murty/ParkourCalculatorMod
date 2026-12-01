@@ -1,94 +1,69 @@
-# Learned search: map generation
+# Learned search: data tools
 
-C++ tools that generate solvable parkour maps as standalone cases, as training data for a
-learned search policy. Built on the native core (`native/cpp`), whose CMake project it
-includes, so `pkc_core` compiles with its own flags.
+Tools that build training data for a model that proposes, frame by frame, the few candidate strats worth solving.
+The bulk data comes from generated maps solved by the exhaustive anchor search (the oracle); real maps are for
+evaluation only. The C++ tools build on the native core (`native/cpp`), whose CMake project this one includes; the
+Python scripts read the solver's outputs.
 
-`make_case` writes a case in the `cases/real11/physical-anchors.json` format. A case's
-geometry, endpoints, anchors, initial state, objective, movement types, time and solver-call
-budget come from the caller; every other field is Real11's, so generated maps solve under the
-same policy. Numbers keep their int or float kind (`pkc::Num`), because request digests
-distinguish `1` from `1.0`.
+The pipeline: generate maps (IP and Launchpad tiers, the MAP-Elites archive), anchor them automatically
+(`auto_anchors`), solve each with the oracle in work-only mode with search records (`oracle_rerun.py`), label the
+search tree (`labels.py`), and walk each arrival move by move against the moves the generators offer
+(`moves_dataset.py`, `frame_facts moves`). Moves carry no facts yet, and no model exists.
 
-## Legacy
+## Cases
 
-Not in the current flow (generated maps, auto anchors, oracle reruns with records, `labels.py`, `moves_dataset.py`
-and `frame_facts moves`). Frozen: kept for reference, never modified or reused.
-- The hold model: `features.py`, `train.py`, `train_test.py` (`results/hold-model-baseline.md`).
+`make_case` writes a case in the `cases/real11/physical-anchors.json` format. A case's geometry, endpoints, anchors,
+initial state, objective, movement types, time and solver-call budget come from the caller; every other field is
+Real11's, so generated maps solve under the same policy. Numbers keep their int or float kind (`pkc::Num`), because
+request digests distinguish `1` from `1.0`.
 
-Unverified but potentially useful: not in the current flow and not audited, kept for profiling the search again.
-Verify them before relying on their output.
-- The time profile: `time_profile.py`, `sample_profile.py` (`results/time-profile.md`).
+`calibration/straight{2,4,6,8}-{anchored,open}.json` are straight +Z courses of full blocks with gaps alternating 2
+and 3, start on `b1`, landing on the last block; "anchored" declares every block between start and goal, "open"
+none. They are `make_case_test`'s golden files.
 
 ## Infinite Parkour tier
 
-`ip_generate --seed N --out DIR --standalone DIR --python PATH` builds one full-block course.
-Hops follow IP-Reborn at `32de1930` (`src/main/resources/generation.yml`, distance weights
-{1: 10, 2: 55, 3: 34, 4: 1}, height weights {+1: 20, 0: 65, -1: 10, -2: 5};
-`generator/ParkourGenerator.selectNext` and `JumpOffsetGenerator`: an upward hop shortens its
-distance by its height, sideways offset from the per-(height, distance) table with normal weights,
-sd 1). Our additions: block lengths 1 to 5 along the heading (run-up), a 90 degree turn with
-probability 0.1, and a headroom collision check. Course length is drawn from 3 to 10 blocks.
+`ip_generate --seed N --out DIR --standalone DIR --python PATH` builds one full-block course. Hops follow IP-Reborn
+at `32de1930` (`src/main/resources/generation.yml`: distance weights {1: 10, 2: 55, 3: 34, 4: 1}, height weights
+{+1: 20, 0: 65, -1: 10, -2: 5}; `generator/ParkourGenerator.selectNext` and `JumpOffsetGenerator`: an upward hop
+shortens its distance by its height, sideways offset from the per-(height, distance) table with normal weights, sd
+1). Additions: block lengths 1 to 5 along the heading, a 90 degree turn with probability 0.1, and a headroom collision
+check. Course length is drawn from 3 to 10 blocks.
 
-Each hop is accepted when the anchored solve of the course so far (every block between start and
-the new block anchored, 30 s, normal movement only) finds a route that passes its replay; a hop is
-redrawn up to 8 times, then the course ends. Solves run as `tools.profiling.run` subprocesses, which drive
-`pkc_solve`. Per seed the output holds `map.json` (anchored), `map-open.json` (no anchors),
-`proposals.jsonl` (every draw and its solve outcome) and `solves/`. A seed regenerates the same
-bytes as long as each solve's outcome does.
-
-`ip_batch.sh OUT FIRST LAST [JOBS] [ORACLE_SECONDS]` generates a seed range in parallel, runs the
-unanchored oracle on every `map-open.json` one at a time, and writes `report.md` with
-`ip_report.py`.
-
-### Results: seeds 1 to 50
-
-[results/ip-seeds-1-50.md](results/ip-seeds-1-50.md), generated 2026-11-23 at `1b964199` plus the
-uncommitted generator (native core, 3 parallel jobs; oracle 30 s, one at a time). All 50 maps
-complete (3 to 10 blocks); all 293 proposed hops were accepted on their first solve, no collisions,
-so this tier is easy for the solver. A second generation of all 50 seeds gave identical
-`map.json`, `map-open.json` and `proposals.jsonl` bytes. Unanchored oracle: 47 `exhausted`,
-3 `deadline`; 44 found a route (30 with the witness's ticks, 11 with fewer ticks than the anchored witness, 3
-slower: seeds 4, 28, 43); 6 found none although the anchored witness exists, 4 of them
-`exhausted` (seeds 1, 38, 39, 42) and 2 at the deadline (44, 50). On seed 1 every one of the 136
-solved nodes lands on B1 or B2 (repeated hops along B2 up to depth 16, 16
-`mandatory_contacts_after_horizon` prunes) and none reaches B3. So an unanchored `exhausted` run
-is not evidence that no route exists.
+A hop is accepted when the anchored solve of the course so far (every block anchored, 30 s, normal movement only)
+finds a route that passes its replay; it is redrawn up to 8 times, then the course ends. Solves run as
+`tools.profiling.run` subprocesses, which drive `pkc_solve`. Per seed: `map.json` (anchored), `map-open.json` (no
+anchors), `proposals.jsonl` (every draw and its outcome) and `solves/`. A seed regenerates the same bytes as long as
+each solve's outcome does. `ip_batch.sh OUT FIRST LAST [JOBS] [ORACLE_SECONDS]` generates a seed range and runs the
+unanchored oracle on each map; `ip_report.py` writes the batch report. Batch evidence:
+[results/ip-seeds-1-50.md](results/ip-seeds-1-50.md).
 
 ## Launchpad tier
 
 `launchpad_generate --seed N --out DIR --standalone DIR --python PATH [--techniques a,b]` builds one course as a
-rhythm of 3 to 8 hop templates, each tagged with the technique its witness must use: `jump` (flat, one up or one
-down), `momentum` (a four-cell run-up, then the gap), `head_hitter` (the run-up under a 2 or 2.5 block ceiling),
-`neo` (a wall across the straight line), `slab` (half a block up or down), `stepping` (a half block directly ahead) and
-`turnaround` (the landing two cells back and to one side). Movement types `normal`, `stepping` and `ceiling`;
-`maxInputs` 400, the solver schema's maximum. A template's gap is its difficulty dial: it is bisected (4 probes, 1/16
-grid) with the anchored solve of the course so far, then placed at the found edge less a sampled margin (0 to 8/16).
-A probe that ends at the deadline counts as failing, so the edge is the solver's best found within 30 s, not a proof.
-The placed hop's witness must use the technique (read from `routes.json`: a ceiling hit on the hop's ceiling, a
-passage or side row at the wall, a stepping case on the landing, three ticks on a momentum runway or two jumps from it);
-otherwise the widest passing probe whose witness did is placed, else the template is redrawn (up to four times, then
-the course ends). `turnaround` has no check (`launchpad_generator.cpp`, `technique_used` accepts any witness), and its
-hops do not make search turnarounds: the automatic anchors need not land on the turn (seed 51 turns from b5 to b6,
-anchors b2 and b3), and of the 467 labelled oracle runs only archive map i301 has one. Per seed: `map.json` (anchored), `map-open.json`, `proposals.jsonl` (every probe) and `solves/`.
+rhythm of 3 to 8 hop templates, each tagged with a technique: `jump` (flat, one up or one down), `momentum` (a
+four-cell run-up, then the gap), `head_hitter` (the run-up under a 2 or 2.5 block ceiling), `neo` (a wall across the
+straight line), `slab` (half a block up or down), `stepping` (a half block directly ahead) and `turnaround` (the
+landing two cells back and to one side). Movement types `normal`, `stepping` and `ceiling`; `maxInputs` 400.
 
-`launchpad_batch.sh OUT FIRST LAST [JOBS] [ORACLE_SECONDS]` generates a seed range in parallel, then for each map
-writes `map-auto.json` with `auto_anchors` and runs that oracle one solve at a time, and writes `report.md` with
-`launchpad_report.py`.
+A template's gap is its difficulty dial: bisected (4 probes, 1/16 grid) with the anchored solve of the course so far,
+then placed at the found edge less a sampled margin (0 to 8/16). The placed hop's witness must use the technique
+(`technique_used`, read from `routes.json`: a ceiling hit on the hop's ceiling, a passage or side row at the wall, a
+stepping case on the landing, three ticks on a momentum runway or two jumps from it); otherwise the widest passing
+probe whose witness did is placed, else the template is redrawn (up to four times, then the course ends). Per seed:
+`map.json`, `map-open.json`, `proposals.jsonl` (every probe) and `solves/`. `launchpad_batch.sh OUT FIRST LAST [JOBS]
+[ORACLE_SECONDS]` generates a seed range, writes `map-auto.json` with `auto_anchors`, runs that oracle and writes the
+report with `launchpad_report.py`. Batch evidence: [seeds 1 to 50](results/launchpad-seeds-1-50.md),
+[seeds 51 to 100](results/launchpad-seeds-51-100.md).
 
-### Results: seeds 1 to 50
-
-[results/launchpad-seeds-1-50.md](results/launchpad-seeds-1-50.md): 37 complete, 6 ended early, 7 too short. Placed
-hops whose witness uses the technique: jump 69, neo 48, momentum 36, slab 30, turnaround 27 (unchecked, see above),
-head hitter 25, stepping 4; no bisection was non-monotone. Stepping fails its check 38 times: the solver finds slab boosts onto the step, but
-once a plain jump onto it finishes first, the solve-wide single-jump hard latch drops every stepping finish
-(`stepping_during_hard_transfer`), so the witness jumps. Head hitters account for 96 of the 220 probe deadlines: a
-head-hitter frame that is not the final one has no frame-best bound and keeps chaining hops under the ceiling.
-Auto-anchored oracle on the 47 maps the annotator could place then: 38 `exhausted`, 9 `deadline` (7 of them with a head
-hitter), 44 with a route: 33 with the witness's ticks, 6 fewer, 5 more (up to 20). The momentum-aware graph (below)
-also places seeds 6, 17 and 26; their oracles end at the deadline with the witness's 35 ticks.
-
-Seeds 51 to 100 ([results/launchpad-seeds-51-100.md](results/launchpad-seeds-51-100.md), `maxInputs` 400, momentum-aware anchors): 25 complete, 14 ended early, 11 too short; one witness passes 200 ticks (seed 94, 204). Oracle: 31 `exhausted`, 19 `deadline` (16 of them with a head hitter); of the 42 with a route, 32 match the witness's ticks and 10 beat it. Stepping still rarely passes its technique check (11 placed, 29 unused), as the single-jump latch drops stepping finishes (deferred, S14).
+Limits:
+- `turnaround` has no technique check (`technique_used` accepts any witness), and its hops do not produce search
+  turnarounds: the automatic anchors need not land on the turn, so the guide plan never turns there. Of the 467
+  labelled oracle runs, one (archive map `i301`) has a search turnaround.
+- Probes run with wall-clock deadlines, and a probe that ends at the deadline counts as failing, so a gap edge is the
+  solver's best found within 30 s on the machine's load, not a feasibility edge. Most head-hitter probes end there.
+- `stepping` rarely passes its check: once a plain jump onto the step finishes, the single-jump latch drops every
+  stepping finish (`stepping_during_hard_transfer`, deferred-work row S14).
 
 ## Archive (MAP-Elites)
 
@@ -99,173 +74,116 @@ re-bisected. Distractors hang off a route landing: a `decoy` two blocks of air b
 the way to the next one, a `shortcut` past the next one. Each iteration mutates a random elite (jitter one gap by
 1/16 or 2/16, add or remove a distractor, or swap one hop's template at its easiest gap), rejects collisions,
 verifies the anchored witness (route landings anchored, distractors never; an added distractor may not slow it) and
-scores the auto-anchored oracle. Fitness is the oracle's solver calls when it ends `exhausted` with a route, so the
-archive keeps the maps the current search finds hardest; others go to an unsolved pool and are never scored. Cells:
-distinct techniques, route landings (3-4, 5-6, 7-8, 9+) and turnaround template hops (0, 1, 2+), not search turnarounds. `archive_compare.py` builds
-the same cells from random maps generated for the same wall time and compares the two.
+scores the auto-anchored oracle. Cells: distinct techniques, route landings (3-4, 5-6, 7-8, 9+) and turnaround
+template hops (0, 1, 2+). `archive_compare.py` builds the same cells from random maps generated for the same wall time.
+Evidence: [120 iterations](results/launchpad-archive-120.md), [400 iterations](results/launchpad-archive-400.md).
 
-### Results: 120 iterations
-
-[results/launchpad-archive-120.md](results/launchpad-archive-120.md): from the 47 seed maps' 23 cells, 99 children
-(20 inserted, 50 dominated, 14 without a verified witness, 7 collisions, 5 unsolved, 3 distractors that slowed the
-witness) gave 24 cells with median fitness 60 solver calls. Random generation in the same 29.6 minutes added 4 maps:
-23 cells, median 43. Of the 23 cells both fill, the archive is higher in 14, equal in 8 and lower in 1. Template swaps
-(8) and distractors (6) made most insertions; gap jitters were mostly dominated (39 of 57). Real11's physical-anchors case falls in
-the cell "3 techniques, 5-6 landings, 0 turns" with 39 solver calls, next to that cell's elite at 38.
-
-[results/launchpad-archive-400.md](results/launchpad-archive-400.md): 400 iterations (361 children, 76 inserted) gave
-26 cells with median fitness 214; random generation in the same 101.5 minutes (18 maps) gave 24 cells, median 42.5.
-Of the 23 cells both fill, the archive is higher in 18, equal in 4 and lower in 1.
+Fitness is the oracle's solver calls when it ends `exhausted` with a route; other maps go to an unsolved pool and are
+never scored. So the archive keeps the maps the current search finds costliest, and drops maps the oracle cannot
+exhaust.
 
 ## Automatic anchors
 
 `auto_anchors --input CASE --output CASE [--plan PLAN.json] [--margin M]` replaces a case's anchors with the
-user's convention, the next block every route is guaranteed to land on: the dominators of the goal in a
-block jump graph. An edge A to B exists when the gap between their tops (wiki form,
-sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height from A's launch-speed
-bound, plus a margin (default 0.25). Distances and speeds come from the wiki's closed forms
-(`docs/reference/mcpk/01-movement-formulas.md`, largest jump bonus and multiplier), which fall 0.00006 to
-0.00017 short of the longest jump per tier at flat momentum (`docs/reference/mcpk/05-status-effects-tiers-jumps.md`),
-so the margin, not the formulas, keeps the graph sound; past 17 ticks each tick adds 0.4, enough while speed stays
-under 1.09.
+user's convention, the next block every route is guaranteed to land on: the dominators of the goal in a block jump
+graph. It is a rough guide, not the solver's physics: an edge A to B exists when the gap between their tops (wiki
+form, sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height from A's launch-speed
+bound, plus a margin (default 0.25). Distances and speeds are the wiki's closed forms
+(`docs/reference/mcpk/01-movement-formulas.md`, largest jump bonus and multiplier); at flat momentum they fall
+0.00006 to 0.00017 short of the longest jump per tier (`docs/reference/mcpk/05-status-effects-tiers-jumps.md`), so
+the margin is what covers the estimate's error. Past 17 ticks each tick adds 0.4.
 
-A node's speed bound is the speed limit of hopping on it or the speed a jump carries in, whichever is larger:
+A node's speed bound is the larger of the speed limit of hopping on it and the speed a jump carries in:
 - hopping: every 12 ticks on open ground; under a ceiling, the shortened hop (every 3 ticks under a ceiling 2 above);
   a ceiling less than a jump rise above standing height also allows a grind, a 2-tick hop;
 - carried in: the speed after the shortest flight the jump could have (a hop cut short by the launch's ceiling, or a
   2-tick slab or stair boost onto a top up to 0.6 above), from the launch's own bound; the start also keeps the
   case's initial speed.
 
-Edges and speed bounds grow together until neither changes. The graph ignores obstacles and over-approximates
-reach, so every anchor it finds is guaranteed and a larger margin only finds fewer: fewer anchors mean longer guide
-legs and a harder solve, never a wrong anchor. Blocks whose tops at one height are less than 0.612 apart (the
-player's width plus the 0.012 free-width tolerance) form one node; such a node cannot be named as an anchor and is
-reported instead. `--plan` also writes each node's hop period and speed bound.
+Edges and speed bounds grow together until neither changes. The graph ignores obstacles, which only adds edges.
+Blocks whose tops at one height are less than 0.612 apart form one node; such a node cannot be named as an anchor and
+is reported instead. `--plan` also writes each node's hop period and speed bound.
 
-**Soundness check** (`reach_check.py`, 2026-11-24). Every feasible route in the P1, P2 (seeds 1 to 50), P3 archive
-and random-baseline runs, the latch experiment, the head-hitter and step cases and the long-course regenerations
-must move between landing blocks only along graph edges. Touches through stepping cases count; a grind names its
-ceiling, so it does not.
-- Momentum-aware graph: 2839 cases, 20,180 routes, 81,125 block-to-block steps, 0 off the graph.
-- The previous flat-momentum table: 11 steps off the graph in 4 solves, all head-hitter maps.
-- 14 probe cases have their goal out of reach; none of those probes found a route.
-- Rerun on every saved solve on 2026-12-01 (5,150 cases, 36,759 routes, 139,637 steps): 1 step off the graph, a
-  generation probe (`p2-batch2/seed65/solves/h3-try0-p0`) that jumps from b3 with head-hitter momentum under b4 over
-  b5 and blips onto b6, 4.65 blocks. A head hitter plus a blip can beat the graph's speed bound.
+`reach_check.py AUTO_ANCHORS_BINARY OUT_JSON ROOT...` checks the graph against solved routes: every feasible route
+under ROOT must move between landing blocks along graph edges (stepping-case touches count; a grind names its ceiling,
+so it does not). Over every saved solve (139,637 steps) one step is off the graph: a generation probe that jumps with
+head-hitter momentum and blips onto the far block, beating the speed bound. Run it on new head-hitter and turnaround
+maps. Anchored oracles can be slower than open ones although the open route lands on every automatic anchor (IP seeds
+27, 34 and 40, 1 to 3 ticks): that is the anchored search's frame-by-frame policy, not the anchors. Evidence:
+[results/ip-seeds-1-50-auto-anchors.md](results/ip-seeds-1-50-auto-anchors.md).
 
-Anchors against the previous table: identical on all 50 P1 maps and 47 P2 maps; P2 seeds 6, 17 and 26 (one head
-hitter each) go from "goal out of reach" to anchor b2.
-
-Against the hand anchors: Real11 `physical-anchors.json` (b2 b3 b4 b5) gives b2 b3 b4 at margins 0.25, 0.1 and 0.
-The flat table had all four at 0.1 and 0. A slab boost onto b4 can carry 0.3684 blocks per tick, which puts b7 in reach
-of b4. `extended-anchors.json` (b2 b3 b4 b5 b7 b20) gives b2 b3 b4 b20 at every margin. At margin 0 the flat table
-had its goal out of reach: b20 to b22 is one block up over a 4-block gap, which the route makes with momentum from
-the head hitters above b20, now in the bound. The missed b5 and b7 are bypassed by jumps past or through the
-20-high pillar b6, which the graph does not model. No setting anchored a block the user did not.
-
-On seeds 1 to 50 ([results/ip-seeds-1-50-auto-anchors.md](results/ip-seeds-1-50-auto-anchors.md), margin
-0.25, 30 s): 188 anchors over 243 middle blocks; every solve `exhausted` with a route, 35 with the
-witness's ticks, 14 with fewer, 1 with more (seed 34, 83 against 80); the six open-oracle misses all solve.
-Three maps take 1 to 3 more ticks than the open oracle (seeds 27, 34, 40), whose routes land on every
-automatic anchor too.
-
-## Guide points from solves
-
-`frame_facts tight REPORT OUT` (C++, links `pkc_core`) writes one JSON line per feasible record of a saved solve.
-It rebuilds the record's numerical problem from its witness, as the independent replay does
-(`search/application.hpp` `witness_problem`), and checks that replaying the witness facings reproduces the witness
-positions exactly. It also writes the guide points from `pkc/frame/guide_points.hpp`: each tight X or Z row (slack
-at most 1e-3) as the block face it binds. A support point is a ground contact's region edge (a landing, a run tick or
-the tick before a jump) with its merged top face; an obstacle point carries the tight corners of the cluster it
-bounds: the ends of the binding face the player is at or past, or reaches before the next tick. It also writes the route's ground contacts.
-
-`tight_points.py collect LABEL_DIR OUT_DIR` runs it over every run unpacked by `labels.py`.
-`tight_points.py summarize LABEL_DIR OUT_DIR` counts reproduction, guide points by kind, how often a take-off binds
-its block's forward edge, and the tight corners of each obstacle pass (a jump past a cluster). A take-off is the last ground contact before an airborne tick; its forward edge is
-on the axis and side toward the next ground contact. The counts cover every record and each frame's chosen arrival.
-
-## Solving a named sequence
-
-`frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
-MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`), and solves it once with
-`solve_program` (`search/application.hpp`). It writes the status, the witness's guide points and the obstacle sides
-the solve tried (`obstacleSides`). Two limits: several choices share a description, and the first variant that passes
-the screen is the one built, so an obstacle side or entry side can differ from the one meant; and the solve runs
-without the search's guide objective, so a failed solve is not an infeasibility result.
-
-## Training labels
-
-`labels.py` turns exhausted oracle runs into training rows, one per solved decision node and per anchor arrival
-(needs the solver's Python environment to read the reports):
-
-```sh
-python research/learned-search/labels.py unpack runs/learned-search/labels p2a='runs/learned-search/p2-batch1/seed*/oracle/summary.json' ...
-python research/learned-search/labels.py label runs/learned-search/labels
-```
-
-A row is `useful` when an arrival its frame continued from (or the route's final arrival) lies below it,
-`reachesGoal` when an arrival leading to a complete route does, and `onRoute` for the best route only. Its cost is
-the node solves below it, infeasible ones included. The search reopens frames from other arrivals, so frames repeat
-by index; the module docstring has the exact definitions. `python research/learned-search/labels_test.py` checks
-them on a hand-built run.
-
-`moves_dataset.py collect LABEL_DIR OUT_DIR` builds the per-move dataset the proposal model trains on (plan "Next
-steps" 1): `frame_facts moves REPORT OUT` walks each feasible anchor arrival's program from its frame's start, and at
-every decision state lists every move the core's generators build there (unscreened) and the one the arrival took
-(the move whose jumps, grounded ticks, case events and contacts agree with the arrival's). Each move carries its
-description (`frame::describe`), its generator and the reason the search's screen rules it out, if it does; it
-carries no facts yet. `moves_dataset.py summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
-choice.
+## Oracle runs and labels
 
 `oracle_rerun.py run LABEL_DIR OUT_DIR` reruns every labelled oracle run on the current solver in work-only mode with
-search records (`tools.profiling.run --records`, `docs/design/SEARCH_RECORDS.md`), and `oracle_rerun.py compare`
-counts the reruns that ended exhausted and found a route of the original's ticks. `frame_facts moves REPORT OUT
-RECORDS` then adds each move's record: what the search did with it (`solved_feasible`, `solved_infeasible`,
-`solved_unknown`, `physics_impossible`, or `policy` when it was never solved), matched by `move_key` and the parent's
-duration. A `solved_feasible` move is a feasible alternative, not a wrong one, and `policy` and unrecorded moves are
-censored. The lookup matches the parent's duration, not its node, so a key shared by two parents at one tick can
-return the other parent's fate.
+search records (`tools.profiling.run --records`, `docs/design/SEARCH_RECORDS.md`); `oracle_rerun.py compare` counts
+the reruns that ended exhausted with the original's ticks.
 
-`features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
-hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
-`train.py LABEL_DIR` (needs LightGBM and numpy, a separate environment from the solver's) trains a hold model with
-one map family held out per fold and replays the recorded frame trees under hold thresholds; `train_test.py` checks
-the replay. Results: [results/hold-model-baseline.md](results/hold-model-baseline.md). The model saves 25.6% of
-node solves with no frame changed, against 22.9% for holding by ticks rank. `features.py plans LABEL_DIR AUTO_ANCHORS`
-adds a bare-bones lookahead from the automatic-anchor jump graph (fewest jumps and air ticks to the frame's anchor,
-whose edges now carry their shortest airtime); it does not improve the holds.
+`labels.py` turns exhausted oracle runs into rows, one per solved decision node and per anchor arrival:
 
-`time_profile.py collect LABEL_DIR` splits each run's search time into stages from the timers the run already saved
-(transition timestamps, node-solve elapsed); `summarize` prints the shares. `sample_profile.py run CASE OUT_DIR`
-reruns a case uninstrumented under macOS `sample` (the DFS is native, so Python timers cannot split it) and `table`
-splits its native stacks by step and kind of work. Results: [results/time-profile.md](results/time-profile.md).
-Generation is 77% of search time and node solves 31%; replays count savings in seconds (181 ms per solved node in a
-held subtree, 32 ms per infeasible solve).
+```sh
+python research/learned-search/labels.py unpack OUT_DIR SET=GLOB...
+python research/learned-search/labels.py label OUT_DIR
+```
+
+`unpack` keeps only runs that ended `exhausted` with a route, so maps the oracle cannot exhaust carry no labels. In a
+frame the solved nodes form a tree; each arrival hangs under the nearest solved node above it. A row is `onRoute` when
+the run's best route lies below it, `reachesGoal` when an arrival leading to a complete route does, and `useful` when
+an arrival the search continued from does (81% of arrivals are useful, 57% on the route, in the 467 reruns). The
+module docstring has the exact definitions; `labels_test.py` checks them on a hand-built run.
+
+## Moves along each arrival
+
+`frame_facts moves REPORT OUT [RECORDS]` walks each feasible anchor arrival's program from its frame's start. At every
+decision state it lists every move the core's generators build there (unscreened), named by `frame::describe`, with
+its generator, the reason the search's screen rules it out (or null), and which of them the arrival took (the move
+whose jumps, grounded ticks, case and contact events agree with the arrival's and whose rows are all among its rows).
+Every grounded tick is a state, so single run ticks are moves. With RECORDS, each move carries what the search did
+with it (`solved_feasible`, `solved_infeasible`, `solved_unknown`, `physics_impossible`, or `policy` when never
+solved), matched by `move_key` and the parent's duration; a key shared by two parents at one tick can return the other
+parent's fate. `moves_dataset.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run (skipping outputs that
+exist); `summarize` counts the states that give a real choice.
+
+## Guide points from a solve
+
+`frame_facts tight REPORT OUT` writes one JSON line per feasible record: its numerical problem rebuilt from the
+witness as the independent replay does (`search/application.hpp` `witness_problem`), whether replaying the witness
+facings reproduces its positions exactly, and its guide points (`pkc/frame/guide_points.hpp`): each X or Z row with
+slack at most 1e-3, mapped to a ground contact's region edge (a landing, a run tick, the tick before a jump) or to an
+obstacle cluster's face. Avoidance rows do not name their obstacle, so the obstacle is found by geometry (the expanded
+solid whose face lies on the row at the player's height). `tight_points.py collect` and `summarize` run it over the
+unpacked runs ([results/tight-points.md](results/tight-points.md)).
+
+`frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
+MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`) and solves it once with
+`solve_program`, writing the status, the witness's guide points and the obstacle sides the solve tried. Several
+choices share a description and the first variant that passes the screen is built, so an entry or obstacle side can
+differ from the one meant; the solve uses the route's own objective, not the search's node objective.
+
+## Legacy
+
+Not in the pipeline; kept as they are, not modified or reused.
+- The hold model (pruning the exhaustive search): `features.py`, `train.py`, `train_test.py`
+  ([results/hold-model-baseline.md](results/hold-model-baseline.md)).
+
+Unverified but potentially useful: kept for profiling the search again; verify before relying on their output.
+- The time profile: `time_profile.py`, `sample_profile.py` ([results/time-profile.md](results/time-profile.md)).
 
 ## Build and test
 
-From `standalone/`, after building the native core as the [runbook](../../docs/RUNBOOK.md) describes (the
-solves need `build/native/cpp/pkc_solve` and `pkc_report`):
+From `standalone/`, after building the native core as the [runbook](../../docs/RUNBOOK.md) describes (the solves need
+`build/native/cpp/pkc_solve` and `pkc_report`):
 
 ```sh
 cmake -S research/learned-search -B build/learned-search
 cmake --build build/learned-search -j3
 ctest --test-dir build/learned-search --output-on-failure
+python research/learned-search/labels_test.py
 ```
 
-`make_case_test` rebuilds Real11 and every file in `calibration/` and compares them with the
-files field for field (provenance excluded). `ip_generator_test` checks hop placement, the
-collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
-airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum, the edges' shortest airtimes (flat, slab boost, grind) and the dominator chain on small courses. `launchpad_generator_test` checks the
-templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
-distractor.
-
-## Calibration cases
-
-`calibration/straight{2,4,6,8}-{anchored,open}.json`: straight +Z courses of full 1x1x1
-blocks with gaps alternating 2 and 3, start on `b1`, landing on the last block. "anchored"
-declares every block between start and goal; "open" declares none. On 2026-11-23 at
-`5cb0d44f` (Python mode, `tools.profiling.run`, 60 s and 300 s) every case ended `exhausted`
-with replays passing; anchored and open found the same ticks with the same solver calls (12,
-36, 60 and 84 ticks; 1, 3, 6 and 9 calls), the slowest search took 2.41 s. Real11
-`physical-anchors.json` with and without its anchors also matched: 64 ticks, 39 calls.
+`make_case_test` rebuilds Real11 and every calibration case and compares them field for field (provenance excluded).
+`ip_generator_test` checks hop placement, the collision check and seed repeatability. `auto_anchors_test` checks the
+reach bound against the wiki's airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway
+reaching past flat momentum, the edges' shortest airtimes and the dominator chain on small courses.
+`launchpad_generator_test` checks the templates' geometry in every heading, the turnaround angle over its dial and the
+collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
+distractor. The core's `frame` module is tested in `native/cpp/tests/frame/`.

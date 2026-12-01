@@ -59,8 +59,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 33168 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326201 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 32928 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326216 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5584 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -146,7 +146,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/screen.hpp](../native/cpp/include/pkc/screen.hpp) | 1413 |
 | [native/cpp/include/pkc/search/anchors/adapter.hpp](../native/cpp/include/pkc/search/anchors/adapter.hpp) | 2277 |
 | [native/cpp/include/pkc/search/anchors/policy.hpp](../native/cpp/include/pkc/search/anchors/policy.hpp) | 5434 |
-| [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 4472 |
+| [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 4797 |
 | [native/cpp/include/pkc/search/bounds/remaining.hpp](../native/cpp/include/pkc/search/bounds/remaining.hpp) | 559 |
 | [native/cpp/include/pkc/search/comparison.hpp](../native/cpp/include/pkc/search/comparison.hpp) | 1315 |
 | [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3304 |
@@ -239,7 +239,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13736 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37975 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 347 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 82129 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 82202 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 17314 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
@@ -375,7 +375,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [research/README.md](../research/README.md) | 5273 |
+| [research/README.md](../research/README.md) | 5321 |
 | [research/__init__.py](../research/__init__.py) | 65 |
 | [research/anchor-candidate-audit/.gitignore](../research/anchor-candidate-audit/.gitignore) | 109 |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | 10897 |
@@ -1336,7 +1336,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2766 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 21415 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 14198 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |
@@ -1376,15 +1376,14 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/moves_dataset.py](../research/learned-search/moves_dataset.py) | 4492 |
 | [research/learned-search/oracle_rerun.py](../research/learned-search/oracle_rerun.py) | 3506 |
 | [research/learned-search/reach_check.py](../research/learned-search/reach_check.py) | 3811 |
-| [research/learned-search/results/chain-validation-p2.md](../research/learned-search/results/chain-validation-p2.md) | 7833 |
-| [research/learned-search/results/hold-model-baseline.md](../research/learned-search/results/hold-model-baseline.md) | 5714 |
+| [research/learned-search/results/hold-model-baseline.md](../research/learned-search/results/hold-model-baseline.md) | 5605 |
 | [research/learned-search/results/ip-seeds-1-50-auto-anchors.md](../research/learned-search/results/ip-seeds-1-50-auto-anchors.md) | 4138 |
 | [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | 4740 |
 | [research/learned-search/results/launchpad-archive-120.md](../research/learned-search/results/launchpad-archive-120.md) | 3708 |
 | [research/learned-search/results/launchpad-archive-400.md](../research/learned-search/results/launchpad-archive-400.md) | 3308 |
 | [research/learned-search/results/launchpad-seeds-1-50.md](../research/learned-search/results/launchpad-seeds-1-50.md) | 7143 |
 | [research/learned-search/results/launchpad-seeds-51-100.md](../research/learned-search/results/launchpad-seeds-51-100.md) | 6761 |
-| [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5347 |
+| [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5345 |
 | [research/learned-search/results/tight-points.md](../research/learned-search/results/tight-points.md) | 4959 |
 | [research/learned-search/results/time-profile.md](../research/learned-search/results/time-profile.md) | 6314 |
 | [research/learned-search/sample_profile.py](../research/learned-search/sample_profile.py) | 7116 |
