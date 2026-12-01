@@ -1,5 +1,6 @@
 {
   "claudeMdExcludes": [
-    "**/ParkourCalculatorMod*/CLAUDE.md"
+    "**/ParkourCalculatorMod*/CLAUDE.md",
+    "**/pkc-wt/*/CLAUDE.md"
   ]
 }

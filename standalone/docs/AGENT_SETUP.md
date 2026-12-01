@@ -22,7 +22,8 @@ machine setting, not a repository guarantee. Starting deeper can miss the
 standalone entry point; starting at the repository root loads the mod guidance.
 
 Claude also loads ancestor instruction files. `standalone/.claude/settings.json`
-excludes the repository-root `CLAUDE.md` through `claudeMdExcludes`, so a session
+excludes the repository-root `CLAUDE.md` through `claudeMdExcludes`, matching the
+main checkout (`ParkourCalculatorMod*`) and worktrees under `pkc-wt/`, so a session
 started in `standalone/` loads only the global rules and this guide; one started
 at the repository root still loads the mod guidance. Read the root `AGENTS.md`
 deliberately when a task touches the mod. See
