@@ -118,15 +118,16 @@ std::shared_ptr<const T> InteractionGate::cached(const std::string& key, const s
     return value;
 }
 
-const Value* InteractionGate::answer(const std::string& kind, const std::string& fingerprint) const {
+const NumericalResult* InteractionGate::answer(const std::string& kind, const std::string& fingerprint) const {
     auto found = index_.find(kind + ":" + fingerprint);
     if (found == index_.end()) return nullptr;
-    return std::any_cast<const std::shared_ptr<const Value>&>(found->second->second).get();
+    return std::any_cast<const std::shared_ptr<const NumericalResult>&>(found->second->second).get();
 }
 
-void InteractionGate::remember_answer(const std::string& kind, const std::string& fingerprint, const Value& result) {
+void InteractionGate::remember_answer(const std::string& kind, const std::string& fingerprint,
+                                      const NumericalResult& result) {
     const std::string key = kind + ":" + fingerprint;
-    cache_.emplace_back(key, std::make_shared<const Value>(result));
+    cache_.emplace_back(key, std::make_shared<const NumericalResult>(result));
     index_[key] = std::prev(cache_.end());
 }
 

@@ -91,23 +91,33 @@ using test::worker;
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
 
-Value ipopt(const Problem& p, double seconds, bool stop_on_feasible,
-            const std::function<void(const Value&)>& on_incumbent = {}) {
+NumericalResult ipopt(const Problem& p, double seconds, bool stop_on_feasible,
+                      const std::function<void(const Candidate&)>& on_incumbent = {}) {
     return solve_numerical(p, seconds, stop_on_feasible, worker(), {}, on_incumbent);
+}
+
+// An IPOPT solve that finished without a feasible point.
+NumericalResult unfinished(const char* worker_status) {
+    NumericalResult result;
+    result.status = "unknown";
+    result.termination = "worker_finished";
+    result.worker_launched = true;
+    result.worker_status = text(worker_status);
+    return result;
 }
 
 // The relaxed dispatch over a stand-in gate cache, which backs the services.
 struct Dispatch {
-    std::map<std::pair<std::string, std::string>, Value> cache;
+    std::map<std::pair<std::string, std::string>, NumericalResult> cache;
     RelaxedServices services;
 
     Dispatch(bool pipeline, decltype(RelaxedServices::full) full, const DiskLimits& limits = kDefaults) {
         services.full = std::move(full);
-        services.answer = [this](const std::string& kind, const std::string& fp) -> const Value* {
+        services.answer = [this](const std::string& kind, const std::string& fp) -> const NumericalResult* {
             auto found = cache.find({kind, fp});
             return found == cache.end() ? nullptr : &found->second;
         };
-        services.remember = [this](const std::string& kind, const std::string& fp, const Value& result) {
+        services.remember = [this](const std::string& kind, const std::string& fp, const NumericalResult& result) {
             cache[{kind, fp}] = result;
         };
         services.limits = limits;
@@ -117,7 +127,10 @@ struct Dispatch {
 
     Value operator()(const Problem& p, DispatchMode mode, double seconds, bool stop_on_feasible,
                      const std::function<void(const Value&)>& on_incumbent = {}) {
-        return relaxed_dispatch(p, seconds, stop_on_feasible, mode, on_incumbent, services);
+        const auto seen = [&](const Candidate& c) {
+            if (on_incumbent) on_incumbent(to_value(c));
+        };
+        return to_value(relaxed_dispatch(p, seconds, stop_on_feasible, mode, seen, services));
     }
 };
 
@@ -242,7 +255,7 @@ Value compare(const Problem& p) {
     // Seeded with the disk directions, as a production confirmation is.
     Problem seeded = p;
     seeded.yaw = nums(key(candidate, "yaw"));
-    const Value full = ipopt(seeded, 5, false);
+    const Value full = to_value(ipopt(seeded, 5, false));
     EXPECT_EQ("feasible", as_text(key(full, "status")));
     const double s = sense(p);
     EXPECT_GE(s * number(key(candidate, "objective")), s * number(key(key(full, "candidate"), "objective")) - 1e-7);
@@ -395,11 +408,9 @@ Dispatched dispatch(const Problem& p, bool stop_on_feasible = false, const DiskL
                     decltype(RelaxedServices::candidate_solve) candidate_solve = {}) {
     Dispatched out;
     Dispatch d(true,
-               [&](const Problem&, double, bool stop, const std::function<void(const Value&)>&) {
+               [&](const Problem&, double, bool stop, const std::function<void(const Candidate&)>&) {
                    out.calls.push_back(stop);
-                   return json(R"({"status": "unknown", "feasible": false, "candidate": null,
-                                   "termination": "worker_finished", "workerLaunched": true,
-                                   "workerStatus": "Solve_Succeeded"})");
+                   return unfinished("Solve_Succeeded");
                },
                limits);
     d.services.candidate_solve = std::move(candidate_solve);
@@ -545,7 +556,7 @@ struct Confirming {
     Dispatch dispatch;
     explicit Confirming(bool pipeline = false)
         : dispatch(pipeline, [this](const Problem& p, double seconds, bool stop,
-                                    const std::function<void(const Value&)>& on_incumbent) {
+                                    const std::function<void(const Candidate&)>& on_incumbent) {
               calls.push_back(stop);
               return ipopt(p, seconds, stop, on_incumbent);
           }) {}
@@ -652,7 +663,7 @@ struct FrameEnd {
     Dispatch dispatch;
     FrameEnd()
         : dispatch(true, [this](const Problem& p, double seconds, bool stop,
-                                const std::function<void(const Value&)>& on_incumbent) {
+                                const std::function<void(const Candidate&)>& on_incumbent) {
               requests.push_back(to_value(p));
               return ipopt(p, seconds, stop, on_incumbent);
           }) {}
@@ -758,10 +769,10 @@ TEST(FrameEndTests, ADecidedAnswerIsCached) {
 // ---- RejectedConfirmationTests
 
 TEST(RejectedConfirmationTests, AnIpoptRejectionGovernsTheAlarmedRequest) {
-    const Value rejected = json(R"({"status": "unknown", "feasible": false, "candidate": null,
-                                    "termination": "worker_finished", "workerLaunched": true,
-                                    "workerStatus": "Infeasible_Problem_Detected"})");
-    Dispatch d(false, [&](const Problem&, double, bool, const std::function<void(const Value&)>&) { return rejected; });
+    const NumericalResult rejected = unfinished("Infeasible_Problem_Detected");
+    Dispatch d(false, [&](const Problem&, double, bool, const std::function<void(const Candidate&)>&) {
+        return rejected;
+    });
     const Value result = d(analytic("true-gap"), DispatchMode::confirmed, 1., false);
     EXPECT_TRUE(json_eq(json(R"(["unknown", "worker_finished", "Infeasible_Problem_Detected", null])"),
                       seq({key(result, "status"), key(result, "termination"), key(result, "workerStatus"),

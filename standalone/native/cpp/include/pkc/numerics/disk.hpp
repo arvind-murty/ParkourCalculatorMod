@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/numerics/result.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/value.hpp"
 
@@ -110,13 +111,14 @@ Value alarm_ticks(const Model& model, const Value& shortfall, double fraction);
 // kind and fingerprint), so these read and write the gate's.
 struct RelaxedServices {
     // The full IPOPT solve (numerics/solver.hpp) with the call's worker and cancellation; on_incumbent may be empty.
-    std::function<Value(const Problem& problem, double seconds, bool stop_on_feasible,
-                        const std::function<void(const Value& candidate)>& on_incumbent)>
+    std::function<NumericalResult(const Problem& problem, double seconds, bool stop_on_feasible,
+                                  const std::function<void(const Candidate& candidate)>& on_incumbent)>
         full;
     std::function<bool()> cancelled;  // empty never cancels
     // The cached answer of a kind ('confirmation', 'frameEnd') for a fingerprint, or null.
-    std::function<const Value*(const std::string& kind, const std::string& fingerprint)> answer;
-    std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
+    std::function<const NumericalResult*(const std::string& kind, const std::string& fingerprint)> answer;
+    std::function<void(const std::string& kind, const std::string& fingerprint, const NumericalResult& result)>
+        remember;
     // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
     std::function<Value(const Value& content, double seconds)> candidate_solve;
     // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('' before the first step, then
@@ -131,13 +133,14 @@ struct RelaxedServices {
 enum class DispatchMode { solve, confirmed, full_strength };
 
 // The relaxed dispatch's entry point `mode` for one request; on_incumbent may be empty.
-Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
-                       const std::function<void(const Value& candidate)>& on_incumbent,
-                       const RelaxedServices& services);
+NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
+                                 const std::function<void(const Candidate& candidate)>& on_incumbent,
+                                 const RelaxedServices& services);
 
 // A solve_numerical-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
-Value decided_result(const Problem& problem, double started, const char* status, const Value& candidate,
-                     const std::string& termination, const Value& solver_status, const Value& relaxed);
+NumericalResult decided_result(const Problem& problem, double started, const char* status,
+                               const std::optional<Candidate>& candidate, const std::string& termination,
+                               const Value& solver_status, const Value& relaxed);
 double seconds_now();  // a monotonic clock
 
 }  // namespace pkc

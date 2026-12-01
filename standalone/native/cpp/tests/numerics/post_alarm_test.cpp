@@ -39,19 +39,20 @@ Value seq(std::initializer_list<Value> values) { return array(Array(values)); }
 
 // The relaxed dispatch with the post-alarm pipeline, an empty answer cache and a full solve that fails if called.
 struct Gate {
-    std::map<std::pair<std::string, std::string>, Value> cache;
+    std::map<std::pair<std::string, std::string>, NumericalResult> cache;
     RelaxedServices services;
 
     Gate() {
-        services.full = [](const Problem&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        services.full = [](const Problem&, double, bool,
+                           const std::function<void(const Candidate&)>&) -> NumericalResult {
             ADD_FAILURE() << "IPOPT was called";
             throw std::logic_error("IPOPT was called");
         };
-        services.answer = [this](const std::string& kind, const std::string& fp) -> const Value* {
+        services.answer = [this](const std::string& kind, const std::string& fp) -> const NumericalResult* {
             auto found = cache.find({kind, fp});
             return found == cache.end() ? nullptr : &found->second;
         };
-        services.remember = [this](const std::string& kind, const std::string& fp, const Value& result) {
+        services.remember = [this](const std::string& kind, const std::string& fp, const NumericalResult& result) {
             cache[{kind, fp}] = result;
         };
         services.pipeline = true;
@@ -61,8 +62,9 @@ struct Gate {
 
 std::pair<Value, std::vector<Value>> confirm(const Problem& p, Gate& gate, double seconds = 20.) {
     std::vector<Value> incumbents;
-    const Value result = relaxed_dispatch(p, seconds, false, DispatchMode::confirmed,
-                                          [&](const Value& c) { incumbents.push_back(c); }, gate.services);
+    const Value result = to_value(relaxed_dispatch(p, seconds, false, DispatchMode::confirmed,
+                                                   [&](const Candidate& c) { incumbents.push_back(to_value(c)); },
+                                                   gate.services));
     return {result, incumbents};
 }
 

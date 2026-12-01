@@ -402,8 +402,8 @@ std::pair<Value, std::string> Pipeline::answer() {
 
 }  // namespace
 
-Value post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
-                     const RelaxedServices& services) {
+NumericalResult post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed,
+                               double seconds, const RelaxedServices& services) {
     Pipeline pipeline(problem, relaxed_candidate, relaxed, seconds, services);
     Value found{nullptr};
     std::string termination;
@@ -418,7 +418,10 @@ Value post_alarm_run(const Problem& problem, const Value& relaxed_candidate, con
     if (cancelled) found = kNull;
     const char* status = cancelled ? "cancelled" : !is_null(found) ? "feasible" : "unknown";
     const Object& r = fields(relaxed);
-    Object result = fields(decided_result(problem, pipeline.started, status, found, termination, at(r, "status"), relaxed));
+    const std::optional<Candidate> answer =
+        is_null(found) ? std::nullopt : std::optional<Candidate>(candidate_from_value(found));
+    NumericalResult result =
+        decided_result(problem, pipeline.started, status, answer, termination, at(r, "status"), relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
     const Value& disk_objective = at(fields(relaxed_candidate), "objective");
     Object confirmation{{"peak", at(r, "peakRelativeDeficit")},
@@ -442,8 +445,8 @@ Value post_alarm_run(const Problem& problem, const Value& relaxed_candidate, con
         put(confirmation, "gap", real(gap));
         put(confirmation, "material", boolean(gap > services.material_gap));
     }
-    put(result, "confirmation", object(std::move(confirmation)));
-    return object(std::move(result));
+    result.confirmation = object(std::move(confirmation));
+    return result;
 }
 
 Value post_alarm_facings(const Model& model, const Value& controls) {

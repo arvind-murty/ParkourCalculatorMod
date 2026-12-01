@@ -406,7 +406,8 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
             cancel_next.pop_back();
         }
     };
-    const auto observed = [&](const std::string& mode, const Problem& problem, double seconds, bool, const Value* result) {
+    const auto observed = [&](const std::string& mode, const Problem& problem, double seconds, bool,
+                              const NumericalResult* result) {
         if (!result && mode == "solve")
             requests.push_back(request_key(problem, seconds));
         else if (!result && mode == "full_strength")

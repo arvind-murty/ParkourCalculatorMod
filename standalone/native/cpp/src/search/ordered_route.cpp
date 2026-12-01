@@ -312,12 +312,11 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
             if (!json_equal(numbers(fallback), numbers(problem.yaw))) problem.fallback_yaw = fallback;
 
             const std::vector<RouteBlock>& blocks = route.blocks;
-            auto checked_candidate = [&](const Problem& problem_now, const Value& returned_value,
+            auto checked_candidate = [&](const Problem& problem_now, const Candidate& returned,
                                          Array* failures) -> std::optional<Candidate> {
-                const Object& returned = fields(returned_value);
-                const bool relaxed = get(returned, "controls") != nullptr;
-                Candidate candidate = relaxed ? validate_controls(problem_now, at(returned, "controls"))
-                                              : validate(problem_now, at(returned, "yaw"));
+                const bool relaxed = returned.controls.has_value();
+                Candidate candidate = relaxed ? validate_controls(problem_now, codec::encode(*returned.controls))
+                                              : validate(problem_now, numbers(returned.yaw));
                 const std::vector<std::array<Num, 2>>& positions = candidate.positions;
                 Array failed;
                 for (const auto& c : listed(plan, "supportChecks")) {
@@ -336,13 +335,13 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;
-                if (relaxed) candidate.model = as_text(at(returned, "model"));
+                if (relaxed) candidate.model = returned.model;
                 candidate.raw_movement = raw_movement(problem_now, candidate);
                 if (problem_now.movement) candidate.movement = codec::encode(*problem_now.movement);
                 candidate.friction = problem_now.friction;
                 return candidate;
             };
-            auto publish = [&](const Value& candidate) {
+            auto publish = [&](const Candidate& candidate) {
                 if (!search.on_candidate || stage != "jump" || allocation.size() != legs) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
@@ -362,37 +361,39 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 const double budget = std::min(search.candidate_seconds * static_cast<double>(attempt + 1), remaining);
                 if (attempt) problem.yaw = fallback;
                 if (hooks.work_before_solve) hooks.work_before_solve(problem);
-                const Value result_value = numerical(problem, budget, early_stop, publish);
-                const Object& result = fields(result_value);
-                Object diagnostic{{"status", at(result, "status")},
-                                  {"termination", get_or_null(result, "termination")},
-                                  {"elapsedSeconds", get_or_null(result, "elapsedSeconds")},
-                                  {"error", get_or_null(result, "error")},
+                const NumericalResult result = numerical(problem, budget, early_stop, publish);
+                Object diagnostic{{"status", text(result.status)},
+                                  {"termination", text(result.termination)},
+                                  {"elapsedSeconds", value(result.elapsed_seconds)},
+                                  {"error", result.error},
                                   {"problemHash", text(fingerprint(problem))},
                                   {"request", to_value(problem)},
                                   // A work-only run's unlimited budget is null, as on the wire.
                                   {"callOptions", object({{"seconds", std::isfinite(budget) ? real(budget) : Value{nullptr}},
                                                           {"stopOnFeasible", boolean(early_stop)}})},
                                   {"objectiveMode", text("configured")},
-                                  {"workerLaunched", get_or_null(result, "workerLaunched")},
-                                  {"workerStatus", get_or_null(result, "workerStatus")}};
-                for (const char* key : {"backend", "disk", "confirmation", "fallback", "frameEnd"})
-                    if (const Value* v = get(result, key)) diagnostic.emplace_back(key, *v);
+                                  {"workerLaunched", boolean(result.worker_launched)},
+                                  {"workerStatus", result.worker_status}};
+                if (result.backend) diagnostic.emplace_back("backend", text(*result.backend));
+                if (result.disk) diagnostic.emplace_back("disk", *result.disk);
+                if (result.confirmation) diagnostic.emplace_back("confirmation", *result.confirmation);
+                if (result.fallback) diagnostic.emplace_back("fallback", text(*result.fallback));
+                if (result.frame_end) diagnostic.emplace_back("frameEnd", *result.frame_end);
                 diagnostics.push_back(object(std::move(diagnostic)));
-                if (as_text(at(result, "status")) == "cancelled")
+                if (result.status == "cancelled")
                     return object({{"status", text("cancelled")}, {"diagnostics", array(diagnostics)}});
-                if (is_truthy(at(result, "feasible"))) {
+                if (result.feasible) {
                     Array failed;
-                    auto candidate = checked_candidate(problem, at(result, "candidate"), &failed);
+                    auto candidate = checked_candidate(problem, *result.candidate.value, &failed);
                     diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
                     if (candidate)
                         return object({{"status", text("feasible")}, {"candidate", to_value(*candidate)},
                                        {"plan", plan_value}, {"problemHash", text(fingerprint(problem))},
                                        {"diagnostics", array(diagnostics)}});
                 }
-                if (as_text(at(result, "status")) == "error")
+                if (result.status == "error")
                     return object({{"status", text("error")}, {"diagnostics", array(diagnostics)},
-                                   {"error", get_or_null(result, "error")}});
+                                   {"error", result.error}});
             }
             return object({{"status", text("unknown")}, {"plan", plan_value}, {"diagnostics", array(diagnostics)},
                            {"problemHash", text(fingerprint(problem))}});

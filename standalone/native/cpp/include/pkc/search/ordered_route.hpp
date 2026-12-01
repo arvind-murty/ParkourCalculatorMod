@@ -8,14 +8,15 @@
 #include <vector>
 
 #include "pkc/numerics/model.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
 // A numerical solve: (problem, seconds, stop_on_feasible, on_incumbent) -> a solve_numerical result.
 using NumericalSolve =
-    std::function<Value(const Problem& problem, double seconds, bool stop_on_feasible,
-                        const std::function<void(const Value& candidate)>& on_incumbent)>;
+    std::function<NumericalResult(const Problem& problem, double seconds, bool stop_on_feasible,
+                                  const std::function<void(const Candidate& candidate)>& on_incumbent)>;
 
 // The services the node solve calls back into. Empty work hooks mean no work accounting; an empty `cancelled`
 // never cancels. A hook that runs out of time throws Timeout; invalid input std::invalid_argument; other failures

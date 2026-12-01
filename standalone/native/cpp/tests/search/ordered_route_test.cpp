@@ -61,9 +61,12 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
     // Every numerical solve returns this.
-    hooks.solve = [](const Problem&, double, bool, const std::function<void(const Value&)>&) {
-        return object({{"status", text("feasible")}, {"feasible", boolean(true)},
-                       {"candidate", object({{"yaw", filled(0.0, 12)}})}});
+    hooks.solve = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) {
+        NumericalResult result;
+        result.status = "feasible";
+        result.feasible = true;
+        result.candidate.value.emplace().yaw = std::vector<Num>(12, flt(0.0));
+        return result;
     };
     RouteSearch search;
     search.retries = 0;
@@ -500,10 +503,14 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
     std::vector<Value> seen;
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
-    hooks.solve = [](const Problem& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
-        const Value candidate = to_value(validate(problem, numbers(problem.yaw)));
+    hooks.solve = [](const Problem& problem, double, bool, const std::function<void(const Candidate&)>& on_incumbent) {
+        const Candidate candidate = validate(problem, numbers(problem.yaw));
         on_incumbent(candidate);
-        return object({{"status", text("feasible")}, {"feasible", boolean(true)}, {"candidate", candidate}});
+        NumericalResult result;
+        result.status = "feasible";
+        result.feasible = true;
+        result.candidate.value = candidate;
+        return result;
     };
     RouteSearch search;
     search.on_candidate = [&](const Value& best) { seen.push_back(best); };

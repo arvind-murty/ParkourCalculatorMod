@@ -103,8 +103,9 @@ int main(int argc, char** argv) {
         const pkc::Problem prepared =
             ladder_capture ? pkc::attach_capture(pkc::object(request), pkc::read_json(*ladder_capture), capture_start)
                            : pkc::prepare_problem(pkc::object(request));
-        result = pkc::solve_numerical(prepared, seconds, feasibility_only ? std::optional<bool>(true) : std::nullopt,
-                                      pkc::worker_beside(argv[0]), [] { return cancel.load(); }, {});
+        result = pkc::to_value(pkc::solve_numerical(prepared, seconds,
+                                                    feasibility_only ? std::optional<bool>(true) : std::nullopt,
+                                                    pkc::worker_beside(argv[0]), [] { return cancel.load(); }, {}));
     } catch (const std::exception& error) {
         result = pkc::object({{"version", pkc::integer_value(1)}, {"status", pkc::text("error")},
                               {"feasible", pkc::boolean(false)}, {"candidate", pkc::kNull},

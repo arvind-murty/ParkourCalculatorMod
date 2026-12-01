@@ -565,172 +565,186 @@ Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extr
     return screen(disk_spec(problem, extra_rows, objective, false), limits);
 }
 
-Value decided_result(const Problem& problem, double started, const char* status, const Value& candidate,
-                     const std::string& termination, const Value& solver_status, const Value& relaxed) {
-    const double elapsed = seconds_now() - started;
-    return object({{"version", integer_value(1)}, {"status", text(status)}, {"feasible", boolean(!is_null(candidate))},
-                   {"candidate", candidate}, {"objectiveMode", text(problem.objective_mode)},
-                   {"problemHash", text(fingerprint(problem))}, {"elapsedSeconds", real(elapsed)},
-                   {"firstFeasibleSeconds", is_null(candidate) ? kNull : real(seconds_now() - started)},
-                   {"problem", problem_summary(problem)},
-                   {"termination", text(termination)}, {"workerStatus", solver_status},
-                   {"workerLaunched", boolean(false)}, {"error", kNull}, {"tolerance", real(kReplayTolerance)},
-                   {"phases", array({})}, {"backend", text("clarabel")}, {"disk", relaxed},
-                   {"diagnostics", object({{"rejectedCandidates", integer_value(0)}, {"lastRejection", kNull},
-                                           {"stderr", array({})}})}});
+NumericalResult decided_result(const Problem& problem, double started, const char* status,
+                               const std::optional<Candidate>& candidate, const std::string& termination,
+                               const Value& solver_status, const Value& relaxed) {
+    NumericalResult result;
+    result.status = status;
+    result.feasible = candidate.has_value();
+    result.candidate.value = candidate;
+    result.objective_mode = problem.objective_mode;
+    result.problem_hash = fingerprint(problem);
+    result.elapsed_seconds = flt(seconds_now() - started);
+    if (candidate) result.first_feasible_seconds.value = flt(seconds_now() - started);
+    result.problem = problem_summary(problem);
+    result.termination = termination;
+    result.worker_status = solver_status;
+    result.error = kNull;
+    result.tolerance = flt(kReplayTolerance);
+    result.backend = "clarabel";
+    result.disk = relaxed;
+    result.diagnostics.last_rejection = kNull;
+    return result;
 }
 
 namespace {
 
-const std::string& termination_of(const Value& result) { return as_text(at(fields(result), "termination")); }
-bool feasible(const Value& result) { return as_text(at(fields(result), "status")) == "feasible"; }
+bool feasible(const NumericalResult& result) { return result.status == "feasible"; }
+
+Value controls_value(const Candidate& candidate) {
+    Array out;
+    for (const auto& c : candidate.controls.value()) out.push_back(array({value(c[0]), value(c[1])}));
+    return array(std::move(out));
+}
 
 // RelaxedDispatch.confirm: answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with
 // IPOPT; the outcome governs it.
-Value confirm(const Problem& problem, const Value& relaxed_candidate, const Object& relaxed, double seconds,
-              const std::function<void(const Value&)>& on_incumbent, const RelaxedServices& services) {
+NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candidate, const Object& relaxed,
+                        double seconds, const std::function<void(const Candidate&)>& on_incumbent,
+                        const RelaxedServices& services) {
     const std::string key = fingerprint(problem);
-    const Value* stored = services.answer("confirmation", key);
+    const NumericalResult* stored = services.answer("confirmation", key);
     const bool cached = stored != nullptr;
     if (services.pipeline) {
-        Value result;
+        NumericalResult result;
         if (cached) {
-            Object hit = fields(*stored);
-            put(hit, "confirmation", object(with(with(fields(at(hit, "confirmation")), "cached", boolean(true)),
-                                                 "clarabelSolves", integer_value(0))));
-            result = object(std::move(hit));
+            result = *stored;
+            result.confirmation = object(with(with(fields(result.confirmation.value()), "cached", boolean(true)),
+                                              "clarabelSolves", integer_value(0)));
         } else {
-            result = post_alarm_run(problem, relaxed_candidate, object(relaxed), seconds, services);
+            result = post_alarm_run(problem, to_value(relaxed_candidate), object(relaxed), seconds, services);
             // Decided: an answer, a sector certificate, or no answer after every step; a deadline is not.
-            if (feasible(result) || termination_of(result) == "quadrant_infeasible" ||
-                termination_of(result) == "post_alarm_none")
+            if (feasible(result) || result.termination == "quadrant_infeasible" ||
+                result.termination == "post_alarm_none")
                 services.remember("confirmation", key, result);
         }
-        if (feasible(result) && on_incumbent) on_incumbent(at(fields(result), "candidate"));
+        if (feasible(result) && on_incumbent) on_incumbent(*result.candidate.value);
         return result;
     }
-    Value result;
+    NumericalResult result;
     if (cached) {
-        result = object(with(fields(*stored), "workerLaunched", boolean(false)));
+        result = *stored;
+        result.worker_launched = false;
     } else {
         // Assumption (measured, research/disk-relaxation/README.md): the disk directions are the most accurate
         // single-attempt seed. The request's fallback stays.
         Problem seeded = problem;
-        seeded.yaw = ipopt_seed(at(fields(relaxed_candidate), "yaw"));
+        seeded.yaw = ipopt_seed(numbers(relaxed_candidate.yaw));
         result = services.full(seeded, seconds, false, {});
-        const Object& r = fields(result);
-        const std::string& status = as_text(at(r, "status"));
-        if (status == "feasible" || (status == "unknown" && as_text(at(r, "termination")) == "worker_finished"))
+        if (result.status == "feasible" || (result.status == "unknown" && result.termination == "worker_finished"))
             services.remember("confirmation", key, result);
     }
-    const Value& disk_objective = at(fields(relaxed_candidate), "objective");
+    const Value disk_objective = value(relaxed_candidate.objective);
     Object confirmation = {{"peak", at(relaxed, "peakRelativeDeficit")}, {"tick", at(relaxed, "peakTick")},
                            {"cached", boolean(cached)}, {"diskObjective", disk_objective},
                            {"ipoptObjective", kNull}, {"gap", kNull}, {"material", boolean(false)}};
-    const Object& r = fields(result);
-    if (as_text(at(r, "status")) == "feasible") {
-        const Value& ipopt_objective = at(fields(at(r, "candidate")), "objective");
+    if (feasible(result)) {
+        const Num& ipopt_objective = result.candidate.value->objective;
         const double sense = problem.objective.sense == "MAX" ? 1 : -1;
-        const double gap = sense * (num(disk_objective).value - num(ipopt_objective).value);
-        put(confirmation, "ipoptObjective", ipopt_objective);
+        const double gap = sense * (relaxed_candidate.objective.value - ipopt_objective.value);
+        put(confirmation, "ipoptObjective", value(ipopt_objective));
         put(confirmation, "gap", real(gap));
         put(confirmation, "material", boolean(gap > services.material_gap));
-        if (on_incumbent) on_incumbent(at(r, "candidate"));
+        if (on_incumbent) on_incumbent(*result.candidate.value);
     }
-    return object(with(with(with(r, "backend", text("ipopt")), "disk", object(relaxed)), "confirmation",
-                       object(std::move(confirmation))));
+    result.backend = "ipopt";
+    result.disk = object(relaxed);
+    result.confirmation = object(std::move(confirmation));
+    return result;
 }
 
 // _full_strength: the relaxed point itself when it is full strength, else the post-alarm pipeline's answer, then one
 // IPOPT polish from the answer's exact facings (the SEED_TILT turn moves validated points out of IPOPT's tolerance),
 // keeping the better; without an answer or a sector certificate, IPOPT from the turned disk facings
 // (research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves).
-Value full_strength(const Problem& problem, const Value& relaxed_candidate, const Object& relaxed, double started,
-                    double seconds, const RelaxedServices& services) {
-    const Object& relaxed_point = fields(relaxed_candidate);
+NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_point, const Object& relaxed,
+                              double started, double seconds, const RelaxedServices& services) {
     Object record{{"method", text("direct")}, {"pushObjective", kNull}, {"ipoptObjective", kNull},
                   {"ipoptCalls", integer_value(0)}, {"clarabelSolves", integer_value(0)}, {"cached", boolean(false)}};
-    Value answer{nullptr};
+    std::optional<Candidate> answer;
     std::string termination = "disk_finished";
-    if (num(items(disk_deficits(problem, at(relaxed_point, "controls")))[0]).value < kPostAlarmFull) {
-        const Candidate checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
-        if (checked.feasible) answer = to_value(checked);
+    const Value controls = controls_value(relaxed_point);
+    if (num(items(disk_deficits(problem, controls))[0]).value < kPostAlarmFull) {
+        Candidate checked = validate(problem, post_alarm_facings(problem, controls));
+        if (checked.feasible) answer = std::move(checked);
     }
-    if (is_null(answer)) {
-        const Value pushed = post_alarm_run(problem, relaxed_candidate, object(relaxed),
-                                            std::max(.001, started + seconds - seconds_now()), services);
-        const Object& p = fields(pushed);
-        const Object& confirmation = fields(at(p, "confirmation"));
+    if (!answer) {
+        NumericalResult pushed = post_alarm_run(problem, to_value(relaxed_point), object(relaxed),
+                                                std::max(.001, started + seconds - seconds_now()), services);
+        const Object& confirmation = fields(pushed.confirmation.value());
         put(record, "method", at(confirmation, "method"));
         put(record, "clarabelSolves", at(confirmation, "clarabelSolves"));
-        if (as_text(at(p, "status")) == "cancelled" || termination_of(pushed) == "quadrant_infeasible")
-            return object(with(p, "frameEnd", object(std::move(record))));
-        answer = at(p, "candidate");
-        termination = termination_of(pushed);
+        if (pushed.status == "cancelled" || pushed.termination == "quadrant_infeasible") {
+            pushed.frame_end = object(std::move(record));
+            return pushed;
+        }
+        answer = pushed.candidate.value;
+        termination = pushed.termination;
     }
     Problem request = problem;
-    if (!is_null(answer)) {
-        put(record, "pushObjective", at(fields(answer), "objective"));
-        request.yaw = nums(at(fields(answer), "yaw"));
+    if (answer) {
+        put(record, "pushObjective", value(answer->objective));
+        request.yaw = answer->yaw;
         request.fallback_yaw.reset();
     } else {
-        request.yaw = ipopt_seed(at(relaxed_point, "yaw"));
+        request.yaw = ipopt_seed(numbers(relaxed_point.yaw));
     }
-    const Value ipopt_value = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
-    const Object& ipopt = fields(ipopt_value);
-    const Value& launched = get_or_null(ipopt, "workerLaunched");
-    put(record, "ipoptCalls", integer_value(std::holds_alternative<bool>(launched.data) && std::get<bool>(launched.data)));
-    const std::string& status = as_text(at(ipopt, "status"));
-    if (status == "feasible") put(record, "ipoptObjective", at(fields(at(ipopt, "candidate")), "objective"));
+    NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
+    put(record, "ipoptCalls", integer_value(ipopt.worker_launched));
+    if (feasible(ipopt)) put(record, "ipoptObjective", value(ipopt.candidate.value->objective));
     const double sense = problem.objective.sense == "MAX" ? 1 : -1;
-    if (is_null(answer) || status == "cancelled" ||
-        (status == "feasible" && sense * num(at(fields(at(ipopt, "candidate")), "objective")).value >
-                                     sense * num(at(fields(answer), "objective")).value))
-        return object(with(with(with(ipopt, "backend", text("ipopt")), "disk", object(relaxed)), "frameEnd",
-                           object(std::move(record))));
-    const Value result = decided_result(problem, started, "feasible", answer, termination, at(relaxed, "status"),
-                                        object(relaxed));
-    return object(with(with(fields(result), "workerLaunched", launched), "frameEnd", object(std::move(record))));
+    if (!answer || ipopt.status == "cancelled" ||
+        (feasible(ipopt) && sense * ipopt.candidate.value->objective.value > sense * answer->objective.value)) {
+        ipopt.backend = "ipopt";
+        ipopt.disk = object(relaxed);
+        ipopt.frame_end = object(std::move(record));
+        return ipopt;
+    }
+    NumericalResult result =
+        decided_result(problem, started, "feasible", answer, termination, at(relaxed, "status"), object(relaxed));
+    result.worker_launched = ipopt.worker_launched;
+    result.frame_end = object(std::move(record));
+    return result;
 }
 
 // RelaxedDispatch._frame_end: full_strength's answer for a validated relaxed point, cached when decided like a
 // confirmation.
-Value frame_end(const Problem& problem, const Value& relaxed_candidate, const Object& relaxed, double started,
-                double seconds, const std::function<void(const Value&)>& on_incumbent,
-                const RelaxedServices& services) {
+NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candidate, const Object& relaxed,
+                          double started, double seconds, const std::function<void(const Candidate&)>& on_incumbent,
+                          const RelaxedServices& services) {
     const std::string key = fingerprint(problem);
-    Value result;
-    if (const Value* stored = services.answer("frameEnd", key)) {
-        Object hit = with(fields(*stored), "workerLaunched", boolean(false));
-        put(hit, "frameEnd", object(with(with(with(fields(at(hit, "frameEnd")), "cached", boolean(true)), "ipoptCalls",
-                                              integer_value(0)),
-                                         "clarabelSolves", integer_value(0))));
-        result = object(std::move(hit));
+    NumericalResult result;
+    if (const NumericalResult* stored = services.answer("frameEnd", key)) {
+        result = *stored;
+        result.worker_launched = false;
+        result.frame_end = object(with(with(with(fields(result.frame_end.value()), "cached", boolean(true)),
+                                            "ipoptCalls", integer_value(0)),
+                                       "clarabelSolves", integer_value(0)));
     } else {
         result = full_strength(problem, relaxed_candidate, relaxed, started, seconds, services);
-        if (feasible(result) || termination_of(result) == "quadrant_infeasible" ||
-            termination_of(result) == "worker_finished")
+        if (feasible(result) || result.termination == "quadrant_infeasible" || result.termination == "worker_finished")
             services.remember("frameEnd", key, result);
     }
-    if (feasible(result) && on_incumbent) on_incumbent(at(fields(result), "candidate"));
+    if (feasible(result) && on_incumbent) on_incumbent(*result.candidate.value);
     return result;
 }
 
 }  // namespace
 
-Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
-                       const std::function<void(const Value& candidate)>& on_incumbent,
-                       const RelaxedServices& services) {
+NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
+                                 const std::function<void(const Candidate& candidate)>& on_incumbent,
+                                 const RelaxedServices& services) {
     auto full = [&](const char* reason) {
-        return object(with(with(fields(services.full(problem, seconds, stop_on_feasible, on_incumbent)), "backend",
-                                text("ipopt")),
-                           "fallback", text(reason)));
+        NumericalResult result = services.full(problem, seconds, stop_on_feasible, on_incumbent);
+        result.backend = "ipopt";
+        result.fallback = reason;
+        return result;
     };
     const Value content = disk_spec(problem, {}, nullptr, true);
     if (is_null(content)) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
-        return decided_result(problem, started, "cancelled", kNull, "cancelled", kNull, kNull);
+        return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", kNull, kNull);
     const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
                                                         : disk_cached_solve(content, seconds, "candidate", services.limits);
     const Object& solved = fields(solved_value);
@@ -738,12 +752,12 @@ Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feas
     for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));
     const std::string& outcome = as_text(at(solved, "outcome"));
     if (outcome == "infeasible")
-        return decided_result(problem, started, "unknown", kNull, "disk_finished", at(solved, "status"),
+        return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", at(solved, "status"),
                               object(std::move(relaxed)));
     Candidate candidate = validate_controls(problem, at(solved, "controls"));
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
     if (!candidate.feasible)
-        return decided_result(problem, started, "unknown", kNull, "disk_rejected", at(solved, "status"),
+        return decided_result(problem, started, "unknown", std::nullopt, "disk_rejected", at(solved, "status"),
                               object(std::move(relaxed)));
     const Value deficit_value = disk_deficits(problem, at(solved, "controls"));
     const Array& deficit = items(deficit_value);
@@ -753,13 +767,12 @@ Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feas
     put(relaxed, "alarmTicks", alarmed);
     put(relaxed, "objective", at(solved, "objective"));
     candidate.model = "relaxed_disk";
-    const Value candidate_value = to_value(candidate);
     if (mode == DispatchMode::full_strength)
-        return frame_end(problem, candidate_value, relaxed, started, seconds, on_incumbent, services);
+        return frame_end(problem, candidate, relaxed, started, seconds, on_incumbent, services);
     if (mode == DispatchMode::confirmed && !items(alarmed).empty() && !stop_on_feasible)
-        return confirm(problem, candidate_value, relaxed, seconds, on_incumbent, services);
-    if (on_incumbent) on_incumbent(candidate_value);
-    return decided_result(problem, started, "feasible", candidate_value, "disk_finished", at(solved, "status"),
+        return confirm(problem, candidate, relaxed, seconds, on_incumbent, services);
+    if (on_incumbent) on_incumbent(candidate);
+    return decided_result(problem, started, "feasible", candidate, "disk_finished", at(solved, "status"),
                           object(std::move(relaxed)));
 }
 

@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "pkc/numerics/result.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/program.hpp"
@@ -79,8 +80,8 @@ public:
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
-    const Value* answer(const std::string& kind, const std::string& fingerprint) const;
-    void remember_answer(const std::string& kind, const std::string& fingerprint, const Value& result);
+    const NumericalResult* answer(const std::string& kind, const std::string& fingerprint) const;
+    void remember_answer(const std::string& kind, const std::string& fingerprint, const NumericalResult& result);
     void count(const std::string& metric, std::int64_t by = 1);
     const Object& metrics() const { return metrics_; }
     std::int64_t checked = 0;

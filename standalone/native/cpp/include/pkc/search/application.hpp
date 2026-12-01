@@ -12,6 +12,7 @@
 
 #include "pkc/io/store.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/search/dfs_search.hpp"
 #include "pkc/value.hpp"
 
@@ -34,7 +35,7 @@ struct SolveCaseOptions {
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,
-                       const Value* result)>
+                       const NumericalResult* result)>
         request_observer;
     // Test seam: sees each constraint-variant generator a node solve builds (EvaluateHooks::observe_variants); empty
     // sees none.

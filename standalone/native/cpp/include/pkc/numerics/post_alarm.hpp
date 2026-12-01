@@ -17,8 +17,8 @@ inline constexpr double kPostAlarmFull = 1e-6;  // FULL: a tick this little shor
 // The pipeline's answer: a solve_numerical-shaped result with
 // `confirmation`; `relaxed` is the dispatch's disk record including the disk solve's `objective` and `alarmTicks`.
 // The services' cancelled hook and limits serve it; it calls no IPOPT.
-Value post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
-                     const RelaxedServices& services);
+NumericalResult post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed,
+                               double seconds, const RelaxedServices& services);
 
 // The facings (degrees) of acceleration vectors.
 Value post_alarm_facings(const Model& model, const Value& controls);

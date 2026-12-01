@@ -185,7 +185,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
-        r.confirm = [](const Problem&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        r.confirm = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) -> NumericalResult {
             throw std::logic_error("the confirmation solve runs through route_search");
         };
     r.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool confirmation) {

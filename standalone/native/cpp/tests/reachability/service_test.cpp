@@ -221,7 +221,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     RelaxedServices relaxed;
     relaxed.full = hooks.solve;
     relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) { return core->answer(kind, fingerprint); };
-    relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const Value& result) {
+    relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const NumericalResult& result) {
         core->remember_answer(kind, fingerprint, result);
     };
     RouteSearch search;
@@ -230,7 +230,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     search.retries = 0;
     search.stop_on_feasible = false;
     search.numerical = [relaxed](const Problem& problem, double seconds, bool stop_on_feasible,
-                                 const std::function<void(const Value&)>& on_incumbent) {
+                                 const std::function<void(const Candidate&)>& on_incumbent) {
         return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
     };
     const Value result = find_route(object(route), hooks, search);

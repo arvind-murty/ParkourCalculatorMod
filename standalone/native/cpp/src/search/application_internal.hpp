@@ -286,7 +286,7 @@ struct Run {
     bool cancelled() const { return options.cancelled && options.cancelled(); }
     NumericalSolve full_solve() const {
         return [this](const Problem& problem, double seconds, bool stop_on_feasible,
-                      const std::function<void(const Value&)>& on_incumbent) {
+                      const std::function<void(const Candidate&)>& on_incumbent) {
             return solve_numerical(problem, seconds, stop_on_feasible, options.worker,
                                    [this] { return cancelled(); }, on_incumbent);
         };

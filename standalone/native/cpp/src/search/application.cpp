@@ -547,7 +547,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) {
             return core->answer(kind, fingerprint);
         };
-        relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const Value& result) {
+        relaxed.remember = [core](const std::string& kind, const std::string& fingerprint,
+                                  const NumericalResult& result) {
             core->remember_answer(kind, fingerprint, result);
         };
         relaxed.pipeline = numerical == "relaxed_pipeline";
@@ -555,9 +556,9 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         const auto& observer = run.options.request_observer;
         const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
             return [relaxed, &observer, mode, name](const Problem& problem, double s, bool stop_on_feasible,
-                                                    const std::function<void(const Value&)>& on_incumbent) {
+                                                    const std::function<void(const Candidate&)>& on_incumbent) {
                 if (observer) observer(name, problem, s, stop_on_feasible, nullptr);
-                Value result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
+                NumericalResult result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
                 if (observer) observer(name, problem, s, stop_on_feasible, &result);
                 return result;
             };
