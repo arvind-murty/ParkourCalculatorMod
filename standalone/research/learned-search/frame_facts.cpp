@@ -129,14 +129,7 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
     return out;
 }
 
-std::string move_key(const Program& parent, const Program& child) {
-    std::string out = move_signature(child, child.profile.duration);
-    for (std::size_t r = parent.profile.position_constraints.size(); r < child.profile.position_constraints.size(); ++r)
-        out += "|row:" + row_text(child.profile.position_constraints[r]);
-    return out;
-}
-
-// frame_facts moves REPORT OUT: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
+// frame_facts moves REPORT OUT [RECORDS]: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
 // unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
 // arrival's is the one taken. One JSON line
@@ -145,7 +138,75 @@ std::string move_key(const Program& parent, const Program& child) {
 // program the search solved feasibly in the frame, a node or an arrival, contains it; the reason of the search's saved
 // exclusion with the same physics key, or null; whether the search's own generation at an ordinary decision offers
 // it) and, per move taken, the records that took it. States shared by several records are written once.
-int moves(const std::string& report_path, const std::string& out_path) {
+// What the search records say happened to the candidates of a run (docs/design/SEARCH_RECORDS.md), by frame and the
+// move key the dataset matches moves by.
+struct RecordedFates {
+    struct Candidate {
+        std::int64_t parent_ticks = 0;
+        std::string fate;    // the final fate: the last event's
+        Value proof;         // the generation-time proof, null when none
+        Value solve;         // the node solve's verdict (`query`) or the arrival's (`scored`), null when never solved
+        bool expanded = false;
+    };
+    std::map<std::string, Candidate> candidates;                                       // by candidate id
+    std::map<std::pair<std::int64_t, std::string>, std::vector<std::string>> by_move;  // (frame, move key) -> ids
+
+    explicit RecordedFates(const std::string& path) {
+        std::ifstream in(path);
+        for (std::string line; std::getline(in, line);) {
+            const Object event = fields(loads(line));
+            const std::string kind = as_text(at(event, "event"));
+            const Value& id_value = get_or_null(event, "candidate");
+            if (kind == "header" || kind == "resume" || is_null(id_value)) continue;
+            const std::string id = as_text(id_value);
+            Candidate& c = candidates[id];
+            if (kind == "candidate") {
+                c.parent_ticks = as_int(at(event, "parentTicks"));
+                c.proof = get_or_null(event, "proof");
+                for (const char* key : {"moveKey", "fullMoveKey"})
+                    if (const Value* move = get(event, key); move && !is_null(*move))
+                        by_move[{as_int(at(event, "frame")), as_text(*move)}].push_back(id);
+            }
+            if (const Value* fate = get(event, "fate"); fate && !is_null(*fate)) c.fate = as_text(*fate);
+            // A node solve's verdict, or an arrival's anchor solve (`scored`).
+            if (c.fate == "node_solved") c.solve = get_or_null(event, "query");
+            if (c.fate == "scored" && is_null(c.solve)) c.solve = object({{"status", get_or_null(event, "status")}});
+            if (c.fate == "expanded") c.expanded = true;
+        }
+    }
+
+    // A move's record: the candidate of its frame with its move key composed onto a program of its parent's
+    // duration, with the class its events give the move: `solved_feasible`, `solved_infeasible` or `solved_unknown`
+    // (a node solve or an arrival's anchor solve), `physics_impossible` (invalid, or screened by reachability or a
+    // relaxed solve), or `policy` (never solved: the search's own pruning, holds, reserves, limits, or run-tick bases
+    // and moves whose own solve was never needed). Null when the search never checked it.
+    Value record(std::int64_t frame, std::int64_t parent_ticks, const std::string& move) const {
+        const auto found = by_move.find({frame, move});
+        if (found == by_move.end()) return kNull;
+        for (const std::string& id : found->second) {
+            const Candidate& c = candidates.at(id);
+            if (c.parent_ticks != parent_ticks) continue;
+            const std::string reason = is_null(c.proof) ? "" : as_text(get_or_null(fields(c.proof), "reason"));
+            std::string kind = "policy";
+            if (!is_null(c.solve)) {
+                const std::string status = as_text(get_or_null(fields(c.solve), "status"));
+                kind = status == "feasible" ? "solved_feasible" : status == "infeasible" ? "solved_infeasible"
+                                                                                        : "solved_unknown";
+            } else if (c.fate == "invalid" || (c.fate == "screened" && (reason == "required_interaction_unreachable" ||
+                                                                         reason == "disk_control_relaxation_infeasible"))) {
+                kind = "physics_impossible";
+            }
+            return object({{"candidate", text(id)}, {"fate", text(c.fate)}, {"class", text(kind)},
+                           {"reason", reason.empty() ? kNull : text(reason)}, {"solve", c.solve},
+                           {"expanded", boolean(c.expanded)}});
+        }
+        return kNull;
+    }
+};
+
+int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "") {
+    const std::optional<RecordedFates> recorded =
+        records_path.empty() ? std::nullopt : std::optional<RecordedFates>(RecordedFates(records_path));
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
     const Value scene = prepare_scene(at(result, "effectiveRequest"));
@@ -288,6 +349,9 @@ int moves(const std::string& report_path, const std::string& out_path) {
                                                           {"screen", screened(*child)},
                                                           {"solved", boolean(tried(program, *child))},
                                                           {"excluded", saved_exclusion(*child)},
+                                                          {"record", recorded ? recorded->record(frame_id, program.profile.duration,
+                                                                                                 move_key(program, *child))
+                                                                              : kNull},
                                                           {"offered", boolean(offered.count(move_key(program, *child)) > 0 ||
                                                                               !choice.profile.jump.front())}}));
                         // Taken: the same moves as the arrival so far, and every row the move adds is one of the arrival's.
@@ -700,12 +764,12 @@ int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "choices" && argc == 3) return choices(argv[2]);
-    if (command == "moves" && argc == 4) return moves(argv[2], argv[3]);
+    if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }

@@ -274,6 +274,13 @@ and the reason the search's screen rules it out, if it does. `moves_dataset.py
 summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
 choice.
 
+`oracle_rerun.py run LABEL_DIR OUT_DIR` reruns every labelled oracle run on the current solver in work-only mode with
+search records (`tools.profiling.run --records`, `docs/design/SEARCH_RECORDS.md`), and `oracle_rerun.py compare`
+counts the reruns that ended exhausted and found a route of the original's ticks. `frame_facts moves REPORT OUT
+RECORDS` then adds each move's record: what the search did with it (`solved_feasible`, `solved_infeasible`,
+`solved_unknown`, `physics_impossible`, or `policy` when it was never solved), matched by `move_key` and the parent's
+duration. Only the physics classes may label a move; `policy` and unrecorded moves are censored.
+
 `move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]` (training environment) ranks each decision state's allowed moves
 (plan "Next steps" 3): positives are moves taken toward a useful arrival, negatives the other moves the search itself
 offered there (all other allowed moves when the dataset has no `offered` flag); it reports top-1, recall at 2 and 3
