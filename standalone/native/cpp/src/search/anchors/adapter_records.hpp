@@ -7,6 +7,26 @@
 namespace pkc::codec {
 
 PKC_RECORD(GoalConnector);
+PKC_RECORD(StageGuide);
+PKC_RECORD(EventCorridor);
+
+template <class R, class V>
+void describe(R& g, V& v, StageGuide*) {
+    v.req("version", g.version);
+    v.req("id", g.id);
+    v.req("points", g.points);
+    v.req("target", g.target);
+    v.req("hardConstraints", g.hard_constraints);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, EventCorridor*) {
+    v.req("kind", c.kind);
+    v.req("schema", c.schema);
+    v.req("domainId", c.domain_id);
+    v.req("request", c.request);
+    v.req("guide", c.guide);
+}
 PKC_RECORD(GoalRequest);
 
 template <class R, class V>

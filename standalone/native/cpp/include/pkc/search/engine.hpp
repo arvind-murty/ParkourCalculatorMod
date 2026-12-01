@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include "pkc/search/anchors/adapter.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/reachability/service.hpp"
@@ -47,7 +48,7 @@ struct EvaluateOptions {
     std::optional<std::string> required_landing;  // the block a leg solve must land on
     Value final_route;                            // the witness's route a frame-end re-solve repairs, or null
     SolvePolicy policy;      // the validated policy (policy_spec)
-    Value adapter_identity;  // the adapter's corridor JSON, or null
+    std::optional<EventCorridor> adapter_identity;  // the adapter's corridor
     bool node_query = false, climb_families = false;
     Object timings;  // the marks taken before the call; this call adds its own
 };

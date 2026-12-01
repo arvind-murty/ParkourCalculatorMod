@@ -115,19 +115,19 @@ StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& c
     if (end + 1 >= size) throw std::out_of_range("The cursor's group ends past the guide points");
     const auto first = std::clamp<std::int64_t>(span, 0, size), last = std::clamp<std::int64_t>(end + 2, first, size);
     const std::string id = guide_plan_.id + ":" + std::to_string(span);
-    const Value guide = object(
-        {{"version", integer_value(1)}, {"id", text(id)},
-         {"points", codec::encode(std::vector<GuidePoint>(points.begin() + first, points.begin() + last))},
-         {"target", codec::encode(points[static_cast<std::size_t>(end + 1)])},
-         {"hardConstraints", boolean(false)}});
+    StageGuide guide;
+    guide.id = id;
+    guide.points.assign(points.begin() + first, points.begin() + last);
+    guide.target = points[static_cast<std::size_t>(end + 1)];
     const Objective objective = onward_objective(guide_plan_, end, data_.scene.objective);
-    const Value score_context = text(digest(
-        object({{"request", to_value(request)}, {"guide", guide}, {"objective", to_value(objective)},
-                {"policy", policy_settings_}})));
-    const Value corridor = object({{"kind", text("event_guidance")}, {"schema", integer_value(1)},
-                                   {"domainId", text(data_.domain_id.value())}, {"request", text(request.id)},
-                                   {"guide", text(id)}});
-    return {guide, score_context, objective, corridor};
+    const std::string score_context =
+        digest(object({{"request", to_value(request)}, {"guide", codec::encode(guide)},
+                       {"objective", to_value(objective)}, {"policy", policy_settings_}}));
+    EventCorridor corridor;
+    corridor.domain_id = data_.domain_id.value();
+    corridor.request = request.id;
+    corridor.guide = id;
+    return {std::move(guide), score_context, objective, std::move(corridor)};
 }
 
 EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& child, const Value& witness,

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "anchors/adapter_records.hpp"
 #include "result_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -161,7 +162,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     }
     const std::string identity = solve_identity(
         scene, program_value, objective, scope_value,
-        object({{"adapter", options.adapter_identity}, {"policy", policy_value},
+        object({{"adapter", options.adapter_identity ? codec::encode(*options.adapter_identity) : kNull},
+                {"policy", policy_value},
                 {"nodeQuery", boolean(options.node_query)}}),
         coefficients);
     const Value saved_context = program.repair_state ? program.repair_state->context : object({});

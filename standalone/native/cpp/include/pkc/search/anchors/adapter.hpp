@@ -39,11 +39,28 @@ struct GoalBatch {
     std::int64_t expansions = 0, materializations = 0;
 };
 
+// The guide a stage searches: the guide points from its first pair through its group's target, and that target.
+struct StageGuide {
+    std::int64_t version = 1;
+    std::string id;  // the guide plan's id and the stage's first pair
+    std::vector<GuidePoint> points;
+    GuidePoint target{};
+    bool hard_constraints = false;
+};
+
+// The adapter view a solve runs under, part of its identity.
+struct EventCorridor {
+    std::string kind = "event_guidance";
+    std::int64_t schema = 1;
+    std::string domain_id, request, guide;
+};
+
 // A goal's stage: its guide, score context, progress objective and the corridor that names its adapter.
 struct StageFacts {
-    Value guide, score_context;
+    StageGuide guide;
+    std::string score_context;  // digest of the request, guide, objective and policy settings
     Objective objective;
-    Value corridor;
+    EventCorridor corridor;
 };
 
 Value to_value(const GoalRequest& request);

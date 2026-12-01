@@ -58,7 +58,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::vector<RouteAttempt> numerical_attempts;
     std::vector<ContactAttempt> contact_attempts;
     std::string candidate_key;
-    Value score_context_key, guide_id;
+    std::string score_context_key, guide_id;
     std::int64_t ticks = 0;
     bool complete = false;
     std::optional<RouteBest> witness;
@@ -88,7 +88,8 @@ struct Frame {  // make_frame
     GoalRequest goal_request;
     EventCursor semantic_cursor;
     std::string owner;
-    std::optional<Value> guide, score_context_key;
+    std::optional<StageGuide> guide;
+    std::optional<std::string> score_context_key;
     std::optional<std::string> comparison_context_id;
     std::optional<TickPeers> tick_peers;  // the peer index assess reads
     std::optional<std::int64_t> tick_peer_revision;

@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "anchors/adapter_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"
 #include "result_records.hpp"
@@ -413,7 +414,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value
         for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         n.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
-                                                 {"score", view.score_context}}));
+                                                 {"score", text(view.score_context)}}));
     }
     n.comparison_context_set = f.comparison_context_id.has_value();
     n.tick_peers = f.tick_peers.value_or(TickPeers{});
@@ -470,7 +471,7 @@ std::optional<ExclusionProof> DfsSearch::hard_bound(const Program& program, Fram
 }
 
 std::string DfsSearch::score_key(const Program& program, Frame& f) {
-    return digest(array({text(candidate_key(program)), stage(f).score_context}));
+    return digest(array({text(candidate_key(program)), text(stage(f).score_context)}));
 }
 
 std::optional<ExclusionProof> DfsSearch::time_bound(const Program& program, Frame& f) {
@@ -493,7 +494,7 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
         for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         f.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
-                                                 {"score", stage(f).score_context}}));
+                                                 {"score", text(stage(f).score_context)}}));
     }
     const bool complete = lands_in(program, f.goal.landing_blocks()) && program.profile.grounded.back();
     ComparisonLabel label =
@@ -591,7 +592,7 @@ void DfsSearch::generate(Frame& f) {
     const Value policy_context = object({{"anchor", options_.policy_settings},
                                          {"span", integer_value(span)},
                                          {"guide", text(options_.guide_plan.id)},
-                                         {"score", stage(f).score_context}});
+                                         {"score", text(stage(f).score_context)}});
     FrontierOptions frontier_options;
     frontier_options.scene = target_scene;
     frontier_options.settings = settings;
@@ -829,7 +830,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (best) record->value.value = best->candidate.objective;
     record->work = work;
     record->goal = f.goal;
-    record->goal_key = text(goal_key(options_.scene, f.goal, active.corridor));
+    record->goal_key = text(goal_key(options_.scene, f.goal, codec::encode(active.corridor)));
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
@@ -849,7 +850,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->node_feasibility.value && record->node_feasibility.value->status == "oracle_rejected")
         f.recovery_failure = Recovery{"restored_preparation_oracle_rejected", identity};
     record->score_context_key = active.score_context;
-    record->guide_id = at(fields(active.guide), "id");
+    record->guide_id = active.guide.id;
     record->ticks = program->profile.duration;
     record->complete = final_frame(f);
     if (best) {
