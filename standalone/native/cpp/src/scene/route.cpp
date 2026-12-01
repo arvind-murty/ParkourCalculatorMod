@@ -255,8 +255,10 @@ Route prepare_route(const Value& request) {
     validate_passages(route);
     validate_hits(route);
     validate_ladder_events(route);
-    validate_contact_events(route);
-    return route_from_value(object(std::move(route)));
+    get_or_insert(route, "contactEvents", array({}));
+    Route prepared = route_from_value(object(std::move(route)));
+    validate_contact_events(prepared.contact_events, prepared.airtimes, prepared.shared_movement.value_or(false));
+    return prepared;
 }
 
 Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage) {
@@ -403,7 +405,6 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     Plan plan;
     std::vector<bool> ladder, sneak;
     bool masked = false;  // the plan carries ladderTicks and sneak
-    const std::vector<Value>& route_events = route.contact_events;
     for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
         const PlanEvent& event = events[i];
         if (!event.landing.value) continue;
@@ -416,16 +417,15 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         }
         for (const CaseEvent& c : profile.case_events) {
             if (c.movement_case == "normal_step" || c.movement_case == "slab_boost") {
-                bool owned = std::any_of(route_events.begin(), route_events.end(), [&](const Value& e_value) {
-                    const Object& e = fields(e_value);
-                    if (as_int(at(e, "leg")) != leg || !json_equal(get_or_null(e, "role"), text("step")) ||
-                        as_int(at(e, "offset")) != c.input || num(at(e, "plane")).value != c.plane.value)
+                const auto owns = [&](const ContactEvent& e) {
+                    if (e.leg != leg || e.role != "step" || e.offset != c.input || e.plane->value != c.plane.value)
                         return false;
-                    const Array& event_boxes = items(at(e, "boxes"));
                     for (const Box& b : c.boxes)
-                        if (contains(event_boxes, to_value(b))) return true;
+                        for (const Box& event_box : *e.boxes)
+                            if (same_box(b, event_box)) return true;
                     return false;
-                });
+                };
+                bool owned = std::any_of(route.contact_events.begin(), route.contact_events.end(), owns);
                 if (owned) continue;
             }
             SceneContact& contact = scene_contacts.emplace_back();

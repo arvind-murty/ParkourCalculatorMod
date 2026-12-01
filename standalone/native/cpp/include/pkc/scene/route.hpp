@@ -68,7 +68,7 @@ struct Route {
     std::vector<ConstraintRow> constraints;
     std::vector<Value> passages, hit_events, ceiling_events, ladder_events;
     std::optional<Value> movement_units;
-    std::vector<Value> contact_events;
+    std::vector<ContactEvent> contact_events;
     std::optional<ProfileDerivation> profile_derivation;
     std::optional<bool> shared_movement;
     std::optional<std::vector<LegProfile>> vertical_profiles;

@@ -1144,26 +1144,18 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     Model analysed = plan_model(typed_route, typed_plan, coefficients, typed_route.initial);
     analysed.vertical = codec::from_value<VerticalSetup>(at(vertical, "vertical"), "vertical");
     analysed.ladder_ticks = typed_plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
-    // The plan's scene contacts as the route's contact events: each keeps its fields, with a named axis.
-    Array route_contacts;
+    // The plan's scene contacts as contact events of one leg, with a named axis.
     std::vector<ContactEvent> contacts;
     static const char* kAxes[] = {"X", "Y", "Z"};
-    for (const auto& c_value : listed(plan, "sceneContacts")) {
-        const Object& c = fields(c_value);
+    for (const SceneContact& c : typed_plan.scene_contacts) {
         ContactEvent& e = contacts.emplace_back();
-        const std::int64_t axis = as_int(at(c, "axis"));
-        e.axis = kAxes[axis];
-        e.direction = as_int(at(c, "direction"));
-        e.offset = as_int(at(c, "state")) - 1;
+        e.axis = kAxes[c.axis];
+        e.direction = c.direction;
+        e.offset = c.state - 1;
         e.leg = 0;
-        e.role = axis == 1 && e.direction == -1 ? "landing" : "contact";
-        if (const Value* plane = get(c, "plane")) e.plane = num(*plane);
-        if (const Value* boxes = get(c, "boxes")) e.boxes = codec::from_value<std::vector<Box>>(*boxes, "boxes");
-        Object contact = with(c, "axis", text(e.axis));
-        put(contact, "offset", integer_value(e.offset));
-        put(contact, "leg", integer_value(0));
-        put(contact, "role", text(*e.role));
-        route_contacts.push_back(object(std::move(contact)));
+        e.role = c.axis == 1 && c.direction == -1 ? "landing" : "contact";
+        e.plane = c.plane;
+        e.boxes = c.boxes;
     }
     VariantInputs inputs;
     VariantProfile& profile = inputs.profile;
@@ -1174,9 +1166,9 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
             profile.case_events.push_back(std::move(e));
         }
     profile.grounded = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
-    profile.contact_events = std::move(contacts);
     inputs.route = typed_route;
-    inputs.route.contact_events = std::move(route_contacts);
+    inputs.route.contact_events = contacts;
+    profile.contact_events = std::move(contacts);
     inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();
     inputs.solids = o_.geometry.value().solids;

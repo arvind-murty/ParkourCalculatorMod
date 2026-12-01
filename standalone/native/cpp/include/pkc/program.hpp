@@ -76,16 +76,19 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
-struct ContactEvent {  // profile.contactEvents
+struct ContactEvent {  // profile and route contactEvents
     std::string axis;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> leg, state, solid_index;  // state: ladder-ceiling contacts
     std::optional<Num> plane;
-    std::optional<Box> box;
+    std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<Nullable<std::string>> surface;
     std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
+    // A route event's avoidance: input offsets kept off the face, and leg-relative rows before and after it.
+    std::optional<std::vector<std::int64_t>> avoid_offsets;
+    std::optional<std::vector<ConstraintRow>> avoid_before, avoid_after;
 };
 
 struct CaseEvent {  // profile.caseEvents

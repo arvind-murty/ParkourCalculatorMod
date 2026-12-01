@@ -164,6 +164,9 @@ void describe(R& e, V& v, ContactEvent*) {
     v.opt("ownerRegion", e.owner_region);
     v.opt("ownerType", e.owner_type);
     v.opt("successorType", e.successor_type);
+    v.opt("avoidOffsets", e.avoid_offsets);
+    v.opt("avoidBefore", e.avoid_before);
+    v.opt("avoidAfter", e.avoid_after);
 }
 
 template <class R, class V>

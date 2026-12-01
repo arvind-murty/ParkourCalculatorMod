@@ -9,13 +9,10 @@
 namespace pkc {
 
 Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
-    for (const Value& hit_value : route.contact_events) {
-        const Object& hit = fields(hit_value);
-        if (as_int(at(hit, "leg")) == leg && as_int(at(hit, "offset")) + 1 == offset &&
-            as_text(at(hit, "axis")) == face.axis && num(at(hit, "plane")).value == face.plane.value &&
-            num(at(hit, "direction")).value == -static_cast<double>(face.direction))
+    for (const ContactEvent& hit : route.contact_events)
+        if (hit.leg == leg && hit.offset + 1 == offset && hit.axis == face.axis &&
+            hit.plane->value == face.plane.value && hit.direction == -face.direction)
             return flt(0.);
-    }
     return flt(kSolverMargin);
 }
 

@@ -1,4 +1,4 @@
-// Contact events on JSON values.
+// Route contact events, their merge and compiled rows, and the scene's contact faces.
 #pragma once
 
 #include <cstdint>
@@ -12,14 +12,16 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
 // The contact events merged by input slot (offset, axis), in slot order: events on one slot must agree on plane,
 // direction and surface (std::invalid_argument otherwise), and the first is kept.
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events);
-void validate_contact_events(Object& route);  // edits the route in place
+// Checks a route's contact events against its leg airtimes; an authored single `box` becomes its boxes and region and
+// a missing role is "contact".
+void validate_contact_events(std::vector<ContactEvent>& events, const std::vector<std::int64_t>& airtimes,
+                             bool shared_movement);
 // The smallest rectangle holding every region.
 Region bounding_region(const std::vector<Region>& regions);
 // The tangent rectangle of the player-space face of `box` on `axis`, shrunk by `clearance`.

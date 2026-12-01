@@ -36,11 +36,6 @@ bool unique(const Array& values) {
     return true;
 }
 
-std::vector<ContactEvent> checked_events(const Value& events, std::int64_t n) {
-    Object route{{"contactEvents", events}, {"airtimes", array({integer_value(n)})}, {"sharedMovement", boolean(true)}};
-    validate_contact_events(route);
-    return contact_events_from_value(at(route, "contactEvents"));
-}
 
 // A schedule before its sneaks: the context's fields and a unit program's climb, with the program's units.
 struct Skeleton {
@@ -274,7 +269,9 @@ private:
 }  // namespace
 
 std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events, std::int64_t n) {
-    return checked_events(codec::encode(events), n);
+    std::vector<ContactEvent> checked = events;
+    validate_contact_events(checked, {n}, true);
+    return checked;
 }
 
 LadderRequest checked_ladder_request(LadderRequest request) {
@@ -411,13 +408,15 @@ LadderRequest prepare_ladder_request(const Value& request) {
             for (const auto& [key, bound] : fields(*bounds))
                 (*entry.first_hit_lower_bounds)[key] = integer(bound, "first hit lower bound", INT64_MIN, INT64_MAX);
         }
-        if (const Value* events = get(given, "contactEvents")) entry.contact_events = checked_events(*events, n);
+        if (const Value* events = get(given, "contactEvents"))
+            entry.contact_events = checked_events(contact_events_from_value(*events), n);
         out.entries.push_back(std::move(entry));
     }
     if (const Value* variants = get(config, "contactVariants")) {
         if (!is_list(*variants)) fail("Supply 1 through 256 contact variants");
         out.contact_variants.clear();
-        for (const Value& selected : items(*variants)) out.contact_variants.push_back(checked_events(selected, n));
+        for (const Value& selected : items(*variants))
+            out.contact_variants.push_back(checked_events(contact_events_from_value(selected), n));
     }
     if (const Value* kinds = get(config, "exitKinds")) {
         if (!is_list(*kinds) || std::any_of(items(*kinds).begin(), items(*kinds).end(), [](const Value& k) {
