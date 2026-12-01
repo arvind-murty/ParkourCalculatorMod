@@ -292,7 +292,7 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     const GoalSpec task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
     s.scene = scene;
-    s.scene.movement_search = codec::encode(event_movement_settings(scene));
+    s.scene.movement_search = movement_search(event_movement_settings(scene));
     s.data = build_route_domain(s.scene, Nullable<GoalSpec>{task}, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     s.guide_plan = build_guides(s.data, s.policy);
@@ -1083,8 +1083,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
-    std::vector<std::string> types;
-    for (const Value& type : items(key(s.movement_search.value(), "types"))) types.push_back(as_text(type));
+    const std::vector<std::string> types = s.movement_search.value().types.value();
     std::vector<std::string> candidate_keys;
     for (const AdvantageousEntry& e :
          advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))

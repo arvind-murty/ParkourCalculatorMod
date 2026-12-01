@@ -28,5 +28,7 @@ struct MovementSettings {
 // The scene's movement settings, `registered` naming the known generators and the default types; invalid settings
 // throw std::invalid_argument.
 MovementSettings movement_settings(const Scene& scene, const std::vector<std::string>& registered = kMovementTypes);
+// The declared movement search that sets every one of `settings`.
+MovementSearch movement_search(const MovementSettings& settings);
 
 }  // namespace pkc

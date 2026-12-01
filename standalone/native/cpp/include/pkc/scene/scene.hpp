@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/movement/ladder/settings.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
@@ -49,6 +50,14 @@ struct Objective {
     std::optional<Num> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
 };
 
+// A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills
+// in the rest.
+struct MovementSearch {
+    std::optional<std::int64_t> max_inputs, max_prefixes, max_queued_prefixes, max_choices_per_type, max_interactions,
+        max_entry_inputs, expansions_per_proposal;
+    std::optional<std::vector<std::string>> types;
+};
+
 struct Scene {
     std::int64_t version = 1;
     std::string scene_model;  // support_planes, coplanar_support_planes or collision_boxes
@@ -67,8 +76,8 @@ struct Scene {
         max_stepping_profiles, max_combined_events;
     std::optional<bool> ceiling_hits;
     std::optional<std::vector<BlockCell>> climbable_cells;
-    std::optional<Value> ladder_search;
-    std::optional<Value> movement_search;
+    std::optional<LadderSettings> ladder_search;
+    std::optional<MovementSearch> movement_search;
 };
 
 // A prepared scene's JSON, strictly: unknown keys and wrong types throw std::invalid_argument naming the path.

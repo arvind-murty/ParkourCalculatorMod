@@ -871,8 +871,9 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const AnchorPolicy anchor_policy =
         anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
     const MovementSettings cfg = event_movement_settings(scene);
-    const Value cfg_value = codec::encode(cfg);
-    scene.movement_search = cfg_value;
+    // The resolved settings replace the declared ones, so every later reader sees them whole.
+    const MovementSearch resolved = movement_search(cfg);
+    scene.movement_search = resolved;
     const std::string context = digest(object({{"policy", integer_value(5)},
                                                {"comparisonPolicy", integer_value(kComparisonPolicy)},
                                                {"anchorPolicy", semantic_settings(anchor_policy)},
@@ -899,7 +900,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         state = codec::from_value<EventSearchState>(saved, "state");
         request_value = state.effective_request;
         scene = prepare_scene(request_value);
-        scene.movement_search = cfg_value;
+        scene.movement_search = resolved;
     } else {
         state.context = context;
         state.domain =

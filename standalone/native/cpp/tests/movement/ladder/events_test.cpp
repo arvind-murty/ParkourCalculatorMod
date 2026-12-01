@@ -56,9 +56,9 @@ TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreReject
         SCOPED_TRACE(canonical_json(v));
         EXPECT_THROW(prepare_scene(object(with(fields(r), "climbableCells", v))), std::invalid_argument);
     }
-    EXPECT_THROW(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 201}})"))), std::invalid_argument);
-    EXPECT_TRUE(json_eq(integer_value(13),
-                      key(ladder_settings(fields(json(R"({"ladderSearch": {"maxInteractions": 13}})"))), "maxInteractions")));
+    const Value too_many = json(R"({"maxInteractions": 201})"), thirteen = json(R"({"maxInteractions": 13})");
+    EXPECT_THROW(ladder_settings(&too_many), std::invalid_argument);
+    EXPECT_EQ(13, ladder_settings(&thirteen).max_interactions);
     const Scene scene = prepare_scene(r);
     EXPECT_THROW(prepare_scene(replaced(to_value(scene), {"collisionScene", "ladders"}, json("[[9, 9, 9]]"))),
                  std::invalid_argument);

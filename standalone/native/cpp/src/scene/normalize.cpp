@@ -10,6 +10,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/objectives.hpp"
 #include "pkc/scene/route.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
@@ -144,9 +145,18 @@ Scene prepare_scene(const Value& request) {
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")
                 fail("Collision-box avoidance requires a clear initial input state; additional resume fields need "
                      "shared movement compilation");
+    if (const Value* search = get(scene, "movementSearch")) {
+        static const char* const kKnown[] = {"maxInputs",        "maxPrefixes",           "maxQueuedPrefixes",
+                                             "maxChoicesPerType", "maxInteractions",      "maxEntryInputs",
+                                             "expansionsPerProposal", "types"};
+        if (!is_object(*search) || std::any_of(fields(*search).begin(), fields(*search).end(), [](const auto& f) {
+                return std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return f.first == k; });
+            }))
+            fail("Unsupported movement search settings");
+    }
     if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");
-        put(scene, "ladderSearch", ladder_settings(scene));
+        put(scene, "ladderSearch", codec::encode(ladder_settings(get(scene, "ladderSearch"))));
         return scene_from_value(object(std::move(scene)));
     }
     if (get(scene, "ladderSearch")) fail("Ladder search needs supplied climbable cells");

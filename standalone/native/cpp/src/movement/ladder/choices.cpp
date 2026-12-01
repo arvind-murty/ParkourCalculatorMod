@@ -234,15 +234,12 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
     const std::optional<std::vector<BlockCell>>& cells =
         scene.climbable_cells ? scene.climbable_cells : collision.ladders;
     const std::vector<LadderRegion> regions = ladder_regions(cells.value_or(std::vector<BlockCell>{}));
-    const Value settings_value = scene.ladder_search.value_or(object({}));
-    const Object& settings = fields(settings_value);
-    const auto setting = [&](const char* key, std::int64_t fallback) {
-        const Value* v = get(settings, key);
-        return v ? as_int(*v) : fallback;
-    };
-    const std::int64_t horizon = std::min(context.max_inputs.value_or(200), setting("maxInputs", 200));
+    // A scene without a ladder search (collision ladders only) takes the defaults with a 200-input horizon.
+    const LadderSettings limits = scene.ladder_search.value_or(LadderSettings{});
+    const std::int64_t horizon =
+        std::min(context.max_inputs.value_or(200), scene.ladder_search ? limits.max_inputs : 200);
     if (horizon < 1) return {};
-    if (kind == "ladder_fall" && setting("minClimbInputs", 0)) return {};
+    if (kind == "ladder_fall" && limits.min_climb_inputs) return {};
     const auto goal = std::find_if(scene.blocks.begin(), scene.blocks.end(),
                                    [&](const Support& b) { return b.id == scene.goal_block; });
     if (goal == scene.blocks.end()) fail("No goal block");
@@ -256,7 +253,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
             if (context.check_budget) context.check_budget();
             const std::vector<LadderFace> faces = entry_channels(region, wall);
             const std::int64_t max_entry =
-                std::min(context.max_entry_inputs.value_or(setting("maxEntryInputs", 14)), horizon - 1);
+                std::min(context.max_entry_inputs.value_or(limits.max_entry_inputs), horizon - 1);
             for (const bool inside : {false, true}) {
                 const ScalarState state = context.program ? boundary_state(*context.program, inside) : context.state;
                 const double y = state.position.value;
@@ -296,17 +293,17 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                         request.allow_primary_climb = wall.mode != "fall_only";
                         request.max_inputs = horizon;
                         request.entry_delay = 0;
-                        request.max_skeletons = setting("maxSkeletons", 2048);
-                        request.max_schedules = setting("maxSchedules", 2000);
-                        request.max_mask_work = setting("maxMaskWork", 30000);
+                        request.max_skeletons = limits.max_skeletons;
+                        request.max_schedules = limits.max_schedules;
+                        request.max_mask_work = limits.max_mask_work;
                         const LadderRequest prepared = checked_ladder_request(std::move(request));
                         LadderSchedules generated = generate_ladder_schedules(
                             prepared, {context.stops.deadline_passed, context.stops.cancelled});
                         LadderPool pool{std::move(generated.schedules), std::move(generated.run), std::nullopt};
-                        if (const std::int64_t variants = setting("maxContactVariants", 16)) {
+                        if (const std::int64_t variants = limits.max_contact_variants) {
                             MixedSchedulePool mixed =
                                 mixed_schedule_pool(prepared, solids, pool.schedules, variants,
-                                                    setting("maxMixedContacts", 3), context.stops);
+                                                    limits.max_mixed_contacts, context.stops);
                             for (LadderSchedule& m : mixed.schedules) pool.schedules.push_back(std::move(m));
                             mixed.schedules.clear();
                             pool.mixed = std::move(mixed);
@@ -330,7 +327,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                         },
                         [](const LadderSchedule* const& s) { return s->entry_channel; });
                     for (const LadderSchedule* s : schedules) {
-                        if (true_count(s->hit) < setting("minClimbInputs", 0)) continue;
+                        if (true_count(s->hit) < limits.min_climb_inputs) continue;
                         const bool climbing = true_count(s->trace.climb_refreshed) > 0;
                         if ((climbing ? "ladder_climb" : "ladder_fall") != kind) continue;
                         const auto channel = channels.find(s->entry_channel);

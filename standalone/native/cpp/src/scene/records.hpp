@@ -13,7 +13,47 @@ PKC_RECORD(CollisionScene);
 PKC_RECORD(SceneInitial);
 PKC_RECORD(InputPolicy);
 PKC_RECORD(Objective);
+PKC_RECORD(LadderSettings);
+PKC_RECORD(MovementSearch);
 PKC_RECORD(Scene);
+
+template <class R, class V>
+void describe(R& s, V& v, LadderSettings*) {
+    v.req("maxEntryInputs", s.max_entry_inputs);
+    v.req("maxInputs", s.max_inputs);
+    v.req("entryDelay", s.entry_delay);
+    v.req("maxSkeletons", s.max_skeletons);
+    v.req("maxSchedules", s.max_schedules);
+    v.req("maxMaskWork", s.max_mask_work);
+    v.req("maxRanked", s.max_ranked);
+    v.req("representatives", s.representatives);
+    v.req("maxNumericalSchedules", s.max_numerical_schedules);
+    v.req("maxOrdinaryPaths", s.max_ordinary_paths);
+    v.req("maxSuffixPaths", s.max_suffix_paths);
+    v.req("maxRouteContexts", s.max_route_contexts);
+    v.req("maxRunAllocations", s.max_run_allocations);
+    v.req("minClimbInputs", s.min_climb_inputs);
+    v.req("maxInteractions", s.max_interactions);
+    v.req("requireLadder", s.require_ladder);
+    v.req("maxContactVariants", s.max_contact_variants);
+    v.req("maxMixedContacts", s.max_mixed_contacts);
+    v.req("maxTransferPrograms", s.max_transfer_programs);
+    v.req("maxTransferWindows", s.max_transfer_windows);
+    v.req("maxTransferPrefixes", s.max_transfer_prefixes);
+    v.req("maxTransferQueuedPrefixes", s.max_transfer_queued_prefixes);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, MovementSearch*) {
+    v.opt("maxInputs", s.max_inputs);
+    v.opt("maxPrefixes", s.max_prefixes);
+    v.opt("maxQueuedPrefixes", s.max_queued_prefixes);
+    v.opt("maxChoicesPerType", s.max_choices_per_type);
+    v.opt("maxInteractions", s.max_interactions);
+    v.opt("maxEntryInputs", s.max_entry_inputs);
+    v.opt("expansionsPerProposal", s.expansions_per_proposal);
+    v.opt("types", s.types);
+}
 
 template <class R, class V>
 void describe(R& s, V& v, Support*) {

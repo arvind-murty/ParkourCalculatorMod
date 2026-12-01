@@ -349,7 +349,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     cfg.max_queued_prefixes = 2;
     cfg.max_choices_per_type = 2;
     cfg.domain.types = {"normal"};
-    scene.movement_search = codec::encode(cfg);
+    scene.movement_search = movement_search(cfg);
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     // The generator yields choices 0..29, each the context's real one-tick run on the floor it stands on (grounded at
@@ -383,7 +383,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     cfg.max_prefixes = 2;
     cfg.max_queued_prefixes = 1;
     cfg.max_choices_per_type = 3;
-    scene.movement_search = codec::encode(cfg);
+    scene.movement_search = movement_search(cfg);
     Generation resumed;
     resumed.report.emplace().continuation = saved;
     Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
@@ -401,7 +401,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     Scene changed = scene;
     MovementSettings wider = cfg;
     wider.domain.max_inputs = 2;
-    changed.movement_search = codec::encode(wider);
+    changed.movement_search = movement_search(wider);
     Generation incompatible;
     incompatible.report.emplace().continuation = saved;
     try {

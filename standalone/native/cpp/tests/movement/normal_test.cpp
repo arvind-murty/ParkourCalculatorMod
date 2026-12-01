@@ -415,7 +415,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
         return out;
     };
     Scene limited = scene;
-    limited.movement_search = json(R"({"types": ["normal"], "maxInputs": 3})");
+    limited.movement_search = MovementSearch{};
+    limited.movement_search->types = std::vector<std::string>{"normal"};
+    limited.movement_search->max_inputs = 3;
     const MovementSettings settings = movement_settings(limited);
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
