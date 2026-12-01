@@ -426,7 +426,15 @@ Value encode(const Generation& generation) {
 
 DfsState dfs_state_from_value(const Value& value) { return codec::from_value<DfsState>(value, "dfs"); }
 
-Value to_value(const DfsState& state) { return codec::encode(state); }
+Value to_value(const DfsState& state) {
+    // A search encodes its state at every checkpoint; its unchanged programs keep their JSON nodes from one to the
+    // next.
+    thread_local codec::EncodeMemo memo;
+    const codec::UseMemo use(memo);
+    Value out = codec::encode(state);
+    memo.next_generation();
+    return out;
+}
 Value to_value(const Incumbent& incumbent) { return codec::encode(incumbent); }
 Value to_value(const HardLatch& latch) { return codec::encode(latch); }
 MinimumRunExclusion minimum_run_exclusion_from_value(const Value& value) {

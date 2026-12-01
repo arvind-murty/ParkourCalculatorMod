@@ -4,8 +4,12 @@
 // the keys no field claims there instead of failing on them.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <typeinfo>
+#include <unordered_map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -57,6 +61,13 @@ struct IsRecord : std::false_type {};
 #define PKC_RECORD(T) \
     template <>       \
     struct IsRecord<T> : std::true_type {}
+
+// A record whose JSON an active EncodeMemo reuses while the record is unchanged.
+template <class T>
+struct IsMemoized : std::false_type {};
+#define PKC_MEMOIZED(T) \
+    template <>         \
+    struct IsMemoized<T> : std::true_type {}
 
 template <class T, class = void>
 struct HasAnnotations : std::false_type {};
@@ -328,6 +339,178 @@ private:
     std::shared_ptr<Object> fields_ = std::make_shared<Object>();
 };
 
+// The 128-bit fingerprint of a value's fields, taken without building its JSON (EncodeMemo). A JSON value inside a
+// record counts by its content when it is a scalar and by its container's identity otherwise: JSON is immutable, and
+// the memo's entry keeps every container it fingerprinted alive, so no other container can reuse the address meanwhile.
+class Fingerprint {
+public:
+    template <class T>
+    void req(const char*, const T& value) {
+        add(value);
+    }
+
+    template <class T>
+    void opt(const char*, const std::optional<T>& value) {
+        word(value.has_value());
+        if (value) add(*value);
+    }
+
+    void add(bool value) { word(10 + value); }
+    void add(std::int64_t value) { word(static_cast<std::uint64_t>(value)); }
+    void add(const Num& value) {
+        word(value.integral);
+        std::uint64_t bits;
+        static_assert(sizeof bits == sizeof value.value);
+        std::memcpy(&bits, &value.value, sizeof bits);
+        word(bits);
+    }
+    void add(const std::string& value) {
+        word(value.size());
+        for (std::size_t i = 0; i < value.size(); i += 8) {
+            std::uint64_t chunk = 0;
+            std::memcpy(&chunk, value.data() + i, std::min<std::size_t>(8, value.size() - i));
+            word(chunk);
+        }
+    }
+    void add(const Value& value) {
+        word(value.data.index());
+        if (const auto* b = std::get_if<bool>(&value.data)) word(*b);
+        if (const auto* i = std::get_if<std::int64_t>(&value.data)) word(static_cast<std::uint64_t>(*i));
+        if (const auto* d = std::get_if<double>(&value.data)) add(Num{*d, false});
+        if (const auto* s = std::get_if<std::string>(&value.data)) add(*s);
+        if (const auto* o = std::get_if<std::shared_ptr<const Object>>(&value.data))
+            word(reinterpret_cast<std::uintptr_t>(o->get()));
+        if (const auto* a = std::get_if<std::shared_ptr<const Array>>(&value.data))
+            word(reinterpret_cast<std::uintptr_t>(a->get()));
+    }
+    void add(const Anchors& anchors) {
+        word(anchors.size());
+        for (const auto& [key, value] : anchors) {
+            add(key);
+            add(value);
+        }
+    }
+    template <class T>
+    void add(const Nullable<T>& value) {
+        word(value.value.has_value());
+        if (value.value) add(*value.value);
+    }
+    template <class T>
+    void add(const std::vector<T>& values) {
+        word(values.size());
+        for (const auto& value : values) add(static_cast<const T&>(value));
+    }
+    void add(const std::vector<bool>& values) {
+        word(values.size());
+        for (bool value : values) word(value);
+    }
+    template <class T, std::size_t N>
+    void add(const std::array<T, N>& values) {
+        for (const auto& value : values) add(value);
+    }
+    template <class... T>
+    void add(const std::tuple<T...>& values) {
+        std::apply([&](const auto&... item) { (add(item), ...); }, values);
+    }
+    template <class T>
+    void add(const std::shared_ptr<T>& value) {
+        add(*value);
+    }
+    template <class T>
+    void add(const OrderedMap<T>& map) {
+        word(map.items.size());
+        for (const auto& [key, value] : map.items) {
+            add(key);
+            add(value);
+        }
+    }
+    template <class T>
+    std::enable_if_t<IsRecord<T>::value> add(const T& record) {
+        describe(record, *this, static_cast<T*>(nullptr));
+        if constexpr (HasAnnotations<T>::value) {
+            word(record.annotations.size());
+            for (const auto& [key, value] : record.annotations) {
+                add(key);
+                add(value);
+            }
+        }
+    }
+
+    std::pair<std::uint64_t, std::uint64_t> value() const { return {a_, b_}; }
+
+    void word(std::uint64_t x) {
+        a_ = mix(a_ ^ x);
+        b_ = mix((b_ << 21 | b_ >> 43) + x * 0xC2B2AE3D27D4EB4FULL);
+    }
+
+private:
+    static std::uint64_t mix(std::uint64_t z) {  // splitmix64's finalizer
+        z += 0x9E3779B97F4A7C15ULL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    }
+
+    std::uint64_t a_ = 0x243F6A8885A308D3ULL, b_ = 0x13198A2E03707344ULL;
+};
+
+template <class T>
+std::enable_if_t<IsRecord<T>::value, Value> encode_fields(const T& record);
+
+// Gives a memoized record (PKC_MEMOIZED) the JSON it was last given while its fingerprint is unchanged, so an unchanged
+// record keeps one JSON node across encodes: the checkpoint store caches what it encodes by node identity. Active on
+// this thread while a UseMemo holds it.
+class EncodeMemo {
+public:
+    template <class T>
+    Value encode(const T& record) {
+        Fingerprint print;
+        print.word(typeid(T).hash_code());
+        print.add(record);
+        auto [entry, inserted] = entries_.try_emplace(print.value());
+        if (inserted) entry->second.json = encode_fields(record);
+        entry->second.generation = generation_;
+        return entry->second.json;
+    }
+
+    // Drops the entries no encode used since the previous call.
+    void next_generation() {
+        for (auto it = entries_.begin(); it != entries_.end();)
+            it = it->second.generation == generation_ ? std::next(it) : entries_.erase(it);
+        ++generation_;
+    }
+
+private:
+    struct Key {
+        std::size_t operator()(const std::pair<std::uint64_t, std::uint64_t>& key) const {
+            return key.first ^ key.second;
+        }
+    };
+    struct Entry {
+        Value json;
+        std::uint64_t generation = 0;
+    };
+    std::unordered_map<std::pair<std::uint64_t, std::uint64_t>, Entry, Key> entries_;
+    std::uint64_t generation_ = 0;
+};
+
+inline EncodeMemo*& active_memo() {
+    thread_local EncodeMemo* memo = nullptr;
+    return memo;
+}
+
+// Makes `memo` the active memo of this thread for its lifetime.
+class UseMemo {
+public:
+    explicit UseMemo(EncodeMemo& memo) : previous_(active_memo()) { active_memo() = &memo; }
+    ~UseMemo() { active_memo() = previous_; }
+    UseMemo(const UseMemo&) = delete;
+    UseMemo& operator=(const UseMemo&) = delete;
+
+private:
+    EncodeMemo* previous_;
+};
+
 template <class T>
 std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Path& path) {
     Reader reader(value, path);
@@ -341,6 +524,13 @@ std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Pa
 
 template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record) {
+    if constexpr (IsMemoized<T>::value)
+        if (EncodeMemo* memo = active_memo()) return memo->encode(record);
+    return encode_fields(record);
+}
+
+template <class T>
+std::enable_if_t<IsRecord<T>::value, Value> encode_fields(const T& record) {
     FieldCount fields;
     describe(record, fields, static_cast<T*>(nullptr));
     if constexpr (HasAnnotations<T>::value) fields.count += record.annotations.size();

@@ -20,6 +20,11 @@ PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
+// The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
+PKC_MEMOIZED(MovementUnit);
+PKC_MEMOIZED(Profile);
+PKC_MEMOIZED(Trace);
+PKC_MEMOIZED(Program);
 
 template <class R, class V>
 void describe(R& s, V& v, ScalarState*) {

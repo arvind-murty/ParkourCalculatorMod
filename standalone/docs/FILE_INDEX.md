@@ -201,7 +201,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/work.hpp](../native/cpp/include/pkc/work.hpp) | 2109 |
 | [native/cpp/src/angles.hpp](../native/cpp/src/angles.hpp) | 254 |
 | [native/cpp/src/canonical.cpp](../native/cpp/src/canonical.cpp) | 14771 |
-| [native/cpp/src/codec.hpp](../native/cpp/src/codec.hpp) | 12490 |
+| [native/cpp/src/codec.hpp](../native/cpp/src/codec.hpp) | 19161 |
 | [native/cpp/src/coefficient_tables.inc](../native/cpp/src/coefficient_tables.inc) | 25831 |
 | [native/cpp/src/coefficients.cpp](../native/cpp/src/coefficients.cpp) | 9410 |
 | [native/cpp/src/constraints/avoidance.cpp](../native/cpp/src/constraints/avoidance.cpp) | 2563 |
@@ -252,7 +252,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 4236 |
 | [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 47555 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
-| [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 7881 |
+| [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 8069 |
 | [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 2389 |
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 31465 |
 | [native/cpp/src/reachability/viability.cpp](../native/cpp/src/reachability/viability.cpp) | 4477 |
@@ -277,7 +277,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9258 |
 | [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 18805 |
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 86161 |
-| [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 13960 |
+| [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14219 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13792 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 604 |
 | [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5582 |
