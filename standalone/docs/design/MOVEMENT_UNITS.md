@@ -34,7 +34,7 @@ Falling retains arbitrary interspersed Sneak/no-Sneak masks. Existing endpoint-s
 
 `append_ladder_programs` appends another region to any accumulated prefix. It proposes front/side entry channels and timing/phase/Sneak alternatives, retimes them after the previous exit, and recomposes the entire prefix. The previous episode's departure corridor can face the new region. It never requires the prefix to land on the previous wall or the final goal before considering another ladder.
 
-`iter_chain_programs` maintains a queue ordered by committed elapsed inputs. Each prefix can finish on the real target support or append any unused region. There is no two-region structural limit. `maxInteractions` is configurable through the total 200-input model horizon; its default is 12. `transfer_programs` delegates to the same append/composer implementation.
+`iter_chain_programs` maintains a queue ordered by committed elapsed inputs. Each prefix can finish on the real target support or append any unused region. There is no two-region structural limit. `maxInteractions` is configurable through the total 200-input model horizon; its default is 12.
 
 Each ladder route recompiles and solves all prior facings, incoming momentum, contacts and connecting movement from the original route initial state; no intermediate X/Z endpoint is frozen.
 
