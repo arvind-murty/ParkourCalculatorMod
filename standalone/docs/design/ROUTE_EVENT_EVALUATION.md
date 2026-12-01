@@ -5,7 +5,7 @@ A version 1 block route could carry three kinds of selected events that the rout
 evaluation: the anchor search refuses requests with `maxWallHits`, prepares scenes with `maxWallHits=0` and refuses
 ladder scenes (`find_checkpoint_route`, `native/cpp/src/search/application.cpp`), so it was deleted. Ladders and
 intentional wall hits will be designed fresh for the search
-([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-preserved-solver-follow-ups)); this note records the old design as
+([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)); this note records the old design as
 inspiration, not as a target to restore.
 
 `prepare_route` and `schedule` (for a saved route that skipped preparation) refuse non-empty `passages`, `hitEvents`
@@ -103,6 +103,6 @@ evidence reads (`native/cpp/src/search/repair.cpp:198`, `native/cpp/tests/moveme
 
 ## What a reimplementation needs
 
-- Ladders: M6's list in the [deferred-work register](../DEFERRED_WORK.md#explicit-deferrals-and-preserved-solver-follow-ups).
+- Ladders: M6's list in the [deferred-work register](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups).
 - Wall hits: M2's search-domain definition and coverage tests, in the same register.
 - Then remove the guards above and the search's `maxWallHits` and ladder-scene refusals.
