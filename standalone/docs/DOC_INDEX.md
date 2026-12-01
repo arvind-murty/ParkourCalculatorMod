@@ -50,10 +50,10 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | Design contract: Deferred plan: physical block revisits and momentum preparation |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract: Route event evaluation (deprecated) |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | Design contract: Scene surfaces |
-| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract: Search order: total ticks, then objective |
+| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract: Search order and node objectives |
 | [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | Design contract: Search records |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract: Stepping terminology and cases |
-| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract: Time and progress comparisons: two distinct goals |
+| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract: Comparing candidates: ticks, inputs and progress |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Standalone continuous IPOPT solver |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
@@ -159,6 +159,7 @@ current revision; files under `research/` are dated evidence.
 | [research/structure-audit/README.md](../research/structure-audit/README.md) | Frozen source-era evidence; use research guide for reproduction: Standalone structure audit |
 | [research/switch-climb/2026-11-17/cold-report.md](../research/switch-climb/2026-11-17/cold-report.md) | Frozen source-era evidence; use research guide for reproduction: Solve report |
 | [research/switch-climb/README.md](../research/switch-climb/README.md) | Frozen source-era evidence; use research guide for reproduction: Choosing obstacle sides by optimizing, with a switch-tick climb |
+| [research/time-progress-labels/DESIGN_RECORD.md](../research/time-progress-labels/DESIGN_RECORD.md) | Frozen source-era evidence; use research guide for reproduction: Time and progress comparisons: two distinct goals |
 | [research/two-goal-comparisons/README.md](../research/two-goal-comparisons/README.md) | Frozen source-era evidence; use research guide for reproduction: Separate spatial-time and fixed-clock comparisons |
 | [research/virtual-finish/CALLS.md](../research/virtual-finish/CALLS.md) | Frozen source-era evidence; use research guide for reproduction: Numerical request ledger |
 | [research/virtual-finish/PRUNING_AUDIT.md](../research/virtual-finish/PRUNING_AUDIT.md) | Frozen source-era evidence; use research guide for reproduction: Why these requests survived pruning |

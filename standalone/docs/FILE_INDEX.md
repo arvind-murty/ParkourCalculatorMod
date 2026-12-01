@@ -54,10 +54,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/CODE_MAP.md](CODE_MAP.md) | 30382 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5512 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25426 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 27778 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 28567 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 28473 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313963 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 28684 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313962 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5408 |
@@ -87,10 +87,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10296 |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8138 |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2327 |
-| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 6702 |
-| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 6670 |
+| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 3286 |
+| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 7458 |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14399 |
-| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 18622 |
+| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 3125 |
 | [docs/history/dependencies/autonomy-route_guidance-requirements-plot.txt](history/dependencies/autonomy-route_guidance-requirements-plot.txt) | 39 |
 | [docs/history/dependencies/autonomy-route_guidance-requirements.txt](history/dependencies/autonomy-route_guidance-requirements.txt) | 63 |
 | [docs/history/dependencies/ipopt-requirements.txt](history/dependencies/ipopt-requirements.txt) | 27 |
@@ -2137,6 +2137,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/switch-climb/2026-11-17/native-report.json](../research/switch-climb/2026-11-17/native-report.json) | 18942 |
 | [research/switch-climb/README.md](../research/switch-climb/README.md) | 3416 |
 | [research/ticks-and-objective/summary.json](../research/ticks-and-objective/summary.json) | 4209 |
+| [research/time-progress-labels/DESIGN_RECORD.md](../research/time-progress-labels/DESIGN_RECORD.md) | 18893 |
 | [research/two-goal-comparisons/README.md](../research/two-goal-comparisons/README.md) | 14085 |
 | [research/two-goal-comparisons/evidence/manifest.json](../research/two-goal-comparisons/evidence/manifest.json) | 7897 |
 | [research/two-goal-comparisons/evidence/summary.json](../research/two-goal-comparisons/evidence/summary.json) | 19026 |
