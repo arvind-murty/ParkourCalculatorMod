@@ -1,4 +1,4 @@
-# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
+# Unverified, potentially useful: not in the current flow and not audited; verify before profiling again (README "Legacy").
 """Where the search's time goes, from the timers a run already saves (no rerun, no profiler overhead).
 
 python research/learned-search/time_profile.py collect LABEL_DIR

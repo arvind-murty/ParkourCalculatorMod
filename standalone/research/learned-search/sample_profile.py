@@ -1,4 +1,4 @@
-# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
+# Unverified, potentially useful: not in the current flow and not audited; verify before profiling again (README "Legacy").
 """Native stage profile of one solve: the solve runs uninstrumented while macOS `sample` reads its stacks.
 
 python research/learned-search/sample_profile.py run CASE OUT_DIR [SECONDS]

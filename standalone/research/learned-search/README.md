@@ -18,6 +18,9 @@ and `frame_facts moves`, `move_ranker.py`, `move_beam.py`). Frozen: kept for ref
   `chain_eval.py`, `plan_check.py` (section "Guide points (direction of progress)", `results/chain-validation-p2.md`).
   The current guide-point code is the core's `pkc/frame/guide_points.hpp`, not this.
 - The hold model: `features.py`, `train.py`, `train_test.py` (`results/hold-model-baseline.md`).
+
+Unverified but potentially useful: not in the current flow and not audited, kept for profiling the search again.
+Verify them before relying on their output.
 - The time profile: `time_profile.py`, `sample_profile.py` (`results/time-profile.md`).
 
 ## Infinite Parkour tier
