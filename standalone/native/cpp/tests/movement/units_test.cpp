@@ -18,6 +18,7 @@
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
+#include "codec.hpp"
 #include "schema.hpp"
 #include "support/movement.hpp"
 #include "support/ladder.hpp"
@@ -98,12 +99,16 @@ TEST(MovementUnitTests, ExactlyFivePhaseSequencesAndTopRule) {
 }
 
 TEST(MovementUnitTests, AllEndpointVariantsRemainOwnedByClimbing) {
-    for (const Value& variant : climb_variants(0, 7, 10)) {
+    for (const ClimbVariant& variant : climb_variants(0, 7, 10)) {
         Object s = schedule(0, 7);
-        for (const auto& [name, v] : fields(variant)) put(s, name, v);
+        put(s, "beginningStop", boolean(variant.beginning_stop));
+        put(s, "endStop", boolean(variant.end_stop));
+        put(s, "stopInputs", codec::encode(variant.stop_inputs));
+        put(s, "climbWindow", codec::encode(variant.climb_window));
+        put(s, "hit", codec::encode(variant.hit));
         const Array units = test::ladder_units(s, kNull);
         EXPECT_TRUE(json_eq(json(R"(["ladder_climb"])"), array(types_of(units))));
-        EXPECT_TRUE(json_eq(key(variant, "stopInputs"), key(units.at(0), "stopInputs")));
+        EXPECT_TRUE(json_eq(codec::encode(variant.stop_inputs), key(units.at(0), "stopInputs")));
         EXPECT_TRUE(json_eq(integer_value(8), key(units.at(0), "end")));
     }
     EXPECT_THROW(test::ladder_units(schedule(0, 7, "side", {3}), kNull), std::invalid_argument);

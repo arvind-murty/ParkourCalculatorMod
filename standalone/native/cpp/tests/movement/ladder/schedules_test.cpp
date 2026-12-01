@@ -1,6 +1,7 @@
 #include "pkc/movement/ladder/schedules.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <map>
@@ -163,42 +164,38 @@ std::vector<std::vector<bool>> all_masks(std::size_t n) {  // every n-bit mask, 
 // ---- ClimbPatternTests
 
 TEST(ClimbPatternTests, FourStopChoicesOmitFirstFinalOrBothHits) {
-    const Array choices = climb_variants(2, 7, 9);
+    const std::vector<ClimbVariant> choices = climb_variants(2, 7, 9);
     EXPECT_EQ(4u, choices.size());
     const std::map<std::pair<bool, bool>, std::vector<std::int64_t>> expected{
         {{false, false}, {2, 3, 4, 5, 6}}, {{true, false}, {3, 4, 5, 6}}, {{false, true}, {2, 3, 4, 5}}, {{true, true}, {3, 4, 5}}};
-    for (const Value& variant : choices) {
+    for (const ClimbVariant& variant : choices) {
         std::vector<std::int64_t> hits;
-        const std::vector<bool> hit = bools(key(variant, "hit"));
-        for (std::size_t t = 0; t < hit.size(); ++t)
-            if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
-        EXPECT_EQ(expected.at({is_truthy(key(variant, "beginningStop")), is_truthy(key(variant, "endStop"))}), hits);
+        for (std::size_t t = 0; t < variant.hit.size(); ++t)
+            if (variant.hit[t]) hits.push_back(static_cast<std::int64_t>(t));
+        EXPECT_EQ(expected.at({variant.beginning_stop, variant.end_stop}), hits);
     }
-    std::optional<Value> end;
-    for (const Value& v : choices)
-        if (!end && is_truthy(key(v, "endStop")) && !is_truthy(key(v, "beginningStop"))) end = v;
+    std::optional<ClimbVariant> end;
+    for (const ClimbVariant& v : choices)
+        if (!end && v.end_stop && !v.beginning_stop) end = v;
     ASSERT_TRUE(end) << "not found";
-    EXPECT_FALSE(is_truthy(items(key(*end, "hit")).at(6)));
-    EXPECT_TRUE(is_truthy(items(key(*end, "hit")).at(5)));
+    EXPECT_FALSE(end->hit.at(6));
+    EXPECT_TRUE(end->hit.at(5));
 }
 
 TEST(ClimbPatternTests, TwoStopsAreNotAdjacentAndShortWindowsRemainValid) {
     for (const std::int64_t length : {1, 2}) {
         bool both = false;
-        for (const Value& v : climb_variants(0, length, 3))
-            both = both || (is_truthy(key(v, "beginningStop")) && is_truthy(key(v, "endStop")));
+        for (const ClimbVariant& v : climb_variants(0, length, 3)) both = both || (v.beginning_stop && v.end_stop);
         EXPECT_FALSE(both) << length;
     }
-    const Value both = climb_variants(0, 3, 3).at(3);
-    EXPECT_TRUE(json_eq(json("[false, true, false]"), key(both, "hit")));
+    EXPECT_EQ((std::vector<bool>{false, true, false}), climb_variants(0, 3, 3).at(3).hit);
 }
 
 TEST(ClimbPatternTests, InvalidClimbWindowsAreRejected) {
-    const Value cases = json("[[-1, 2, 3], [0, 0, 3], [2, 1, 3], [0, 4, 3], [true, 2, 3], [0, 1, 0]]");
-    for (const Value& values : items(cases)) {
-        SCOPED_TRACE(canonical_json(values));
-        const Array& v = items(values);
-        EXPECT_THROW(climb_variants(v.at(0), v.at(1), v.at(2)), std::invalid_argument);
+    const std::vector<std::array<std::int64_t, 3>> cases{{-1, 2, 3}, {0, 0, 3}, {2, 1, 3}, {0, 4, 3}, {0, 1, 0}};
+    for (const auto& [first, end, ticks] : cases) {
+        SCOPED_TRACE(std::to_string(first) + " " + std::to_string(end) + " " + std::to_string(ticks));
+        EXPECT_THROW(climb_variants(first, end, ticks), std::invalid_argument);
     }
 }
 

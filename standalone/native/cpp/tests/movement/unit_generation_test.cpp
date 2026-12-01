@@ -25,19 +25,27 @@ using test::json_eq;
 using test::any_of;
 
 // The module's context(**options).
-Object context(const Object& options = {}) {
-    Object c = fields(json(R"({"ticks": 10, "entryState": 1, "exitState": 8, "exitKind": "side", "contactEvents": []})"));
-    for (const auto& [name, v] : options) put(c, name, v);
+UnitContext context(const std::string& exit_kind = "side", std::vector<ContactEvent> events = {}) {
+    UnitContext c;
+    c.ticks = 10;
+    c.entry_state = 1;
+    c.exit_state = 8;
+    c.exit_kind = exit_kind;
+    c.contact_events = std::move(events);
     return c;
 }
 
+bool window_is(const UnitVariant& c, std::int64_t first, std::int64_t end) {
+    return c.climb_window.value && *c.climb_window.value == ClimbWindow{first, end};
+}
+
 TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveGrammars) {
-    const Array choices = generate_unit_programs(context());
+    const std::vector<UnitVariant> choices = generate_unit_programs(context());
     std::set<std::vector<std::string>> grammars;
-    for (const Value& c : choices) {
+    for (const UnitVariant& c : choices) {
         std::vector<std::string> types;
-        for (const Value& u : items(key(c, "units")))
-            if (as_text(key(u, "type")) != "normal") types.push_back(as_text(key(u, "type")));
+        for (const MovementUnit& u : c.units)
+            if (u.type != "normal") types.push_back(u.type);
         grammars.insert(types);
     }
     const std::set<std::vector<std::string>> expected{{"ladder_fall"},
@@ -48,56 +56,50 @@ TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveG
     EXPECT_EQ(expected, grammars);
     std::vector<bool> ladder_ticks(11, false);
     std::fill(ladder_ticks.begin() + 1, ladder_ticks.begin() + 8, true);
-    for (const Value& c : choices) {
-        const UnitMasks masks = test::compile_units(10, items(key(c, "units")));
+    for (const UnitVariant& c : choices) {
+        const UnitMasks masks = compile_units(10, c.units);
         EXPECT_EQ(ladder_ticks, masks.ladder_ticks);
-        std::vector<bool> hit;
-        for (const Value& h : items(key(c, "hit"))) hit.push_back(is_truthy(h));
-        EXPECT_EQ(hit, masks.hit);
+        EXPECT_EQ(c.hit, masks.hit);
     }
 }
 
 TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
-    const Array choices = generate_unit_programs(context());
-    std::optional<Value> found;
-    for (const Value& c : choices)
-        if (!found && json_equal(key(c, "climbWindow"), json("[0, 7]")) && is_truthy(items(key(c, "hit")).at(0))) found = c;
+    std::optional<UnitVariant> found;
+    for (const UnitVariant& c : generate_unit_programs(context()))
+        if (!found && window_is(c, 0, 7) && c.hit.at(0)) found = c;
     ASSERT_TRUE(found) << "not found";
-    const Value& c = *found;
-    const Value& first = items(key(c, "units")).at(0);
-    EXPECT_TRUE(json_eq(text("ladder_climb"), key(first, "type")));
-    EXPECT_TRUE(json_eq(integer_value(1), items(key(first, "occupiedStates")).at(0)));
-    EXPECT_TRUE(is_truthy(items(key(c, "hit")).at(0)));
-    EXPECT_FALSE(test::compile_units(10, items(key(c, "units"))).ladder_ticks.at(0));
+    const MovementUnit& first = found->units.at(0);
+    EXPECT_EQ("ladder_climb", first.type);
+    EXPECT_EQ(1, first.occupied_states.value().at(0));
+    EXPECT_FALSE(compile_units(10, found->units).ladder_ticks.at(0));
 }
 
 TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHit) {
-    std::vector<Value> choices;
-    for (const Value& c : generate_unit_programs(context()))
-        if (json_equal(key(c, "climbWindow"), json("[0, 7]"))) choices.push_back(c);
+    std::vector<UnitVariant> choices;
+    for (const UnitVariant& c : generate_unit_programs(context()))
+        if (window_is(c, 0, 7)) choices.push_back(c);
     std::set<std::pair<bool, bool>> stops;
-    for (const Value& c : choices) stops.emplace(is_truthy(key(c, "beginningStop")), is_truthy(key(c, "endStop")));
+    for (const UnitVariant& c : choices) stops.emplace(c.beginning_stop, c.end_stop);
     EXPECT_EQ((std::set<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), stops);
-    for (const Value& c : choices) {
-        Array types;
-        for (const Value& u : items(key(c, "units"))) types.push_back(key(u, "type"));
-        EXPECT_TRUE(json_eq(json(R"(["ladder_climb", "normal"])"), array(types)));
-        const Value& unit = items(key(c, "units")).at(0);
-        EXPECT_TRUE(json_eq(integer_value(8), key(unit, "end")));
-        EXPECT_EQ(!is_truthy(key(c, "endStop")), is_truthy(items(key(c, "hit")).at(6)));
-        EXPECT_FALSE(is_truthy(items(key(c, "hit")).at(7)));
-        EXPECT_TRUE(json_eq(key(c, "stopInputs"), key(unit, "stopInputs")));
+    for (const UnitVariant& c : choices) {
+        std::vector<std::string> types;
+        for (const MovementUnit& u : c.units) types.push_back(u.type);
+        EXPECT_EQ((std::vector<std::string>{"ladder_climb", "normal"}), types);
+        const MovementUnit& unit = c.units.at(0);
+        EXPECT_EQ(8, unit.end);
+        EXPECT_EQ(!c.end_stop, c.hit.at(6));
+        EXPECT_FALSE(c.hit.at(7));
+        EXPECT_EQ(c.stop_inputs, unit.stop_inputs.value());
     }
 }
 
 TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
     for (const char* kind : {"top", "bottom", "side"}) {
         std::set<std::string> ends;
-        for (const Value& c : generate_unit_programs(context({{"exitKind", text(kind)}}))) {
-            const Array& units = items(key(c, "units"));
+        for (const UnitVariant& c : generate_unit_programs(context(kind))) {
             std::optional<std::string> last;
-            for (auto u = units.rbegin(); u != units.rend() && !last; ++u)
-                if (as_text(key(*u, "type")) != "normal") last = as_text(key(*u, "type"));
+            for (auto u = c.units.rbegin(); u != c.units.rend() && !last; ++u)
+                if (u->type != "normal") last = u->type;
             if (!last) throw std::runtime_error("not found");
             ends.insert(*last);
         }
@@ -108,13 +110,20 @@ TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
     }
 }
 
+ContactEvent horizontal(const std::string& axis, std::int64_t offset) {
+    ContactEvent e;
+    e.axis = axis;
+    e.offset = offset;
+    return e;
+}
+
 TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt) {
-    const Object cfg = context({{"contactEvents", json(R"([{"axis": "Z", "offset": 2}, {"axis": "X", "offset": 5}])")}});
-    const Array choices = generate_unit_programs(cfg);
+    const std::vector<UnitVariant> choices =
+        generate_unit_programs(context("side", {horizontal("Z", 2), horizontal("X", 5)}));
     EXPECT_FALSE(choices.empty());
-    for (const Value& c : choices) {
+    for (const UnitVariant& c : choices) {
         std::vector<std::int64_t> hits;
-        const std::vector<bool> hit = test::compile_units(10, items(key(c, "units"))).hit;
+        const std::vector<bool> hit = compile_units(10, c.units).hit;
         for (std::size_t t = 0; t < hit.size(); ++t)
             if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
         EXPECT_NE(hits.end(), std::find(hits.begin(), hits.end(), 2));
@@ -127,23 +136,20 @@ TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt
 }
 
 TEST(MovementGenerationTests, SneakDomainKeepsFallingAndEndpointStopAndFirstClamp) {
-    const Object cfg = context();
-    std::optional<Value> found;
-    for (const Value& c : generate_unit_programs(cfg))
-        if (!found && json_equal(key(c, "climbWindow"), json("[0, 7]")) && is_truthy(key(c, "beginningStop")) &&
-            is_truthy(key(c, "endStop")))
-            found = c;
+    const UnitContext cfg = context();
+    std::optional<UnitVariant> found;
+    for (const UnitVariant& c : generate_unit_programs(cfg))
+        if (!found && window_is(c, 0, 7) && c.beginning_stop && c.end_stop) found = c;
     ASSERT_TRUE(found) << "not found";
-    const Value& choice = *found;
     std::vector<std::int64_t> primary;  // the distinct hit inputs, sorted, as sneak_domain takes them
-    const Array& hit = items(key(choice, "hit"));
-    for (std::size_t t = 0; t < hit.size(); ++t)
-        if (is_truthy(hit[t])) primary.push_back(static_cast<std::int64_t>(t));
-    EXPECT_EQ((std::vector<std::int64_t>{0, 1, 6, 7, 8, 9}), sneak_domain(items(key(choice, "units")), cfg, primary));
-    const Array materialized = materialize_generated_units(items(key(choice, "units")), 9, Array(9, boolean(true)));
+    for (std::size_t t = 0; t < found->hit.size(); ++t)
+        if (found->hit[t]) primary.push_back(static_cast<std::int64_t>(t));
+    EXPECT_EQ((std::vector<std::int64_t>{0, 1, 6, 7, 8, 9}), sneak_domain(found->units, cfg, primary));
+    const std::vector<MovementUnit> materialized =
+        materialize_generated_units(found->units, 9, std::vector<bool>(9, true));
     ASSERT_FALSE(materialized.empty());  // materialized[-1]
-    EXPECT_TRUE(json_eq(integer_value(9), key(materialized.back(), "end")));
-    EXPECT_EQ(std::vector<bool>(9, true), test::compile_units(9, materialized).sneak);
+    EXPECT_EQ(9, materialized.back().end);
+    EXPECT_EQ(std::vector<bool>(9, true), compile_units(9, materialized).sneak);
 }
 
 TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejected) {

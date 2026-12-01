@@ -1,5 +1,6 @@
 #include "pkc/scene/ladders.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -137,19 +138,26 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
 }
 
 TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
-    Object cfg = fields(json(R"({"ticks": 8, "entryState": 1, "exitState": 6, "exitKind": "side", "allowPrimaryClimb": false,
-                                 "contactEvents": [{"axis": "Z", "offset": 2}]})"));
-    const Array choices = generate_unit_programs(cfg);
+    UnitContext cfg;
+    cfg.ticks = 8;
+    cfg.entry_state = 1;
+    cfg.exit_state = 6;
+    cfg.exit_kind = "side";
+    cfg.allow_primary_climb = false;
+    cfg.contact_events.emplace_back();
+    cfg.contact_events[0].axis = "Z";
+    cfg.contact_events[0].offset = 2;
+    const std::vector<UnitVariant> choices = generate_unit_programs(cfg);
     EXPECT_FALSE(choices.empty());
     bool no_hits = true, refreshed = true;
-    for (const Value& c : choices) {
-        no_hits = no_hits && !any_of(key(c, "hit"));
-        refreshed = refreshed && test::compile_units(8, items(key(c, "units"))).hit.at(2);
+    for (const UnitVariant& c : choices) {
+        no_hits = no_hits && std::find(c.hit.begin(), c.hit.end(), true) == c.hit.end();
+        refreshed = refreshed && compile_units(8, c.units).hit.at(2);
     }
     EXPECT_TRUE(no_hits);
     EXPECT_TRUE(refreshed);
-    put(cfg, "contactEvents", json("[]"));
-    put(cfg, "exitKind", text("top"));
+    cfg.contact_events.clear();
+    cfg.exit_kind = "top";
     EXPECT_TRUE(generate_unit_programs(cfg).empty());
 }
 
