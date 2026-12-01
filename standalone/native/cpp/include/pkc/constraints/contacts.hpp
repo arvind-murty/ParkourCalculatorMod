@@ -14,16 +14,25 @@
 
 namespace pkc {
 
-// exposed_tops(scene, block) for a scene with a collisionScene: [[x0, z0, x1, z1], ...].
-Array exposed_tops(const SceneGeometry& geometry, const Support& block);
+// The exposed top regions [x0, z0, x1, z1] of a block in a scene with a collision scene.
+std::vector<Region> exposed_tops(const SceneGeometry& geometry, const Support& block);
+
+// A floor a profile could meet before its planned landing: its leg and offset, the block and one exposed top region
+// of it, and why it is checked.
+struct ContactCheck {
+    std::int64_t leg = 0, offset = 0;
+    Support block;
+    Region region;
+    std::string reason;
+};
 
 // The floor checks of `block_ids` for `profiles`; `envelopes` may be null.
-Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids, const Array& profiles,
-                   const Envelopes* envelopes);
+std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std::string>& block_ids,
+                                       const Array& profiles, const Envelopes* envelopes);
 
 // The rows that avoid a contact conflict, given its leg, offset, reason, block id, region and position.
 std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
-                                              const std::string& block_id, const Array& region, double x, double z);
+                                              const std::string& block_id, const Region& region, double x, double z);
 
 // The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.
 // `landing_boxes` may be null.

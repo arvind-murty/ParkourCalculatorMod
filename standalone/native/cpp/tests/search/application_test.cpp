@@ -354,7 +354,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
 // The solve's variant observer sees each generator a node solve builds, with its checks (inputs) and items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
-    std::vector<std::pair<Array, Value>> built;
+    std::vector<std::pair<std::vector<ContactCheck>, Value>> built;
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                                                {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
                                                                {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
@@ -375,7 +375,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     EXPECT_EQ(1, jumps);
     // The run-off's node solve leaves start by the face its screen carried, not by start's floor checks.
     const std::int64_t walk = left - 1;
-    std::vector<const Array*> solves;
+    std::vector<const std::vector<ContactCheck>*> solves;
     for (const auto& [checks, variant_items] : built) {
         bool walked = false;
         for (const Value& i : items(variant_items)) {
@@ -386,12 +386,10 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
         if (walked) solves.push_back(&checks);
     }
     EXPECT_FALSE(solves.empty());
-    Array start_checks;
-    for (const Array* checks : solves)
-        for (const Value& c : *checks)
-            if (json_equal(key(c, "offset"), integer_value(walk)) && json_equal(key(key(c, "block"), "id"), text("start")))
-                start_checks.push_back(c);
-    EXPECT_TRUE(json_eq(json("[]"), array(start_checks)));
+    std::size_t start_checks = 0;
+    for (const std::vector<ContactCheck>* checks : solves)
+        for (const ContactCheck& c : *checks) start_checks += c.offset == walk && c.block.id == "start";
+    EXPECT_EQ(0u, start_checks);
 }
 
 // SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.

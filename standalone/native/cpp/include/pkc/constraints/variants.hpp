@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
@@ -53,7 +54,7 @@ struct VariantInputs {
     std::int64_t through = 0;  // the modeled prefix of ticks and its solids
     std::vector<std::int64_t> solid_indices;
     Envelopes envelopes;
-    Array checks;
+    std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
     Nullable<std::vector<std::array<Num, 2>>> reference;  // the reference solve's horizontal positions
     std::optional<std::vector<std::string>> owners;  // each solid's block, else "solid:<index>"

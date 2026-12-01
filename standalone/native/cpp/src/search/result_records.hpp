@@ -4,6 +4,7 @@
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/search/repair.hpp"
 #include "../codec.hpp"
+#include "../constraints/contact_records.hpp"
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"

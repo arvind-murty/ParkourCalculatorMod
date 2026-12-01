@@ -18,6 +18,7 @@
 #include "pkc/search/repair.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
+#include "search/result_records.hpp"
 #include "support/compiler.hpp"
 #include "support/values.hpp"
 
@@ -121,6 +122,13 @@ Value grounded_and_landing(const Value& plan) {  // the plan's grounded flags pl
     return array(grounded);
 }
 
+// A saved plan's leg jump ticks, the part of a plan contact_conflicts reads.
+Plan jump_plan(const Value& plan) {
+    Plan out;
+    for (const Value& e : items(key(plan, "events"))) out.events.emplace_back().jump = as_int(key(e, "jump"));
+    return out;
+}
+
 TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) {
     const std::string folder = experiment("interleaved-blockages/");
     const Value summary = read_json(folder + "summary.json");
@@ -193,7 +201,9 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         EXPECT_TRUE(is_truthy(key(rebuilt, "feasible"))) << canonical_json(rebuilt);
         EXPECT_TRUE(json_eq(key(summary, "ticks"), key(plan, "ticks")));
         EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
-        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        const auto checks = codec::from_value<std::vector<ContactCheck>>(key(best, "contactChecks"), "checks");
+        const Candidate replayed = codec::from_value<Candidate>(checked, "checked");
+        EXPECT_TRUE(contact_conflicts(checks, jump_plan(plan), replayed).empty());
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -231,7 +241,9 @@ TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExi
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
         EXPECT_TRUE(json_eq(key(candidate, "y"), key(checked, "y")));
-        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        const auto checks = codec::from_value<std::vector<ContactCheck>>(key(best, "contactChecks"), "checks");
+        const Candidate replayed = codec::from_value<Candidate>(checked, "checked");
+        EXPECT_TRUE(contact_conflicts(checks, jump_plan(plan), replayed).empty());
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {
@@ -286,7 +298,9 @@ TEST(BlockRouteWitnessTests, SavedHeightAndStairRoutesIncludeValidRetimedYContac
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
         EXPECT_TRUE(json_eq(key(candidate, "y"), key(checked, "y")));
-        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
+        const auto checks = codec::from_value<std::vector<ContactCheck>>(key(best, "contactChecks"), "checks");
+        const Candidate replayed = codec::from_value<Candidate>(checked, "checked");
+        EXPECT_TRUE(contact_conflicts(checks, jump_plan(plan), replayed).empty());
         const Value route = key(best, "route");
         const Value positions = key(checked, "positions");
         for (const Value& check : items(key(plan, "supportChecks"))) {

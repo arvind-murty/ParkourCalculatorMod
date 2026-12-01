@@ -36,6 +36,7 @@
 #include "support/random.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
+#include "constraints/contact_records.hpp"
 
 namespace pkc {
 namespace {
@@ -82,9 +83,9 @@ Value ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
                                        Num{static_cast<double>(target_top), true}, Num{.005, false});
 }
 
-std::vector<std::string> check_blocks(const Array& checks) {  // each check's block id
+std::vector<std::string> check_blocks(const std::vector<ContactCheck>& checks) {  // each check's block id
     std::vector<std::string> out;
-    for (const Value& c : checks) out.push_back(as_text(key(key(c, "block"), "id")));
+    for (const ContactCheck& c : checks) out.push_back(c.block.id);
     return out;
 }
 
@@ -106,7 +107,7 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     const Scene scene = prepare_scene(object(request));
     const Value profile = ordinary_jump_profile(2, 2);
     ASSERT_FALSE(is_null(profile));
-    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, {profile}, nullptr))));
+    EXPECT_TRUE(floor_checks(scene, {"start", "goal"}, {profile}, nullptr).empty());
 }
 
 // ---- floor contacts
@@ -142,18 +143,16 @@ Array profiles_of(const Program& p) { return {to_value(p.profile)}; }
 TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     const Scene scene = descending_collision_scene();
     bool found = false;
-    for (const Value& c : floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr))
-        if (as_text(key(c, "reason")) == "earlier_floor" && as_text(key(key(c, "block"), "id")) == "start" &&
-            json_equal(key(c, "offset"), integer_value(0)))
-            found = true;
+    for (const ContactCheck& c : floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr))
+        if (c.reason == "earlier_floor" && c.block.id == "start" && c.offset == 0) found = true;
     EXPECT_TRUE(found);
 }
 
 TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
     const Scene scene = descending_collision_scene(1, {json(R"({"id": "low_step", "boxes": [[3, 1.25, 0, 4, 2.25, 1]]})")});
-    const auto stair = [](const Array& checks) {
-        return std::any_of(checks.begin(), checks.end(), [](const Value& c) {
-            return as_text(key(key(c, "block"), "id")) == "low_step" && as_text(key(c, "reason")) == "unplanned_stair";
+    const auto stair = [](const std::vector<ContactCheck>& checks) {
+        return std::any_of(checks.begin(), checks.end(), [](const ContactCheck& c) {
+            return c.block.id == "low_step" && c.reason == "unplanned_stair";
         });
     };
     EXPECT_TRUE(stair(floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr)));
@@ -163,40 +162,41 @@ TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
 TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCancel) {
     Scene scene = descending_collision_scene(2.5);
     const Array ordinary = profiles_of(ordinary_jump(scene));
-    const Array checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
-    Array described;
-    for (const Value& c : checks) described.push_back(array({key(c, "reason"), key(c, "offset")}));
-    EXPECT_TRUE(json_eq(json(R"([["unplanned_stair", 1]])"), array(described)));
+    const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
+    std::vector<std::pair<std::string, std::int64_t>> described;
+    for (const ContactCheck& c : checks) described.emplace_back(c.reason, c.offset);
+    EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"unplanned_stair", 1}}), described);
     scene.stair_boost = false;
-    EXPECT_TRUE(json_eq(array(checks), array(floor_checks(scene, {"start", "goal"}, ordinary, nullptr))));
+    const std::vector<ContactCheck> without_stairs = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
+    EXPECT_TRUE(json_eq(codec::encode(checks), codec::encode(without_stairs)));
     const std::vector<Program> stairs = test::landing_programs(scene, "stepping", "goal", std::set<std::string>{"slab_boost"});
     ASSERT_FALSE(stairs.empty());
-    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr))));
+    EXPECT_TRUE(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr).empty());
 }
 
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
     const Scene scene = descending_collision_scene();
     const Value compiled = compile_program(scene, ordinary_jump(scene), true);
-    const Array checks = floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr);
-    Array described;
-    for (const Value& c : checks) described.push_back(array({key(key(c, "block"), "id"), key(c, "offset")}));
-    EXPECT_TRUE(json_eq(json(R"([["start", 11]])"), array(described)));
+    const std::vector<ContactCheck> checks =
+        floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr);
+    std::vector<std::pair<std::string, std::int64_t>> described;
+    for (const ContactCheck& c : checks) described.emplace_back(c.block.id, c.offset);
+    EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"start", 11}}), described);
     Object request = fields(key(compiled, "route"));
     put(request, "maxTotalRunTicks", integer_value(2));
     put(request, "runBounds", json("[[0, 2]]"));
     const Route route = prepare_route(object(request));
-    const Value plan = to_value(schedule(route, {2}));
-    Array positions(static_cast<std::size_t>(as_int(key(plan, "ticks")) + 1), json("[10, 10]"));
-    positions.at(13) = json("[0.5, 0.5]");
-    const Array conflicts = contact_conflicts(checks, fields(plan), {{"positions", array(positions)}});
+    const Plan plan = schedule(route, {2});
+    Candidate candidate;
+    candidate.positions.assign(static_cast<std::size_t>(plan.ticks + 1), {whole(10), whole(10)});
+    candidate.positions.at(13) = {flt(.5), flt(.5)};
+    const std::vector<ContactConflict> conflicts = contact_conflicts(checks, plan, candidate);
     ASSERT_EQ(1u, conflicts.size());
-    const Value& conflict = conflicts[0];
-    EXPECT_TRUE(json_eq(json("13"), key(conflict, "state")));
-    const Value region = key(conflict, "region");
-    const Array& position = items(key(conflict, "position"));
-    const auto rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
-                                         as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
-                                         items(region), num(position.at(0)).value, num(position.at(1)).value);
+    const ContactConflict& conflict = conflicts[0];
+    EXPECT_EQ(13, conflict.state);
+    const ContactCheck& c = conflict.check;
+    const auto rows = avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, conflict.position[0].value,
+                                         conflict.position[1].value);
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
     for (const ConstraintRow& r : rows) {
@@ -205,8 +205,8 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
     EXPECT_TRUE(placed);
-    positions.at(13) = json("[2, 0.5]");
-    EXPECT_TRUE(contact_conflicts(checks, fields(plan), {{"positions", array(positions)}}).empty());
+    candidate.positions.at(13) = {whole(2), flt(.5)};
+    EXPECT_TRUE(contact_conflicts(checks, plan, candidate).empty());
 }
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
@@ -451,27 +451,25 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
                                    "jump": [false, false], "sneak": [false, false]})");
     Scene with_start = scene;
     with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, whole(5)});
-    Array checks;
-    for (const Value& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
-        if (as_text(key(key(c, "block"), "id")) == "floor" && as_text(key(c, "reason")) == "earlier_floor") checks.push_back(c);
+    std::vector<ContactCheck> checks;
+    for (const ContactCheck& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
+        if (c.block.id == "floor" && c.reason == "earlier_floor") checks.push_back(c);
     EXPECT_EQ(2u, checks.size());
-    const Object plan = fields(json(R"({"events": [{"jump": 0}]})"));
-    const Object inside = fields(json("{\"positions\": [[0, 0], [1, 1.5], [0, 0]]}"));
-    const Object notch = fields(json("{\"positions\": [[0, 0], [2.0, 1.5], [0, 0]]}"));
-    EXPECT_EQ(1u, contact_conflicts(checks, plan, inside).size());
-    EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(checks, plan, notch))));
-    const Array conflicts = contact_conflicts(checks, plan, inside);
-    ASSERT_EQ(1u, conflicts.size());  // conflict, = ...
-    const Value& conflict = conflicts[0];
-    const Value region_value = key(conflict, "region");
-    const Array& region = items(region_value);
-    const Array& position = items(key(conflict, "position"));
-    const auto rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
-                                         as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
-                                         region, num(position.at(0)).value, num(position.at(1)).value);
+    Plan plan;
+    plan.events.emplace_back().jump = 0;
+    Candidate inside, notch;
+    inside.positions = {{whole(0), whole(0)}, {whole(1), flt(1.5)}, {whole(0), whole(0)}};
+    notch.positions = {{whole(0), whole(0)}, {flt(2.), flt(1.5)}, {whole(0), whole(0)}};
+    EXPECT_TRUE(contact_conflicts(checks, plan, notch).empty());
+    const std::vector<ContactConflict> conflicts = contact_conflicts(checks, plan, inside);
+    ASSERT_EQ(1u, conflicts.size());
+    const ContactCheck& conflict = conflicts[0].check;
+    const Region& region = conflict.region;
+    const auto rows = avoid_contact_rows(conflict.leg, conflict.offset, conflict.reason, conflict.block.id, region,
+                                         conflicts[0].position[0].value, conflicts[0].position[1].value);
     std::set<std::tuple<std::string, std::string, double>> found;
     for (const ConstraintRow& r : rows) found.insert({r.mode, r.cmp, r.rhs.value});
-    const auto edge = [&](std::size_t i) { return num(region.at(i)).value; };
+    const auto edge = [&](std::size_t i) { return region.at(i).value; };
     const std::set<std::tuple<std::string, std::string, double>> expected{
         {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
         {"Z", "LE", edge(1) - kSolverMargin}, {"Z", "GE", edge(3) + kSolverMargin}};

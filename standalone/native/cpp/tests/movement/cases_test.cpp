@@ -480,10 +480,10 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
+    const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
     return to_value(
-        solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr));
+        solve_contact_branches(key(compiled, "route"), profiles, checks, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.

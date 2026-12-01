@@ -48,7 +48,7 @@ struct RepairOptions {
 
 // solve_contact_branches(route, profiles, checks, compiler, ...). `initial_variants` (may be null) is the caller's
 // generator; the loop may replace it with conflict-driven successors, which it owns.
-SolveResult solve_contact_branches(const Value& route, const Value& profiles, const Value& checks,
+SolveResult solve_contact_branches(const Value& route, const Value& profiles, const std::vector<ContactCheck>& checks,
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants);
 

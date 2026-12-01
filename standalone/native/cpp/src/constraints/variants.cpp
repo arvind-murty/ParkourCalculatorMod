@@ -118,7 +118,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
                    {"profile", codec::encode(profile)},
                    {"through", integer_value(through_)},
                    {"solidIndices", codec::encode(inputs_.solid_indices)},
-                   {"checks", array(inputs_.checks)},
+                   {"checks", codec::encode(inputs_.checks)},
                    {"solids", codec::encode(inputs_.solids)},
                    {"envelope", text(interaction_context_key(to_value(inputs_.envelopes)))},
                    {"owners", codec::encode(Nullable<std::vector<std::string>>{inputs_.owners})},
@@ -217,15 +217,14 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             items_out.push_back(std::move(item));
         }
     }
-    for (const auto& check_value : inputs_.checks) {
-        const Object& check = fields(check_value);
-        const std::int64_t solid = i64(at(fields(at(check, "block")), "solidIndex"));
-        const std::int64_t offset = i64(at(check, "offset"));
+    for (const ContactCheck& check : inputs_.checks) {
+        const std::int64_t solid = check.block.solid_index.value();
+        const std::int64_t offset = check.offset;
         if (std::find(scope_indices.begin(), scope_indices.end(), solid) == scope_indices.end() ||
             !(inputs_.settled <= offset && offset <= through_))
             continue;
         VariantItem item;
-        item.contact_check = check_value;
+        item.contact_check = check;
         item.identity = CheckIdentity{solid, offset};
         items_out.push_back(std::move(item));
     }
@@ -325,10 +324,9 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
     const Envelopes& envelopes = active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes;
     if (item.contact_check) {
         check();
-        const Object& c = fields(*item.contact_check);
-        const Array& r = items(at(c, "region"));
-        const std::int64_t t = i64(at(c, "offset"));
-        const Region region = codec::from_value<Region>(at(c, "region"), "contactCheck.region");
+        const ContactCheck& c = *item.contact_check;
+        const std::int64_t t = c.offset;
+        const Region& region = c.region;
         const Box bounds{region[0], flt(-kInf), region[1], region[2], flt(kInf), region[3]};
         const Interaction contact{{}, {{t, "state", bounds, true}}, {}};
         std::vector<std::vector<ConstraintRow>> rows;
@@ -341,11 +339,10 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
                 x = point[0].value;
                 z = point[1].value;
             } else {
-                x = (d(r[0]) + d(r[2])) / 2;
-                z = (d(r[1]) + d(r[3])) / 2;
+                x = (region[0].value + region[2].value) / 2;
+                z = (region[1].value + region[3].value) / 2;
             }
-            for (const auto& row : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
-                                                      as_text(at(fields(at(c, "block")), "id")), r, x, z))
+            for (const auto& row : avoid_contact_rows(c.leg, t, c.reason, c.block.id, region, x, z))
                 if (!ruled_out(interaction_reachability(envelopes, {{row}, {}, {}}))) rows.push_back({row});
         }
         item.rows = std::move(rows);

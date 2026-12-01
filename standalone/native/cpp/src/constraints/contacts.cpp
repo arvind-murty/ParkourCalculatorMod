@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/vertical.hpp"
@@ -34,32 +35,32 @@ bool ruled_out(const Envelopes& envelopes, const Value& solid, std::int64_t tick
 
 double n(const Value& v) { return num(v).value; }
 
-Array bounding(const std::vector<Array>& rs) {
-    Num x0 = num(rs[0][0]), z0 = num(rs[0][1]), x1 = num(rs[0][2]), z1 = num(rs[0][3]);
-    for (const auto& r : rs) {  // min()/max() keep the first of equal values
-        if (n(r[0]) < x0.value) x0 = num(r[0]);
-        if (n(r[1]) < z0.value) z0 = num(r[1]);
-        if (n(r[2]) > x1.value) x1 = num(r[2]);
-        if (n(r[3]) > z1.value) z1 = num(r[3]);
+Region bounding(const std::vector<Region>& rs) {
+    Region out = rs[0];
+    for (const Region& r : rs) {  // min()/max() keep the first of equal values
+        if (r[0].value < out[0].value) out[0] = r[0];
+        if (r[1].value < out[1].value) out[1] = r[1];
+        if (r[2].value > out[2].value) out[2] = r[2];
+        if (r[3].value > out[3].value) out[3] = r[3];
     }
-    return {value(x0), value(z0), value(x1), value(z1)};
+    return out;
 }
 
 }  // namespace
 
-Array exposed_tops(const SceneGeometry& geometry, const Support& block) {
-    Array out;
+std::vector<Region> exposed_tops(const SceneGeometry& geometry, const Support& block) {
+    std::vector<Region> out;
     for (const ContactOption& option : geometry.contact_options(1, 1, flt(0.), {block.solid_index.value()}))
-        for (const Rect& r : option.regions) out.push_back(array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}));
+        for (const Rect& r : option.regions) out.push_back({r[0], r[1], r[2], r[3]});
     return out;
 }
 
 std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
-                                              const std::string& block_id, const Array& region, double x, double z) {
+                                              const std::string& block_id, const Region& region, double x, double z) {
     const double clearance = kSolverMargin;
     std::vector<std::pair<double, ConstraintRow>> rows;
-    const std::tuple<const char*, double, double, double> axes[] = {{"X", x, n(region[0]), n(region[2])},
-                                                                    {"Z", z, n(region[1]), n(region[3])}};
+    const std::tuple<const char*, double, double, double> axes[] = {{"X", x, region[0].value, region[2].value},
+                                                                    {"Z", z, region[1].value, region[3].value}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
         for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}}) {
             ConstraintRow row{cmp, axis, reason + ":" + block_id, flt(edge)};
@@ -73,14 +74,14 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
     return out;
 }
 
-Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids, const Array& profiles,
-                   const Envelopes* envelopes) {
+std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std::string>& block_ids,
+                                       const Array& profiles, const Envelopes* envelopes) {
     const std::optional<CollisionScene>& collision = scene.collision_scene;
     std::optional<SceneGeometry> geometry;
-    auto tops = [&](const Support& block) -> Array {
+    auto tops = [&](const Support& block) -> std::vector<Region> {
         if (!collision) {
             const Region b = center_bounds(block);
-            return {array({real(b[0].value), real(b[2].value), real(b[1].value), real(b[3].value)})};
+            return {{flt(b[0].value), flt(b[2].value), flt(b[1].value), flt(b[3].value)}};
         }
         if (!geometry) geometry.emplace(collision->solids);
         return exposed_tops(*geometry, block);
@@ -88,7 +89,7 @@ Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids
     // Looked up only where used: only collision scenes have solids.
     auto solid_of = [&](const Support& block) { return to_value(collision->solids.at(block.solid_index.value())); };
     // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
-    Array checks;
+    std::vector<ContactCheck> checks;
     for (std::size_t leg = 0; leg < profiles.size(); ++leg) {
         const Object& profile = fields(profiles[leg]);
         const std::string& target_id = block_ids.at(leg + 1);
@@ -119,11 +120,8 @@ Array floor_checks(const Scene& scene, const std::vector<std::string>& block_ids
         const Value* contact_events = get(profile, "contactEvents");
         const Value* case_events = get(profile, "caseEvents");
         auto emit = [&](std::int64_t offset, const Support& block, const char* reason) {
-            const Value block_value = to_value(block);
-            for (const auto& region : tops(block))
-                checks.push_back(object({{"leg", integer_value(static_cast<std::int64_t>(leg))},
-                                         {"offset", integer_value(offset)}, {"block", block_value},
-                                         {"region", region}, {"reason", text(reason)}}));
+            for (const Region& region : tops(block))
+                checks.push_back({static_cast<std::int64_t>(leg), offset, block, region, reason});
         };
         for (std::int64_t offset = 0; offset < duration; ++offset) {
             const double y = n(position.at(offset)), next_y = n(position.at(offset + 1));
@@ -183,9 +181,9 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
         if (std::fabs(block.top.value - y0) < 1e-7 &&
             !ruled_out(envelopes, to_value(solids.at(block.solid_index.value())), cut, {"Y"}))
             feet.push_back(&block);
-    std::vector<std::pair<const Support*, Array>> regions;
+    std::vector<std::pair<const Support*, Region>> regions;
     for (const Support* b : feet)
-        for (const auto& r : exposed_tops(geometry, *b)) regions.emplace_back(b, items(r));
+        for (const Region& r : exposed_tops(geometry, *b)) regions.emplace_back(b, r);
     std::vector<std::size_t> parent(regions.size());
     for (std::size_t i = 0; i < parent.size(); ++i) parent[i] = i;
     auto root = [&](std::size_t i) {
@@ -194,9 +192,9 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     };
     for (std::size_t i = 0; i < regions.size(); ++i)
         for (std::size_t j = 0; j < i; ++j) {
-            const Array &a = regions[i].second, &b = regions[j].second;
-            const double dx = std::min(n(a[2]), n(b[2])) - std::max(n(a[0]), n(b[0]));
-            const double dz = std::min(n(a[3]), n(b[3])) - std::max(n(a[1]), n(b[1]));
+            const Region &a = regions[i].second, &b = regions[j].second;
+            const double dx = std::min(a[2].value, b[2].value) - std::max(a[0].value, b[0].value);
+            const double dz = std::min(a[3].value, b[3].value) - std::max(a[1].value, b[1].value);
             if (dx >= -1e-9 && dz >= -1e-9 && std::max(dx, dz) > 1e-9) parent[root(i)] = root(j);
         }
     std::vector<std::pair<std::size_t, std::vector<std::size_t>>> groups;  // in first-seen order
@@ -225,13 +223,13 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
         const std::array<Num, 3>& position = scene.initial.position;
         for (const Support* b : feet)
             if (supports(*b, position[0].value, position[2].value)) launch.insert(*b->solid_index);
-        std::vector<Array> start;
+        std::vector<Region> start;
         for (const auto& [b, r] : regions)
             if (launch.count(*b->solid_index)) start.push_back(r);
         if (!start.empty()) {
             Array sorted;
             for (auto s : launch) sorted.push_back(integer_value(s));
-            return object({{"solids", array(sorted)}, {"region", array(bounding(start))},
+            return object({{"solids", array(sorted)}, {"region", codec::encode(bounding(start))},
                            {"diagonal", boolean(false)}, {"options", array({})}});
         }
     }
@@ -242,16 +240,16 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
         if (holds) held.push_back(&g);
     }
     if (held.size() != 1) return std::nullopt;
-    std::vector<Array> pieces;
+    std::vector<Region> pieces;
     std::map<std::string, const Support*> blocks;  // sorted ids, as the '+'-joined name lists them
     for (auto i : *held[0]) {
         pieces.push_back(regions[i].second);
         blocks.emplace(regions[i].first->id, regions[i].first);
     }
-    const Array region = bounding(pieces);
-    const double r0 = n(region[0]), r1 = n(region[1]), r2 = n(region[2]), r3 = n(region[3]);
+    const Region region = bounding(pieces);
+    const double r0 = region[0].value, r1 = region[1].value, r2 = region[2].value, r3 = region[3].value;
     std::vector<NumBox> free_input;
-    for (const auto& p : pieces) free_input.push_back({num(p[0]), flt(0.), num(p[1]), num(p[2]), flt(1.), num(p[3])});
+    for (const Region& p : pieces) free_input.push_back({p[0], flt(0.), p[1], p[2], flt(1.), p[3]});
     for (auto i : geometry.near(r0, r1, r2, r3)) {
         const NumBox& b = geometry.boxes()[i];
         if (b[1].value < y0 && y0 < b[4].value + 1e-6) free_input.push_back(b);
@@ -349,7 +347,7 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
             options.push_back(face.at(f));
     Array sorted;
     for (auto s : members) sorted.push_back(integer_value(s));
-    return object({{"solids", array(sorted)}, {"region", array(region)},
+    return object({{"solids", array(sorted)}, {"region", codec::encode(region)},
                    {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", to_value(options)}});
 }
 

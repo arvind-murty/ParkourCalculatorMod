@@ -142,20 +142,16 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw);
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
-    Array checks;
+    std::vector<ContactCheck> checks;
     const std::vector<std::int64_t>& solid_indices = scope.solid_indices;
-    for (const auto& c_value : floor_checks(scene, {scene.start_block, scene.goal_block},
-                                            items(profiles), &envelopes)) {
-        const Object& c = fields(c_value);
-        const Value& solid = at(fields(at(c, "block")), "solidIndex");
-        if (std::find(solid_indices.begin(), solid_indices.end(), as_int(solid)) == solid_indices.end() ||
-            as_int(at(c, "offset")) >= through)
+    for (ContactCheck& c : floor_checks(scene, {scene.start_block, scene.goal_block}, items(profiles), &envelopes)) {
+        const std::int64_t solid = c.block.solid_index.value();
+        if (std::find(solid_indices.begin(), solid_indices.end(), solid) == solid_indices.end() || c.offset >= through)
             continue;
         const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const WalkOff& w) {
-            return as_int(at(c, "offset")) == w.offset &&
-                   std::find(w.solids.begin(), w.solids.end(), as_int(solid)) != w.solids.end();
+            return c.offset == w.offset && std::find(w.solids.begin(), w.solids.end(), solid) != w.solids.end();
         });
-        if (!replaced) checks.push_back(c_value);
+        if (!replaced) checks.push_back(std::move(c));
     }
     const std::string identity = solve_identity(
         scene, program_value, objective, scope_value,
@@ -226,7 +222,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
     ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
     SolveResult result =
-        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants);
+        solve_contact_branches(repair_route, profiles, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
         hooks.observe_repair(repair_route, initial_variants != nullptr, policy,
                              result.best.value ? to_value(*result.best.value) : kNull);

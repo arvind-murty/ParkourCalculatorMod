@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -93,7 +94,8 @@ struct RouteBest {
     std::optional<Value> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
     std::optional<Value> alternative_branch_choices, alternative_branch_key, profiles;
-    std::optional<Array> contact_checks, passages, hit_events, ceiling_events, blockage_timeline, blockage_usage;
+    std::optional<std::vector<ContactCheck>> contact_checks;
+    std::optional<Array> passages, hit_events, ceiling_events, blockage_timeline, blockage_usage;
     std::optional<Value> vertical, selected_interactions, selected_interaction_alternatives;
     std::optional<FilterVerdict> corridor_check;
     std::optional<SolveScope> validation_scope;

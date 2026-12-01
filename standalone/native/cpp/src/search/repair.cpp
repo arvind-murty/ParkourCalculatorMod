@@ -189,19 +189,17 @@ bool compatible(const Value& previous_value, const Value& current_value) {
 
 }  // namespace
 
-// The contact conflicts of the candidate against the plan's checks.
-Array contact_conflicts(const Array& checks, const Object& plan, const Object& candidate) {
-    Array conflicts;
-    const Array& events = items(at(plan, "events"));
-    const Array& positions = items(at(candidate, "positions"));
-    for (const auto& c : checks) {
-        const Object& check = fields(c);
-        const std::int64_t tick = as_int(at(fields(events.at(as_int(at(check, "leg")))), "jump")) + as_int(at(check, "offset"));
-        const Array& p = items(positions.at(tick));
-        const double x = d(p[0]), z = d(p[1]);
-        const Array& region = items(at(check, "region"));
-        if (d(region[0]) < x && x < d(region[2]) && d(region[1]) < z && z < d(region[3]))
-            conflicts.push_back(object(with(with(check, "state", integer_value(tick)), "position", array({p[0], p[1]}))));
+// The contact conflicts of the candidate against the plan's checks: the checked floors its position lands inside.
+std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& checks, const Plan& plan,
+                                               const Candidate& candidate) {
+    std::vector<ContactConflict> conflicts;
+    for (const ContactCheck& check : checks) {
+        const std::int64_t tick = plan.events.at(static_cast<std::size_t>(check.leg)).jump + check.offset;
+        const std::array<Num, 2>& p = candidate.positions.at(static_cast<std::size_t>(tick));
+        const double x = p[0].value, z = p[1].value;
+        const Region& r = check.region;
+        if (r[0].value < x && x < r[2].value && r[1].value < z && z < r[3].value)
+            conflicts.push_back({check, tick, p});
     }
     return conflicts;
 }
@@ -485,7 +483,7 @@ Value alarmed(const SolveResult& result) {
 // A solved point's audit: its contact conflicts, then its vertical schedule, candidate check and scene check, each
 // run only once the previous one passes.
 struct PointAudit {
-    Array conflicts;
+    std::vector<ContactConflict> conflicts;
     bool accepted = false;
     std::optional<VerticalCheck> vertical;
     std::optional<std::string> reason;  // why a point without conflicts failed
@@ -503,9 +501,9 @@ struct Settling {
 
 class RepairLoop {
 public:
-    RepairLoop(const Value& route_value, const Value& profiles, const Value& checks, const SolveHooks& hooks,
-               const RepairOptions& options, ConstraintVariants* initial)
-        : route_(fields(route_value)), profiles_(profiles), checks_(items(checks)), hooks_(hooks), o_(options),
+    RepairLoop(const Value& route_value, const Value& profiles, const std::vector<ContactCheck>& checks,
+               const SolveHooks& hooks, const RepairOptions& options, ConstraintVariants* initial)
+        : route_(fields(route_value)), profiles_(profiles), checks_(checks), hooks_(hooks), o_(options),
           source_(initial) {}
 
     SolveResult run();
@@ -552,7 +550,7 @@ private:
 
     Object route_;
     Value profiles_;
-    Array checks_;
+    std::vector<ContactCheck> checks_;
     const SolveHooks& hooks_;
     const RepairOptions& o_;
     ConstraintVariants* source_;
@@ -904,7 +902,7 @@ Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, cons
 
 PointAudit RepairLoop::audit_point(const RouteBest& best, const Value& branch, const Array& passages) {
     PointAudit checked;
-    checked.conflicts = contact_conflicts(checks_, fields(to_value(best.plan)), fields(to_value(best.candidate)));
+    checked.conflicts = contact_conflicts(checks_, best.plan, best.candidate);
     if (!checked.conflicts.empty()) return checked;
     const VerticalCheck& vertical = checked.vertical.emplace(vertical_check(branch, best.plan));
     if (!vertical.feasible) {
@@ -1568,7 +1566,7 @@ SolveResult RepairLoop::run() {
             if (best_result_) return finish_best("geometry_error", error.what());
             return finish_without_best("error", "geometry_check", error.what());
         }
-        const Array conflicts = checked ? checked->conflicts : Array{};
+        const std::vector<ContactConflict> conflicts = checked ? checked->conflicts : std::vector<ContactConflict>{};
         const Array* chosen = nullptr;
         for (const auto& [k, v] : choices_)
             if (k == key) chosen = &v;
@@ -1581,9 +1579,8 @@ SolveResult RepairLoop::run() {
         for (const auto& p : chosen ? *chosen : passages)
             logged.passage_kinds.push_back(as_text(at(fields(p), "kind")));
         logged.incumbent_audit_errors = audit_errors;
-        for (const auto& c : conflicts)
-            logged.conflicts.push_back({as_text(at(fields(at(fields(c), "block")), "id")),
-                                        as_int(at(fields(c), "state")), as_text(at(fields(c), "reason"))});
+        for (const ContactConflict& c : conflicts)
+            logged.conflicts.push_back({c.check.block.id, c.state, c.check.reason});
         logged.termination = result.termination;
         const std::string status = result.status;
         if (status == "error" || status == "cancelled") {
@@ -1713,12 +1710,12 @@ SolveResult RepairLoop::run() {
             }
             continue;
         }
-        const Object& conflict = fields(conflicts[0]);
-        const Array& position = items(at(conflict, "position"));
-        for (const auto& row : avoid_contact_rows(as_int(at(conflict, "leg")), as_int(at(conflict, "offset")),
-                                                  as_text(at(conflict, "reason")), as_text(at(fields(at(conflict, "block")), "id")),
-                                                  items(at(conflict, "region")), d(position[0]), d(position[1]))) {
-            const double delta = std::fabs(d(position[row.mode == "X" ? 0 : 1]) - row.rhs.value);
+        const ContactConflict& conflict = conflicts[0];
+        const ContactCheck& c = conflict.check;
+        const std::array<Num, 2>& position = conflict.position;
+        const double x = position[0].value, z = position[1].value;
+        for (const auto& row : avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, x, z)) {
+            const double delta = std::fabs(position[row.mode == "X" ? 0 : 1].value - row.rhs.value);
             offer(RepairBranch{value(add(any_num(score), flt(delta))), joined_rows(rows, {row}), passages, hits,
                                proposal_yaw, meta_of(meta)},
                   nullptr);
@@ -1754,7 +1751,7 @@ std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& pass
                  true, false);
 }
 
-SolveResult solve_contact_branches(const Value& route, const Value& profiles, const Value& checks,
+SolveResult solve_contact_branches(const Value& route, const Value& profiles, const std::vector<ContactCheck>& checks,
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants) {
     RepairLoop loop(route, profiles, checks, hooks, options, initial_variants);

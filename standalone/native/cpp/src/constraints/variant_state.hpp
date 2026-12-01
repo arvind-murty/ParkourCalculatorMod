@@ -14,6 +14,7 @@
 #include "pkc/value.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
+#include "contact_records.hpp"
 
 namespace pkc {
 
@@ -46,7 +47,7 @@ struct CheckIdentity {
 // One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
 // check (with `rows`, its fixed options, once prepared), or an obstacle cluster's encounter on a stretch.
 struct VariantItem {
-    std::optional<Value> contact_check;  // an unprepared contact check
+    std::optional<ContactCheck> contact_check;  // an unprepared contact check
     std::optional<CheckIdentity> identity;
     std::optional<std::vector<std::vector<ConstraintRow>>> rows;
     std::optional<std::string> role;  // contact_region or walk_off

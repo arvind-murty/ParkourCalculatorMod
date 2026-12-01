@@ -175,9 +175,9 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.retries = 0;
     options.geometry = scene.collision_scene;
     const Value profiles = key(compiled, "profiles");
-    const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
+    const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
     const Value result = to_value(
-        solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr));
+        solve_contact_branches(key(compiled, "route"), profiles, checks, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
