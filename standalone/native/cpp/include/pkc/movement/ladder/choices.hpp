@@ -50,7 +50,6 @@ struct LadderContext {
     std::optional<Program> program;
     ScalarState state;
     std::optional<std::int64_t> max_inputs, max_entry_inputs;
-    Object ladder_request;  // overrides of the generated ladder requests' fields
     std::function<bool(const LadderRegion& region)> region_allowed;
     std::function<void()> check_budget;
     ContactStops stops;  // deadline, cancel event and box_allowed

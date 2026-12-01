@@ -299,7 +299,6 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                                        {"maxSkeletons", integer_value(setting("maxSkeletons", 2048))},
                                        {"maxSchedules", integer_value(setting("maxSchedules", 2000))},
                                        {"maxMaskWork", integer_value(setting("maxMaskWork", 30000))}};
-                        for (const auto& [k, v] : context.ladder_request) put(request, k, v);
                         const LadderRequest prepared = prepare_ladder_request(object(std::move(request)));
                         LadderSchedules generated = generate_ladder_schedules(
                             prepared, {context.stops.deadline_passed, context.stops.cancelled});
