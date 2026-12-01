@@ -55,7 +55,17 @@ PKC_RECORD(RepairFamily);
 PKC_RECORD(RepairSource);
 PKC_RECORD(CompletedBranch);
 PKC_RECORD(RepairState);
+PKC_RECORD(SolveScope);
 PKC_RECORD(SolvePolicy);
+
+template <class R, class V>
+void describe(R& s, V& v, SolveScope*) {
+    v.req("version", s.version);
+    v.req("purpose", s.purpose);
+    v.req("through", s.through);
+    v.req("solidIndices", s.solid_indices);
+    v.req("modeledBlocks", s.modeled_blocks);
+}
 PKC_RECORD(NodeFeasibility);
 
 template <class R, class V>

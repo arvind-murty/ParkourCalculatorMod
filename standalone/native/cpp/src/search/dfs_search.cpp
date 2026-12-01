@@ -518,7 +518,7 @@ Value DfsSearch::tick_label(const Program& program, Frame& f, const std::string&
         program.notes.priority_turnaround.value_or(false) ? "turnaround" : "ordinary",
         {{"comparisonContext", text(*f.comparison_context_id)},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
-         {"scope", program.solve_scope.value_or(Value{nullptr})},
+         {"scope", program.solve_scope ? codec::encode(*program.solve_scope) : kNull},
          {"milestone", at(fields(f.goal), "block")},
          {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
         {{"validated", boolean(validated)}});
@@ -853,7 +853,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
-    record->solve_scope = result.solve_scope.value_or(Value{nullptr});
+    record->solve_scope.value = result.solve_scope;
     record->solve_identity = solve_identity;
     {
         if (const RepairState* repair = result.repair_state.get()) {
@@ -987,7 +987,7 @@ void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
 DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const AcceptedVariant& variant) {
     const Program source_program = without_repair(*record.program);
     RouteBest best = variant.best;
-    if (!is_null(record.solve_scope)) best.validation_scope = record.solve_scope;
+    if (record.solve_scope.value) best.validation_scope = record.solve_scope.value;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
     child.settled_through = at_tick;

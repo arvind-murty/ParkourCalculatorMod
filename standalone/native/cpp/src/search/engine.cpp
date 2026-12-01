@@ -101,9 +101,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Value route_value = to_value(route);
     const SolvePolicy& policy = options.policy;
     const Value policy_value = codec::encode(policy);  // for the identity and context keys
-    const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
-    const Object& scope = fields(scope_value);
-    const std::int64_t through = as_int(at(scope, "through"));
+    const SolveScope scope = solve_scope(scene, program);
+    const Value scope_value = codec::encode(scope);  // for the identity keys and the variant generator
+    const std::int64_t through = scope.through;
     Array owners;
     for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
 
@@ -115,13 +115,13 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
         unscheduled.work = hooks.work_summary();
-        unscheduled.solve_scope = scope_value;
+        unscheduled.solve_scope = scope;
         unscheduled.full_scene_validated = false;
         return unscheduled;
     }
     plan.vertical = with_reference(vertical);
     mark("scopeAndVerticalPreparation");
-    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope_value);
+    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
     const Value& coefficients = analysis->coefficient;
     mark("coefficientCompilation");
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
@@ -148,12 +148,14 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Array& walk_offs = items(walk_offs_value);
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
-    const Array& solid_indices = items(at(scope, "solidIndices"));
+    const std::vector<std::int64_t>& solid_indices = scope.solid_indices;
     for (const auto& c_value : floor_checks(scene, {scene.start_block, scene.goal_block},
                                             items(profiles), &envelopes)) {
         const Object& c = fields(c_value);
         const Value& solid = at(fields(at(c, "block")), "solidIndex");
-        if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
+        if (std::find(solid_indices.begin(), solid_indices.end(), as_int(solid)) == solid_indices.end() ||
+            as_int(at(c, "offset")) >= through)
+            continue;
         const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const Value& w) {
             return json_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
         });
@@ -210,14 +212,14 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
                                   {"scope", scope_value},
                                   {"solvePolicy", policy_value},
                                   {"assemblyVersion", integer_value(14)}});
-    repair.validation_scope = scope_value;
+    repair.validation_scope = scope;
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;
     repair.candidate_filter = [&](const Plan& plan_in, const Candidate& candidate, const VerticalCheck& full_vertical) {
         const auto [p, c, v] = validation_prefix(plan_in, candidate, full_vertical, through);
         // Anchor search always validates a partial corridor: its frames see only their own goal.
-        FilterVerdict verdict = hooks.candidate(p, c, v, scope_value);
+        FilterVerdict verdict = hooks.candidate(p, c, v, scope);
         if (verdict.accepted && !is_null(options.required_landing) &&
             !landing_satisfied(scene, as_text(options.required_landing), full_vertical)) {
             verdict.accepted = false;
@@ -240,11 +242,11 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     for (const auto& [key, seconds] : fields(at(generation, "timings"))) put(timings, key, seconds);
     result.timings = object(std::move(timings));
     const bool has_best = result.best.value.has_value();
-    const bool complete = as_text(at(scope, "purpose")) == "complete";
+    const bool complete = scope.purpose == "complete";
     if (has_best && complete) hooks.accepted();
     result.work = hooks.work_summary();
     NodeFeasibility feasibility = outcome(result, identity, policy);
-    result.solve_scope = scope_value;
+    result.solve_scope = scope;
     result.solve_identity = identity;
     result.solve_policy = policy;
     result.objective_mode = "configured";
@@ -253,7 +255,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.reachability = object({{"excludedSolids", at(generation, "exclusions")},
                                   {"interactionGroups", integer_value(static_cast<std::int64_t>(
                                                             items(at(generation, "items")).size()))}});
-    if (has_best) result.best.value->validation_scope = scope_value;
+    if (has_best) result.best.value->validation_scope = scope;
     return result;
 }
 

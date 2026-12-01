@@ -24,7 +24,7 @@ struct EvaluateHooks {
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
     // The gate's model analysis of the route's plan under the solve scope.
     std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical, const Value& scope)>
+                                                      const VerticalCheck& vertical, const SolveScope& scope)>
         analyze_model;
     // the gate's reachable faces of `face` as {ticks, solids (sorted)}
     std::function<Value(const std::string& face)> reachable_faces;
@@ -44,7 +44,7 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    Value supplied_scope, required_landing, final_route;  // each may be null
+    Value required_landing, final_route;  // each may be null
     SolvePolicy policy;      // the validated policy (policy_spec)
     Value adapter_identity;  // the adapter's corridor JSON, or null
     bool node_query = false, climb_families = false;

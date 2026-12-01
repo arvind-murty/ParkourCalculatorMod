@@ -155,7 +155,9 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     if (prior.reason || node_query) {
         const FilterVerdict verdict =
             prior.reason ? audit_verdict(prior) : events_verdict(true, false, "exact_node_prior_anchors_only");
-        return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&, const Value&) { return verdict; };
+        return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&, const SolveScope&) {
+            return verdict;
+        };
     }
     // EventGuideAdapter.candidate: the program's support episodes are the same for every candidate of the solve.
     const Object& goal = fields(request.goal);
@@ -191,8 +193,8 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     }
     const bool terminal = request.terminal;
     return [this, episodes, observed, states, surface, terminal](const Plan&, const pkc::Candidate& candidate,
-                                                                 const VerticalCheck&, const Value& scope) {
-        if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary"))) {
+                                                                 const VerticalCheck&, const SolveScope& scope) {
+        if (scope.purpose == "preliminary") {
             FilterVerdict verdict = events_verdict(false, false, "preliminary_required_event_omitted");
             verdict.guide_classification = "unknown";
             return verdict;

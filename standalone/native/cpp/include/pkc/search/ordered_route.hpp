@@ -43,6 +43,16 @@ struct SolveHooks {
     bool is_cancelled() const { return cancelled && cancelled(); }
 };
 
+// The scope a solve models (search/identity.hpp solve_scope): its purpose, its prefix of ticks and the scene's solids
+// and blocks it models.
+struct SolveScope {
+    std::int64_t version = 1;
+    std::string purpose;
+    std::int64_t through = 0;
+    std::vector<std::int64_t> solid_indices;
+    std::vector<std::string> modeled_blocks;
+};
+
 // The anchor visits a candidate check audited: the anchor the route is at and those it left.
 struct VerdictVisits {
     std::int64_t version = 1;
@@ -67,7 +77,7 @@ struct FilterVerdict {
 
 // A candidate check on a solved point's plan, candidate and vertical schedule, under a solve scope.
 using CandidateCheck = std::function<FilterVerdict(const Plan& plan, const Candidate& candidate,
-                                                   const VerticalCheck& vertical, const Value& scope)>;
+                                                   const VerticalCheck& vertical, const SolveScope& scope)>;
 
 // A route search's witness: the cheapest allocation's candidate and the plan it solved. The repair loop adds the
 // branch it solved and the checks it passed (repair.cpp enrich_point), the node solve its validation scope.
@@ -85,7 +95,7 @@ struct RouteBest {
     std::optional<Array> contact_checks, passages, hit_events, ceiling_events, blockage_timeline, blockage_usage;
     std::optional<Value> vertical, selected_interactions, selected_interaction_alternatives;
     std::optional<FilterVerdict> corridor_check;
-    std::optional<Value> validation_scope;
+    std::optional<SolveScope> validation_scope;
 };
 
 // A support or exit check a solved candidate failed: the state, the block index and the check's kind.
@@ -209,7 +219,7 @@ struct SolveResult {
     // The node solve's (engine.cpp evaluate_prepared).
     std::optional<Value> timings;
     std::optional<WorkSummary> work;
-    std::optional<Value> solve_scope;
+    std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
     std::optional<SolvePolicy> solve_policy;
     std::optional<std::string> objective_mode;

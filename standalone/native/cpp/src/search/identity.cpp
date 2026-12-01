@@ -18,66 +18,46 @@ namespace {
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 const double kBodyHeight = f32(1.8);     // the player's height
 
-Array listed(const Object& object, const char* key) {
-    const Value* value = get(object, key);
-    return value ? items(*value) : Array{};
-}
 
 }  // namespace
 
-Value solve_scope(const Scene& scene, const Value& program_value, const Value& supplied) {
-    const Object& program = fields(program_value);
-    const Value* saved = get(program, "solveScope");
-    const Value source = !is_null(supplied) ? supplied : saved ? *saved : object({});
-    const Object& value = fields(source);
-    for (const auto& [key, unused] : value)
-        if (key != "purpose" && key != "modeledBlocks" && key != "through") fail("Unknown solve scope field");
-    const Value* purpose_value = get(value, "purpose");
-    const Value purpose = purpose_value ? *purpose_value : text("complete");
-    if (!json_equal(purpose, text("preliminary")) && !json_equal(purpose, text("complete")))
+SolveScope solve_scope(const Scene& scene, const Program& program) {
+    const ScopeRequest request = program.solve_scope.value_or(ScopeRequest{});
+    SolveScope scope;
+    scope.purpose = request.purpose.value_or("complete");
+    if (scope.purpose != "preliminary" && scope.purpose != "complete")
         fail("Solve purpose must be preliminary or complete");
-    const Object& profile = fields(at(program, "profile"));
-    const Value& n = at(profile, "duration");
-    const Value* through_value = get(value, "through");
-    const Value through = through_value ? *through_value : n;
-    if (!std::holds_alternative<std::int64_t>(through.data) || !(0 < as_int(through) && as_int(through) <= as_int(n)))
-        fail("Solve scope must cover a nonempty prefix of the program");
+    const std::int64_t n = program.profile.duration;
+    scope.through = request.through.value_or(n);
+    if (!(0 < scope.through && scope.through <= n)) fail("Solve scope must cover a nonempty prefix of the program");
     std::set<std::string> names;
     for (const Support& b : scene.blocks) {
         names.insert(b.id);
         names.insert(b.source_block.value());
     }
-    Array defaults;
-    for (const auto& name : names) defaults.push_back(text(name));
-    const Value* requested_value = get(value, "modeledBlocks");
-    const Value requested = requested_value ? *requested_value : array(defaults);
-    auto named = [&](const Value& name) {
-        const auto* s = std::get_if<std::string>(&name.data);
-        return s && names.count(*s);
+    const std::vector<std::string> requested =
+        request.modeled_blocks ? *request.modeled_blocks : std::vector<std::string>(names.begin(), names.end());
+    for (const std::string& name : requested)
+        if (!names.count(name)) fail("Unknown modeled block");
+    const auto modeled = [&](const std::string& name) {
+        return std::find(requested.begin(), requested.end(), name) != requested.end();
     };
-    if (!is_list(requested) || !std::all_of(items(requested).begin(), items(requested).end(), named))
-        fail("Unknown modeled block");
-    const std::vector<Box>& solids_list = scene.collision_scene.value().solids;
-    Array solids;
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
     for (const Support& block : scene.blocks)
-        if (contains(items(requested), text(block.id)) || contains(items(requested), text(block.source_block.value())))
-            solids.push_back(integer_value(block.solid_index.value()));
-    if (as_text(purpose) == "complete" && (as_int(through) != as_int(n) || solids.size() != solids_list.size()))
+        if (modeled(block.id) || modeled(block.source_block.value()))
+            scope.solid_indices.push_back(block.solid_index.value());
+    if (scope.purpose == "complete" && (scope.through != n || scope.solid_indices.size() != solids.size()))
         fail("Complete solves must model the full declared scene and horizon");
     Array active;
-    for (const auto& i : solids) active.push_back(to_value(solids_list.at(as_int(i))));
-    for (const auto& e : listed(profile, "contactEvents")) {
-        const Object& event = fields(e);
-        if (as_int(at(event, "offset")) >= as_int(through)) continue;
-        for (const auto& box : items(at(event, "boxes")))
-            if (!contains(active, box)) fail("Selected contacts must belong to the modeled scene");
+    for (std::int64_t i : scope.solid_indices) active.push_back(to_value(solids.at(static_cast<std::size_t>(i))));
+    for (const ContactEvent& event : program.profile.contact_events) {
+        if (event.offset >= scope.through) continue;
+        for (const Box& box : event.boxes.value())
+            if (!contains(active, to_value(box))) fail("Selected contacts must belong to the modeled scene");
     }
-    std::set<std::string> modeled;
-    for (const auto& name : items(requested)) modeled.insert(as_text(name));
-    Array modeled_blocks;
-    for (const auto& name : modeled) modeled_blocks.push_back(text(name));
-    return object({{"version", integer_value(1)}, {"purpose", purpose}, {"through", through},
-                   {"solidIndices", array(std::move(solids))}, {"modeledBlocks", array(std::move(modeled_blocks))}});
+    const std::set<std::string> sorted(requested.begin(), requested.end());
+    scope.modeled_blocks.assign(sorted.begin(), sorted.end());
+    return scope;
 }
 
 std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,

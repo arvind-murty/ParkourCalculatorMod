@@ -335,7 +335,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_FALSE(view.program_allowed(cursor, skipped));
     EXPECT_TRUE(view.program_allowed(cursor, visited));
     const auto candidate = view.adapter->candidate(skipped, request, cursor, false);
-    const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull);
+    const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{});
     EXPECT_EQ("missing_prior_anchor", verdict.reason.value().value.value_or(""));
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
 }
@@ -506,9 +506,9 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     const GoalRequest request = requests.at(0);
     const Program p = history(s, {"start"});
     const auto node = view.adapter->candidate(p, request, cursor, true);
-    EXPECT_TRUE(node(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull).accepted);
+    EXPECT_TRUE(node(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{}).accepted);
     const auto bound = view.adapter->candidate(p, request, cursor, false);
-    EXPECT_FALSE(bound(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull).accepted);
+    EXPECT_FALSE(bound(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{}).accepted);
     const auto feet_allowed = view.feet_allowed(cursor, p);
     EXPECT_TRUE(feet_allowed("optional"));
     EXPECT_TRUE(feet_allowed("start"));
@@ -544,7 +544,7 @@ TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDo
     Program q = p;
     q.repair_state = test::repair_state(json(R"({"seen": ["cursor"]})"));
     EXPECT_EQ(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
-    q.solve_scope = json(R"({"purpose": "preliminary"})");
+    q.solve_scope = ScopeRequest{"preliminary", std::nullopt, std::nullopt};
     EXPECT_NE(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
 }
 

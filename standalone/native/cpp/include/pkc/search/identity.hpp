@@ -7,15 +7,16 @@
 
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// The solve scope: `supplied`, or the program's solveScope when it is null. An invalid scope throws
+// The scope the program's solves model: its requested scope over the full program. An invalid scope throws
 // std::invalid_argument.
-Value solve_scope(const Scene& scene, const Value& program, const Value& supplied);
+SolveScope solve_scope(const Scene& scene, const Program& program);
 
 std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,
                            const Value& route, const Value& coefficients);

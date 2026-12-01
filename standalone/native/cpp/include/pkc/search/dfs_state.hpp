@@ -51,7 +51,8 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     Value goal, goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
-    Value solve_scope, solve_identity;
+    Nullable<SolveScope> solve_scope;
+    Value solve_identity;
     std::vector<RouteAttempt> numerical_attempts;
     std::vector<ContactAttempt> contact_attempts;
     std::string candidate_key;

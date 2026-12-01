@@ -11,6 +11,7 @@
 
 #include "../spatial/event_route_records.hpp"
 #include "../work_records.hpp"
+#include "result_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -572,8 +573,9 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical, const Value& scope) {
-        return core->analyze_model(route, plan, vertical, scope);
+    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical,
+                             const SolveScope& scope) {
+        return core->analyze_model(route, plan, vertical, codec::encode(scope));
     };
     h.reachable_faces = [core](const std::string& face) {
         const FaceTable& table = core->reachable_faces(face);

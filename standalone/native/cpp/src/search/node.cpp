@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -149,7 +150,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
         program, f.span_start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary",
         {{"comparisonContext", f.comparison_context_id},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
-         {"scope", program.solve_scope.value_or(Value{nullptr})},
+         {"scope", program.solve_scope ? codec::encode(*program.solve_scope) : kNull},
          {"milestone", text(f.goal_block)},
          {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
         {{"validated", boolean(false)}});

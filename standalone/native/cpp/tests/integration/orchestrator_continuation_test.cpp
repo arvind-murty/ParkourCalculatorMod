@@ -239,12 +239,11 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     const Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
-    const Value p = to_value(found[0]);
-    const Value start = text(scene.start_block);
-    EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledBlocks", array({start})}})),
-                 std::invalid_argument);
-    const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledBlocks", array({start})}}));
-    EXPECT_TRUE(json_eq(json("[0]"), key(value, "solidIndices")));
+    Program p = found[0];
+    p.solve_scope = ScopeRequest{"complete", std::vector<std::string>{scene.start_block}, std::nullopt};
+    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
+    p.solve_scope->purpose = "preliminary";
+    EXPECT_EQ(std::vector<std::int64_t>{0}, solve_scope(scene, p).solid_indices);
 }
 
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {

@@ -882,19 +882,20 @@ Value RepairLoop::build_branch(const RepairBranch& b, const Value& warm_yaw) con
 // The scene check of a point: on the whole scene, or on the validation scope's solids through its tick.
 Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                               double seconds) const {
-    if (is_null(o_.validation_scope))
+    if (!o_.validation_scope)
         return check_geometry(o_.geometry, fields(to_value(plan)), fields(to_value(candidate)),
                               fields(to_value(vertical)), hooks_, seconds);
-    const Object& scope = fields(o_.validation_scope);
-    const Array& indices = items(at(scope, "solidIndices"));
+    const std::vector<std::int64_t>& indices = o_.validation_scope->solid_indices;
     Object selected = fields(o_.geometry);
     Array solids;
-    for (const auto& i : indices) solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
+    const Array& all = items(at(fields(o_.geometry), "solids"));
+    for (std::int64_t i : indices) solids.push_back(all.at(static_cast<std::size_t>(i)));
     put(selected, "solids", array(std::move(solids)));
-    const auto [p, c, v] = validation_prefix(plan, candidate, vertical, as_int(at(scope, "through")));
+    const auto [p, c, v] = validation_prefix(plan, candidate, vertical, o_.validation_scope->through);
     Object g = fields(check_geometry(object(std::move(selected)), fields(to_value(p)), fields(to_value(c)),
                                      fields(to_value(v)), hooks_, seconds));
-    if (const Value* index = get(g, "solidIndex")) put(g, "solidIndex", indices.at(as_int(*index)));
+    if (const Value* index = get(g, "solidIndex"))
+        put(g, "solidIndex", integer_value(indices.at(static_cast<std::size_t>(as_int(*index)))));
     return object(std::move(g));
 }
 
@@ -1183,8 +1184,8 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     const Model analysed = model_from_value(object(std::move(model)));
     inputs.envelopes = reachable_envelopes(analysed, at(vertical, "y"), std::nullopt);
     inputs.envelopes.model = analysed;
-    if (is_truthy(o_.validation_scope)) {
-        inputs.scope = o_.validation_scope;
+    if (o_.validation_scope) {
+        inputs.scope = codec::encode(*o_.validation_scope);
     } else {
         Array all;
         for (std::size_t i = 0; i < items(at(fields(o_.geometry), "solids")).size(); ++i)
