@@ -283,31 +283,28 @@ std::string disk_outcome(const std::string& status, bool finite) {
     return status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
 }
 
-Value DiskProblem::run() {
+DiskDecision DiskProblem::run() {
     const double started = seconds_now();
     clarabel_DefaultSolver_f64_solve(solver_->solver);
     const double finished = seconds_now();
     const ClarabelDefaultSolution_f64 solution = clarabel_DefaultSolver_f64_solution(solver_->solver);
     const std::string status = status_name(solution.status);
     const bool finite = std::all_of(solution.x, solution.x + solution.x_length, [](double v) { return std::isfinite(v); });
-    Value controls{nullptr}, score{nullptr};
-    const std::string outcome = disk_outcome(status, finite);
-    if (outcome == "feasible") {
-        Array rows;
-        for (const auto& tick : columns_) rows.push_back(array({real(solution.x[tick[0]]), real(solution.x[tick[1]])}));
-        controls = array(std::move(rows));
+    DiskDecision out;
+    out.status = status;
+    out.outcome = disk_outcome(status, finite);
+    if (out.outcome == "feasible") {
+        std::vector<std::array<Num, 2>>& controls = out.controls.value.emplace();
+        for (const auto& tick : columns_) controls.push_back({flt(solution.x[tick[0]]), flt(solution.x[tick[1]])});
         if (sense_ != 0) {
             double dot = 0.;
             for (std::size_t i = 0; i < cost_.size(); ++i) dot += cost_[i] * solution.x[i];
-            score = real(offset_ + sense_ * dot);
+            out.objective = {flt(offset_ + sense_ * dot)};
         }
     }
-    return object({{"status", text(status)},
-                   {"outcome", text(outcome)},
-                   {"controls", controls},
-                   {"objective", score},
-                   {"iterations", integer_value(static_cast<std::int64_t>(solution.iterations))},
-                   {"solveSeconds", real(finished - started)}});
+    out.iterations = static_cast<std::int64_t>(solution.iterations);
+    out.solve_seconds = flt(finished - started);
+    return out;
 }
 
 namespace {
@@ -429,8 +426,8 @@ Value alarm_ticks(const Model& model, const Value& shortfall, double fraction) {
 namespace {
 
 struct DecidedCache {
-    std::list<std::pair<std::string, Value>> order;  // insertion order, at most 1024
-    std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> index;
+    std::list<std::pair<std::string, DiskDecision>> order;  // insertion order, at most 1024
+    std::unordered_map<std::string, std::list<std::pair<std::string, DiskDecision>>::iterator> index;
     DiskStats stats{{"screen", {}}, {"candidate", {}}};
 };
 
@@ -440,57 +437,62 @@ DecidedCache& decided() {
 }
 
 // _attempt: one run, its verdict and its built problem (null after an exception).
-std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit, unsigned max_iter,
-                                                       const std::vector<DiskCut>& cuts,
-                                                       const std::optional<DiskLevel>& level) {
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit,
+                                                              unsigned max_iter, const std::vector<DiskCut>& cuts,
+                                                              const std::optional<DiskLevel>& level) {
     try {
         auto built = std::make_shared<DiskProblem>(content, time_limit, max_iter, cuts, level);
-        Object result = fields(built->run());
-        result.emplace_back("assemblySeconds", real(built->assembly_seconds));
-        result.emplace_back("setupSeconds", real(built->setup_seconds));
-        return {object(std::move(result)), built};
+        DiskDecision result = built->run();
+        result.assembly_seconds = flt(built->assembly_seconds);
+        result.setup_seconds = flt(built->setup_seconds);
+        return {std::move(result), built};
     } catch (const std::exception& error) {
-        return {object({{"status", text("exception")}, {"outcome", text("infeasible")}, {"controls", Value{nullptr}},
-                        {"objective", Value{nullptr}}, {"iterations", integer_value(0)},
-                        {"message", text(error.what())}}),
-                nullptr};
+        DiskDecision failed;
+        failed.status = "exception";
+        failed.outcome = "infeasible";
+        failed.message = error.what();
+        return {std::move(failed), nullptr};
     }
 }
 
 }  // namespace
 
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
-                                                           const DiskLimits& limits, const std::vector<DiskCut>& cuts,
-                                                           const std::optional<DiskLevel>& level) {
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
+                                                                  const DiskLimits& limits,
+                                                                  const std::vector<DiskCut>& cuts,
+                                                                  const std::optional<DiskLevel>& level) {
     auto result = attempt(content, std::min(limits.cap, seconds), limits.max_iter, cuts, level);
-    if (as_text(at(fields(result.first), "outcome")) == "limit") {
+    if (result.first.outcome == "limit") {
         result = attempt(content, std::min(limits.retry_cap, seconds), limits.retry_max_iter, cuts, level);
-        Object retry = with(fields(result.first), "retried", boolean(true));
-        if (as_text(at(retry, "outcome")) == "limit") put(retry, "outcome", text("infeasible"));
-        result.first = object(std::move(retry));
+        result.first.retried = true;
+        if (result.first.outcome == "limit") result.first.outcome = "infeasible";
     }
     return result;
 }
 
-Value disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind, const DiskLimits& limits) {
+DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
+                               const DiskLimits& limits) {
     DecidedCache& cache = decided();
     const std::string encoded = dumps(codec::encode(content), true, false);
     OrderedMap<std::int64_t>& stats = cache.stats[kind];
     if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
         ++stats["cacheHits"];
-        return object(with(fields(hit->second->second), "cached", boolean(true)));
+        DiskDecision hit_result = hit->second->second;
+        hit_result.cached = true;
+        return hit_result;
     }
     ++stats["solved"];
-    const Value result = disk_decide(content, seconds, limits).first;
-    if (get(fields(result), "retried")) ++stats["retried"];
-    ++stats[as_text(at(fields(result), "outcome"))];
+    DiskDecision result = disk_decide(content, seconds, limits).first;
+    if (result.retried) ++stats["retried"];
+    ++stats[result.outcome];
     cache.order.emplace_back(encoded, result);
     cache.index[encoded] = std::prev(cache.order.end());
     while (cache.order.size() > 1024) {
         cache.index.erase(cache.order.front().first);
         cache.order.pop_front();
     }
-    return object(with(fields(result), "cached", boolean(false)));
+    result.cached = false;
+    return result;
 }
 
 void disk_clear_decided() {
@@ -505,12 +507,12 @@ namespace {
 
 Value screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
     if (!content || (content->rows.empty() && content->contacts.empty())) return Value{nullptr};
-    const Value result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
-    const Object& r = fields(result);
-    Object checked{{"outcome", at(r, "outcome")}, {"status", at(r, "status")}};
-    if (as_text(at(r, "outcome")) == "infeasible") {
+    const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
+    Object checked{{"outcome", text(result.outcome)}, {"status", text(result.status)}};
+    if (result.outcome == "infeasible") {
         checked.emplace_back("proof", object({{"reason", text("disk_control_relaxation_infeasible")},
-                                              {"relaxation", text("acceleration_disk")}, {"status", at(r, "status")}}));
+                                              {"relaxation", text("acceleration_disk")},
+                                              {"status", text(result.status)}}));
     }
     return object(std::move(checked));
 }
@@ -706,35 +708,37 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", kNull, kNull);
-    const Value solved_value = services.candidate_solve
-                                   ? services.candidate_solve(*content, seconds)
-                                   : disk_cached_solve(*content, seconds, "candidate", services.limits);
-    const Object& solved = fields(solved_value);
-    Object relaxed;
-    for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));
-    const std::string& outcome = as_text(at(solved, "outcome"));
-    if (outcome == "infeasible")
-        return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", at(solved, "status"),
+    const DiskDecision solved = services.candidate_solve
+                                    ? services.candidate_solve(*content, seconds)
+                                    : disk_cached_solve(*content, seconds, "candidate", services.limits);
+    Object relaxed{{"status", text(solved.status)},
+                   {"outcome", text(solved.outcome)},
+                   {"iterations", integer_value(solved.iterations)},
+                   {"cached", boolean(solved.cached.value())}};
+    const Value solver_status = text(solved.status);
+    if (solved.outcome == "infeasible")
+        return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", solver_status,
                               object(std::move(relaxed)));
-    Candidate candidate = validate_controls(problem, at(solved, "controls"));
+    const Value controls = codec::encode(solved.controls);
+    Candidate candidate = validate_controls(problem, controls);
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
     if (!candidate.feasible)
-        return decided_result(problem, started, "unknown", std::nullopt, "disk_rejected", at(solved, "status"),
+        return decided_result(problem, started, "unknown", std::nullopt, "disk_rejected", solver_status,
                               object(std::move(relaxed)));
-    const Value deficit_value = disk_deficits(problem, at(solved, "controls"));
+    const Value deficit_value = disk_deficits(problem, controls);
     const Array& deficit = items(deficit_value);
     const Value alarmed = alarm_ticks(problem, deficit.at(1), services.alarm_fraction);
     put(relaxed, "peakRelativeDeficit", deficit.at(0));
     put(relaxed, "peakTick", deficit.at(2));
     put(relaxed, "alarmTicks", alarmed);
-    put(relaxed, "objective", at(solved, "objective"));
+    put(relaxed, "objective", codec::encode(solved.objective));
     candidate.model = "relaxed_disk";
     if (mode == DispatchMode::full_strength)
         return frame_end(problem, candidate, relaxed, started, seconds, on_incumbent, services);
     if (mode == DispatchMode::confirmed && !items(alarmed).empty() && !stop_on_feasible)
         return confirm(problem, candidate, relaxed, seconds, on_incumbent, services);
     if (on_incumbent) on_incumbent(candidate);
-    return decided_result(problem, started, "feasible", candidate, "disk_finished", at(solved, "status"),
+    return decided_result(problem, started, "feasible", candidate, "disk_finished", solver_status,
                           object(std::move(relaxed)));
 }
 

@@ -11,6 +11,7 @@
 
 #include "../angles.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/validation/numerical.hpp"
 
 namespace pkc {
@@ -38,6 +39,12 @@ struct Stop {  // _Stop: the deadline passed or the caller cancelled
 Controls controls_of(const Value& value) {
     Controls out;
     for (const auto& c : items(value)) out.push_back({num(items(c)[0]).value, num(items(c)[1]).value});
+    return out;
+}
+
+Controls controls_of(const std::vector<std::array<Num, 2>>& points) {
+    Controls out;
+    for (const auto& [x, z] : points) out.push_back({x.value, z.value});
     return out;
 }
 
@@ -121,14 +128,13 @@ private:
         if (step_deadline()) throw Stop{"time_limit"};
     }
 
-    std::pair<Value, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
+    std::pair<DiskDecision, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
                                                           const std::vector<DiskCut>& cuts = {},
                                                           const std::optional<DiskLevel>& level = std::nullopt) {
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
-        const Object& r = fields(result.first);
-        clarabel += 1 + static_cast<int>(is_truthy(get_or_null(r, "retried")));
-        const std::string& status = as_text(at(r, "status"));
+        clarabel += 1 + static_cast<int>(result.first.retried.value_or(false));
+        const std::string& status = result.first.status;
         if (status == "MaxIterations" || status == "MaxTime") check();  // a limit the deadline cut short is no verdict
         return result;
     }
@@ -138,8 +144,8 @@ private:
               const std::optional<std::pair<double, Controls>>& disk_point = std::nullopt) {
         Node out;
         const auto central = decide(without_objective(content), cuts, level);
-        if (as_text(at(fields(central.first), "outcome")) != "feasible") return out;
-        out.central = controls_of(at(fields(central.first), "controls"));
+        if (central.first.outcome != "feasible") return out;
+        out.central = controls_of(central.first.controls.value.value());
         if (disk_point) {
             // The request's own disk solve already gave the bound and its point (setup reuse).
             std::tie(out.bound, out.disk) = *disk_point;
@@ -151,10 +157,10 @@ private:
         } else {
             auto result = decide(content, cuts, level);
             out.built = result.second;
-            const Object& r = fields(result.first);
-            if (as_text(at(r, "outcome")) != "feasible") return out;
-            out.bound = num(at(r, "objective")).value;
-            out.disk = controls_of(at(r, "controls"));
+            const DiskDecision& r = result.first;
+            if (r.outcome != "feasible") return out;
+            out.bound = r.objective.value.value().value;
+            out.disk = controls_of(r.controls.value.value());
         }
         out.feasible = true;
         return out;
@@ -256,14 +262,15 @@ private:
             heap.pop();
             const auto result = decide(free, sector_cuts(sectors, magnitude));
             ++solves;
-            const Object& r = fields(result.first);
-            if (as_text(at(r, "outcome")) != "feasible") continue;
-            const Value deficit = disk_deficits(problem_, at(r, "controls"));
+            const DiskDecision& r = result.first;
+            if (r.outcome != "feasible") continue;
+            const std::vector<std::array<Num, 2>>& controls = r.controls.value.value();
+            const Value deficit = disk_deficits(problem_, codec::encode(controls));
             const double worst = num(items(deficit)[0]).value;
             if (worst <= QUADRANT_FULL) return "open";
             const std::int64_t tick = as_int(items(deficit)[2]);
-            const Array& point = items(items(at(r, "controls"))[tick]);
-            for (auto& child : sector_children(sectors, tick, {num(point[0]).value, num(point[1]).value}))
+            const std::array<Num, 2>& point = controls.at(static_cast<std::size_t>(tick));
+            for (auto& child : sector_children(sectors, tick, {point[0].value, point[1].value}))
                 heap.emplace(worst, counter++, std::move(child));
         }
         return "infeasible";

@@ -69,6 +69,19 @@ struct DiskLevel {
 
 using Controls = std::vector<std::array<double, 2>>;
 
+// The relaxation's verdict on a content: Clarabel's status and the outcome ('feasible', 'limit' or 'infeasible'),
+// a feasible point's controls and objective, the iterations and timings or an exception's message, and whether a
+// limit was retried and the decided cache answered it.
+struct DiskDecision {
+    std::string status, outcome;
+    Nullable<std::vector<std::array<Num, 2>>> controls;
+    Nullable<Num> objective;
+    std::int64_t iterations = 0;
+    std::optional<Num> solve_seconds, assembly_seconds, setup_seconds;
+    std::optional<std::string> message;
+    std::optional<bool> retried, cached;
+};
+
 // DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
 // 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
 std::string disk_outcome(const std::string& status, bool finite);
@@ -84,7 +97,7 @@ public:
     DiskProblem(const DiskProblem&) = delete;
     DiskProblem& operator=(const DiskProblem&) = delete;
 
-    Value run();
+    DiskDecision run();
     // The solution's controls whatever the status, or nothing when one is not finite (the push steps' solve).
     std::optional<Controls> solve_controls();
     void update_q(const std::vector<double>& q);
@@ -111,14 +124,15 @@ struct DiskLimits {
 
 // decide(content, seconds, cuts, level): (verdict, built problem) from one run, a limit retried once with the retry
 // limits, a second limit infeasible. The built problem is null after an exception.
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
-                                                           const DiskLimits& limits,
-                                                           const std::vector<DiskCut>& cuts = {},
-                                                           const std::optional<DiskLevel>& level = std::nullopt);
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
+                                                                  const DiskLimits& limits,
+                                                                  const std::vector<DiskCut>& cuts = {},
+                                                                  const std::optional<DiskLevel>& level = std::nullopt);
 
 // A feasible or infeasible verdict on `content` (a limit hit twice is infeasible), cached process-wide by its
 // canonical encoding, with stats counted per kind ('screen', 'candidate').
-Value disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind, const DiskLimits& limits);
+DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
+                               const DiskLimits& limits);
 // Each kind's counters: cache hits, solved runs, retries and the solved runs' outcomes.
 using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
 DiskStats disk_stats();
@@ -152,7 +166,7 @@ struct RelaxedServices {
     std::function<void(const std::string& kind, const std::string& fingerprint, const NumericalResult& result)>
         remember;
     // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
-    std::function<Value(const DiskSpec& content, double seconds)> candidate_solve;
+    std::function<DiskDecision(const DiskSpec& content, double seconds)> candidate_solve;
     // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('' before the first step, then
     // 'push', 'probes', 'quadrant', 'race', 'decay'), asked on entering a step and at every deadline check; empty leaves
     // the deadline to the clock.

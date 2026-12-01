@@ -22,6 +22,7 @@
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 #include "validation/numerical_internal.hpp"
+#include "numerics/records.hpp"
 
 namespace pkc {
 namespace {
@@ -56,8 +57,8 @@ Value full_controls(const Problem& p, const Value& yaw) {
 
 // The strict spec solved at the cap, and its controls' replay (null without controls).
 std::pair<Value, Value> relaxed(const Problem& p) {
-    const Value result =
-        disk_cached_solve(disk_spec(p, {}, nullptr, true).value(), kDefaults.cap, "candidate", kDefaults);
+    const DiskSpec content = disk_spec(p, {}, nullptr, true).value();
+    const Value result = codec::encode(disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults));
     const Value& controls = key(result, "controls");
     return {result, is_truthy(controls) ? to_value(validate_controls(p, controls)) : kNull};
 }
@@ -77,13 +78,13 @@ DiskSpec without_objective(DiskSpec content) {
 }
 
 Value cached_solve(const DiskSpec& content, double seconds, const DiskLimits& limits = kDefaults) {
-    return disk_cached_solve(content, seconds, "candidate", limits);
+    return codec::encode(disk_cached_solve(content, seconds, "candidate", limits));
 }
 
 // DiskProblem(...).run() is _attempt's verdict; these inputs never reach its exception branch.
 Value attempt(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
               const std::optional<DiskLevel>& level = std::nullopt) {
-    return DiskProblem(content, kDefaults.cap, kDefaults.max_iter, cuts, level).run();
+    return codec::encode(DiskProblem(content, kDefaults.cap, kDefaults.max_iter, cuts, level).run());
 }
 
 using test::worker;
@@ -485,7 +486,8 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
         const Value outside = json(R"({"status": "Solved", "outcome": "feasible", "controls": [[0.2, 0.0], [0.0, 0.0]],
                                        "objective": 0.0, "iterations": 1, "cached": false})");
         const auto [result, calls, incumbents] =
-            dispatch(request(2, .1), false, kDefaults, [&](const DiskSpec&, double) { return outside; });
+            dispatch(request(2, .1), false, kDefaults,
+                     [&](const DiskSpec&, double) { return codec::from_value<DiskDecision>(outside, "outside"); });
         EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                                  key(result, "candidate"), calls_value(calls)})));
