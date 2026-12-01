@@ -39,8 +39,9 @@ struct RepairOptions {
 
 // solve_contact_branches(route, profiles, checks, compiler, ...). `initial_variants` (may be null) is the caller's
 // generator; the loop may replace it with conflict-driven successors, which it owns.
-Value solve_contact_branches(const Value& route, const Value& profiles, const Value& checks, const SolveHooks& hooks,
-                             const RepairOptions& options, ConstraintVariants* initial_variants);
+SolveResult solve_contact_branches(const Value& route, const Value& profiles, const Value& checks,
+                                   const SolveHooks& hooks, const RepairOptions& options,
+                                   ConstraintVariants* initial_variants);
 
 // A decision check's held alternatives, best first. `incumbent` may be null.
 Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective);

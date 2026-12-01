@@ -135,7 +135,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         };
         const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return solve_contact_branches(route, json("[]"), json("[]"), hooks, o, variants);
+        return to_value(solve_contact_branches(route, json("[]"), json("[]"), hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());

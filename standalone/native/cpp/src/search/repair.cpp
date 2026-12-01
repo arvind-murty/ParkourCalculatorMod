@@ -13,6 +13,7 @@
 
 #include "../codec.hpp"
 #include "../program_records.hpp"
+#include "result_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
@@ -557,14 +558,14 @@ std::vector<Value> usable(const std::vector<Object>& accepted) {
 }
 
 // The alarm ticks of the result's relaxed-disk best answer (empty for any other best).
-Value alarmed(const Object& result) {
-    const Object& best = fields(at(result, "best"));
-    if (!json_equal(get_or_null(fields(at(best, "candidate")), "model"), text("relaxed_disk"))) return array({});
-    const Array attempts = listed(result, "attempts");
+Value alarmed(const SolveResult& result) {
+    const RouteBest& best = *result.best.value;
+    if (best.candidate.model != "relaxed_disk") return array({});
+    const Array attempts = result.attempts.value_or(Array{});
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
         for (const auto& d_value : listed(fields(*a), "diagnostics")) {
             const Object& diagnostic = fields(d_value);
-            if (json_equal(get_or_null(diagnostic, "problemHash"), get_or_null(best, "problemHash")) &&
+            if (json_equal(get_or_null(diagnostic, "problemHash"), best.problem_hash) &&
                 json_equal(get_or_null(diagnostic, "status"), text("feasible"))) {
                 const Value& disk = get_or_null(diagnostic, "disk");
                 return is_truthy(disk) ? array(listed(fields(disk), "alarmTicks")) : array({});
@@ -580,7 +581,7 @@ public:
         : route_(fields(route_value)), profiles_(profiles), checks_(items(checks)), hooks_(hooks), o_(options),
           source_(initial) {}
 
-    Value run();
+    SolveResult run();
 
 private:
     // ---- closures of solve_contact_branches
@@ -595,17 +596,20 @@ private:
     Value fallbacks() const;
     Value snapshot();
     void publish(const Value* state = nullptr);
-    Value finish(Object result);
+    SolveResult finish(SolveResult result);
     Value build_branch(const RepairBranch& branch, const Value& warm_yaw) const;
-    Object audit_point(const Object& best, const Value& branch, const Array& passages);
-    Value enrich_point(const Object& best, const Object& checked, const Value& branch, const RepairBranch& b);
+    Object audit_point(const RouteBest& best, const Value& branch, const Array& passages);
+    RouteBest enrich_point(const RouteBest& best, const Object& checked, const Value& branch, const RepairBranch& b);
     std::vector<std::size_t> walk_order() const;
     Value examine(std::size_t index);
     void walk();
     void grow(const Object& collision);
-    Object best_result_fields() const;  // best_result with its aliased attempt lists materialized
-    // The best result with `updates`, its attempts and contact attempts, finished.
-    Value finish_best(const Object& updates);
+    SolveResult best_result_fields() const;  // best_result with its aliased attempt lists materialized
+    // The best result with its termination (and an error), its attempts and contact attempts, finished.
+    SolveResult finish_best(const std::string& termination, const std::optional<Value>& error = std::nullopt);
+    // A result without a best, with the attempt logs.
+    SolveResult finish_without_best(const std::string& status, const std::string& termination,
+                                    const std::optional<Value>& error = std::nullopt);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
     SolveResult route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
@@ -647,7 +651,7 @@ private:
     std::set<std::string> generated_;
     Value reference_yaw_{nullptr};
     Array attempts_, inner_attempts_;
-    std::optional<Object> best_result_;
+    std::optional<SolveResult> best_result_;
     bool best_aliased_ = false;  // best_result's attempts and contactAttempts are the live lists
     std::optional<RepairBranch> best_branch_;
     Array completed_;
@@ -822,24 +826,36 @@ void RepairLoop::settle(const Object& done) {
     }
 }
 
-Object RepairLoop::best_result_fields() const {
-    Object out = *best_result_;
+SolveResult RepairLoop::best_result_fields() const {
+    SolveResult out = *best_result_;
     if (best_aliased_) {
-        put(out, "attempts", array(inner_attempts_));
-        put(out, "contactAttempts", array(attempts_));
+        out.attempts = inner_attempts_;
+        out.contact_attempts = attempts_;
     }
     return out;
 }
 
-Value RepairLoop::finish_best(const Object& updates) {
-    for (const auto& [k, v] : updates) put(*best_result_, k, v);
+SolveResult RepairLoop::finish_best(const std::string& termination, const std::optional<Value>& error) {
+    best_result_->termination = termination;
+    if (error) best_result_->error = *error;
     best_aliased_ = true;
     return finish(best_result_fields());
 }
 
+SolveResult RepairLoop::finish_without_best(const std::string& status, const std::string& termination,
+                                            const std::optional<Value>& error) {
+    SolveResult result;
+    result.status = status;
+    result.termination = termination;
+    result.error = error;
+    result.attempts = inner_attempts_;
+    result.contact_attempts = attempts_;
+    return finish(std::move(result));
+}
+
 Value RepairLoop::fallbacks() const {
     if (!best_result_ || !best_branch_) return array({});
-    const Value top = candidate_rank(at(*best_result_, "best"), objective());
+    const Value top = candidate_rank(*best_result_->best.value, objective());
     const std::string chosen = branch_key(best_branch_->rows, best_branch_->passages, best_branch_->hits);
     std::vector<std::pair<Value, Value>> close;
     for (const auto& v : usable(accepted_variants_))
@@ -856,12 +872,12 @@ Value RepairLoop::fallbacks() const {
 Value RepairLoop::snapshot() {
     Value saved_best{nullptr};
     if (best_result_) {
-        Object kept;
-        for (const auto& field : *best_result_)
-            if (field.first != "repairState" && field.first != "repairResume" && field.first != "attempts" &&
-                field.first != "contactAttempts")
-                kept.push_back(field);
-        saved_best = object(std::move(kept));
+        SolveResult kept = *best_result_;
+        kept.repair_state.reset();
+        kept.repair_resume.reset();
+        kept.attempts.reset();
+        kept.contact_attempts.reset();
+        saved_best = to_value(kept);
     }
     Array sources;
     for (const auto& s : repair_sources_) {
@@ -920,12 +936,12 @@ void RepairLoop::publish(const Value* state) {
         o_.on_progress(snapshot());
 }
 
-Value RepairLoop::finish(Object result) {
+SolveResult RepairLoop::finish(SolveResult result) {
     // An unfinished walk's next candidate stays in flight: the check is unfinished and a resume re-walks. A branch a
     // cancellation or geometry deadline cut stays in flight too, so a resume repeats it.
     in_flight_ = walking_ ? walking_ : interrupted_;
     const Value state = snapshot();
-    put(result, "repairState", state);
+    result.repair_state = state;
     std::vector<std::pair<std::string, std::int64_t>> metrics = completed_source_metrics_;
     if (ConstraintVariants* generator = source()) metrics_update(metrics, get_or_null(fields(generator->state()), "metrics"));
     for (const auto& s : repair_sources_) {
@@ -939,11 +955,13 @@ Value RepairLoop::finish(Object result) {
     for (const auto& [k, v] : metrics) avoidance.emplace_back(k, integer_value(v));
     put(avoidance, "generationIncomplete", boolean(!repair_sources_.empty() || !source_exhausted_));
     put(avoidance, "heldUnsolved", integer_value(held));
-    put(result, "avoidanceMetrics", object(std::move(avoidance)));
-    put(result, "repairResume", object({{"requested", boolean(!is_null(o_.resume_state))}, {"compatible", boolean(resuming_)},
-                                        {"exact", boolean(exact_resume_)}, {"resumedBranches", integer_value(resumed_branches_)}}));
+    result.avoidance_metrics = object(std::move(avoidance));
+    result.repair_resume = object({{"requested", boolean(!is_null(o_.resume_state))},
+                                   {"compatible", boolean(resuming_)},
+                                   {"exact", boolean(exact_resume_)},
+                                   {"resumedBranches", integer_value(resumed_branches_)}});
     publish(&state);
-    return object(std::move(result));
+    return result;
 }
 
 Value RepairLoop::build_branch(const RepairBranch& b, const Value& warm_yaw) const {
@@ -957,13 +975,13 @@ Value RepairLoop::build_branch(const RepairBranch& b, const Value& warm_yaw) con
     return object(std::move(branch));
 }
 
-Object RepairLoop::audit_point(const Object& best, const Value& branch, const Array& passages) {
-    const Object& plan = fields(at(best, "plan"));
-    const Object& candidate = fields(at(best, "candidate"));
+Object RepairLoop::audit_point(const RouteBest& best, const Value& branch, const Array& passages) {
+    const Value plan_value = to_value(best.plan), candidate_value = to_value(best.candidate);
+    const Object &plan = fields(plan_value), &candidate = fields(candidate_value);
     const Array conflicts = contact_conflicts(checks_, plan, candidate);
     Object checked{{"conflicts", array(conflicts)}, {"accepted", boolean(false)}};
     if (!conflicts.empty()) return checked;
-    const Value vertical = vertical_check(branch, at(best, "plan"));
+    const Value vertical = vertical_check(branch, plan_value);
     put(checked, "vertical", vertical);
     if (!is_truthy(at(fields(vertical), "feasible"))) {
         put(checked, "reason", text("vertical_schedule_mismatch"));
@@ -972,7 +990,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
     if (!passages.empty())
         throw Unsupported("the passage Y check is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const Value verdict = o_.candidate_filter ? o_.candidate_filter(at(best, "plan"), at(best, "candidate"), vertical)
+    const Value verdict = o_.candidate_filter ? o_.candidate_filter(plan_value, candidate_value, vertical)
                                               : object({{"accepted", boolean(true)}});
     put(checked, "verdict", verdict);
     const Object& v = fields(verdict);
@@ -997,7 +1015,7 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
         Array solids;
         for (const auto& i : indices) solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
         put(selected, "solids", array(std::move(solids)));
-        const auto [p, c, vv] = validation_prefix(at(best, "plan"), at(best, "candidate"), vertical, as_int(at(scope, "through")));
+        const auto [p, c, vv] = validation_prefix(plan_value, candidate_value, vertical, as_int(at(scope, "through")));
         Object g = fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(vv), hooks_, remaining));
         if (const Value* index = get(g, "solidIndex")) put(g, "solidIndex", indices.at(as_int(*index)));
         geometry_check = object(std::move(g));
@@ -1007,9 +1025,9 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
     return checked;
 }
 
-Value RepairLoop::enrich_point(const Object& best_in, const Object& checked, const Value& branch,
-                               const RepairBranch& b) {
-    Object best = best_in;
+RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const Object& checked, const Value& branch,
+                                   const RepairBranch& b) {
+    RouteBest best = best_in;
     const Array& passages = b.passages;
     const Array& hits = b.hits;
     const Value meta = b.meta.value_or(Value{nullptr});
@@ -1021,34 +1039,33 @@ Value RepairLoop::enrich_point(const Object& best_in, const Object& checked, con
     if (chosen)
         for (const auto& p : items(*chosen))
             if (!contains(passages, p)) described.push_back(p);
-    put(best, "alternativeRows", to_value(b.rows));
+    best.alternative_rows = b.rows;
     if (!is_null(meta) && get(fields(meta), "branchChoices")) {
-        put(best, "alternativeBranchChoices", at(fields(meta), "branchChoices"));
-        put(best, "alternativeBranchKey", at(fields(meta), "branchKey"));
+        best.alternative_branch_choices = at(fields(meta), "branchChoices");
+        best.alternative_branch_key = at(fields(meta), "branchKey");
     }
-    const Value* own_route = get(best, "route");
-    put(best, "route", own_route ? *own_route : branch);
-    put(best, "profiles", profiles_);
-    put(best, "contactChecks", array(checks_));
-    put(best, "passages", array(described));
-    put(best, "hitEvents", array(hits));
-    put(best, "ceilingEvents", array(listed(fields(branch), "ceilingEvents")));
-    put(best, "blockageTimeline", array(gate_timeline(described, items(at(fields(at(best, "plan")), "events")))));
-    put(best, "blockageUsage", array(blockage_usage(described)));
+    if (!best.route) best.route = branch;
+    best.profiles = profiles_;
+    best.contact_checks = checks_;
+    best.passages = described;
+    best.hit_events = hits;
+    best.ceiling_events = listed(fields(branch), "ceilingEvents");
+    best.blockage_timeline = gate_timeline(described, items(codec::encode(best.plan.events)));
+    best.blockage_usage = blockage_usage(described);
     const Object& vertical = fields(at(checked, "vertical"));
-    put(best, "vertical", at(vertical, "vertical"));
+    best.vertical = at(vertical, "vertical");
     const Value selected = chosen ? *chosen : array(passages);
-    put(best, "selectedInteractions", selected);
+    best.selected_interactions = selected;
     Value alternatives = array({selected});
     for (const auto& [k, v] : choice_alternatives_)
         if (k == key) alternatives = array(v);
-    put(best, "selectedInteractionAlternatives", alternatives);
-    Object candidate = fields(at(best, "candidate"));
-    for (const char* k : {"y", "vy", "onGround"}) put(candidate, k, at(vertical, k));
-    put(best, "candidate", object(std::move(candidate)));
-    if (o_.candidate_filter) put(best, "corridorCheck", at(checked, "verdict"));
-    if (const Value* g = get(checked, "geometryCheck")) put(best, "geometryCheck", *g);
-    return object(std::move(best));
+    best.selected_interaction_alternatives = alternatives;
+    best.candidate.y = codec::from_value<std::vector<Num>>(at(vertical, "y"), "vertical.y");
+    best.candidate.vy = codec::from_value<std::vector<Num>>(at(vertical, "vy"), "vertical.vy");
+    best.candidate.on_ground = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
+    if (o_.candidate_filter) best.corridor_check = at(checked, "verdict");
+    if (const Value* g = get(checked, "geometryCheck")) best.geometry_check = *g;
+    return best;
 }
 
 std::vector<std::size_t> RepairLoop::walk_order() const {
@@ -1102,11 +1119,11 @@ Value RepairLoop::examine(std::size_t index) {
     search.optimize_goal = o_.optimize_goal;
     search.stop_on_feasible = o_.stop_on_feasible;
     search.numerical = o_.confirm;
-    const Object result = fields(to_value(route_search(branch, search, true)));
-    for (const auto& a : items(at(result, "attempts"))) inner_attempts_.push_back(a);
-    const std::string& status = as_text(at(result, "status"));
+    const SolveResult result = route_search(branch, search, true);
+    for (const auto& a : result.attempts.value_or(Array{})) inner_attempts_.push_back(a);
+    const std::string& status = result.status;
     if (status == "cancelled" || status == "error") return Value{nullptr};
-    if (is_null(at(result, "best"))) {
+    if (!result.best.value) {
         const Value& branch_key_value = at(accepted_variants_[index], "branch");
         for (auto& c : completed_)
             if (json_equal(at(fields(c), "branch"), branch_key_value)) {
@@ -1117,7 +1134,7 @@ Value RepairLoop::examine(std::size_t index) {
     }
     Object checked;
     try {
-        checked = audit_point(fields(at(result, "best")), branch, saved.passages);
+        checked = audit_point(*result.best.value, branch, saved.passages);
     } catch (const Unsupported&) {
         throw;
     } catch (const std::invalid_argument&) {
@@ -1126,7 +1143,7 @@ Value RepairLoop::examine(std::size_t index) {
         return Value{nullptr};
     }
     if (!is_truthy(at(checked, "accepted"))) return text("rejected");
-    return enrich_point(fields(at(result, "best")), checked, branch, saved);
+    return to_value(enrich_point(*result.best.value, checked, branch, saved));
 }
 
 void RepairLoop::walk() {
@@ -1162,10 +1179,14 @@ void RepairLoop::walk() {
         best_branch_.reset();
         return;
     }
+    RouteBest point = route_best_from_value(incumbent->first);
     best_branch_ = with_yaw(repair_branch_from_value(at(accepted_variants_[incumbent->second], "state")),
-                            at(fields(at(fields(incumbent->first), "candidate")), "yaw"));
-    best_result_ = Object{{"status", text("feasible")}, {"best", incumbent->first},
-                          {"termination", text("validated_incumbent")}, {"minimumProven", boolean(false)}};
+                            numbers(point.candidate.yaw));
+    best_result_ = SolveResult{};
+    best_result_->status = "feasible";
+    best_result_->best.value = std::move(point);
+    best_result_->termination = "validated_incumbent";
+    best_result_->minimum_proven = false;
     best_aliased_ = false;
 }
 
@@ -1281,7 +1302,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, record.state.value_or(Value{nullptr}));
 }
 
-Value RepairLoop::run() {
+SolveResult RepairLoop::run() {
     deadline_ = monotonic() + o_.seconds;
     source_exhausted_ = !source_ || source_->exhausted();
     climbing_ = o_.climb_families && o_.rank_equal_cost;
@@ -1368,20 +1389,22 @@ Value RepairLoop::run() {
 
     if (exact_resume_) {
         const Object& r = fields(resume);
-        if (is_truthy(get_or_null(r, "acceptedResult"))) best_result_ = fields(at(r, "acceptedResult"));
+        if (is_truthy(get_or_null(r, "acceptedResult")))
+            best_result_ = solve_result_from_value(at(r, "acceptedResult"));
         if (is_truthy(get_or_null(r, "incumbent"))) best_branch_ = repair_branch_from_value(at(r, "incumbent"));
         completed_ = listed(r, "completed");
         for (const auto& v : listed(r, "acceptedVariants")) accepted_variants_.push_back(fields(v));
     }
     if (best_result_) {
-        const Object& saved = fields(at(*best_result_, "best"));
-        const Value valid = vertical_check(object(route_), at(saved, "plan"));
+        const RouteBest& saved_best = *best_result_->best.value;
+        const Value saved_plan = to_value(saved_best.plan), saved_candidate = to_value(saved_best.candidate);
+        const Value valid = vertical_check(object(route_), saved_plan);
         bool accepted = is_truthy(at(fields(valid), "feasible"));
         if (accepted && o_.candidate_filter)
-            accepted = is_truthy(at(fields(o_.candidate_filter(at(saved, "plan"), at(saved, "candidate"), valid)), "accepted"));
+            accepted = is_truthy(at(fields(o_.candidate_filter(saved_plan, saved_candidate, valid)), "accepted"));
         if (accepted && !is_null(o_.geometry)) {
             if (is_null(o_.validation_scope)) {
-                accepted = is_truthy(at(fields(check_geometry(o_.geometry, fields(at(saved, "plan")), fields(at(saved, "candidate")),
+                accepted = is_truthy(at(fields(check_geometry(o_.geometry, fields(saved_plan), fields(saved_candidate),
                                                              fields(valid), hooks_, o_.seconds)), "feasible"));
             } else {
                 const Object& scope = fields(o_.validation_scope);
@@ -1390,7 +1413,8 @@ Value RepairLoop::run() {
                 for (const auto& i : items(at(scope, "solidIndices")))
                     solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
                 put(selected, "solids", array(std::move(solids)));
-                const auto [p, c, v] = validation_prefix(at(saved, "plan"), at(saved, "candidate"), valid, as_int(at(scope, "through")));
+                const auto [p, c, v] =
+                    validation_prefix(saved_plan, saved_candidate, valid, as_int(at(scope, "through")));
                 accepted = is_truthy(at(fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(v), hooks_,
                                                              o_.seconds)), "feasible"));
             }
@@ -1414,9 +1438,8 @@ Value RepairLoop::run() {
         in_flight_.reset();
         publish();
         if (hooks_.is_cancelled()) {
-            if (best_result_) return finish_best({{"termination", text("cancelled")}});
-            return finish({{"status", text("cancelled")}, {"termination", text("cancelled")}, {"best", Value{nullptr}},
-                           {"attempts", array(inner_attempts_)}, {"contactAttempts", array(attempts_)}});
+            if (best_result_) return finish_best("cancelled");
+            return finish_without_best("cancelled", "cancelled");
         }
         if (hooks_.work_check) {
             try {
@@ -1557,29 +1580,28 @@ Value RepairLoop::run() {
         Object branch_fields = fields(build_branch(popped, !is_null(reference_yaw_) ? reference_yaw_ : proposal_yaw));
         if (best_result_)
             put(branch_fields, "maxTotalRunTicks",
-                integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), as_int(at(fields(at(*best_result_, "best")), "cost")))));
+                integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), best_result_->best.value->cost)));
         const Value branch = object(std::move(branch_fields));
         std::vector<std::pair<std::string, std::shared_ptr<Object>>> audit_cache;
         Array audit_errors;
-        auto audit = [&](const Object& best) -> std::shared_ptr<Object> {
+        auto audit = [&](const RouteBest& best) -> std::shared_ptr<Object> {
             // Equal facings with different relaxed accelerations are different trajectories.
-            const Object& candidate = fields(at(best, "candidate"));
-            const Value* controls = get(candidate, "controls");
-            const std::string k = dumps(array({at(best, "allocation"), at(fields(at(best, "plan")), "ticks"),
-                                               at(candidate, "yaw"), controls ? text(digest(*controls)) : Value{nullptr}}),
-                                        false, true);
+            const auto& controls = best.candidate.controls;
+            const std::string k =
+                dumps(array({codec::encode(best.allocation), integer_value(best.plan.ticks),
+                             numbers(best.candidate.yaw),
+                             controls ? text(digest(codec::encode(*controls))) : Value{nullptr}}),
+                      false, true);
             for (const auto& [cached_key, cached] : audit_cache)
                 if (cached_key == k) return cached;
             auto checked = std::make_shared<Object>(audit_point(best, branch, passages));
             audit_cache.emplace_back(k, checked);
             return checked;
         };
-        auto retain = [&](const RouteBest& routed) {
-            const Value best_value = to_value(routed);
-            const Object& best = fields(best_value);
-            proposal_yaw = at(fields(at(best, "candidate")), "yaw");
-            if (best_result_ &&
-                !rank_less(candidate_rank(best_value, objective()), candidate_rank(at(*best_result_, "best"), objective())))
+        auto retain = [&](const RouteBest& best) {
+            proposal_yaw = numbers(best.candidate.yaw);
+            if (best_result_ && !rank_less(candidate_rank(best, objective()),
+                                           candidate_rank(*best_result_->best.value, objective())))
                 return;
             std::shared_ptr<Object> checked;
             try {
@@ -1594,16 +1616,21 @@ Value RepairLoop::run() {
                 return;
             }
             if (!is_truthy(at(*checked, "accepted"))) return;
-            const Value accepted = enrich_point(best, *checked, branch, popped);
-            const Value& yaw = at(fields(at(fields(accepted), "candidate")), "yaw");
+            RouteBest accepted = enrich_point(best, *checked, branch, popped);
+            const Value yaw = numbers(accepted.candidate.yaw);
             reference_yaw_ = yaw;
             best_branch_ = with_yaw(popped, yaw);
             if (hooks_.work_accepted) {
-                hooks_.work_accepted(accepted);
+                hooks_.work_accepted(to_value(accepted));
                 put(*checked, "reportedAcceptance", boolean(true));
             }
-            best_result_ = Object{{"status", text("feasible")}, {"best", accepted}, {"termination", text("validated_incumbent")},
-                                  {"attempts", array({})}, {"contactAttempts", array({})}, {"minimumProven", boolean(false)}};
+            best_result_ = SolveResult{};
+            best_result_->status = "feasible";
+            best_result_->best.value = std::move(accepted);
+            best_result_->termination = "validated_incumbent";
+            best_result_->attempts = Array{};
+            best_result_->contact_attempts = Array{};
+            best_result_->minimum_proven = false;
             best_aliased_ = true;
             publish();
         };
@@ -1617,22 +1644,22 @@ Value RepairLoop::run() {
         search.stop_on_feasible = o_.stop_on_feasible;
         search.numerical = o_.numerical;
         search.on_candidate = retain;
-        Object result = fields(to_value(route_search(branch, search, false)));
-        const Array tried = listed(result, "attempts");
+        SolveResult result = route_search(branch, search, false);
+        const Array tried = result.attempts.value_or(Array{});
         for (const auto& a : tried) inner_attempts_.push_back(a);
-        const bool has_best = is_truthy(get_or_null(result, "best"));
+        const bool has_best = result.best.value.has_value();
         Array hashes;
         for (const auto& a : tried)
             if (is_truthy(get_or_null(fields(a), "problemHash"))) hashes.push_back(at(fields(a), "problemHash"));
-        Object completion{{"branch", text(key)}, {"status", at(result, "status")},
+        Object completion{{"branch", text(key)}, {"status", text(result.status)},
                           {"validationStatus", text(has_best ? "not_run" : "no_candidate")}, {"problemHashes", array(std::move(hashes))}};
         completed_.push_back(object(completion));
         auto update_completion = [&](const Object& c) { completed_.back() = object(c); };
-        if (has_best) proposal_yaw = at(fields(at(fields(at(result, "best")), "candidate")), "yaw");
+        if (has_best) proposal_yaw = numbers(result.best.value->candidate.yaw);
         std::shared_ptr<Object> checked;
         try {
             if (has_best) {
-                checked = audit(fields(at(result, "best")));
+                checked = audit(*result.best.value);
                 const Value& accepted_flag = get_or_null(*checked, "accepted");
                 const Value* reason = get(*checked, "reason");
                 put(completion, "validationStatus", is_truthy(accepted_flag) ? text("accepted") : reason ? *reason : text("rejected"));
@@ -1648,9 +1675,8 @@ Value RepairLoop::run() {
         } catch (const std::exception& error) {
             if (!dynamic_cast<const std::invalid_argument*>(&error) && !dynamic_cast<const std::runtime_error*>(&error)) throw;
             unresolved_.push_back(with_yaw(popped, proposal_yaw, text("geometry_error")));
-            if (best_result_) return finish_best({{"termination", text("geometry_error")}, {"error", text(error.what())}});
-            return finish({{"status", text("error")}, {"termination", text("geometry_check")}, {"error", text(error.what())},
-                           {"best", Value{nullptr}}, {"attempts", array(inner_attempts_)}, {"contactAttempts", array(attempts_)}});
+            if (best_result_) return finish_best("geometry_error", text(error.what()));
+            return finish_without_best("error", "geometry_check", text(error.what()));
         }
         const Array conflicts = checked ? items(at(*checked, "conflicts")) : Array{};
         Array kinds, conflict_rows;
@@ -1662,7 +1688,7 @@ Value RepairLoop::run() {
             conflict_rows.push_back(object({{"block", at(fields(at(fields(c), "block")), "id")}, {"state", at(fields(c), "state")},
                                             {"reason", at(fields(c), "reason")}}));
         attempts_.push_back(object({{"branch", text(key)},
-                                    {"status", at(result, "status")},
+                                    {"status", text(result.status)},
                                     {"constraintCount", integer_value(static_cast<std::int64_t>(rows.size()))},
                                     {"passageCount", integer_value(static_cast<std::int64_t>(passages.size()))},
                                     {"wallHitCount", integer_value(static_cast<std::int64_t>(hits.size()))},
@@ -1670,10 +1696,10 @@ Value RepairLoop::run() {
                                     {"passageKinds", array(std::move(kinds))},
                                     {"incumbentAuditErrors", array(audit_errors)},
                                     {"conflicts", array(std::move(conflict_rows))},
-                                    {"termination", at(result, "termination")}}));
+                                    {"termination", text(result.termination)}}));
         auto last_attempt = [&]() -> Object { return fields(attempts_.back()); };
         auto set_last = [&](Object a) { attempts_.back() = object(std::move(a)); };
-        const std::string& status = as_text(at(result, "status"));
+        const std::string status = result.status;
         if (status == "error" || status == "cancelled") {
             if (status == "cancelled") {
                 interrupted_ = in_flight_;
@@ -1681,9 +1707,9 @@ Value RepairLoop::run() {
             } else {
                 unresolved_.push_back(with_yaw(popped, proposal_yaw, text("solver_error")));
             }
-            if (best_result_) return finish_best({{"termination", text(status)}});
-            put(result, "attempts", array(inner_attempts_));
-            put(result, "contactAttempts", array(attempts_));
+            if (best_result_) return finish_best(status);
+            result.attempts = inner_attempts_;
+            result.contact_attempts = attempts_;
             return finish(std::move(result));
         }
         if (!has_best) {
@@ -1693,7 +1719,7 @@ Value RepairLoop::run() {
                 if (json_equal(get_or_null(attempt, "status"), text("blocked"))) certificates.push_back(at(attempt, "certificate"));
                 for (const auto& dg : listed(attempt, "diagnostics")) diagnostics.push_back(dg);
             }
-            const bool proven = json_equal(get_or_null(result, "termination"), text("search_exhausted")) && !tried.empty() &&
+            const bool proven = result.termination == "search_exhausted" && !tried.empty() &&
                                 certificates.size() == tried.size();
             bool oracle_completed = o_.oracle_rejection && !diagnostics.empty();
             for (const auto& dg : diagnostics) {
@@ -1724,7 +1750,7 @@ Value RepairLoop::run() {
                     termination = "deadline";
                     break;
                 }
-                unresolved_.push_back(with_yaw(popped, proposal_yaw, at(result, "termination")));
+                unresolved_.push_back(with_yaw(popped, proposal_yaw, text(result.termination)));
             }
             continue;
         }
@@ -1772,7 +1798,7 @@ Value RepairLoop::run() {
                 continue;
             }
             const std::shared_ptr<Object> audit_result = checked;
-            Object best = fields(at(result, "best"));
+            RouteBest best = *result.best.value;
             if (!is_null(o_.geometry)) {
                 const Object geometry_check = fields(at(*audit_result, "geometryCheck"));
                 Object a = last_attempt();
@@ -1793,41 +1819,44 @@ Value RepairLoop::run() {
                     }
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
-                    repair_sources_.push_back({RepairSource{branch, at(best, "plan"), at(*audit_result, "vertical"),
-                                                            at(best, "candidate"), score, rows, passages, hits, meta},
-                                               nullptr});
+                    RepairSource record{branch, to_value(best.plan), at(*audit_result, "vertical"),
+                                        to_value(best.candidate), score, rows, passages, hits, meta};
+                    repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }
-                put(best, "geometryCheck", object(geometry_check));
+                best.geometry_check = object(geometry_check);
             }
-            const Value enriched = enrich_point(best, *audit_result, branch, popped);
-            put(result, "best", enriched);
-            const Value accepted_yaw = at(fields(at(fields(enriched), "candidate")), "yaw");
+            const RouteBest enriched = enrich_point(best, *audit_result, branch, popped);
+            result.best.value = enriched;
+            const Value enriched_value = to_value(enriched);
+            const Value accepted_yaw = numbers(enriched.candidate.yaw);
             if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
                              [&](const Object& v) { return as_text(at(v, "branch")) == key; })) {
                 const Value& family_value = is_null(meta) ? Value{nullptr} : get_or_null(fields(meta), "family");
                 accepted_variants_.push_back({{"branch", text(key)},
-                                              {"best", enriched},
+                                              {"best", enriched_value},
                                               {"family", family_value},
                                               {"alarmTicks", o_.confirm ? alarmed(result) : array({})},
                                               {"state", to_value(with_yaw(popped, accepted_yaw))}});
             }
-            const Value& yaw = at(fields(at(fields(enriched), "candidate")), "yaw");
+            const Value& yaw = accepted_yaw;
             if (is_null(reference_yaw_)) reference_yaw_ = yaw;
-            if (hooks_.work_accepted && !is_truthy(get_or_null(*audit_result, "reportedAcceptance"))) hooks_.work_accepted(enriched);
-            put(result, "attempts", array(inner_attempts_));
-            put(result, "contactAttempts", array(attempts_));
+            if (hooks_.work_accepted && !is_truthy(get_or_null(*audit_result, "reportedAcceptance")))
+                hooks_.work_accepted(enriched_value);
+            result.attempts = inner_attempts_;
+            result.contact_attempts = attempts_;
+            const Value rank = candidate_rank(enriched, objective());
             if (settling_) {
-                put(*settling_, "rank", candidate_rank(enriched, objective()));
-                put(*settling_, "objective", at(fields(at(fields(enriched), "candidate")), "objective"));
+                put(*settling_, "rank", rank);
+                put(*settling_, "objective", value(enriched.candidate.objective));
             }
             if (!o_.rank_equal_cost) {
-                if (best_result_ && rank_less(candidate_rank(at(*best_result_, "best"), objective()), candidate_rank(enriched, objective())))
+                if (best_result_ && rank_less(candidate_rank(*best_result_->best.value, objective()), rank))
                     return finish(best_result_fields());
                 best_branch_ = with_yaw(popped, yaw);
                 return finish(std::move(result));
             }
-            if (!best_result_ || !rank_less(candidate_rank(at(*best_result_, "best"), objective()), candidate_rank(enriched, objective()))) {
+            if (!best_result_ || !rank_less(candidate_rank(*best_result_->best.value, objective()), rank)) {
                 best_result_ = result;
                 best_aliased_ = true;
                 best_branch_ = with_yaw(popped, yaw);
@@ -1852,9 +1881,8 @@ Value RepairLoop::run() {
         settle(done);
     }
     if (o_.confirm && o_.rank_equal_cost) walk();
-    if (best_result_) return finish_best({{"termination", text(termination)}});
-    return finish({{"status", text(termination == "cancelled" ? "cancelled" : "unknown")}, {"termination", text(termination)},
-                   {"best", Value{nullptr}}, {"attempts", array(inner_attempts_)}, {"contactAttempts", array(attempts_)}});
+    if (best_result_) return finish_best(termination);
+    return finish_without_best(termination == "cancelled" ? "cancelled" : "unknown", termination);
 }
 
 }  // namespace
@@ -1877,8 +1905,9 @@ std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& pass
                  true, false);
 }
 
-Value solve_contact_branches(const Value& route, const Value& profiles, const Value& checks, const SolveHooks& hooks,
-                             const RepairOptions& options, ConstraintVariants* initial_variants) {
+SolveResult solve_contact_branches(const Value& route, const Value& profiles, const Value& checks,
+                                   const SolveHooks& hooks, const RepairOptions& options,
+                                   ConstraintVariants* initial_variants) {
     RepairLoop loop(route, profiles, checks, hooks, options, initial_variants);
     return loop.run();
 }

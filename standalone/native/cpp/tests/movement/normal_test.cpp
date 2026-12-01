@@ -489,7 +489,8 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.geometry = to_value(scene.collision_scene.value());
     const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr);
+    const Value result = to_value(
+        solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");

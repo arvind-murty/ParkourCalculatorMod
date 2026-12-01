@@ -193,7 +193,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Value&) { return vertical; };
-    return solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants);
+    return to_value(solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -963,7 +963,7 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
                        {"alternatives", repair ? json(R"([[{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
                                                : json("[]")}});
     };
-    const Value result = solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    const Value result = to_value(solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     if (valid_seed) {
         EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
         EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
@@ -1012,7 +1012,7 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
         o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
@@ -1027,7 +1027,7 @@ TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
         o.repair_scope = scope;
         o.candidate_filter = accepts(true);
         o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");
     EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
@@ -1045,7 +1045,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
                                        {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
@@ -1070,7 +1070,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value proven = invoke_with("search_exhausted");
     const Value& completed_list = key(key(proven, "repairState"), "completed");

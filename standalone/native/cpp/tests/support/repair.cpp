@@ -94,7 +94,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         return solve_result(find(r, search));
     };
     o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    return solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr);
+    return to_value(solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr));
 }
 
 }  // namespace pkc::test::repair_resume

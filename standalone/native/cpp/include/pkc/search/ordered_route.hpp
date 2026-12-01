@@ -40,7 +40,8 @@ struct SolveHooks {
     bool is_cancelled() const { return cancelled && cancelled(); }
 };
 
-// A route search's witness: the cheapest allocation's candidate and the plan it solved.
+// A route search's witness: the cheapest allocation's candidate and the plan it solved. The repair loop adds the
+// branch it solved and the checks it passed (repair.cpp enrich_point), the node solve its validation scope.
 struct RouteBest {
     std::vector<std::int64_t> allocation;
     std::int64_t cost = 0;
@@ -49,25 +50,35 @@ struct RouteBest {
     Plan plan;
     std::optional<std::int64_t> ground_run_ticks;
     std::optional<Value> route;
+    std::optional<Value> geometry_check;
+    std::optional<std::vector<ConstraintRow>> alternative_rows;
+    std::optional<Value> alternative_branch_choices, alternative_branch_key, profiles;
+    std::optional<Array> contact_checks, passages, hit_events, ceiling_events, blockage_timeline, blockage_usage;
+    std::optional<Value> vertical, selected_interactions, selected_interaction_alternatives, corridor_check;
+    std::optional<Value> validation_scope;
 };
 
-// A node solve's result: the route search's, which the repair loop and the node solve extend.
+// A node solve's result: the route search's (its search fields), which the repair loop (its logs, saved state and
+// metrics) and the node solve extend. A result the repair loop makes itself has only status, best, termination and
+// the attempt logs.
 struct SolveResult {
     std::string status;
     Nullable<RouteBest> best;
-    std::int64_t lower_bound = 0;
-    bool minimum_proven = false;
-    Array unresolved;  // the unknown attempts cheaper than the best
-    std::int64_t unknown_attempts = 0;
-    Array attempts;
-    std::int64_t backtracks = 0;
-    Array unresolved_equal_cost;
+    std::optional<std::int64_t> lower_bound;
+    std::optional<bool> minimum_proven;
+    std::optional<Array> unresolved;  // the unknown attempts cheaper than the best
+    std::optional<std::int64_t> unknown_attempts;
+    std::optional<Array> attempts;
+    std::optional<std::int64_t> backtracks;
+    std::optional<Array> unresolved_equal_cost;
     std::string termination;
-    Num elapsed_seconds;
-    std::string search_policy;
-    Value source;
-    std::string validation_level, game_replay;
+    std::optional<Num> elapsed_seconds;
+    std::optional<std::string> search_policy;
+    std::optional<Value> source;
+    std::optional<std::string> validation_level, game_replay;
     std::optional<std::int64_t> mandatory_ground_ticks;
+    std::optional<Array> contact_attempts;
+    std::optional<Value> error, repair_state, avoidance_metrics, repair_resume;
 };
 
 Value to_value(const RouteBest& best);

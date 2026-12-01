@@ -482,7 +482,8 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.geometry = to_value(scene.collision_scene.value());
     const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
-    return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
+    return to_value(
+        solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.
