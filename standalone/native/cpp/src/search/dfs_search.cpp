@@ -86,11 +86,11 @@ Num sum_values(const Value& timings) {
 }
 
 // A finish's witness rank (ticks, then objective), then its priority key.
-using FinishKey = std::pair<Value, PriorityKey>;
+using FinishKey = std::pair<CandidateRank, PriorityKey>;
 
 bool finish_before(const FinishKey& a, const FinishKey& b) {
-    const int rank = json_compare(a.first, b.first);
-    return rank != 0 ? rank < 0 : a.second < b.second;
+    if (rank_less(a.first, b.first)) return true;
+    return !rank_less(b.first, a.first) && a.second < b.second;
 }
 
 }  // namespace
@@ -1385,18 +1385,18 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     return true;
 }
 
-Value DfsSearch::witness_rank(const Record& record) const {
+CandidateRank DfsSearch::witness_rank(const Record& record) const {
     // Ticks, then the objective the frame's witnesses optimize: a guide objective at an anchor.
     const Object& route = fields(record.witness->route.value());
     const Value* guide = get(route, "guideObjective");
-    return candidate_rank(*record.witness, guide ? *guide : at(route, "objective"));
+    return candidate_rank(*record.witness, as_text(at(fields(guide ? *guide : at(route, "objective")), "sense")));
 }
 
 bool DfsSearch::improves(const Record& record) const {
     // A finish ranked no better than the incumbent cannot become it: its relaxed value bounds its answer.
-    const Value objective = to_value(options_.scene.objective);
-    return !state_.best.value || json_compare(candidate_rank(*record.witness, objective),
-                                            candidate_rank(state_.best.value->witness, objective)) < 0;
+    const std::string& sense = options_.scene.objective.sense;
+    return !state_.best.value ||
+           rank_less(candidate_rank(*record.witness, sense), candidate_rank(state_.best.value->witness, sense));
 }
 
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
@@ -1413,9 +1413,9 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     const Incumbent candidate{*chosen.child,
                               array({text(options_.scene.start_block), text(options_.scene.goal_block)}),
                               *chosen.witness};
-    const Value objective = to_value(options_.scene.objective);
-    if (!state_.best.value || json_compare(candidate_rank(candidate.witness, objective),
-                                         candidate_rank(state_.best.value->witness, objective)) < 0) {
+    const std::string& sense = options_.scene.objective.sense;
+    if (!state_.best.value ||
+        rank_less(candidate_rank(candidate.witness, sense), candidate_rank(state_.best.value->witness, sense))) {
         state_.best.value = candidate;
         if (!state_.first_full_solution_seconds)
             state_.first_full_solution_seconds = flt(hooks_.monotonic() - options_.started);

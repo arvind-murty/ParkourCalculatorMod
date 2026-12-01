@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <tuple>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -245,8 +246,13 @@ struct RouteSearch {
 // find_route(request, compiler, ...).
 SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search);
 
-// The rank of a best candidate as [ticks, signed objective].
-Value candidate_rank(const RouteBest& best, const Value& objective);
-bool rank_less(const Value& a, const Value& b);  // lexicographic comparison of two ranks
+// A best candidate's rank: [ticks, objective], a maximized objective negated so that smaller ranks first.
+using CandidateRank = std::tuple<std::int64_t, Num>;
+
+// `sense` is the objective's "MAX" or "MIN".
+CandidateRank candidate_rank(const RouteBest& best, const std::string& sense);
+bool rank_less(const CandidateRank& a, const CandidateRank& b);
+// Whether `rank` takes the ticks of `top` with an objective at most `gap` behind it.
+bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap);
 
 }  // namespace pkc

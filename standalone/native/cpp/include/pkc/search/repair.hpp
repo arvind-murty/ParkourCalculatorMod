@@ -84,7 +84,8 @@ AcceptedVariant accepted_variant_from_value(const Value& value);
 struct RepairMember {
     Value switches;
     std::string status = "held";
-    Value rank{nullptr}, objective{nullptr};
+    Nullable<CandidateRank> rank;
+    Nullable<Num> objective;
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;

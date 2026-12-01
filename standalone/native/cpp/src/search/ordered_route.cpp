@@ -228,19 +228,18 @@ Value to_value(const SolveResult& result) { return codec::encode(result); }
 RouteBest route_best_from_value(const Value& value) { return codec::from_value<RouteBest>(value, "best"); }
 SolveResult solve_result_from_value(const Value& value) { return codec::from_value<SolveResult>(value, "result"); }
 
-Value candidate_rank(const RouteBest& best, const Value& objective) {
+CandidateRank candidate_rank(const RouteBest& best, const std::string& sense) {
     const Num& v = best.candidate.objective;
-    const bool max = as_text(at(fields(objective), "sense")) == "MAX";
-    return array({integer_value(best.plan.ticks), value(max ? Num{-v.value, v.integral} : v)});
+    return {best.plan.ticks, sense == "MAX" ? Num{-v.value, v.integral} : v};
 }
 
-bool rank_less(const Value& a, const Value& b) {
-    const Array &x = items(a), &y = items(b);
-    for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {
-        if (d(x[i]) < d(y[i])) return true;
-        if (d(y[i]) < d(x[i])) return false;
-    }
-    return x.size() < y.size();
+bool rank_less(const CandidateRank& a, const CandidateRank& b) {
+    if (std::get<0>(a) != std::get<0>(b)) return std::get<0>(a) < std::get<0>(b);
+    return std::get<1>(a).value < std::get<1>(b).value;
+}
+
+bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap) {
+    return std::get<0>(rank) == std::get<0>(top) && std::get<1>(rank).value - std::get<1>(top).value <= gap;
 }
 
 SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search) {

@@ -180,7 +180,7 @@ private:
     void mark_failed(Frame& f, const std::string& candidate);
     void close_frame(const FramePtr& f);
     bool frame_end(Frame& f, Record& chosen);
-    Value witness_rank(const Record& record) const;
+    CandidateRank witness_rank(const Record& record) const;
     bool improves(const Record& record) const;
     void commit_finish(Frame& f, Record& chosen);
     void confirm_at_budget_end();
