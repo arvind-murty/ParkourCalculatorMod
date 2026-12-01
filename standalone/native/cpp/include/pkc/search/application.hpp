@@ -54,8 +54,23 @@ struct SolveCaseOptions {
 // Solves the task `fixture` describes: {result, validation}. An invalid task throws std::invalid_argument.
 Value solve_case(const Value& fixture, const SolveCaseOptions& options);
 
+// An incumbent's independent replay on its scene: it passes when the scalar replay is feasible, reproduces the
+// incumbent's horizontal motion exactly, keeps its support checks and passes the scene geometry check. A replay whose
+// vertical schedule fails stops with only a reason.
+struct WitnessReplay {
+    bool passed = false;
+    std::optional<std::string> reason;
+    std::optional<bool> scalar_feasible, supports;
+    std::optional<Value> geometry;  // the scene geometry check
+    std::optional<bool> exact_horizontal_replay;
+    std::optional<std::int64_t> ticks;
+    std::optional<Num> threshold, objective;
+    std::optional<bool> objective_has_y;
+    std::optional<Nullable<std::string>> model;
+};
+
 // The best candidate's witness replayed on the scene.
-Value replay_witness(const Scene& scene, const Value& best);
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best);
 
 // The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
 // searches compute them.

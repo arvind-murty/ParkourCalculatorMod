@@ -434,7 +434,7 @@ struct WorkOnlyMode {
     ~WorkOnlyMode() { set_work_only(previous); }
 };
 
-Value replay_witness(const Scene& scene, const Value& best, Compiler& compiler);  // defined with the public one
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler);  // with the public one
 
 }  // namespace
 
@@ -943,7 +943,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const Nullable<Incumbent> saved_best =
             state.dfs.value && state.dfs.value->best.value ? state.dfs.value->best : state.best;
         if (saved_best.value) {
-            if (!is_truthy(at(fields(replay_witness(scene, to_value(*saved_best.value), run.counted)), "passed")))
+            if (!replay_witness(scene, saved_best.value->witness, run.counted).passed)
                 throw std::invalid_argument("Saved automatic incumbent no longer passes independent replay");
             state.best = saved_best;
         }
@@ -1133,20 +1133,29 @@ TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, cons
 
 namespace {
 
+// Whether two point sequences hold the same values.
+bool same_points(const std::vector<std::array<Num, 2>>& a, const std::vector<std::array<Num, 2>>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& p, const auto& q) {
+        return p[0].value == q[0].value && p[1].value == q[1].value;
+    });
+}
+
 // The best candidate's witness replayed on the scene.
-Value replay_witness(const Scene& scene, const Value& best_value, Compiler& compiler) {
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
-    const Object& best = fields(best_value);
-    const Route route = prepare_route(at(best, "route"));
+    const Route route = prepare_route(best.route.value());
     const Value route_value = to_value(route);
     if (!json_equal(to_value(route.initial), to_value(scene.initial)))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route, {0});
-    const VerticalCheck check = validate_vertical_schedule(route, at(best, "profiles"), scheduled);
-    if (!check.feasible) return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
+    const VerticalCheck check = validate_vertical_schedule(route, best.profiles.value(), scheduled);
+    WitnessReplay out;
+    if (!check.feasible) {
+        out.reason = "vertical_replay";
+        return out;
+    }
     scheduled.vertical = check.vertical;
     const Value vertical_value = to_value(check);
-    const Object& vertical = fields(vertical_value);
     const Value plan_value = to_value(scheduled);
     const Object& plan = fields(plan_value);
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.
@@ -1154,56 +1163,51 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     Object request = fields(compiler.compile(route_value, plan_value, seconds));
     const SceneInitial& initial = scene.initial;
     const Value objective = to_value(route.guide_objective.value_or(route.objective));
-    const Object& candidate_in = fields(at(best, "candidate"));
+    const Candidate& witness = best.candidate;
     put(request, "version", integer_value(1));
-    put(request, "ticks", at(plan, "ticks"));
+    put(request, "ticks", integer_value(scheduled.ticks));
     put(request, "position", array({value(initial.position[0]), value(initial.position[2])}));
     put(request, "velocity", array({value(initial.velocity[0]), value(initial.velocity[2])}));
-    put(request, "yaw", at(candidate_in, "yaw"));
+    put(request, "yaw", codec::encode(witness.yaw));
     put(request, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
     put(request, "walls", at(plan, "walls"));
     put(request, "contacts", at(plan, "contacts"));
-    put(request, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
+    put(request, "objective", object(with(fields(objective), "tick", integer_value(scheduled.ticks))));
     const Problem problem = prepare_problem(object(std::move(request)));
-    const Value& model = get_or_null(candidate_in, "model");
     // A relaxed search witness replays its own acceleration vectors.
-    Candidate replayed = !is_null(model) && as_text(model) == "relaxed_disk"
-                             ? validate_controls(problem, at(candidate_in, "controls"))
+    Candidate replayed = witness.model == "relaxed_disk"
+                             ? validate_controls(problem, codec::encode(witness.controls.value()))
                              : validate(problem, numbers(problem.yaw));
     replayed.raw_movement = raw_movement(problem, replayed);
-    Object candidate = fields(to_value(replayed));
     bool support = true;
-    const std::vector<RouteBlock>& blocks = route.blocks;
-    const Array& positions = items(at(candidate, "positions"));
-    for (const Value& check : items(at(plan, "supportChecks"))) {
-        const Array& c = items(check);
-        const Array& at_tick = items(positions.at(static_cast<std::size_t>(as_int(c.at(0)))));
-        support = support && supports(blocks.at(static_cast<std::size_t>(as_int(c.at(1)))),
-                                      num(at_tick.at(0)).value, num(at_tick.at(1)).value, as_text(c.at(2)));
+    for (const auto& [tick, block, kind] : scheduled.support_checks) {
+        const std::array<Num, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
+        support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0].value, at_tick[1].value, kind);
         if (!support) break;
     }
+    Object candidate = fields(to_value(replayed));
     put(candidate, "friction", numbers(problem.friction));
-    const Value checked = check_geometry(to_value(scene.collision_scene.value()), plan, candidate, vertical, hooks, seconds);
-    const bool same = json_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
-                      json_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
-    const bool feasible = is_truthy(at(candidate, "feasible"));
-    return object({{"passed", boolean(feasible && support && is_truthy(at(fields(checked), "feasible")) && same)},
-                   {"scalarFeasible", at(candidate, "feasible")},
-                   {"supports", boolean(support)},
-                   {"geometry", checked},
-                   {"exactHorizontalReplay", boolean(same)},
-                   {"ticks", at(plan, "ticks")},
-                   {"threshold", value(problem.threshold)},
-                   {"objective", at(candidate, "objective")},
-                   {"objectiveHasY", boolean(false)},
-                   {"model", model}});
+    out.geometry = check_geometry(to_value(scene.collision_scene.value()), plan, candidate, fields(vertical_value),
+                                  hooks, seconds);
+    const bool same =
+        same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
+    out.passed = replayed.feasible && support && is_truthy(at(fields(*out.geometry), "feasible")) && same;
+    out.scalar_feasible = replayed.feasible;
+    out.supports = support;
+    out.exact_horizontal_replay = same;
+    out.ticks = scheduled.ticks;
+    out.threshold = problem.threshold;
+    out.objective = replayed.objective;
+    out.objective_has_y = false;
+    out.model = {witness.model};
+    return out;
 }
 
 }  // namespace
 
-Value replay_witness(const Scene& scene_value, const Value& best_value) {
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best) {
     Compiler compiler(false);
-    return replay_witness(scene_value, best_value, compiler);
+    return replay_witness(scene, best, compiler);
 }
 
 Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
@@ -1232,9 +1236,11 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& r = fields(result);
     if (!is_null(at(r, "best"))) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
-        const Value checked = replay_witness(prepare_scene(at(r, "effectiveRequest")), at(r, "best"));
-        validation.push_back(checked);
-        if (!is_truthy(at(fields(checked), "passed")))
+        // The replay checks the written result: the report's incumbent and the request it solved.
+        const Incumbent best = codec::from_value<Incumbent>(at(r, "best"), "best");
+        const WitnessReplay checked = replay_witness(prepare_scene(at(r, "effectiveRequest")), best.witness);
+        validation.push_back(codec::encode(checked));
+        if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
     const Value validation_value = array(std::move(validation));

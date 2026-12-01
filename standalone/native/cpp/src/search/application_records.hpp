@@ -52,6 +52,7 @@ PKC_RECORD(InteractionQuery);
 PKC_RECORD(InteractionWindow);
 PKC_RECORD(RouteAllocation);
 PKC_RECORD(SpanTurns);
+PKC_RECORD(WitnessReplay);
 PKC_RECORD(EventSearchState);
 
 template <class R, class V>
@@ -128,6 +129,21 @@ void describe(R& t, V& v, SpanTurns*) {
     v.req("wrapperCalls", t.wrapper_calls);
     v.req("workerLaunches", t.worker_launches);
     v.req("feasibleSeedReturns", t.feasible_seed_returns);
+}
+
+template <class R, class V>
+void describe(R& w, V& v, WitnessReplay*) {
+    v.req("passed", w.passed);
+    v.opt("reason", w.reason);
+    v.opt("scalarFeasible", w.scalar_feasible);
+    v.opt("supports", w.supports);
+    v.opt("geometry", w.geometry);
+    v.opt("exactHorizontalReplay", w.exact_horizontal_replay);
+    v.opt("ticks", w.ticks);
+    v.opt("threshold", w.threshold);
+    v.opt("objective", w.objective);
+    v.opt("objectiveHasY", w.objective_has_y);
+    v.opt("model", w.model);
 }
 
 template <class R, class V>

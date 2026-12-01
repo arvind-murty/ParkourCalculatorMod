@@ -20,6 +20,8 @@
 #include "pkc/work.hpp"
 #include "schema.hpp"
 #include "search/anchors/guide_records.hpp"
+#include "search/dfs_state_records.hpp"
+#include "search/result_records.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -70,8 +72,11 @@ Value run_case(const Value& fixture, const Value& resume_state = kNull, const Va
     return solve_case(fixture, options);
 }
 
+// The report's incumbent witness.
+RouteBest incumbent(const Value& result) { return codec::from_value<Incumbent>(key(result, "best"), "best").witness; }
+
 bool replays(const Value& result) {
-    return is_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
+    return replay_witness(prepare_scene(key(result, "effectiveRequest")), incumbent(result)).passed;
 }
 
 using test::number;
@@ -170,7 +175,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     ASSERT_FALSE(is_null(key(result, "best")));
     const Scene scene = prepare_scene(key(result, "effectiveRequest"));
     WorkOnly mode;
-    EXPECT_TRUE(is_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
+    EXPECT_TRUE(replay_witness(scene, incumbent(result)).passed);
 }
 
 // SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the alarm fraction.
@@ -226,20 +231,18 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
     const Scene scene = prepare_scene(key(result, "effectiveRequest"));
-    const Value physical = replay_witness(scene, best);
-    EXPECT_TRUE(is_truthy(key(physical, "passed")));
-    EXPECT_TRUE(is_null(key(physical, "model")));
-    const Value checked = replay_witness(scene, relaxed);
-    EXPECT_TRUE(is_truthy(key(checked, "passed")));
-    EXPECT_TRUE(json_eq(text("relaxed_disk"), key(checked, "model")));
-    const Value candidate = key(relaxed, "candidate");
-    Array controls = items(key(candidate, "controls"));
-    Array row = items(controls.at(3));
-    row.at(0) = real(number(row.at(0)) * .9);
-    controls.at(3) = array(std::move(row));
-    const Value perturbed = object(with(fields(relaxed), "candidate", object(with(fields(candidate), "controls",
-                                                                                   array(std::move(controls))))));
-    EXPECT_FALSE(is_truthy(key(replay_witness(scene, perturbed), "passed")));
+    const WitnessReplay physical = replay_witness(scene, incumbent(result));
+    EXPECT_TRUE(physical.passed);
+    ASSERT_TRUE(physical.model.has_value());
+    EXPECT_FALSE(physical.model->value.has_value());
+    RouteBest relaxed_witness = codec::from_value<RouteBest>(relaxed, "relaxed");
+    const WitnessReplay checked = replay_witness(scene, relaxed_witness);
+    EXPECT_TRUE(checked.passed);
+    ASSERT_TRUE(checked.model.has_value());
+    EXPECT_EQ(std::optional<std::string>("relaxed_disk"), checked.model->value);
+    Num& control = relaxed_witness.candidate.controls.value().at(3)[0];
+    control = flt(control.value * .9);
+    EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
