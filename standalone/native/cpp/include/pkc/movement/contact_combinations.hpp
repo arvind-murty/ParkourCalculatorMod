@@ -40,6 +40,9 @@ struct FaceOption {
     Array regions;  // player-space rectangles [u0, v0, u1, v1]
 };
 
+// A contact option of `solids` (the solids its member indices refer to) as a FaceOption.
+FaceOption face_option(const ContactOption& option, const std::vector<Box>& solids);
+
 using SolidOwners = std::map<std::int64_t, std::set<std::string>>;
 
 // The scene's contact options on `axis` and `sign` (no members: the offered blocks').

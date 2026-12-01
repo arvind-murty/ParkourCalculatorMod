@@ -68,7 +68,7 @@ using test::flags;
 
 // The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
 std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
-    return solid_contact_options(solids, 1, -1, real(kSolverMargin), members);
+    return solid_contact_options(solids, 1, -1, flt(kSolverMargin), members);
 }
 Value ceiling_contact(const FaceOption& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
 

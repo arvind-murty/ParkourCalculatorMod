@@ -22,8 +22,9 @@ const Box& solid_of(const GenerationContext& context, const Support& block) {
     return context_scene(context).collision_scene.value().solids.at(block.solid_index.value());
 }
 
-Value faces(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign) {
-    return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, real(0.),
+std::vector<ContactOption> faces(const GenerationContext& context, const Support& block, const std::string& axis,
+                                 std::int64_t sign) {
+    return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, flt(0.),
                                                     {block.solid_index.value()});
 }
 
@@ -82,10 +83,9 @@ bool exposed_side(const GenerationContext& context, const Support& block, const 
                   double y) {
     y = height(context, block, y);
     const std::size_t lo = axis == "X" ? 0 : 1, hi = axis == "X" ? 2 : 3;
-    const Value options = faces(context, block, axis, sign);
-    for (const auto& option : items(options))
-        for (const auto& r : items(items(option)[3]))
-            if (n(items(r)[lo]) <= y && y < n(items(r)[hi])) return true;
+    for (const ContactOption& option : faces(context, block, axis, sign))
+        for (const Rect& r : option.regions)
+            if (r[lo].value <= y && y < r[hi].value) return true;
     return false;
 }
 
@@ -95,18 +95,13 @@ bool convex_corner(const GenerationContext& context, const Support& block, std::
     y = height(context, block, y);
     const double x = x_direction > 0 ? box[0].value : box[3].value, z = z_escape > 0 ? box[5].value : box[2].value;
     bool x_side = false, z_side = false;
-    const Value x_faces = faces(context, block, "X", -x_direction), z_faces = faces(context, block, "Z", z_escape);
-    for (const auto& o : items(x_faces))
-        for (const auto& rv : items(items(o)[3])) {
-            const Array& r = items(rv);
-            x_side = x_side || (n(r[0]) <= y && y < n(r[2]) && n(r[1]) <= z && z <= n(r[3]));
-        }
+    for (const ContactOption& o : faces(context, block, "X", -x_direction))
+        for (const Rect& r : o.regions)
+            x_side = x_side || (r[0].value <= y && y < r[2].value && r[1].value <= z && z <= r[3].value);
     if (!x_side) return false;
-    for (const auto& o : items(z_faces))
-        for (const auto& rv : items(items(o)[3])) {
-            const Array& r = items(rv);
-            z_side = z_side || (n(r[1]) <= y && y < n(r[3]) && n(r[0]) <= x && x <= n(r[2]));
-        }
+    for (const ContactOption& o : faces(context, block, "Z", z_escape))
+        for (const Rect& r : o.regions)
+            z_side = z_side || (r[1].value <= y && y < r[3].value && r[0].value <= x && x <= r[2].value);
     return z_side;
 }
 

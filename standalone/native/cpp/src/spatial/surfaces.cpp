@@ -153,12 +153,6 @@ std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<N
 
 Value rect_value(const Rect& r) { return array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}); }
 
-Value ints(const std::vector<std::int64_t>& values) {
-    Array out;
-    for (auto v : values) out.push_back(integer_value(v));
-    return array(std::move(out));
-}
-
 }  // namespace
 
 std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
@@ -266,28 +260,19 @@ std::vector<std::vector<std::int64_t>> SceneGeometry::cluster_groups(std::vector
     return result;
 }
 
-Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::vector<std::int64_t>& active) const {
+std::vector<ClusterSide> SceneGeometry::sides(const std::vector<std::int64_t>& members,
+                                              const std::vector<std::int64_t>& active) const {
     std::vector<NumBox> boxes;
     for (auto k : active) boxes.push_back(boxes_[members[k]]);
-    struct Bound {
-        std::string axis;
-        std::int64_t direction;
-        Num plane;
-        std::vector<std::int64_t> owners;
-    };
-    auto bound_less = [](const Bound& a, const Bound& b) {
+    auto bound_less = [](const SideBound& a, const SideBound& b) {
         if (a.axis != b.axis) return a.axis < b.axis;
         if (a.direction != b.direction) return a.direction < b.direction;
         if (a.plane.value != b.plane.value) return a.plane.value < b.plane.value;
         return a.owners < b.owners;
     };
-    struct SideRow {
-        std::vector<Bound> bounds;
-        Rect region;
-    };
-    std::vector<SideRow> sides;
+    std::vector<ClusterSide> sides;
     for (const Rect& region : free_rectangles(boxes)) {
-        std::vector<Bound> bounds;
+        std::vector<SideBound> bounds;
         const std::tuple<const char*, int, std::int64_t, Num> edges[4] = {
             {"X", 3, 1, region[0]}, {"X", 0, -1, region[2]}, {"Z", 5, 1, region[1]}, {"Z", 2, -1, region[3]}};
         for (const auto& [axis, edge, direction, plane] : edges) {
@@ -306,31 +291,21 @@ Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::
         std::stable_sort(bounds.begin(), bounds.end(), bound_less);
         sides.push_back({bounds, region});
     }
-    std::stable_sort(sides.begin(), sides.end(), [](const SideRow& a, const SideRow& b) {
+    std::stable_sort(sides.begin(), sides.end(), [](const ClusterSide& a, const ClusterSide& b) {
         // sides sorted by bounds: (axis, direction, plane) tuples compared in order
         for (std::size_t i = 0; i < std::min(a.bounds.size(), b.bounds.size()); ++i) {
-            const Bound &x = a.bounds[i], &y = b.bounds[i];
+            const SideBound &x = a.bounds[i], &y = b.bounds[i];
             if (x.axis != y.axis) return x.axis < y.axis;
             if (x.direction != y.direction) return x.direction < y.direction;
             if (x.plane.value != y.plane.value) return x.plane.value < y.plane.value;
         }
         return a.bounds.size() < b.bounds.size();
     });
-    Array out;
-    for (const auto& side : sides) {
-        Array bounds, owners;
-        for (const auto& b : side.bounds) {
-            bounds.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
-            owners.push_back(ints(b.owners));
-        }
-        out.push_back(array({array(std::move(bounds)), array(std::move(owners)), rect_value(side.region)}));
-    }
-    return array(std::move(out));
+    return sides;
 }
 
-Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& clearance_value,
-                                     std::vector<std::int64_t> members) const {
-    const Num clearance = number_of(clearance_value);
+std::vector<ContactOption> SceneGeometry::contact_options(int axis, std::int64_t sign, const Num& clearance,
+                                                          std::vector<std::int64_t> members) const {
     std::sort(members.begin(), members.end());
     const int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
     // dicts keyed by plane value, keeping the first key object seen
@@ -372,7 +347,7 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(),
                      [&](std::size_t a, std::size_t b) { return planes[a].value < planes[b].value; });
-    Array result;
+    std::vector<ContactOption> result;
     for (std::size_t k : order) {
         const Num& plane = planes[k];
         const std::vector<Rect> inner = erode(cover(faces[k]), shrink);
@@ -385,15 +360,14 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
             if (regions.empty()) continue;
             std::vector<std::int64_t> owners = contributors;
             std::sort(owners.begin(), owners.end());
-            Array cover_values, region_values;
+            Array cover_values;
             for (const auto& r : component_cover) cover_values.push_back(rect_value(r));
-            for (const auto& r : regions) region_values.push_back(rect_value(r));
             const std::string key = geometry_key(array({integer_value(axis), integer_value(sign), value(plane),
                                                         array(cover_values)}));
-            result.push_back(array({text("surface:" + key), value(plane), ints(owners), array(std::move(region_values))}));
+            result.push_back({"surface:" + key, plane, std::move(owners), regions});
         }
     }
-    return array(std::move(result));
+    return result;
 }
 
 std::vector<std::int64_t> SceneGeometry::near(double x0, double z0, double x1, double z1) const {

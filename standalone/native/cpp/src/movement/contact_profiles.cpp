@@ -62,20 +62,13 @@ std::string key_of(const Array& parts) {
 
 }  // namespace
 
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
                                               const std::vector<std::int64_t>& members) {
-    const SceneGeometry geometry(codec::from_value<std::vector<Box>>(array(solids), "solids"));
+    const std::vector<Box> boxes = codec::from_value<std::vector<Box>>(array(solids), "solids");
+    const SceneGeometry geometry(boxes);
     std::vector<FaceOption> out;
-    const Value options = geometry.contact_options(axis, sign, clearance, members);  // held: items() refers into it
-    for (const Value& row_value : items(options)) {
-        const Array& row = items(row_value);
-        FaceOption option{as_text(row[0]), row[1], {}, {}, items(row[3])};
-        for (const Value& m : items(row[2])) {
-            option.members.push_back(as_int(m));
-            option.boxes.push_back(solids.at(static_cast<std::size_t>(as_int(m))));
-        }
-        out.push_back(std::move(option));
-    }
+    for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, members))
+        out.push_back(face_option(option, boxes));
     return out;
 }
 
@@ -85,7 +78,7 @@ std::pair<double, double> wall_heights(const Array& region, const std::string& a
 }
 
 std::vector<FaceOption> ceiling_options(const Array& solids) {
-    return solid_contact_options(solids, 1, -1, real(kSolverMargin), all_members(solids));
+    return solid_contact_options(solids, 1, -1, flt(kSolverMargin), all_members(solids));
 }
 
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
@@ -233,7 +226,7 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, const std
         for (const char* axis : {"X", "Z", "Y"}) {
             const bool y = std::string(axis) == "Y";
             if (!((!y && horizontal) || (y && ceilings && direction > 0))) continue;
-            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, real(kSolverMargin),
+            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, flt(kSolverMargin),
                                                             all_members(solids)))
                 faces.push_back({axis, direction, std::move(option)});
         }

@@ -137,8 +137,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/io/search_checkpoint.hpp](../native/cpp/include/pkc/io/search_checkpoint.hpp) | 2921 |
 | [native/cpp/include/pkc/io/store.hpp](../native/cpp/include/pkc/io/store.hpp) | 2723 |
 | [native/cpp/include/pkc/movement/cases.hpp](../native/cpp/include/pkc/movement/cases.hpp) | 2773 |
-| [native/cpp/include/pkc/movement/contact_combinations.hpp](../native/cpp/include/pkc/movement/contact_combinations.hpp) | 2439 |
-| [native/cpp/include/pkc/movement/contact_profiles.hpp](../native/cpp/include/pkc/movement/contact_profiles.hpp) | 3090 |
+| [native/cpp/include/pkc/movement/contact_combinations.hpp](../native/cpp/include/pkc/movement/contact_combinations.hpp) | 2615 |
+| [native/cpp/include/pkc/movement/contact_profiles.hpp](../native/cpp/include/pkc/movement/contact_profiles.hpp) | 3088 |
 | [native/cpp/include/pkc/movement/contacts.hpp](../native/cpp/include/pkc/movement/contacts.hpp) | 1765 |
 | [native/cpp/include/pkc/movement/generation.hpp](../native/cpp/include/pkc/movement/generation.hpp) | 3081 |
 | [native/cpp/include/pkc/movement/ladder/ceiling.hpp](../native/cpp/include/pkc/movement/ladder/ceiling.hpp) | 796 |
@@ -193,7 +193,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/spatial/cells.hpp](../native/cpp/include/pkc/spatial/cells.hpp) | 2185 |
 | [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 1928 |
 | [native/cpp/include/pkc/spatial/regions.hpp](../native/cpp/include/pkc/spatial/regions.hpp) | 2389 |
-| [native/cpp/include/pkc/spatial/surfaces.hpp](../native/cpp/include/pkc/spatial/surfaces.hpp) | 1816 |
+| [native/cpp/include/pkc/spatial/surfaces.hpp](../native/cpp/include/pkc/spatial/surfaces.hpp) | 2603 |
 | [native/cpp/include/pkc/validation/numerical.hpp](../native/cpp/include/pkc/validation/numerical.hpp) | 439 |
 | [native/cpp/include/pkc/validation/vertical.hpp](../native/cpp/include/pkc/validation/vertical.hpp) | 834 |
 | [native/cpp/include/pkc/value.hpp](../native/cpp/include/pkc/value.hpp) | 693 |
@@ -205,8 +205,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/coefficient_tables.inc](../native/cpp/src/coefficient_tables.inc) | 25831 |
 | [native/cpp/src/coefficients.cpp](../native/cpp/src/coefficients.cpp) | 9410 |
 | [native/cpp/src/constraints/avoidance.cpp](../native/cpp/src/constraints/avoidance.cpp) | 2563 |
-| [native/cpp/src/constraints/contacts.cpp](../native/cpp/src/constraints/contacts.cpp) | 18680 |
-| [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 36713 |
+| [native/cpp/src/constraints/contacts.cpp](../native/cpp/src/constraints/contacts.cpp) | 18465 |
+| [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 36618 |
 | [native/cpp/src/constraints/hit_events.cpp](../native/cpp/src/constraints/hit_events.cpp) | 3888 |
 | [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 2392 |
 | [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 35239 |
@@ -218,9 +218,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/io/checkpoint_store.cpp](../native/cpp/src/io/checkpoint_store.cpp) | 7020 |
 | [native/cpp/src/io/search_checkpoint.cpp](../native/cpp/src/io/search_checkpoint.cpp) | 7003 |
 | [native/cpp/src/io/store.cpp](../native/cpp/src/io/store.cpp) | 16952 |
-| [native/cpp/src/movement/cases.cpp](../native/cpp/src/movement/cases.cpp) | 12917 |
-| [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 16756 |
-| [native/cpp/src/movement/contact_profiles.cpp](../native/cpp/src/movement/contact_profiles.cpp) | 18538 |
+| [native/cpp/src/movement/cases.cpp](../native/cpp/src/movement/cases.cpp) | 12770 |
+| [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 16834 |
+| [native/cpp/src/movement/contact_profiles.cpp](../native/cpp/src/movement/contact_profiles.cpp) | 18197 |
 | [native/cpp/src/movement/contacts.cpp](../native/cpp/src/movement/contacts.cpp) | 18091 |
 | [native/cpp/src/movement/generation.cpp](../native/cpp/src/movement/generation.cpp) | 27004 |
 | [native/cpp/src/movement/ladder/ceiling.cpp](../native/cpp/src/movement/ladder/ceiling.cpp) | 6882 |
@@ -295,7 +295,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/spatial/event_routes.cpp](../native/cpp/src/spatial/event_routes.cpp) | 24358 |
 | [native/cpp/src/spatial/regions.cpp](../native/cpp/src/spatial/regions.cpp) | 15630 |
 | [native/cpp/src/spatial/sorted_set.hpp](../native/cpp/src/spatial/sorted_set.hpp) | 1553 |
-| [native/cpp/src/spatial/surfaces.cpp](../native/cpp/src/spatial/surfaces.cpp) | 18406 |
+| [native/cpp/src/spatial/surfaces.cpp](../native/cpp/src/spatial/surfaces.cpp) | 17542 |
 | [native/cpp/src/tools/executable.hpp](../native/cpp/src/tools/executable.hpp) | 936 |
 | [native/cpp/src/tools/ipopt.cpp](../native/cpp/src/tools/ipopt.cpp) | 6101 |
 | [native/cpp/src/tools/report.cpp](../native/cpp/src/tools/report.cpp) | 1482 |
@@ -323,7 +323,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/movement/contact_combinations_test.cpp](../native/cpp/tests/movement/contact_combinations_test.cpp) | 26780 |
 | [native/cpp/tests/movement/contacts_test.cpp](../native/cpp/tests/movement/contacts_test.cpp) | 17106 |
 | [native/cpp/tests/movement/generation_test.cpp](../native/cpp/tests/movement/generation_test.cpp) | 15515 |
-| [native/cpp/tests/movement/ladder/ceiling_test.cpp](../native/cpp/tests/movement/ladder/ceiling_test.cpp) | 29988 |
+| [native/cpp/tests/movement/ladder/ceiling_test.cpp](../native/cpp/tests/movement/ladder/ceiling_test.cpp) | 29987 |
 | [native/cpp/tests/movement/ladder/episodes_test.cpp](../native/cpp/tests/movement/ladder/episodes_test.cpp) | 9815 |
 | [native/cpp/tests/movement/ladder/events_test.cpp](../native/cpp/tests/movement/ladder/events_test.cpp) | 6859 |
 | [native/cpp/tests/movement/ladder/schedules_test.cpp](../native/cpp/tests/movement/ladder/schedules_test.cpp) | 44921 |
@@ -361,7 +361,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/spatial/cells_test.cpp](../native/cpp/tests/spatial/cells_test.cpp) | 7495 |
 | [native/cpp/tests/spatial/event_routes_test.cpp](../native/cpp/tests/spatial/event_routes_test.cpp) | 8705 |
 | [native/cpp/tests/spatial/regions_test.cpp](../native/cpp/tests/spatial/regions_test.cpp) | 8637 |
-| [native/cpp/tests/spatial/surfaces_test.cpp](../native/cpp/tests/spatial/surfaces_test.cpp) | 15295 |
+| [native/cpp/tests/spatial/surfaces_test.cpp](../native/cpp/tests/spatial/surfaces_test.cpp) | 16100 |
 | [native/cpp/tests/support/block_table.cpp](../native/cpp/tests/support/block_table.cpp) | 5973 |
 | [native/cpp/tests/support/block_table.hpp](../native/cpp/tests/support/block_table.hpp) | 1330 |
 | [native/cpp/tests/support/compiler.cpp](../native/cpp/tests/support/compiler.cpp) | 6326 |

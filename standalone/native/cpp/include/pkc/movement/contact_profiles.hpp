@@ -16,7 +16,7 @@
 namespace pkc {
 
 // The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`.
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
                                               const std::vector<std::int64_t>& members);
 std::pair<double, double> wall_heights(const Array& region, const std::string& axis);
 

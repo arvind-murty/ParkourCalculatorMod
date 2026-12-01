@@ -65,10 +65,28 @@ bool nested(const Value& a, const Value& b) {
     return contains(a, b) || contains(b, a);
 }
 
+// The sides as [bounds [[axis, direction, plane], ...], owners [[solid, ...], ...], region] rows.
+Value side_rows(const std::vector<ClusterSide>& sides) {
+    Array out;
+    for (const ClusterSide& side : sides) {
+        Array bounds, owners;
+        for (const SideBound& b : side.bounds) {
+            bounds.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
+            Array ids;
+            for (std::int64_t o : b.owners) ids.push_back(integer_value(o));
+            owners.push_back(array(ids));
+        }
+        const Rect& r = side.region;
+        const Value region = array({value(r[0]), value(r[1]), value(r[2]), value(r[3])});
+        out.push_back(array({array(bounds), array(owners), region}));
+    }
+    return array(out);
+}
+
 // The test's sides(geometry, cluster, y): {side bounds: sorted union of its owners}, as (bounds, owners) pairs.
 std::vector<std::pair<Value, Value>> sides(const SceneGeometry& geometry, const Ids& members, double y) {
     std::vector<std::pair<Value, Value>> out;
-    const Value rows = geometry.sides(members, active(geometry, members, y, y));
+    const Value rows = side_rows(geometry.sides(members, active(geometry, members, y, y)));
     for (const Value& s : items(rows)) {
         Ids owners;
         for (const Value& group : items(at_index(s, 1)))
@@ -146,8 +164,8 @@ TEST(ClusterTests, LowerAndUpperSidesOnOneSideAreNested) {
     const std::vector<Ids> all = clusters(geometry, {0, 1});
     ASSERT_EQ(1u, all.size());
     const Ids& cluster = all[0];
-    const auto low = by_bounds(geometry.sides(cluster, {0, 1}));
-    const auto high = by_bounds(geometry.sides(cluster, {0}));
+    const auto low = by_bounds(side_rows(geometry.sides(cluster, {0, 1})));
+    const auto high = by_bounds(side_rows(geometry.sides(cluster, {0})));
     const Value& west_low = at_side(low, array({bound("X", -1, items(expanded(b7())).at(0))}));
     const Value& west_high = at_side(high, array({bound("X", -1, items(expanded(b6())).at(0))}));
     EXPECT_TRUE(nested(at_index(west_low, 2), at_index(west_high, 2)));

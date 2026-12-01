@@ -268,6 +268,14 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
     return out;
 }
 
+FaceOption face_option(const ContactOption& option, const std::vector<Box>& solids) {
+    FaceOption out{option.surface, value(option.plane), option.members, {}, {}};
+    for (std::int64_t m : option.members) out.boxes.push_back(to_value(solids.at(m)));
+    for (const Rect& r : option.regions)
+        out.regions.push_back(array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}));
+    return out;
+}
+
 std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeometry& geometry, int axis,
                                               std::int64_t sign, std::optional<std::vector<std::int64_t>> members) {
     if (!members) {
@@ -277,16 +285,8 @@ std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeo
     const double clearance = kSolverMargin;
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<FaceOption> out;
-    const Value options = geometry.contact_options(axis, sign, real(clearance), *members);
-    for (const auto& row_value : items(options)) {
-        const Array& row = items(row_value);
-        FaceOption option{as_text(row[0]), row[1], {}, {}, items(row[3])};
-        for (const auto& m : items(row[2])) {
-            option.members.push_back(as_int(m));
-            option.boxes.push_back(to_value(solids.at(as_int(m))));
-        }
-        out.push_back(std::move(option));
-    }
+    for (const ContactOption& option : geometry.contact_options(axis, sign, flt(clearance), *members))
+        out.push_back(face_option(option, solids));
     return out;
 }
 

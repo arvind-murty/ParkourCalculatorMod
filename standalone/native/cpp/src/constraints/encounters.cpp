@@ -109,23 +109,21 @@ bool reaches(const Object& side, const SpaceBox& bounds) {
     return true;
 }
 
-// side_object for a native SceneGeometry.sides row [bounds, owners, region].
-Object side_object(const Value& side) {
-    const Array& row = items(side);
-    const Array &bounds = items(row[0]), &owners = items(row[1]), &region_values = items(row[2]);
+// A cluster side as the variant state keeps it; unbounded region edges are null.
+Object side_object(const ClusterSide& side) {
     Array key, bound_values;
     std::set<std::string> axes;
     std::set<std::int64_t> all;
-    for (std::size_t i = 0; i < bounds.size(); ++i) {
-        const Array& b = items(bounds[i]);
-        key.push_back(array({b[0], b[1], b[2]}));
-        bound_values.push_back(object({{"axis", b[0]}, {"direction", b[1]}, {"plane", b[2]}, {"owners", owners[i]}}));
-        axes.insert(as_text(b[0]));
-        for (const auto& o : items(owners[i])) all.insert(i64(o));
+    for (const SideBound& b : side.bounds) {
+        key.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
+        bound_values.push_back(object({{"axis", text(b.axis)}, {"direction", integer_value(b.direction)},
+                                       {"plane", value(b.plane)}, {"owners", ints(b.owners)}}));
+        axes.insert(b.axis);
+        all.insert(b.owners.begin(), b.owners.end());
     }
     Array region_out;
-    for (const auto& v : region_values) region_out.push_back(std::isinf(d(v)) ? Value{nullptr} : v);
-    const bool single = bounds.size() == 1;
+    for (const Num& v : side.region) region_out.push_back(std::isinf(v.value) ? Value{nullptr} : value(v));
+    const bool single = side.bounds.size() == 1;
     return {{"key", array(std::move(key))},
             {"bounds", array(bound_values)},
             {"owners", ints(std::vector<std::int64_t>(all.begin(), all.end()))},
@@ -358,8 +356,7 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
     };
     auto sides_of = [&](const std::vector<std::int64_t>& subset) {
         std::vector<std::int64_t> out;
-        const Value found = geometry.sides(cluster.members, subset);
-        for (const auto& s : items(found)) out.push_back(index(side_object(s)));
+        for (const ClusterSide& s : geometry.sides(cluster.members, subset)) out.push_back(index(side_object(s)));
         return out;
     };
     auto boundary = [&](std::int64_t tick) {

@@ -49,9 +49,8 @@ Array bounding(const std::vector<Array>& rs) {
 
 Array exposed_tops(const SceneGeometry& geometry, const Support& block) {
     Array out;
-    const Value options = geometry.contact_options(1, 1, real(0.), {block.solid_index.value()});
-    for (const auto& row : items(options))
-        for (const auto& r : items(items(row)[3])) out.push_back(r);
+    for (const ContactOption& option : geometry.contact_options(1, 1, flt(0.), {block.solid_index.value()}))
+        for (const Rect& r : option.regions) out.push_back(array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}));
     return out;
 }
 
@@ -326,20 +325,14 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     }
     std::map<Face, double> edge{{{"X", -1}, r0}, {{"X", 1}, r2}, {{"Z", -1}, r1}, {{"Z", 1}, r3}};
     std::set<Face> open_faces;
-    const Value sides = geometry.sides(cluster, active);
-    for (const auto& side : items(sides)) {
-        const Array& bounds = items(items(side)[0]);
-        const Array& owners = items(items(side)[1]);
-        for (std::size_t b = 0; b < bounds.size() && b < owners.size(); ++b) {
-            const Array& bound = items(bounds[b]);
-            Face f{as_text(bound[0]), static_cast<int>(as_int(bound[1]))};
+    for (const ClusterSide& side : geometry.sides(cluster, active))
+        for (const SideBound& bound : side.bounds) {
+            Face f{bound.axis, static_cast<int>(bound.direction)};
             auto e = edge.find(f);
-            if (e == edge.end() || std::fabs(n(bound[2]) - e->second) >= 1e-9) continue;
-            bool owned = false;
-            for (const auto& o : items(owners[b])) owned = owned || members.count(as_int(o));
-            if (owned) open_faces.insert(f);
+            if (e == edge.end() || std::fabs(bound.plane.value - e->second) >= 1e-9) continue;
+            if (std::any_of(bound.owners.begin(), bound.owners.end(), [&](std::int64_t o) { return members.count(o); }))
+                open_faces.insert(f);
         }
-    }
     std::vector<Face> chosen;
     for (const auto& faces : sets) {
         std::vector<Face> open;
