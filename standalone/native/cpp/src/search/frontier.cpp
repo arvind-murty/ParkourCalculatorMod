@@ -16,9 +16,13 @@ namespace pkc {
 namespace {
 
 // The program's decision node, null when it has none.
-Value node_of(const Program& program) {
-    const auto& node = program.notes.decision_node;
-    return node && node->value ? text(*node->value) : Value{nullptr};
+Nullable<std::string> node_id(const Program& program) {
+    return program.notes.decision_node.value_or(Nullable<std::string>{});
+}
+
+Value node_of(const Program& program) {  // node_id as JSON, for keys
+    const Nullable<std::string> node = node_id(program);
+    return node.value ? text(*node.value) : Value{nullptr};
 }
 
 Nullable<std::string> nullable_text(const Value& value) {
@@ -280,7 +284,7 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
         } else if (complete(child)) {
             move.complete = true;
         } else {
-            move.forwards.push_back(array({node_of(child), text(tag->side)}));
+            move.forwards.push_back({node_id(child), tag->side});
         }
     }
     if (forward) (complete(child) ? state_->ready : state_->pending).push_back(child);
@@ -299,10 +303,10 @@ void Frontier::hold_sides(ExpansionState& e) {
                 if (!state_->side_variants) state_->side_variants.emplace();
                 for (const Program& p : move.held) {
                     const SideVariant& tag = p.notes.side_variant.value();
-                    state_->side_variants->push_back(
-                        object({{"node", node_of(e.program)}, {"child", node_of(p)},
-                                {"case", text(tag.movement_case)}, {"face", text(tag.face)}, {"side", text(tag.side)},
-                                {"forwards", array(move.forwards)}}));
+                    state_->side_variants->push_back({node_id(e.program),
+                                                      node_id(p),
+                                                      tag.movement_case, tag.face, tag.side, move.forwards,
+                                                      std::nullopt, std::nullopt});
                 }
             }
             continue;
@@ -311,14 +315,14 @@ void Frontier::hold_sides(ExpansionState& e) {
     }
 }
 
-void Frontier::settle_sides(const Value& node, const NodeEvaluation* result) {
+void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result) {
     // Record a forward node's outcome: 'failed' without a result, else its sideOutcome. Once a reserve's forwards all
     // have one, queue its sides when none is slack; otherwise hold each behind the slack forwards and their node
     // alternatives until those branches die, like a node's alternatives (restore_alternatives).
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
-                           [&](const Value& f) { return json_equal(items(f).at(0), node); });
+                           [&](const SideForward& f) { return std::get<0>(f).value == node.value; });
     };
     std::vector<std::size_t> settling;
     for (std::size_t i = 0; i < reserves.size(); ++i)
@@ -326,20 +330,17 @@ void Frontier::settle_sides(const Value& node, const NodeEvaluation* result) {
     std::vector<std::size_t> removed;
     for (std::size_t i : settling) {
         SideReserve& reserve = reserves[i];
-        reserve.outcomes[as_text(node)] = text(result ? result->side_outcome.value() : "failed");
+        reserve.outcomes[node.value.value()] = result ? result->side_outcome.value() : "failed";
         if (reserve.outcomes.items.size() < reserve.forwards.size()) continue;
         removed.push_back(i);
-        Object outcomes;
-        for (const auto& [n, outcome] : reserve.outcomes.items) outcomes.emplace_back(n, outcome);
         std::set<std::string> children;
         for (const Program& p : reserve.programs) children.insert(as_text(node_of(p)));
-        for (Value& record : *state_->side_variants)
-            if (children.count(as_text(at(fields(record), "child"))))
-                record = object(with(fields(record), "outcomes", object(outcomes)));
+        for (SideVariantRecord& record : *state_->side_variants)
+            if (children.count(record.child.value.value())) record.outcomes = reserve.outcomes;
         std::vector<std::string> slack;
-        for (const Value& f : reserve.forwards) {
-            const std::string n = as_text(items(f).at(0));
-            if (as_text(*reserve.outcomes.find(n)) == "slack") slack.push_back(n);
+        for (const SideForward& f : reserve.forwards) {
+            const std::string& n = std::get<0>(f).value.value();
+            if (*reserve.outcomes.find(n) == "slack") slack.push_back(n);
         }
         if (slack.empty()) {
             for (const Program& child : reserve.programs)
@@ -360,9 +361,9 @@ void Frontier::settle_sides(const Value& node, const NodeEvaluation* result) {
             alternative.watch = watch;
             alternative.side = slack;
             (*state_->alternatives)[key] = std::move(alternative);
-            for (Value& record : *state_->side_variants)
-                if (json_equal(at(fields(record), "child"), node_of(child)))
-                    record = object(with(fields(record), "alternative", text(key)));
+            for (SideVariantRecord& record : *state_->side_variants)
+                if (record.child.value == node_id(child).value)
+                    record.alternative = key;
         }
     }
     for (auto it = removed.rbegin(); it != removed.rend(); ++it) reserves.erase(reserves.begin() + static_cast<std::ptrdiff_t>(*it));
@@ -485,7 +486,7 @@ std::optional<Program> Frontier::run() {
                 if (!allowed) {
                     ++s.policy_rejections;
                     s.node_in_flight.reset();
-                    settle_sides(node_of(program));
+                    settle_sides(node_id(program));
                     continue;
                 }
                 if (complete(program)) {
@@ -494,7 +495,7 @@ std::optional<Program> Frontier::run() {
                 }
                 if (program.profile.duration >= max_inputs_ || program.interactions >= max_interactions_) {
                     s.node_in_flight.reset();
-                    settle_sides(node_of(program));
+                    settle_sides(node_id(program));
                     continue;
                 }
                 if (program.notes.needs_node_solve.value_or(false)) {
@@ -512,7 +513,7 @@ std::optional<Program> Frontier::run() {
                     }
                     s.node_in_flight.reset();
                     if (status == "oracle_rejected" || status == "exhausted") {
-                        settle_sides(node_of(program));
+                        settle_sides(node_id(program));
                         update();
                         continue;
                     }
@@ -525,7 +526,7 @@ std::optional<Program> Frontier::run() {
                         for (const Program& h : result.alternatives)
                             (*s.decision_parents)[as_text(node_of(h))] = parent_of(h);
                     }
-                    settle_sides(node_of(program), &result);
+                    settle_sides(node_id(program), &result);
                     program.notes.needs_node_solve.reset();
                 }
                 ExpansionState e;

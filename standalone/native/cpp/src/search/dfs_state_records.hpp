@@ -51,6 +51,7 @@ PKC_RECORD(ComparisonWork);
 PKC_RECORD(LocalSetupAlias);
 PKC_RECORD(Incumbent);
 PKC_RECORD(DfsState);
+PKC_RECORD(SideVariantRecord);
 
 // Fields in the order search_goals and persistent_programs first write them.
 
@@ -86,6 +87,18 @@ void describe(R& h, V& v, HeldAlternative*) {
     v.req("next", h.next);
     v.opt("watch", h.watch);
     v.opt("side", h.side);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, SideVariantRecord*) {
+    v.req("node", r.node);
+    v.req("child", r.child);
+    v.req("case", r.movement_case);
+    v.req("face", r.face);
+    v.req("side", r.side);
+    v.req("forwards", r.forwards);
+    v.opt("outcomes", r.outcomes);
+    v.opt("alternative", r.alternative);
 }
 
 template <class R, class V>

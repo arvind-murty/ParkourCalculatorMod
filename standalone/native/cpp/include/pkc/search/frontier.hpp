@@ -30,8 +30,10 @@ struct NodeEvaluation {
     bool input_program = true;                // `program` is the checked program, with every assign applied
 };
 
+using SideForward = std::tuple<Nullable<std::string>, std::string>;  // [decision node, side]
+
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
-    std::vector<Value> forwards;  // [decision node, side] of each forward side that waits for a node solve
+    std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
@@ -63,8 +65,19 @@ struct HeldAlternative {  // a node's held alternative
 
 struct SideReserve {  // held sides waiting for their forwards' node solves
     std::vector<Program> programs;
-    std::vector<Value> forwards;  // [decision node, side]
-    OrderedMap<Value> outcomes;   // forward node -> 'failed' | 'tight' | 'slack'
+    std::vector<SideForward> forwards;
+    OrderedMap<std::string> outcomes;  // forward node -> 'failed' | 'tight' | 'slack'
+};
+
+// The solve report's record of a reserved side: the expanded node and the side's child, its case, face and side, the
+// forward sides it waits for, their outcomes once all are solved, and the held alternative it then waits in.
+struct SideVariantRecord {
+    Nullable<std::string> node, child;
+    std::string movement_case;  // key "case"
+    std::string face, side;
+    std::vector<SideForward> forwards;
+    std::optional<OrderedMap<std::string>> outcomes;
+    std::optional<std::string> alternative;
 };
 
 // A decision node's entry in the node table: a running check's state (its program's repair state, null before one is
@@ -98,7 +111,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<std::vector<MinimumRunLog>> minimum_run_candidates;
     std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
-    std::optional<std::vector<Value>> side_variants;  // the solve report's record of each reserved side
+    std::optional<std::vector<SideVariantRecord>> side_variants;
 };
 
 struct GenerationReport {  // persistent_programs' update()
@@ -179,7 +192,7 @@ private:
     void hold_same_face(ExpansionState& e);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);
-    void settle_sides(const Value& node, const NodeEvaluation* result = nullptr);
+    void settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);
     void update(const std::string& reason = "running");
     std::optional<Program> run();

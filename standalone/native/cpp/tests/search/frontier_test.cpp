@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include "search/dfs_state_records.hpp"
+
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/search/repair.hpp"
@@ -704,7 +706,7 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
-    for (const Value& v : *r.state.side_variants) record[as_text(key(v, "side"))] = v;
+    for (const SideVariantRecord& v : *r.state.side_variants) record[v.side] = codec::encode(v);
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
@@ -737,8 +739,8 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
         std::set<std::string> outcomes;
-        for (const Value& v : r.state.side_variants.value())
-            for (const auto& [node, o2] : fields(key(v, "outcomes"))) outcomes.insert(as_text(o2));
+        for (const SideVariantRecord& v : r.state.side_variants.value())
+            for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
         EXPECT_EQ(std::set<std::string>{std::string(outcome) == "tight" ? "tight" : "failed"}, outcomes);
     }
     // Dropped by the search policy when taken from the queue: never solved, it failed.
@@ -783,11 +785,8 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     again.continuation = saved;
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
     std::set<std::string> nodes;
-    for (const Value& v : saved.side_variants.value())
-        for (const Value& f : items(key(v, "forwards"))) {
-            if (items(f).size() != 2) throw std::invalid_argument("expected [node, side]");
-            nodes.insert(as_text(items(f).at(0)));
-        }
+    for (const SideVariantRecord& v : saved.side_variants.value())
+        for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value.value());
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
     ASSERT_TRUE(saved.succeeded_nodes.has_value());
     saved.succeeded_nodes->push_back(*nodes.begin());
@@ -842,7 +841,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     ASSERT_EQ(1u, r.state.side_reserves->size());
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
-    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, v);
+    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, text(v));
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
     // A screened forward leaves its sides queued.
     o = corridor_long();
@@ -898,7 +897,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {json(R"(["forward", "Z-"])")};
+    reserve.forwards = {SideForward{Nullable<std::string>{"forward"}, "Z-"}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());
