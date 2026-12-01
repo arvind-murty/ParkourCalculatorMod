@@ -1,10 +1,22 @@
 # Geometry-driven avoidance passages
 
 The avoidance generator assigns meaningful collision-phase covers within selected
-landing segments. Anchor search generates them conflict-driven (below); legacy
-collision repair uses the same implementation over every obstacle.
+landing segments. Anchor search generates them conflict-driven (below); collision
+repair uses the same implementation over every obstacle.
 See [measurements and validation](../../research/geometry-passages/README.md) and the
 [discussion with concrete B6 examples](../../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md).
+
+## Contract
+
+- One encounter per obstacle cluster (touching solids) per landing segment; its sides are the maximal free rectangles
+  around the cluster's members active at the player's height. Free pieces narrower than 0.012 are dropped.
+- A segment's obstacles come only from its launch block's block table; one flight cannot touch other solids.
+- In anchor search an obstacle gets passages only once a solve hits it; obstacles no solve touches are ignored.
+- One builder serves generation and collision repair; later domains are conditioned on actual earlier rows.
+- No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
+- Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
+  fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point for the stretches it
+  settled and holds the other choices until the branch below dies.
 
 ## Movement, geometry and the passage domain
 
@@ -14,7 +26,7 @@ An airborne ceiling query does not begin a new landing segment. A later selected
 landing can introduce another encounter with the same obstacle.
 
 Each obstacle cluster receives a cover for its potentially interacting phases in
-the segment. A cluster (`spatial.surfaces`) is a set of solids whose expanded
+the segment. A cluster (`spatial/surfaces`) is a set of solids whose expanded
 boxes overlap or touch, so the player cannot pass between them; Real11's B5, B6
 and B7 are one cluster. At each phase the cluster's members active at the
 player's height (open Y overlap) form a union of rectangles, and its sides are
@@ -28,13 +40,13 @@ narrower than 0.012 are numerical artifacts and are dropped (see
 A segment's obstacles are built only from the solids in the block table of the
 segment's launch block ([obstacle relevance](OBSTACLE_RELEVANCE.md)): one flight from
 that block cannot touch any other solid, so their space is free for that segment
-(user, 2026-11-19: the obstacle group is a subset of the encounter group). The
+(the obstacle group is a subset of the encounter group). The
 segment's clusters are the touching groups of those solids (`basis` on the item),
-so dropping an unreachable member can split a cluster. `search.engine.segment_solids`
+so dropping an unreachable member can split a cluster. `segment_solids` (`search/engine`)
 gives each segment its table solids; a segment after a ladder tick, or longer than
 the table's flight (an open terminal or free fall past every top), uses every
 scope solid. Clusters
-are built with `SceneGeometry.near` candidates instead of all solid pairs.
+are built with `SceneGeometry::near` candidates instead of all solid pairs.
 
 The domain uses one encounter per cluster per segment, with simple horizontal
 side walks connected by fixed vertical clearance or already-owned separating
@@ -62,7 +74,7 @@ produce more than the old three transitions; counts are descriptions, not resour
 
 ## Exact phase rows and conditional traversal
 
-`avoidance.phase_states` owns the ordinary Y/X/Z state-coordinate handoffs:
+`phase_states` (`constraints/avoidance`) owns the ordinary Y/X/Z state-coordinate handoffs:
 
 | Sweep | X coordinates | Z coordinates |
 | --- | --- | --- |
@@ -70,7 +82,7 @@ produce more than the old three transitions; counts are descriptions, not resour
 | X at input t | t and t+1 | t |
 | Z at input t | t+1 | t and t+1 |
 
-`constraints.encounters` asks existing `block_interaction` about each active
+`constraints/encounters` asks `block_interaction` about each active
 member at potential phases and builds that phase's sides around the members it
 cannot rule out (the rest cannot be touched then, so their space is free at that
 phase); it builds side requirements only there (one row per side bound and phase
@@ -123,7 +135,7 @@ A finite contact on a face of several rectangles (a merged ceiling, a top split 
 taller neighbour) is one generator choice with a `regionChoices` entry in its
 profile. Inside the DFS the generator first drops every rectangle the shared
 `InteractionGate` approach envelope cannot reach at the contact tick
-(`contact_combinations.reachable_option`); a choice left with one rectangle has no
+(`reachable_option`, `movement/generation`); a choice left with one rectangle has no
 entry, and one left with none is not generated. `ConstraintVariants` adds one `contact_region` item per entry inside the
 scope, before the cluster items, and walks it first.
 Each rectangle is its own family, so the switch climb never mixes them, and a
@@ -159,17 +171,15 @@ stretch is the one whose encounter sweeps the colliding movement (its movements 
 from its begin to one before its end), so a movement into a landing belongs to the
 stretch before the landing, whose rows reach the landing state. That stretch's cluster
 around the solid then gets its passages, families and switch ticks. Families and the
-switch climb therefore stay joint over every obstacle hit so far. The old generator's
+switch climb therefore stay joint over every obstacle hit so far. The previous generator's
 unsolved branches are dropped, since the new one emits them refined, and accepted
 points stay. A hit on a settled stretch is repaired the same way and keeps that
 stretch's settled rows; a hit on an obstacle already in the set has no repair. Obstacles no solve touches never get items: the optimum without them
-bounds every variant, so they can be ignored safely (user, 2026-11-20). Partial
+bounds every variant, so they can be ignored safely. Partial
 combinations are screened by intervals only, because every branch is solved and the
 solve is the relaxation check. The set and the emitted branches persist
-(`constraintGeneration.obstacles`, `generatedBranches`). A per-call A/B on the
-extended control took 22.6 s against 35.2 s for up-front enumeration, with 208
-Clarabel solves against 466 and equal best relaxed objectives
-([evidence](../../research/encounter-groups/README.md)).
+(`constraintGeneration.obstacles`, `generatedBranches`). Up-front enumeration of every obstacle was slower for
+equal best relaxed objectives ([evidence](../../research/encounter-groups/README.md)).
 
 ## Unknown probes and shared collision repair
 
@@ -178,9 +188,9 @@ Their internal Y probes remain uncertain. Keep the selected prerequisites and
 let the existing named-case scene replay judge them; rejected uncertain repair
 work remains unresolved rather than acquiring an absence certificate.
 
-Legacy collision-driven repair (callers without an initial generator, such as the
+Collision-driven repair (callers without an initial generator, such as the
 frame-end re-solve of a fixed branch)
-uses `ConstraintVariants.for_plan` after an observed mismatch. It builds bounds
+uses `ConstraintVariants` `for_plan` after an observed mismatch. It builds bounds
 with the real compiler and selected vertical schedule for that fixed allocation,
 then assigns every applicable box jointly. It uses the same phase builder and
 maps rows back to event-relative offsets. There is no second bounded permutation
@@ -210,39 +220,35 @@ of one family differ only in when they switch. In rank mode with `climb_families
 (anchor legs and the last leg of the anchor search) `solve_contact_branches`
 solves a family's first arrival, then the held variants one switch input away from
 its best point, until neither neighbour improves; a family without a feasible
-point visits its next held point in arrival order, and IPOPT unknown counts as
+point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible. Variants never visited are counted as `heldUnsolved`. A family from a
 collision-repair source is keyed with that source and climbs separately. Every
 family is climbed, the best accepted alternative by `candidate_rank` is kept, and
-up to `FALLBACK_LIMIT` (2) others with the same ticks and an objective within
-`FALLBACK_GAP` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
-if a later leg fails. On the relaxed backend these are relaxed points: the
-[confirmation walk](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)
-confirms the kept candidates when the loop ends, and a point it rejected is never
-saved as a fallback. The family state and held variants persist in the repair
-snapshot (version 3), so a resumed climb solves nothing twice.
+up to `kFallbackLimit` (2) others with the same ticks and an objective within
+`kFallbackGap` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
+if a later leg fails. On the relaxed backend these are relaxed points; an alarmed one is answered at full
+strength ([numerical backend](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)),
+and a point rejected there is never saved as a fallback. The family state and held variants persist in the repair
+snapshot, so a resumed climb solves nothing twice.
 
-Constraint generation uses policy23/state11 and repair avoidancePolicy14 with assembly14. The DFS context
-fingerprints the new policy. Old raw generator cursors reject; reproduce an old
-run with its original source and inputs. Source-era scene fields
-`maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
-`maxHorizontalBlockagesPerObstacle` and `maxVerticalBlockagesPerObstacle` are
-accepted for reading archived scenes and stripped during normalization. Maintained
-callers no longer pass deleted repair-limit keywords.
+The DFS context fingerprints the constraint generation and repair policies, so a generator cursor saved under
+another policy is refused. The scene fields `maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
+`maxHorizontalBlockagesPerObstacle` and `maxVerticalBlockagesPerObstacle` limit nothing; scene normalization
+(`scene/normalize`) strips them.
 
 ## Side families in search branches
 
-Terms (user, 2026-11-19): a **commit** keeps a decision for the rest of the solve
+Terms: a **commit** keeps a decision for the rest of the solve
 and is walked back only on infeasibility, through fallbacks (group-end arrivals,
-`dfs.commit_arrival`). An **intermediate choice** is a branch decision inside an
+`commit_arrival`, `search/dfs`). An **intermediate choice** is a branch decision inside an
 [encounter group](ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups) that sibling
 branches can still replace; decision checks make intermediate choices.
 
 Inside a group, movement and avoidance are decided together: a feasible decision
 check climbs every side family's switch timings at the node objective, keeps the
 best point as the branch's intermediate choice for the stretches it settled, and
-holds the other choices (user decisions, 2026-11-18 and 2026-11-19).
-`ConstraintVariants.branch_choice` defines what an accepted variant chooses:
+holds the other choices.
+`ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
 - an obstacle item whose landing segment is closed (it ends before `through`, or
   at a grounded `through`) chooses its side family `dict(kind='cluster',
@@ -253,7 +259,7 @@ holds the other choices (user decisions, 2026-11-18 and 2026-11-19).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) computes the
-program's settled tick (`encounters.settled_through`: `through` when the prefix
+program's settled tick (`settled_through`, `constraints/encounters`: `through` when the prefix
 ends grounded, else the start of its last landing segment) and keeps the
 witness's exact rows (avoidance, contact-region, contact-check and contact-repair
 rows) before it as retained position constraints; rows at or after it, which
@@ -270,15 +276,15 @@ hit (`obstacle_key`, `grow`).
 The other choices are held, not queued (`search/repair` `node_alternatives`):
 accepted variants are grouped by `branchKey` (open stretches are re-decided
 later, so families that differ only there are one choice), and each group keeps
-its best point plus up to `FALLBACK_LIMIT` (2) others with the same ticks and an
-objective within `FALLBACK_GAP` (0.3) of it, all ordered by `candidate_rank`
+its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
+objective within `kFallbackGap` (0.3) of it, all ordered by `candidate_rank`
 without the winner. Each becomes a solved program built like the winner (its own
 settled rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
 continuation (`alternatives`, with `decisionParents`) and queues the next one only
 when the branch died: no live program (queued, in flight, expanding, or waiting
 in the frame for a group-end solve) descends from the node or from an alternative
-already restored for it (`frontier.restore_alternatives`, checked before every
+already restored for it (`restore_alternatives`, `search/frontier`, checked before every
 take, before the frontier reports exhaustion, and by the DFS once the frame's
 source is exhausted). A node with a validated group-end arrival below it
 (`succeededNodes`) restores nothing; group-end fallbacks recover from later
@@ -299,7 +305,7 @@ are in the route constraints. `best.passages`, timeline and descriptive counts
 also expose the selected covers. Authored route passages are refused
 ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
 
-`ConstraintVariants.state.metrics` records actual phase checks/exclusions,
+The `ConstraintVariants` state's `metrics` record actual phase checks/exclusions,
 meaningful nodes/children/options, duplicates/dominance and analysis cache work.
 The state also lists what those counts summarize: `encounterLog` holds each
 prepared encounter's sides, possible, covered and vertical-clear phases and the
@@ -307,15 +313,14 @@ sides its reachability screen excluded at each phase; `droppedOptions` holds eac
 or dominated cover with its rows; a `screenExclusions` entry for a rejected option
 names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
-times overlap. `avoidanceMetrics` combines completed/pending sources, and legacy
-support-search `obstacleSearch` exposes these counters and accepted kinds.
+times overlap. `avoidanceMetrics` combines completed/pending sources.
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,
 solver wrappers/workers and instrumentation overhead. Do not exhaust a lazy
 catalogue just to count its hypothetical size.
 
 Compare fixed inputs by path coverage, then matched physical scenes, movement
 families and global budgets by numerical outcome and independent replay. The
-old “wide” fixture permits an edge landing that stays beside the wall; a strict
+“wide” fixture permits an edge landing that stays beside the wall; a strict
 wide control needs a destination requiring the return face. Interleaving means
 overlapping requirements, not a prescribed number of switch markers. Pre-check
 success, numerical feasibility, supplied-scene replay and actual-world executable
@@ -323,12 +328,9 @@ replay remain different claims.
 
 ## Deferred boundary
 
-Current movement cadence1, anchor comparisons and inter-movement retention remain.
-[Automatic grouping](PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving)
+Solving at every meaningful decision, anchor comparisons and inter-movement retention stay as they are.
+[Automatic grouping](../../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving)
 means solving coupled constraints together; this generator already does so for
 one fixed program.
-[Commitment](PRUNING_IMPROVEMENTS_BACKLOG.md#commitment-deferred) remains deferred.
-Caller-supplied decision windows are removed. The authored two-tick clustering
-policy and its measured limitations remain in the
-[historical decision-window evidence](../../research/decision-windows/README.md).
-This replacement makes no global optimality or arbitrary-world completeness claim.
+[Commitment](../../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#commitment-deferred) is deferred (G2).
+The generator makes no global optimality or arbitrary-world completeness claim.

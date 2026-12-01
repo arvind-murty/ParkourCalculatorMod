@@ -1,10 +1,6 @@
 # Movement units and airborne composition
 
-Latest extension, 2026-10-30: [GENERIC_COMPOSITION.md](GENERIC_COMPOSITION.md) documents the open choice contract and shared queue for normal, stepping, ceiling and ladder phases. Units can hand off at their actual event state, including airborne and unsupported grounded states. The new path removes the one-case support-leg limit; the older support-profile adapter remains for compatibility.
-
-2026-10-30 extension: registered `stepping` and normal-air `ceiling` units now survive profile compilation, air-gap overlays and run retiming. Named case anchors, jump inputs and grounded-input masks are retained and checked against the scalar profile. Ladder-owned intervals keep their existing units and ceiling behavior; the ladder-ceiling refactor is deferred. See [STEPPING_CASES.md](STEPPING_CASES.md). Earlier checkpoint statements below saying stepping is absent describe the preceding ladder milestone.
-
-2026-10-29. This implements the latest ladder decisions in [MOVEMENT_UNITS.md](MOVEMENT_UNITS.md). Continuous numerical acceptance remains this layer's responsibility; replay/export belongs to the other integration worktree.
+Movement units are the typed input intervals a program is built from: `normal`, `stepping`, `ceiling`, `ladder_climb` and `ladder_fall`. The open choice contract and shared queue are in [generic composition](GENERIC_COMPOSITION.md); units hand off at their actual event state, including airborne and unsupported grounded states. Ladders are outside the anchor search (M6 in the [deferred-work register](../DEFERRED_WORK.md)): their movement code and movement-level tests exist, and the search refuses ladder scenes.
 
 ## Implemented interface
 
@@ -26,7 +22,7 @@ There is at most one climbing unit. Its zero, one or two omitted endpoint hits r
 
 An entering input can belong to climbing immediately. Its caps still depend on actual pre-input occupancy; an input starting outside is not capped early. Its wall hit establishes climbing carry only if its resulting state is inside. No falling unit or extra tick is inserted to establish that carry. Other selected horizontal contacts count too: an extra wall hit cannot secretly create a second climbing interval after falling.
 
-Falling retains arbitrary interspersed Sneak/no-Sneak masks. Existing endpoint-stop Sneak and first-clamped-input Sneak alternatives remain available. The former remains climbing-owned, while the latter preserves the previously requested clamp/Sneak alternative. Neither adds an external falling phase. No new Y/clamp or sprint equations were introduced.
+Falling retains arbitrary interspersed Sneak/no-Sneak masks. Existing endpoint-stop Sneak and first-clamped-input Sneak alternatives remain available. The former is climbing-owned, the latter a clamp/Sneak alternative. Neither adds an external falling phase.
 
 `exit_matches` checks feet Y against the region's half-open interval `[minY,maxY)`: side is inside the interval, top is at/above maxY, bottom is strictly below minY. A bottom exit does not invent an X/Z departure requirement while Y is outside; ordinary finite-wall/body collision checks remain active. If Y later intersects the region again, the normal exit-corridor constraints apply.
 
@@ -38,11 +34,9 @@ Falling retains arbitrary interspersed Sneak/no-Sneak masks. Existing endpoint-s
 
 `append_ladder_programs` appends another region to any accumulated prefix. It proposes front/side entry channels and timing/phase/Sneak alternatives, retimes them after the previous exit, and recomposes the entire prefix. The previous episode's departure corridor can face the new region. It never requires the prefix to land on the previous wall or the final goal before considering another ladder.
 
-`iter_chain_programs` maintains a queue ordered by committed elapsed inputs. Each prefix can finish on the real target support or append any unused region. Repeated extension replaces the old A/B transfer template. There is no two-region structural limit. `maxInteractions` is configurable through the total 200-input model horizon; its default remains 12. The compatibility `transfer_programs` function now delegates to the same append/composer implementation.
+`iter_chain_programs` maintains a queue ordered by committed elapsed inputs. Each prefix can finish on the real target support or append any unused region. There is no two-region structural limit. `maxInteractions` is configurable through the total 200-input model horizon; its default is 12.
 
-The route orchestrator interleaves completed chain proposals with continuous solves. Each accepted route recompiles and solves all prior facings, incoming momentum, contacts and connecting movement from the original route initial state. No intermediate numerical X/Z endpoint is frozen or treated as an executable checkpoint. Elapsed ticks rank before objective among accepted complete routes.
-
-Production airborne extension now probes entries through the same full-history numerical/scene path as the first region. The probe validates an approach witness, while later phase/Sneak/delay choices still require a complete solve. Low-level pure generation remains available with explicitly unprobed entries. An open node is not an accepted complete route.
+Each ladder route recompiles and solves all prior facings, incoming momentum, contacts and connecting movement from the original route initial state; no intermediate X/Z endpoint is frozen.
 
 ## Work limits and unresolved coverage
 
@@ -50,29 +44,12 @@ The bounded search is not an optimality/infeasibility proof. Entry/skeleton/mask
 
 Initial transfer windows sample distinct exit states, rather than allowing multiple carried-VY variants at one state to consume all four default windows. Other VY/Sneak/stop alternatives can still be dropped by those work caps. Automatic appended entries use the configured entry horizon and remaining flight duration, report clipping and unresolved times, and do not claim to have proved their earliest feasible entry. The whole flight remains bounded to 200 inputs.
 
-Same-region re-entry and changing the chosen climb-wall orientation inside a region remain deferred. Rectangle regions are sufficient for the requested scope. Route-specific rarity/pruning rules, globally exhaustive schedule dominance and a global time-optimality proof remain later work. Automatic mixed contacts now expand initial open episodes, every appended approach/ladder and final air interval; see [MIXED_MOVEMENT_CONTACTS.md](MIXED_MOVEMENT_CONTACTS.md). These alternatives remain bounded, rather than exhaustive. Stepping is a registered movement type ([stepping cases](STEPPING_CASES.md)); water is deferred.
+Same-region re-entry and changing the chosen climb-wall orientation inside a region remain deferred. Rectangle regions are sufficient for the requested scope. Route-specific rarity/pruning rules, globally exhaustive schedule dominance and a global time-optimality proof remain later work. Automatic mixed contacts expand initial open episodes, every appended approach/ladder and final air interval; see [MIXED_MOVEMENT_CONTACTS.md](../../research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md). These alternatives remain bounded, rather than exhaustive. Stepping is a registered movement type ([stepping cases](STEPPING_CASES.md)); water is deferred.
 
-## Measured evidence
+Ladder evidence (contracts, accepted candidates and their measurements) is in [contact combinations](../../research/contact-combinations/README.md).
 
-- New five-region falling-only episode contract: 58 inputs, one launch, no intermediate ground contact; fresh IPOPT solve and shared full-scene acceptance. This covers optional climbing and arbitrary-length composition. It is not a cold geometry-only discovery of all five regions.
-- New bottom-exit contract: exits below Y=20 at state 15 with Y=19.970787077218812, lands at Y=18 at state 21; fresh IPOPT and shared-scene acceptance. Caps apply while inside, then ordinary descent continues below the region.
-- Existing cold two-region discovery still finds the 28-input airborne transfer. A focused rerun after transfer-window fairness correction completed in about 50 seconds under the existing fixture budgets.
-- Separate repeated calls to the actual append generator produced five climbing prefixes with entry/exit anchors `(1,6)`, `(11,25)`, `(30,43)`, `(48,62)`, `(67,81)`. Those narrow-region climbing skeletons are scalar/generation evidence only. Attempted full numerical solves returned unknown; do not describe them as accepted movement or infer infeasibility.
+## Common generation interface
 
-Saved new contracts and accepted candidates live beside the earlier witnesses in [experiments/contact-combinations](../../research/contact-combinations/README.md). `native/cpp/tests/movement/units_test.cpp` and `test_movement_composition.py` cover the five phase sequences, all short hit masks, endpoint stops and their Y/carry changes, real bottom descent, open prefixes, direct transfer seams, run retiming, full-history append, queue composition/cancellation, fresh numerical solves and saved scalar/scene revalidation. The five-prefix queue test isolates queue traversal with predetermined scalar prefixes; the append test and numerical acceptance tests exercise the real implementations separately.
+`generate_choices` (`movement/generation`) dispatches candidate generation by movement type. Each choice supplies a typed input interval plus its relative inputs, occupancy/contact requirements and duration. Normal support choices carry the existing jump/run-off vertical profiles and source/target-height conditions. Ladder choices carry occupied-state intervals, contiguous climbing contacts, planned hit windows and omitted endpoint hits. Sneak domains are supplied by the owning type. The composer chooses the five permitted per-region sequences before scalar simulation; it no longer identifies new unit choices after replaying a whole hit mask.
 
-Earlier checkpoint verification: 27 focused unit/composition/legacy-witness tests passed in 18.487 seconds, including real repeated append across five climbing regions and fresh numerical/scene acceptance for the five falling regions and bottom exit. All 51 numerical tests passed in 24.973 seconds. The full 215-test orchestration sweep completed in 460.748 seconds; five subcase errors came from old saved routes without the newly introduced unit metadata. A compatibility fallback reconstructs those units, and all five witness methods pass in the final focused gate. Three additional tests added during that sweep are covered by the focused gate. The full sweep was not repeated after that narrowly scoped metadata fix. Both feature commits leave the numerical worker and shared movement arithmetic unchanged.
-
-## Common generation interface, 2026-10-29
-
-`movement_generation.GENERATORS` dispatches candidate generation by movement type. Each choice supplies a typed input interval plus its relative inputs, occupancy/contact requirements and duration. Normal support choices carry the existing jump/run-off vertical profiles and source/target-height conditions. Ladder choices carry occupied-state intervals, contiguous climbing contacts, planned hit windows and omitted endpoint hits. Sneak domains are supplied by the owning type. The composer chooses the five permitted per-region sequences before scalar simulation; it no longer identifies new unit choices after replaying a whole hit mask.
-
-Generated units are retained through schedule materialization, episode retiming and common compilation. Their semantic masks are checked against the selected timeline so stale or altered metadata cannot hide a restart of climbing. Legacy supplied contracts without generated units still use the existing parser. Water is deferred.
-
-## Consistent entry handling, 2026-10-29
-
-`movement_entry.build_entry_problem` extends an original-state route context through either an initial approach or any accumulated airborne prefix to an occupied terminal entry state. It retains previous supports/run ticks, jump and Sneak inputs, occupancy, finite hit/avoid constraints, Y collisions and carried velocity. It does not fabricate an exit, ground contact or landing support. `compile_contact_events` accepts an explicit open `end` as well as a real landing endpoint. Normal simulation and finite Y-X-Z stage checks remain shared.
-
-`probe_region_entries` scans each front/side channel in increasing entry time with hit/no-hit and approach-ceiling alternatives. Initial membership at state zero is checked directly. Successful probes record their first validated state and earlier unknowns. Failed numerical attempts remain unknown. Generation prioritizes validated windows and preserves deferred/unresolved alternatives in diagnostics, so no minimum proof follows from the ordering or work limits. Appended probes have a bounded slice of the remaining budget; delayed windows and all complete routes still receive the original final acceptance. Shared waypoint construction is used by probes and complete solves.
-
-Final verification for the common generator/entry refactor: all 257 orchestration tests pass across two batches, all 51 numerical-model tests pass, and the focused entry gate passes 11 tests. The latter includes an entry after four prior climbs, an approach ceiling, launch run retiming and rejection of a worker success that fails independent scalar validation. Numerical-worker arithmetic and shared Java movement code are unchanged. See MOVEMENT_REFACTOR_STATUS.md for saved commits, coverage and deferred work.
+Generated units are retained through schedule materialization, episode retiming and common compilation. Their semantic masks are checked against the selected timeline so stale or altered metadata cannot hide a restart of climbing. Water is deferred.

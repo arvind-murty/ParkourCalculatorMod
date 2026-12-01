@@ -1,3 +1,5 @@
+> Dated plan record, moved from `docs/design/` on 2026-12-01. Implemented parts are described by the current docs; deferred parts are indexed in the [deferred-work register](../../docs/DEFERRED_WORK.md). Do not start work from this file.
+
 # Deferred pruning and orchestration improvements
 
 ## Automatic close-decision grouping and commitment (2026-11-16)
@@ -5,7 +7,7 @@
 These are separate workstreams. Automatic grouping infers groups of nearby,
 dependent movement decisions and solves each group's coupled constraints
 together; it is re-planned on the shared scene geometry. Commitment remains
-deferred (G2 in the [register](../DEFERRED_WORK.md)).
+deferred (G2 in the [register](../../docs/DEFERRED_WORK.md)).
 
 ### Automatic grouping: joint constraint solving
 
@@ -41,13 +43,13 @@ plan. Current cadence, anchor comparison and retention remain unchanged.
 
 - **Suffix duration and minimum runs.** For an identical interaction pattern, counts
   currently only affect ordering. Known ordinary suffix clocks are already enough to
-  reject the delayed completions in the [virtual-finish call audit](../../research/virtual-finish/PRUNING_AUDIT.md)
+  reject the delayed completions in the [virtual-finish call audit](../virtual-finish/PRUNING_AUDIT.md)
   within their unchanged interaction families. Semantic grouping, feasible-representative
   exclusion and early suffix-duration propagation would remove those calls.
 - **Remaining-time bound is weak.** A prefix can be shorter than the incumbent and
   still need too much time to finish; default DFS can spend the whole budget inside
-  nearer siblings ([virtual-finish evidence](../../research/virtual-finish/README.md)).
-  The implemented `T+max(H,V)` bound is in [anchor policy](ANCHOR_POLICY_DECISIONS.md);
+  nearer siblings ([virtual-finish evidence](../virtual-finish/README.md)).
+  The implemented `T+max(H,V)` bound is in [anchor policy](../../docs/design/ANCHOR_POLICY_DECISIONS.md);
   stronger future-chain bounds are deferred item S7.
 - **Named collision probes.** The early gate keeps unknown Y and intended unclipped
   X/Z bounds on named step and grind inputs, so it can generate false-positive
@@ -55,5 +57,5 @@ plan. Current cadence, anchor comparison and retention remain unchanged.
   existing movement implementation rather than reimplementing collision physics.
 
 Measured numerical-row and checkpoint costs are recorded in
-[IPOPT constraint reduction](../IPOPT_CONSTRAINT_REDUCTION.md) and
-[checkpoint storage](../CHECKPOINT_STORAGE.md); see [performance](../PERFORMANCE.md).
+[IPOPT row reduction](../../docs/reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction) and
+[checkpoint storage](../../docs/CHECKPOINT_STORAGE.md); see [performance](../../docs/PERFORMANCE.md).

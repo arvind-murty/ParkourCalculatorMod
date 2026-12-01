@@ -1,8 +1,10 @@
+> Dated plan record, moved from `docs/design/` on 2026-12-01. Implemented parts are described by the current docs; deferred parts are indexed in the [deferred-work register](../../docs/DEFERRED_WORK.md). Do not start work from this file.
+
 # Hard-jump comparisons, proposal reachability and transfer-time bounds
 
 Code named below without a link was removed (the legacy searches on 2026-11-21, `region_rows` on 2026-11-22); read it at `8266a38d`.
 
-Current user-facing combination/pruning/IPOPT tables, decisions/rationale and module ownership are consolidated in the [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md). This document remains the detailed implementation, caller-change and acceptance record for `dd738c98`.
+Current user-facing combination/pruning/IPOPT tables, decisions/rationale and module ownership are consolidated in the [execution reference](../../docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). This document remains the detailed implementation, caller-change and acceptance record for `dd738c98`.
 
 2026-11-11. **Implemented; final measured acceptance below.** Pre-edit runtime:
 `5d54f02b`. Work in the session's physical checkout and preserve unrelated edits
@@ -12,11 +14,11 @@ count protections below. Matched pre-edit combined/initial0 baselines were captu
 before production edits. Implementation and validation status are tracked
 in this document and the new hard-jump-comparisons experiment directory.
 
-Evidence: the [candidate audit](../../research/anchor-candidate-audit/README.md)
+Evidence: the [candidate audit](../anchor-candidate-audit/README.md)
 reconstructs the last full integrated 300-second run; the
-[read-only controls](../../research/anchor-candidate-audit/hard-jump-plan-2026-11-11.json)
+[read-only controls](../anchor-candidate-audit/hard-jump-plan-2026-11-11.json)
 check current generators, hard-transfer structure, ordinary clocks and geometry.
-The source-era [integration contract](../ARCHITECTURE.md) describes the
+The source-era [integration contract](../../docs/ARCHITECTURE.md) describes the
 shipped baseline, including lazy incumbent checks and explicit recovery.
 
 ## 1. Required behavior
@@ -357,7 +359,7 @@ unchanged J/A merely adds time and is not protected. Likewise, extra A with
 unchanged J/R does not protect an ordinary candidate. Protected alternatives
 stay in normal search after a peer succeeds; they do not wait for recovery.
 
-The [separate cold experiments](../../research/anchor-transfer-preparation/README.md)
+The [separate cold experiments](../anchor-transfer-preparation/README.md)
 found finish67 from the earlier B2 arrival and finish64 from the later one.
 The policy keeps that latter possibility. It does not guarantee that strict DFS
 services every protected root before a finite wall limit or prove final optimality.
@@ -518,7 +520,7 @@ Preserve ownership distinctions: hard topology forbids an intermediate support,
 but touching a higher block as a case prerequisite is not a support visit, so it
 never advances the visit history. Every block a stepping case touches at the feet
 must still pass `feetAllowed`, and the final audit rejects a stepping touch of a
-departed owner ([stepping cases](STEPPING_CASES.md#implementation)). Final
+departed owner ([stepping cases](../../docs/design/STEPPING_CASES.md#implementation)). Final
 visit/transfer audits remain authoritative.
 
 For B3@28, the saved probe generated 8 blips and 4 corner blips; all failed the

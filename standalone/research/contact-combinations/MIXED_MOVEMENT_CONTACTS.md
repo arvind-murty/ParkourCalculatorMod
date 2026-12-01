@@ -1,6 +1,8 @@
+> Dated record, moved from `docs/design/` on 2026-12-01: it describes code or a search as it was, not the current solver.
+
 # Generated contacts across movement units
 
-2026-10-29. This extends [MOVEMENT_UNITS.md](MOVEMENT_UNITS.md) and closes the earlier first-episode-only contact-generation limitation. No route-specific rarity or directional pruning was added. Shared movement arithmetic and the IPOPT worker are unchanged.
+2026-10-29. This extends [MOVEMENT_UNITS.md](../../docs/design/MOVEMENT_UNITS.md) and closes the earlier first-episode-only contact-generation limitation. No route-specific rarity or directional pruning was added. Shared movement arithmetic and the IPOPT worker are unchanged.
 
 ## Generation and composition
 
@@ -28,7 +30,7 @@ The stream remains bounded and is not exhaustive. Unknown numerical solves, unvi
 
 ## Acceptance and regressions
 
-The new snapshots in [experiments/contact-combinations](../../research/contact-combinations/README.md) contain compiled problems, accepted candidates and shared-scene acceptance:
+The new snapshots in [experiments/contact-combinations](README.md) contain compiled problems, accepted candidates and shared-scene acceptance:
 
 | Case | Inputs | Generated change |
 | --- | --- | --- |

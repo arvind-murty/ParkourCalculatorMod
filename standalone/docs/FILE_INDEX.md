@@ -8,7 +8,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [.claude/settings.json](../.claude/settings.json) | 73 |
+| [.claude/rules/numerics.md](../.claude/rules/numerics.md) | 1116 |
+| [.claude/rules/research.md](../.claude/rules/research.md) | 1321 |
+| [.claude/rules/search.md](../.claude/rules/search.md) | 1425 |
+| [.claude/settings.json](../.claude/settings.json) | 102 |
 
 ## .gitignore
 
@@ -20,25 +23,25 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 6868 |
+| [AGENTS.md](../AGENTS.md) | 7323 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 6868 |
+| [CLAUDE.md](../CLAUDE.md) | 7323 |
 
 ## README.md
 
 | File | Bytes |
 | --- | ---: |
-| [README.md](../README.md) | 1957 |
+| [README.md](../README.md) | 1972 |
 
 ## cases
 
 | File | Bytes |
 | --- | ---: |
-| [cases/real11/README.md](../cases/real11/README.md) | 3916 |
+| [cases/real11/README.md](../cases/real11/README.md) | 1846 |
 | [cases/real11/extended-anchors.json](../cases/real11/extended-anchors.json) | 7050 |
 | [cases/real11/extended-geometry.json](../cases/real11/extended-geometry.json) | 4168 |
 | [cases/real11/physical-anchors.json](../cases/real11/physical-anchors.json) | 3637 |
@@ -47,78 +50,42 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3797 |
-| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 42454 |
-| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16310 |
-| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 7245 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 30382 |
-| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13514 |
-| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27081 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
-| [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29633 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313798 |
-| [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
-| [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
-| [docs/LAYOUT.md](LAYOUT.md) | 5335 |
-| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5358 |
-| [docs/PERFORMANCE.md](PERFORMANCE.md) | 18026 |
-| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12133 |
-| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20426 |
-| [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 19294 |
-| [docs/RUNBOOK.md](RUNBOOK.md) | 12193 |
-| [docs/TESTING.md](TESTING.md) | 13721 |
-| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 47504 |
-| [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 21679 |
-| [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | 34058 |
-| [docs/design/CONTACT_COMBINATIONS.md](design/CONTACT_COMBINATIONS.md) | 9645 |
-| [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | 40099 |
-| [docs/design/GENERATION_RELEVANCE_PLAN.md](design/GENERATION_RELEVANCE_PLAN.md) | 11545 |
-| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8376 |
-| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66113 |
-| [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | 38848 |
-| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | 5984 |
-| [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 13687 |
-| [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 25623 |
-| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 22844 |
-| [docs/design/OBSTACLE_SEARCH.md](design/OBSTACLE_SEARCH.md) | 11582 |
-| [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | 2449 |
-| [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3545 |
-| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10296 |
-| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8138 |
-| [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2327 |
-| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 6702 |
-| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 6670 |
-| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14399 |
-| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 18622 |
-| [docs/history/dependencies/autonomy-route_guidance-requirements-plot.txt](history/dependencies/autonomy-route_guidance-requirements-plot.txt) | 39 |
-| [docs/history/dependencies/autonomy-route_guidance-requirements.txt](history/dependencies/autonomy-route_guidance-requirements.txt) | 63 |
-| [docs/history/dependencies/ipopt-requirements.txt](history/dependencies/ipopt-requirements.txt) | 27 |
-| [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12332 |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 29313 |
+| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 4244 |
+| [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 38314 |
+| [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 5512 |
+| [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 5842 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 30471 |
+| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5733 |
+| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
+| [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30478 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314950 |
+| [docs/LAYOUT.md](LAYOUT.md) | 5449 |
+| [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
+| [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
+| [docs/PERFORMANCE.md](PERFORMANCE.md) | 7930 |
+| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 9446 |
+| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 1648 |
+| [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 18028 |
+| [docs/RUNBOOK.md](RUNBOOK.md) | 10639 |
+| [docs/TESTING.md](TESTING.md) | 12622 |
+| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42741 |
+| [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 22108 |
+| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8166 |
+| [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 7941 |
+| [docs/design/MULTI_JUMP_TRANSFERS_PLAN.md](design/MULTI_JUMP_TRANSFERS_PLAN.md) | 6133 |
+| [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 17917 |
+| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 22019 |
+| [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8122 |
+| [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2329 |
+| [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 3454 |
+| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 7458 |
+| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14264 |
+| [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 3189 |
+| [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12312 |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 32883 |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | 8672 |
-| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 68155 |
-| [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | 17131 |
-| [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | 15424 |
-| [docs/research/PRUNING_RESEARCH.md](research/PRUNING_RESEARCH.md) | 285642 |
-| [docs/research/SPATIAL_ROUTE_RESEARCH.md](research/SPATIAL_ROUTE_RESEARCH.md) | 44598 |
-| [docs/research/STRATFINDER_INVESTIGATION.md](research/STRATFINDER_INVESTIGATION.md) | 16283 |
-| [docs/validation/layout-final/README.md](validation/layout-final/README.md) | 3381 |
-| [docs/validation/layout-final/cold-witness-bounds.json](validation/layout-final/cold-witness-bounds.json) | 9978 |
-| [docs/validation/layout-final/fresh-bridge-replay.json](validation/layout-final/fresh-bridge-replay.json) | 256 |
-| [docs/validation/layout-final/layout.json](validation/layout-final/layout.json) | 136 |
-| [docs/validation/layout-final/links.json](validation/layout-final/links.json) | 79 |
-| [docs/validation/layout-final/native-build.log](validation/layout-final/native-build.log) | 1863 |
-| [docs/validation/layout-final/real11-control.json.gz](validation/layout-final/real11-control.json.gz) | 23691 |
-| [docs/validation/layout-final/real11-provenance.json](validation/layout-final/real11-provenance.json) | 19790 |
-| [docs/validation/layout-final/real11-requests.json](validation/layout-final/real11-requests.json) | 6470 |
-| [docs/validation/layout-final/real11-summary.json](validation/layout-final/real11-summary.json) | 138847 |
-| [docs/validation/layout-final/report.json](validation/layout-final/report.json) | 18485 |
-| [docs/validation/layout-final/tests.log](validation/layout-final/tests.log) | 116380 |
-| [docs/validation/layout-final/wheel.json](validation/layout-final/wheel.json) | 131 |
-| [docs/validation/layout-final/witness-bound-controls.json](validation/layout-final/witness-bound-controls.json) | 20340 |
-| [docs/validation/layout-stage2/report.json](validation/layout-stage2/report.json) | 16841 |
-| [docs/validation/layout-stage2/tests.log](validation/layout-stage2/tests.log) | 114520 |
 
 ## native
 
@@ -218,7 +185,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/io/capture.cpp](../native/cpp/src/io/capture.cpp) | 10945 |
 | [native/cpp/src/io/checkpoint_store.cpp](../native/cpp/src/io/checkpoint_store.cpp) | 7020 |
 | [native/cpp/src/io/search_checkpoint.cpp](../native/cpp/src/io/search_checkpoint.cpp) | 7003 |
-| [native/cpp/src/io/search_records.cpp](../native/cpp/src/io/search_records.cpp) | 539 |
+| [native/cpp/src/io/search_records.cpp](../native/cpp/src/io/search_records.cpp) | 684 |
 | [native/cpp/src/io/store.cpp](../native/cpp/src/io/store.cpp) | 16952 |
 | [native/cpp/src/movement/cases.cpp](../native/cpp/src/movement/cases.cpp) | 13826 |
 | [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 17024 |
@@ -244,7 +211,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/continuation.cpp](../native/cpp/src/numerics/continuation.cpp) | 5262 |
 | [native/cpp/src/numerics/continuation_internal.hpp](../native/cpp/src/numerics/continuation_internal.hpp) | 2077 |
 | [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 39965 |
-| [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 16373 |
+| [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 16431 |
 | [native/cpp/src/numerics/post_alarm.cpp](../native/cpp/src/numerics/post_alarm.cpp) | 22806 |
 | [native/cpp/src/numerics/solver.cpp](../native/cpp/src/numerics/solver.cpp) | 19148 |
 | [native/cpp/src/numerics/worker.cpp](../native/cpp/src/numerics/worker.cpp) | 20820 |
@@ -265,16 +232,16 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/scene/static_collision_internal.hpp](../native/cpp/src/scene/static_collision_internal.hpp) | 1234 |
 | [native/cpp/src/schema.hpp](../native/cpp/src/schema.hpp) | 1475 |
 | [native/cpp/src/screen.cpp](../native/cpp/src/screen.cpp) | 8213 |
-| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13654 |
-| [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37867 |
+| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13736 |
+| [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37975 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 347 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 78843 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 78920 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 17314 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
-| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9258 |
-| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 19868 |
-| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 89436 |
+| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9378 |
+| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 19960 |
+| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 89780 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 13926 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 14143 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 573 |
@@ -402,7 +369,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [research/README.md](../research/README.md) | 4754 |
+| [research/README.md](../research/README.md) | 5081 |
 | [research/__init__.py](../research/__init__.py) | 65 |
 | [research/anchor-candidate-audit/.gitignore](../research/anchor-candidate-audit/.gitignore) | 109 |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | 10897 |
@@ -655,7 +622,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/blockage-order/README.md](../research/blockage-order/README.md) | 3365 |
 | [research/blockage-order/integration-reference.json](../research/blockage-order/integration-reference.json) | 676 |
 | [research/blockage-order/results.json](../research/blockage-order/results.json) | 8693 |
-| [research/bookkeeping-baseline/README.md](../research/bookkeeping-baseline/README.md) | 2138 |
+| [research/bookkeeping-baseline/README.md](../research/bookkeeping-baseline/README.md) | 2134 |
 | [research/bookkeeping-baseline/evidence/2026-11-15/chosen-anchor-paths.json](../research/bookkeeping-baseline/evidence/2026-11-15/chosen-anchor-paths.json) | 3450 |
 | [research/bookkeeping-baseline/evidence/2026-11-15/initial0-90-profile.json](../research/bookkeeping-baseline/evidence/2026-11-15/initial0-90-profile.json) | 157983 |
 | [research/bookkeeping-baseline/evidence/2026-11-15/timing-index.json](../research/bookkeeping-baseline/evidence/2026-11-15/timing-index.json) | 52156 |
@@ -853,6 +820,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/checkpoint-guidance/plot_diagnostic.py](../research/checkpoint-guidance/plot_diagnostic.py) | 1879 |
 | [research/clarabel-refinement/README.md](../research/clarabel-refinement/README.md) | 3148 |
 | [research/clarabel-refinement/compare-580656d.log](../research/clarabel-refinement/compare-580656d.log) | 4757 |
+| [research/contact-combinations/CONTACT_COMBINATIONS.md](../research/contact-combinations/CONTACT_COMBINATIONS.md) | 9804 |
+| [research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md](../research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md) | 6089 |
 | [research/contact-combinations/README.md](../research/contact-combinations/README.md) | 6993 |
 | [research/contact-combinations/airborne-transfer.json](../research/contact-combinations/airborne-transfer.json) | 120392 |
 | [research/contact-combinations/appended-air-ceiling.json](../research/contact-combinations/appended-air-ceiling.json) | 141327 |
@@ -898,6 +867,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/decision-windows/fixtures/open.json](../research/decision-windows/fixtures/open.json) | 1914 |
 | [research/decision-windows/fixtures/step-or-jump.json](../research/decision-windows/fixtures/step-or-jump.json) | 2501 |
 | [research/decision-windows/fixtures/turn-blockage.json](../research/decision-windows/fixtures/turn-blockage.json) | 2436 |
+| [research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md](../research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md) | 34301 |
+| [research/design-plans/GENERATION_FOLLOWUPS.md](../research/design-plans/GENERATION_FOLLOWUPS.md) | 40575 |
+| [research/design-plans/GENERATION_RELEVANCE_PLAN.md](../research/design-plans/GENERATION_RELEVANCE_PLAN.md) | 11762 |
+| [research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](../research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | 66350 |
+| [research/design-plans/LADDER_STRATEGY_PLAN.md](../research/design-plans/LADDER_STRATEGY_PLAN.md) | 39093 |
+| [research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | 3848 |
+| [research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md](../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | 10571 |
 | [research/dfs-interactions/CALLS.md](../research/dfs-interactions/CALLS.md) | 2766 |
 | [research/dfs-interactions/README.md](../research/dfs-interactions/README.md) | 11020 |
 | [research/dfs-interactions/evidence/broader-before-probe-fix-tests.log](../research/dfs-interactions/evidence/broader-before-probe-fix-tests.log) | 84005 |
@@ -972,7 +948,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/disk-relaxation/2026-11-19/seed_tilt.py](../research/disk-relaxation/2026-11-19/seed_tilt.py) | 3844 |
 | [research/disk-relaxation/README.md](../research/disk-relaxation/README.md) | 14863 |
 | [research/early-passage-screen/B6_OPTIONS.md](../research/early-passage-screen/B6_OPTIONS.md) | 89574 |
-| [research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md](../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md) | 88426 |
+| [research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md](../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md) | 88424 |
 | [research/early-passage-screen/README.md](../research/early-passage-screen/README.md) | 5291 |
 | [research/early-passage-screen/b6-options-evidence/events.jsonl.gz](../research/early-passage-screen/b6-options-evidence/events.jsonl.gz) | 28429 |
 | [research/early-passage-screen/b6-options-evidence/history-A-input.json.gz](../research/early-passage-screen/b6-options-evidence/history-A-input.json.gz) | 403365 |
@@ -1282,6 +1258,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/initial-domain-selection/evidence/2026-11-15/restricted-first-anchor-audit.json](../research/initial-domain-selection/evidence/2026-11-15/restricted-first-anchor-audit.json) | 10131 |
 | [research/initial-domain-selection/evidence/2026-11-15/summary.json](../research/initial-domain-selection/evidence/2026-11-15/summary.json) | 376833 |
 | [research/initial-domain-selection/evidence/2026-11-15/unrestricted-first-anchor-audit.json](../research/initial-domain-selection/evidence/2026-11-15/unrestricted-first-anchor-audit.json) | 14906 |
+| [research/interleaved-blockages/OBSTACLE_SEARCH.md](../research/interleaved-blockages/OBSTACLE_SEARCH.md) | 11734 |
 | [research/interleaved-blockages/README.md](../research/interleaved-blockages/README.md) | 2757 |
 | [research/interleaved-blockages/request.json](../research/interleaved-blockages/request.json) | 6321 |
 | [research/interleaved-blockages/result.json](../research/interleaved-blockages/result.json) | 109546 |
@@ -1315,7 +1292,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/last-jump-runs/evidence/real11-retry-after-handoff.log](../research/last-jump-runs/evidence/real11-retry-after-handoff.log) | 1250 |
 | [research/last-jump-runs/evidence/real11-retry-manifest.json](../research/last-jump-runs/evidence/real11-retry-manifest.json) | 435 |
 | [research/last-jump-runs/evidence/real11-retry-summary.json](../research/last-jump-runs/evidence/real11-retry-summary.json) | 11774 |
-| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26819 |
+| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26851 |
 | [research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md](../research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md) | 6760 |
 | [research/last-jump-runs/row-benchmark/benchmark.py](../research/last-jump-runs/row-benchmark/benchmark.py) | 8464 |
 | [research/last-jump-runs/row-benchmark/callback-results.json](../research/last-jump-runs/row-benchmark/callback-results.json) | 2120 |
@@ -1336,6 +1313,22 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/last-jump-runs/row-benchmark/run.log](../research/last-jump-runs/row-benchmark/run.log) | 13359 |
 | [research/last-jump-runs/row-benchmark/snapshot-breakdown.json](../research/last-jump-runs/row-benchmark/snapshot-breakdown.json) | 2627 |
 | [research/last-jump-runs/summarize_retry.py](../research/last-jump-runs/summarize_retry.py) | 4224 |
+| [research/layout-validation/layout-final/README.md](../research/layout-validation/layout-final/README.md) | 3397 |
+| [research/layout-validation/layout-final/cold-witness-bounds.json](../research/layout-validation/layout-final/cold-witness-bounds.json) | 9978 |
+| [research/layout-validation/layout-final/fresh-bridge-replay.json](../research/layout-validation/layout-final/fresh-bridge-replay.json) | 256 |
+| [research/layout-validation/layout-final/layout.json](../research/layout-validation/layout-final/layout.json) | 136 |
+| [research/layout-validation/layout-final/links.json](../research/layout-validation/layout-final/links.json) | 79 |
+| [research/layout-validation/layout-final/native-build.log](../research/layout-validation/layout-final/native-build.log) | 1863 |
+| [research/layout-validation/layout-final/real11-control.json.gz](../research/layout-validation/layout-final/real11-control.json.gz) | 23691 |
+| [research/layout-validation/layout-final/real11-provenance.json](../research/layout-validation/layout-final/real11-provenance.json) | 19790 |
+| [research/layout-validation/layout-final/real11-requests.json](../research/layout-validation/layout-final/real11-requests.json) | 6470 |
+| [research/layout-validation/layout-final/real11-summary.json](../research/layout-validation/layout-final/real11-summary.json) | 138847 |
+| [research/layout-validation/layout-final/report.json](../research/layout-validation/layout-final/report.json) | 18485 |
+| [research/layout-validation/layout-final/tests.log](../research/layout-validation/layout-final/tests.log) | 116380 |
+| [research/layout-validation/layout-final/wheel.json](../research/layout-validation/layout-final/wheel.json) | 131 |
+| [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
+| [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
+| [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | 4761 |
 | [research/linkcraft11-j0-j16/attempts.csv](../research/linkcraft11-j0-j16/attempts.csv) | 22997 |
 | [research/linkcraft11-j0-j16/request.json](../research/linkcraft11-j0-j16/request.json) | 40591 |
@@ -1448,6 +1441,12 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/linkcraft11-opening/trajectory.png](../research/linkcraft11-opening/trajectory.png) | 127078 |
 | [research/linkcraft11-opening/trajectory.svg](../research/linkcraft11-opening/trajectory.svg) | 72191 |
 | [research/linkcraft11-opening/user-blocks-provisional.json](../research/linkcraft11-opening/user-blocks-provisional.json) | 2130 |
+| [research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](../research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | 68284 |
+| [research/literature/HEURISTIC_SOURCE_REVIEW.md](../research/literature/HEURISTIC_SOURCE_REVIEW.md) | 17266 |
+| [research/literature/MIXED_INTEGER_RESEARCH.md](../research/literature/MIXED_INTEGER_RESEARCH.md) | 15559 |
+| [research/literature/PRUNING_RESEARCH.md](../research/literature/PRUNING_RESEARCH.md) | 285737 |
+| [research/literature/SPATIAL_ROUTE_RESEARCH.md](../research/literature/SPATIAL_ROUTE_RESEARCH.md) | 44741 |
+| [research/literature/STRATFINDER_INVESTIGATION.md](../research/literature/STRATFINDER_INVESTIGATION.md) | 16406 |
 | [research/native-core/2026-11-21/ab100-native-1-summary.json](../research/native-core/2026-11-21/ab100-native-1-summary.json) | 1772 |
 | [research/native-core/2026-11-21/ab100-native-2-summary.json](../research/native-core/2026-11-21/ab100-native-2-summary.json) | 1771 |
 | [research/native-core/2026-11-21/ab100-python-1-summary.json](../research/native-core/2026-11-21/ab100-python-1-summary.json) | 1770 |
@@ -1874,7 +1873,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/obstacle-clusters/2026-11-17/cold-report.md](../research/obstacle-clusters/2026-11-17/cold-report.md) | 52660 |
 | [research/obstacle-clusters/2026-11-17/cold-summary.json](../research/obstacle-clusters/2026-11-17/cold-summary.json) | 6029 |
 | [research/obstacle-clusters/2026-11-17/native-report.json](../research/obstacle-clusters/2026-11-17/native-report.json) | 18941 |
-| [research/obstacle-clusters/README.md](../research/obstacle-clusters/README.md) | 2619 |
+| [research/obstacle-clusters/README.md](../research/obstacle-clusters/README.md) | 2617 |
 | [research/one-tick-contacts/README.md](../research/one-tick-contacts/README.md) | 3693 |
 | [research/one-tick-contacts/ceiling-request.json](../research/one-tick-contacts/ceiling-request.json) | 3624 |
 | [research/one-tick-contacts/ceiling-result.json](../research/one-tick-contacts/ceiling-result.json) | 10182 |
@@ -1883,6 +1882,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/one-tick-contacts/wall-request.json](../research/one-tick-contacts/wall-request.json) | 7288 |
 | [research/one-tick-contacts/wall-result.json](../research/one-tick-contacts/wall-result.json) | 17823 |
 | [research/orchestrator-fixes/LEGACY_RESULTS.md](../research/orchestrator-fixes/LEGACY_RESULTS.md) | 5752 |
+| [research/orchestrator-fixes/ORCHESTRATOR_CONTRACT.md](../research/orchestrator-fixes/ORCHESTRATOR_CONTRACT.md) | 2572 |
 | [research/orchestrator-fixes/README.md](../research/orchestrator-fixes/README.md) | 13226 |
 | [research/orchestrator-fixes/audit/CANDIDATE_AUDIT.md](../research/orchestrator-fixes/audit/CANDIDATE_AUDIT.md) | 98666 |
 | [research/orchestrator-fixes/audit/CANDIDATE_QUESTIONS.md](../research/orchestrator-fixes/audit/CANDIDATE_QUESTIONS.md) | 43597 |
@@ -2065,6 +2065,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/prefix-reuse-keys/native-gate-main/report.json](../research/prefix-reuse-keys/native-gate-main/report.json) | 19246 |
 | [research/prefix-reuse-keys/native-gate-window/report.json](../research/prefix-reuse-keys/native-gate-window/report.json) | 19246 |
 | [research/prefix-reuse-keys/stage_timers.py](../research/prefix-reuse-keys/stage_timers.py) | 3286 |
+| [research/real11-evidence/EVIDENCE_GUIDE.md](../research/real11-evidence/EVIDENCE_GUIDE.md) | 20324 |
 | [research/real11-extension/README.md](../research/real11-extension/README.md) | 2455 |
 | [research/real11-extension/ceiling-preprocessing-audit.json](../research/real11-extension/ceiling-preprocessing-audit.json) | 1254 |
 | [research/real11-extension/face-catalog-validation.json](../research/real11-extension/face-catalog-validation.json) | 1877 |
@@ -2135,8 +2136,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/switch-climb/2026-11-17/cold-report.md](../research/switch-climb/2026-11-17/cold-report.md) | 52281 |
 | [research/switch-climb/2026-11-17/cold-summary.json](../research/switch-climb/2026-11-17/cold-summary.json) | 6030 |
 | [research/switch-climb/2026-11-17/native-report.json](../research/switch-climb/2026-11-17/native-report.json) | 18942 |
-| [research/switch-climb/README.md](../research/switch-climb/README.md) | 3416 |
+| [research/switch-climb/README.md](../research/switch-climb/README.md) | 3414 |
 | [research/ticks-and-objective/summary.json](../research/ticks-and-objective/summary.json) | 4209 |
+| [research/time-progress-labels/DESIGN_RECORD.md](../research/time-progress-labels/DESIGN_RECORD.md) | 18893 |
 | [research/two-goal-comparisons/README.md](../research/two-goal-comparisons/README.md) | 14085 |
 | [research/two-goal-comparisons/evidence/manifest.json](../research/two-goal-comparisons/evidence/manifest.json) | 7897 |
 | [research/two-goal-comparisons/evidence/summary.json](../research/two-goal-comparisons/evidence/summary.json) | 19026 |
@@ -2332,10 +2334,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | --- | ---: |
 | [tools/__init__.py](../tools/__init__.py) | 63 |
 | [tools/check_docs.py](../tools/check_docs.py) | 1520 |
-| [tools/docs_index.py](../tools/docs_index.py) | 5541 |
+| [tools/docs_index.py](../tools/docs_index.py) | 5418 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
-| [tools/layout-migration.json](../tools/layout-migration.json) | 369379 |
+| [tools/layout-migration.json](../tools/layout-migration.json) | 369619 |
 | [tools/layout-test-support.json](../tools/layout-test-support.json) | 3356 |
 | [tools/native_cpp.py](../tools/native_cpp.py) | 2645 |
 | [tools/paths.py](../tools/paths.py) | 567 |

@@ -18,6 +18,10 @@ For exact historic reproduction, create a separate checkout of its recorded
 revision and use its recorded patch/configuration. Current controls belong in
 `tools/` or a new experiment directory, with a new output path.
 
+`design-plans/` (plan records), `literature/` (research write-ups), `layout-validation/` (layout migration
+validation runs) and the design records in `time-progress-labels/`, `orchestrator-fixes/`, `contact-combinations/`
+and `interleaved-blockages/` were moved out of `docs/` on 2026-12-01, when `docs/` became current-only.
+
 Profiles in evidence and checkpoints written at or before `9ab3ec9c` name a profile's input count
 `airtime`; current code calls it `duration` ([vocabulary](../docs/RESULTS_AND_DEBUGGING.md#vocabulary-and-units-of-work)).
 Read those files with the old key, or with the frozen bundle's own scripts.

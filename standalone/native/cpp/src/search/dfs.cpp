@@ -291,6 +291,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
             put(kept, "lastSolvedDepth", depth);
             const Object& candidate = fields(at(fields(chosen), "candidate"));
             const Value& point = items(at(candidate, "positions")).back();
+            // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             put(kept, "decisionPoint", point);
             put(kept, "decisionVelocity", items(at(candidate, "velocity")).back());
             put(kept, "decisionPointTick", integer_value(duration));

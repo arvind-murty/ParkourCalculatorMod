@@ -1,6 +1,6 @@
 # Choosing obstacle sides by optimizing, with a switch-tick climb
 
-2026-11-17. Implements step 4 of the [generation follow-ups](../../docs/design/GENERATION_FOLLOWUPS.md#7-choose-obstacle-sides-by-optimizing-with-a-switch-tick-climb)
+2026-11-17. Implements step 4 of the [generation follow-ups](../design-plans/GENERATION_FOLLOWUPS.md#7-choose-obstacle-sides-by-optimizing-with-a-switch-tick-climb)
 on `perf/early-passage-screen`. The evidence was measured on the uncommitted
 working tree over parent `6b964cb0` (the recorded source hashes are in the
 [cold provenance](2026-11-17/cold-provenance.json)); the implementation commit is

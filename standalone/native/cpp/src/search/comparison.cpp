@@ -16,6 +16,7 @@ Value negated(const Value& v) {  // -(v or 0)
     return value(Num{-x.value, x.integral});
 }
 
+// Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 Array count_protections(const Object& candidate, const Object& peer) {  // _count_protections
     Array reasons;
     if (n(at(candidate, "J")) > n(at(peer, "J"))) reasons.push_back(text("more_jump_inputs"));
@@ -57,6 +58,7 @@ Value comparison_label(const Program& program, std::int64_t start, std::optional
     return object(std::move(result));
 }
 
+// Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 Value priority_key(const Value& label_value) {
     const Object& label = fields(label_value);
     const Value& cost = get_or_null(label, "tickCost");

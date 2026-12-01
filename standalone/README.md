@@ -1,7 +1,7 @@
 # Standalone parkour solver
 
-The solver is C++ under [`native/cpp`](native/cpp): the core library, the `pkc_solve` and `pkc_ipopt`
-executables, the IPOPT worker and the GoogleTest suite. Tests' fixtures, research, the Java movement compiler
+The solver is C++ under [`native/cpp`](native/cpp): the core library, the `pkc_solve`, `pkc_ipopt` and
+`pkc_report` executables, the IPOPT worker and the GoogleTest suite. Tests' fixtures, research, the Java movement compiler
 adapters and developer tools have separate roots. The [layout guide](docs/LAYOUT.md) explains ownership.
 
 From `standalone/`, build and test (CMake 3.18+, a C++17 compiler, cargo for Clarabel, SQLite and zlib; on macOS
@@ -21,7 +21,7 @@ is the reference for movement coefficients and owns replay/export.
 | --- | --- |
 | Current search behavior, status and focus areas | [Current state](docs/CURRENT_STATE.md) |
 | Where solver time goes | [Performance](docs/PERFORMANCE.md) |
-| Generated combinations, pruning and IPOPT dispatch | [Execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
+| Generated combinations, pruning and solver dispatch | [Execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
 | Real11 evidence and questions | [Real11 guide](docs/REAL11_GUIDE.md) |
 | Module ownership and execution | [Architecture](docs/ARCHITECTURE.md), [code map](docs/CODE_MAP.md) |
 | Test, solve, resume, replay/export | [Runbook](docs/RUNBOOK.md), [testing](docs/TESTING.md) |

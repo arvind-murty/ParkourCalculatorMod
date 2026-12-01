@@ -639,6 +639,7 @@ void DfsSearch::generate(Frame& f) {
     };
     for (Value& root : f.parents) {
         Object r = fields(root);
+        // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         const Value* saved = get(r, "decisionPoint");
         const Value point = saved ? *saved : every_other(at(initial, "position"));
         get_or_insert(r, "decisionPoint", point);
@@ -934,6 +935,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
         for (const char* k : {"decisionNode", "decisionParent", "decisionDepth", "restoredRun"})
             if (const Value* v = get(program_fields, k)) put(c, k, *v);
         const Object& candidate = fields(at(fields(best), "candidate"));
+        // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         put(c, "decisionPoint", items(at(candidate, "positions")).back());
         put(c, "decisionVelocity", items(at(candidate, "velocity")).back());
         put(c, "decisionPointTick", integer_value(duration_of(*program)));
@@ -1040,6 +1042,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     Object c = fields(commit_arrival(source_program, best, source_program, false));
     put(c, "settledThrough", integer_value(at_tick));
     const Object& candidate = fields(at(fields(best), "candidate"));
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     put(c, "decisionPoint", items(at(candidate, "positions")).at(at_tick));
     put(c, "decisionVelocity", items(at(candidate, "velocity")).at(at_tick));
     put(c, "decisionPointTick", integer_value(at_tick));
@@ -1416,6 +1419,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     erase(child, "solveScope");
     const std::int64_t tick = as_int(at(child, "decisionPointTick"));
     const Object& candidate = fields(at(fields(best), "candidate"));
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     put(child, "decisionPoint", items(at(candidate, "positions")).at(tick));
     put(child, "decisionVelocity", items(at(candidate, "velocity")).at(tick));
     chosen.witness = best;

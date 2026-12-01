@@ -66,26 +66,6 @@ python -m tools.check_docs
 A new program field fails the typed conversion by name, so add it to
 `native/cpp/include/pkc/program.hpp` in the same change.
 
-## Static player bounds without a solve
-
-The [geometry bounds tool](../tools/geometry_bounds.py) accepts a collision scene
-or a task fixture's `request`, uses existing spatial geometry, and reports exact
-expanded obstacles plus exposed landing covers. It still calls spatial code that is no longer in the tree, so it runs only at
-revision `cc346ce2` or earlier until its C++ port (deferred item T1). Use a fresh output path:
-
-```sh
-python -B -m tools.geometry_bounds \
-  --input cases/real11/extended-geometry.json \
-  --output runs/real11-bounds-new/player-bounds.json \
-  --markdown runs/real11-bounds-new/player-bounds.md
-```
-
-The [extended Real11 report](REAL11_EXTENDED_GEOMETRY.md) explains coordinate
-conventions, body-overlap endpoints, neighbor cuts and standing headroom.
-Static geometry is not a jump/replay check. That input is geometry-only; the
-existing runnable benchmark below remains a distinct task.
-
-
 ## Run a solve and report it
 
 Run a solve into a new directory. `tools.profiling.run` launches `pkc_solve`, records provenance and resource use,
@@ -133,15 +113,12 @@ without a first-jump whitelist; its origins and domain change are in
 
 ```sh
 build/native/cpp/pkc_solve \
-  --input cases/real11/physical-anchors.json --output /tmp/real11-new.json.gz
+  --input cases/real11/physical-anchors.json --output runs/real11-new.json.gz
 build/native/cpp/pkc_solve \
-  --input cases/real11/physical-anchors.json --resume /tmp/real11-new.json.gz \
-  --output /tmp/real11-resumed-new.json.gz
+  --input cases/real11/physical-anchors.json --resume runs/real11-new.json.gz \
+  --output runs/real11-resumed-new.json.gz
 python -B -m tools.profiling.run \
-  --input cases/real11/physical-anchors.json --output /tmp/real11-profile-new --seconds 300
-python -B -m tools.profiling.run \
-  --input research/hard-jump-comparisons/2026-11-11/initial0.json \
-  --output /tmp/real11-initial0-new --seconds 90
+  --input cases/real11/physical-anchors.json --output runs/real11-profile-new --seconds 300
 ```
 
 `pkc_solve` saves the final report, which `--resume` continues; add `--save-progress` to also save resumable
@@ -163,17 +140,13 @@ compile and scene-check budgets. The work limits stay:
 `maxIterations`, so a run takes as long as they allow; cancel it to stop it sooner. Timing fields still report
 wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the disk
 screens and their decided cache are (a change of mode empties that cache); it is not part of the run identity, so
-a checkpoint resumes in either mode. Legacy `score_seconds`,
-`score_call_limit` and `final_call_limit` settings remain accepted for older input
-files but do not limit anchor search. Non-anchor modes retain their existing
-service budgets. Changing these budgets does not change physical model identities
-or invalidate compatible checkpoints; it can change work reached before timeout.
+a checkpoint resumes in either mode. Retired settings (`kRetiredSettings` in
+`native/cpp/src/search/application.cpp`, such as `score_call_limit`) are dropped from a task's settings. Changing
+budgets does not change physical model identities or invalidate compatible checkpoints; it can change work reached
+before timeout.
 
-Avoidance uses global budgets as well: obsolete local repair/passage fields are
-removed during normalization. Constraint policy23/state11 and repair assembly14
-change the continuation context; old face-generator queues require their original
-source checkout. Current generated descriptions use phase spans and actual rows,
-as described in the [avoidance contract](design/AVOIDANCE_PASSAGES.md).
+Avoidance uses the same global budgets; it has no local repair or passage caps
+([avoidance contract](design/AVOIDANCE_PASSAGES.md)).
 
 `--resume` restores saved search state only when its exact context matches.
 Solver policy changes require their usual compatibility checks. Each re-solve
@@ -205,7 +178,7 @@ This optimizes facings for a captured fixed-input problem:
 
 ```sh
 build/native/cpp/pkc_ipopt --input tests/fixtures/numerics/real11-200.json.gz \
-  --seconds 10 --output /tmp/fixed-ipopt-new.json
+  --seconds 10 --output runs/fixed-ipopt-new.json
 ```
 
 See the [numerical reference](reference/NUMERICAL_SOLVER.md) for formats, options, capture export and exit codes.
@@ -217,11 +190,8 @@ input template and supplied scene. A current validated replay report establishes
 local replay acceptance. Scene/numerical validity does not establish undeclared
 actual-world geometry validity.
 
-## Older strategies
+## Research evidence
 
-The fixed-clock, virtual-goal, supplied-corridor and blocks searches were removed
-(2026-11-21); their evidence records `8266a38d` or earlier as its source revision.
-
-[research/README.md](../research/README.md) explains preserved bundles. Historical
-scripts and READMEs retain their original commands; reproduce those against
-their recorded revision. Use the current tools above for current code.
+[research/README.md](../research/README.md) explains the preserved bundles. Their scripts and READMEs keep the
+commands of their recorded revision; reproduce them in a checkout at that revision. Use the tools above for the
+current code.

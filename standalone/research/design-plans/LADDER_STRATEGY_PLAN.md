@@ -1,10 +1,12 @@
+> Dated plan record, moved from `docs/design/` on 2026-12-01. Implemented parts are described by the current docs; deferred parts are indexed in the [deferred-work register](../../docs/DEFERRED_WORK.md). Do not start work from this file.
+
 # Ladder and vine strategy search
 
 The ladder block search this plan built (`search/climbable`, reached through `find_blocks`) was removed with the blocks search on 2026-11-21; the ladder movement code it used remains.
 
 2026-10-27. Schedule generation, numerical entry discovery, horizontal ranking, finite-geometry ladder solves and one-interaction route integration are implemented. The Real 11 prototype and shared movement/collision helpers provide the reused movement primitives. The execution plan, API, acceptance evidence and remaining limits are recorded below.
 
-The next authorized extension is specified in [MOVEMENT_UNITS.md](MOVEMENT_UNITS.md): multiple ladders, adjacent regions and joint wall/ceiling schedules. The single-interaction status below records the original checkpoint. The extension is now implemented to the scope recorded in [CONTACT_COMBINATIONS.md](CONTACT_COMBINATIONS.md).
+The next authorized extension is specified in [MOVEMENT_UNITS.md](../../docs/design/MOVEMENT_UNITS.md): multiple ladders, adjacent regions and joint wall/ceiling schedules. The single-interaction status below records the original checkpoint. The extension is now implemented to the scope recorded in [CONTACT_COMBINATIONS.md](../contact-combinations/CONTACT_COMBINATIONS.md).
 
 ## Goal and accepted approach
 
@@ -14,7 +16,7 @@ Climbing is separate from the one-input reversal family. A climb interval requir
 
 ## Verified movement order
 
-Checked against cached Minecraft 1.8.9 `EntityLivingBase.isOnLadder` / `moveEntityWithHeading`, the mod's `PlayerSprintMachine`, the shared `ReplayInputState` / `StaticScene`, and the IPOPT ladder model and worker. The cached decompilation is under ignored `build/obstacle-research/decompiled`; [the reference record](../../research/blockage-order/README.md) describes its provenance.
+Checked against cached Minecraft 1.8.9 `EntityLivingBase.isOnLadder` / `moveEntityWithHeading`, the mod's `PlayerSprintMachine`, the shared `ReplayInputState` / `StaticScene`, and the IPOPT ladder model and worker. The cached decompilation is under ignored `build/obstacle-research/decompiled`; [the reference record](../blockage-order/README.md) describes its provenance.
 
 With p[t] before input t, retain distinct flags for climbable-cell occupancy at t and t+1, chosen keys at t, horizontal clipping during t, and stored incoming Y velocity. The stock supported predicate samples the cell at floor(X), floor(feet Y), floor(Z), with Forge's climbable hook; it is not full-body overlap with the ladder's thin collision box. The supplied static scene must declare supported ladder/vine cells explicitly. Special custom climbable hooks remain outside this inert-cell profile.
 
@@ -176,7 +178,7 @@ Each schedule retains `entryState`, `exitState`, `exitInput`, `lastClimbEligible
 
 `trace_ladder_schedule(initial, ladder, sneak, hit, ...)` directly exposes the reused scalar recurrence, optional launch impulse and descending target-plane contact. It preserves carry through seams. A target-plane arrival with no downward clipping remains airborne until a later actual clipping input.
 
-The [saved height evidence](../../research/ladder-schedules/README.md) includes four no-Sneak schedules with the same entry/exit states:
+The [saved height evidence](../ladder-schedules/README.md) includes four no-Sneak schedules with the same entry/exit states:
 
 | Stops | Exit Y | Landing input count |
 | --- | --- | --- |
@@ -210,7 +212,7 @@ Acceptance must include real IPOPT cases for front and side entry, at least one 
 
 `attempts` retains signed entry probes and unknowns, generation limits/rejections, first-hit bounds, ranking/screening counts, numerical/contact attempts and selected exit faces. `best` adds `ladderSchedule`, `ladderColumn`, complete `blockIds`, generated `plan`, the full continuous candidate and final `geometryCheck`. `validationLevel` is `continuous_ladder_with_shared_scene`; `minimumTicksProven` and `objectiveOptimalityProven` are false. A valid incumbent is retained on cancellation/deadline.
 
-Saved [cold geometry experiments](../../research/ladder-search/README.md) include front entry/top exit, signed side entry with two chosen Sneak inputs, side landing, actual thin-ladder top landing, and an ordinary-prefix/climb/suffix route. Every saved candidate is revalidated by the scalar engine and shared finite scene, including stored velocity. Mutated schedules with missing, extra or shifted hits, false occupancy and wrong carry are rejected. The geometry-only requests contain no recorded facings or picked entry/hit schedule.
+Saved [cold geometry experiments](../ladder-search/README.md) include front entry/top exit, signed side entry with two chosen Sneak inputs, side landing, actual thin-ladder top landing, and an ordinary-prefix/climb/suffix route. Every saved candidate is revalidated by the scalar engine and shared finite scene, including stored velocity. Mutated schedules with missing, extra or shifted hits, false occupancy and wrong carry are rejected. The geometry-only requests contain no recorded facings or picked entry/hit schedule.
 
 Remaining work:
 

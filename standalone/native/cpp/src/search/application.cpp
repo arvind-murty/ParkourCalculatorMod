@@ -1007,6 +1007,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         put(state, "motion", motion);
     }
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
     Object guide_plan = fields(build_guides(data, anchor_policy));
     {
         const Value& domain_scene = at(fields(data), "scene");
