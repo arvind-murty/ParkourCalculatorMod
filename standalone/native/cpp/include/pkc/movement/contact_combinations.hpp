@@ -32,7 +32,8 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int6
 std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t leg, std::int64_t offset);
 struct CompiledContacts {
     std::vector<ConstraintRow> rows;
-    Array horizontal, scene, vertical;
+    Array horizontal, scene;
+    std::vector<VerticalContact> vertical;
 };
 CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks);
 

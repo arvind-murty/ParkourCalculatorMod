@@ -435,11 +435,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
     Array merged_contacts = merge_contacts(contacts, false);
     Array merged_scene = merge_contacts(scene_contacts, true);
-    if (!compiled.vertical.empty()) {
-        Array vertical;
-        for (const auto& c : compiled.vertical) vertical.push_back(object(with(fields(c), "axis", integer_value(1))));
-        plan.vertical_contacts = merge_contacts(vertical, false);
-    }
+    if (!compiled.vertical.empty()) plan.vertical_contacts = merge_vertical_contacts(compiled.vertical);
     std::vector<std::vector<MovementUnit>> relative;
     if (const std::optional<Value>& units_value = route.movement_units; units_value && !is_null(*units_value)) {
         relative = codec::from_value<std::vector<std::vector<MovementUnit>>>(*units_value, "movementUnits");

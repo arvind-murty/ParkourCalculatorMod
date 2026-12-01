@@ -256,10 +256,9 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         if (step) scene.emplace_back("step", boolean(true));
         out.scene.push_back(object(std::move(scene)));
         if (axis == 1) {
-            Object vertical = {{"state", integer_value(tick + 1)}, {"plane", at(event, "plane")},
-                               {"direction", at(event, "direction")}};
-            if (step) vertical.emplace_back("step", boolean(true));
-            out.vertical.push_back(object(std::move(vertical)));
+            VerticalContact vertical{tick + 1, as_int(at(event, "direction")), num(at(event, "plane"))};
+            if (step) vertical.step = true;
+            out.vertical.push_back(std::move(vertical));
         } else {
             out.horizontal.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(axis / 2)},
                                              {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));

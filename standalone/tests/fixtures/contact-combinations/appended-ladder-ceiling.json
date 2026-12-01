@@ -6017,8 +6017,7 @@
       {
         "state": 21,
         "plane": 2.5000000476837156,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       }
     ],
     "movementUnits": [

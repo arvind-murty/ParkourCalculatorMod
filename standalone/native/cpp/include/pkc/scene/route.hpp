@@ -111,7 +111,7 @@ struct Plan {
     std::string stage;
     std::vector<Value> passage_failures, contacts, scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
-    std::optional<std::vector<Value>> vertical_contacts;
+    std::optional<std::vector<VerticalContact>> vertical_contacts;
     std::vector<Value> movement_units;
     std::optional<bool> movement_composition;
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked

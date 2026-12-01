@@ -2649,20 +2649,17 @@
       {
         "state": 1,
         "plane": 2.200000047683716,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       },
       {
         "state": 2,
         "plane": 2.200000047683716,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       },
       {
         "state": 10,
         "plane": 1,
-        "direction": -1,
-        "axis": 1
+        "direction": -1
       }
     ],
     "movementUnits": [

@@ -6,7 +6,6 @@
 
 #include "../schema.hpp"
 #include "../scene/records.hpp"
-#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
@@ -34,30 +33,22 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
     const std::int64_t n = plan.ticks;
     const std::vector<PlanEvent>& events = plan.events;
     const std::size_t pairs = std::min(events.size(), profiles.size());
-    Array contacts;
+    std::vector<VerticalContact> contacts;
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];
         const Object& profile = fields(profiles[i]);
         const std::int64_t jump = event.jump;
         if (event.landing.value)
-            for (const auto& contact : items(at(profile, "contacts")))
-                contacts.push_back(object(with(fields(contact), "state",
-                                               value(add(whole(jump), num(at(fields(contact), "state")))))));
+            for (VerticalContact contact : vertical_contacts_from_value(at(profile, "contacts"))) {
+                contact.state += jump;
+                contacts.push_back(std::move(contact));
+            }
         for (std::int64_t tick = event.landed; tick < jump; ++tick)
-            contacts.push_back(object({{"state", integer_value(tick + 1)},
-                                       {"plane", items(at(profile, "position"))[0]},
-                                       {"direction", integer_value(-1)}}));
+            contacts.push_back({tick + 1, -1, num(items(at(profile, "position"))[0])});
     }
-    Array tagged;
-    for (const auto& c : contacts) tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
-    if (plan.vertical_contacts) tagged.insert(tagged.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
-    Array untagged;
-    for (const auto& c : merge_contacts(tagged, false)) {
-        Object fields_without_axis = fields(c);
-        erase(fields_without_axis, "axis");
-        untagged.push_back(object(std::move(fields_without_axis)));
-    }
-    std::vector<VerticalContact> merged = vertical_contacts_from_value(array(std::move(untagged)));
+    if (plan.vertical_contacts)
+        contacts.insert(contacts.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
+    std::vector<VerticalContact> merged = merge_vertical_contacts(contacts);
     VerticalSetup vertical;
     vertical.profile = "minecraft-1.8.9";
     vertical.position = route.initial.position[1];
