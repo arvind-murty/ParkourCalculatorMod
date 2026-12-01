@@ -214,7 +214,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 32540 |
 | [native/cpp/src/constraints/hit_events.cpp](../native/cpp/src/constraints/hit_events.cpp) | 3987 |
 | [native/cpp/src/constraints/variant_records.hpp](../native/cpp/src/constraints/variant_records.hpp) | 1081 |
-| [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 10806 |
+| [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 10745 |
 | [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 25506 |
 | [native/cpp/src/envelope_records.hpp](../native/cpp/src/envelope_records.hpp) | 2035 |
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 18405 |
@@ -297,7 +297,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 81125 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 1280 |
 | [native/cpp/src/search/dfs_state_records.hpp](../native/cpp/src/search/dfs_state_records.hpp) | 14525 |
-| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 12143 |
+| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 12059 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 665 |
 | [native/cpp/src/search/exclusion_records.hpp](../native/cpp/src/search/exclusion_records.hpp) | 2829 |
 | [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5036 |
@@ -2213,7 +2213,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/expected/ipopt.json.gz](../tests/fixtures/expected/ipopt.json.gz) | 36797 |
 | [tests/fixtures/expected/movement-compiler.json.gz](../tests/fixtures/expected/movement-compiler.json.gz) | 406120 |
 | [tests/fixtures/expected/programs.json.gz](../tests/fixtures/expected/programs.json.gz) | 465509 |
-| [tests/fixtures/expected/solve.json.gz](../tests/fixtures/expected/solve.json.gz) | 12423 |
+| [tests/fixtures/expected/solve.json.gz](../tests/fixtures/expected/solve.json.gz) | 12426 |
 | [tests/fixtures/expected/transfers.json.gz](../tests/fixtures/expected/transfers.json.gz) | 2232 |
 | [tests/fixtures/height-and-stairs/height-route-request.json](../tests/fixtures/height-and-stairs/height-route-request.json) | 4749 |
 | [tests/fixtures/height-and-stairs/height-route-result.json](../tests/fixtures/height-and-stairs/height-route-result.json) | 41525 |

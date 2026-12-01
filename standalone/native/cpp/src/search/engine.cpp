@@ -231,8 +231,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.objective_mode = "configured";
     result.node_feasibility = std::move(feasibility);
     result.full_scene_validated = has_best && complete;
-    result.reachability = object({{"excludedSolids", at(generation, "exclusions")},
-                                  {"interactionGroups", integer_value(static_cast<std::int64_t>(
+    result.reachability = object({{"interactionGroups", integer_value(static_cast<std::int64_t>(
                                                             items(at(generation, "items")).size()))}});
     if (has_best) result.best.value->validation_scope = scope;
     return result;

@@ -127,7 +127,6 @@ struct ConstraintVariants::State {
     std::int64_t version = kVariantStateVersion;
     std::string context;
     std::vector<VariantItem> items;
-    Array exclusions;
     std::vector<ScreenExclusion> screen_exclusions;
     std::vector<VariantNode> pending;
     std::vector<std::string> seen, partial_seen;
@@ -296,7 +295,6 @@ void describe(R& s, V& v, ConstraintVariants::State*) {
     v.req("version", s.version);
     v.req("context", s.context);
     v.req("items", s.items);
-    v.req("exclusions", s.exclusions);
     v.req("screenExclusions", s.screen_exclusions);
     v.req("pending", s.pending);
     v.req("seen", s.seen);
