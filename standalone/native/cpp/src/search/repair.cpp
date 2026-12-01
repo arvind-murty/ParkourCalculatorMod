@@ -204,44 +204,51 @@ std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& 
     return conflicts;
 }
 
-// avoidance.gate_timeline(passages, events) and blockage_usage(passages).
-Array gate_timeline(const Array& passages, const Array& events) {
+// The gates of the passages a variant selected: each switch at its phase, placed on the plan by its phase references
+// once a plan placed it, by first state.
+std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const std::vector<PlanEvent>& events) {
     static const char* kPhases[3] = {"Y", "X", "Z"};
+    const auto axes = [](const EncounterSide& face) {
+        return face.axis == "XZ" ? std::vector<std::string>{"X", "Z"} : std::vector<std::string>{face.axis};
+    };
+    std::vector<GateEvent> timeline;
+    for (const Passage& passage : passages) {
+        const std::vector<EncounterSide>& faces = passage.faces;
+        for (std::size_t i = 0; i + 1 < faces.size() && i < passage.switch_phases.size(); ++i) {
+            const EncounterSide &first = faces[i], &second = faces[i + 1];
+            std::int64_t at_phase = passage.switch_phases[i];
+            if (passage.phase_references) {
+                const PhaseReference& reference = passage.phase_references->at(i);
+                at_phase = 3 * (events.at(static_cast<std::size_t>(reference.leg)).jump + reference.offset) +
+                           reference.phase;
+            }
+            const std::int64_t previous = std::max<std::int64_t>(0, at_phase - 1);
+            std::int64_t first_state = std::numeric_limits<std::int64_t>::min();
+            for (const auto& a : axes(first))
+                for (auto s : phase_states(previous / 3, kPhases[previous % 3], a)) first_state = std::max(first_state, s);
+            std::int64_t second_state = std::numeric_limits<std::int64_t>::max();
+            for (const auto& a : axes(second))
+                for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a)) second_state = std::min(second_state, s);
+            timeline.push_back({passage.block_id, passage.leg, first_state, second_state, at_phase,
+                                first.axis + "->" + second.axis,
+                                first.axis == "Y" || second.axis == "Y" ? "vertical" : "horizontal"});
+        }
+    }
+    std::stable_sort(timeline.begin(), timeline.end(), [](const GateEvent& a, const GateEvent& b) {
+        return std::tie(a.first_state, a.second_state, a.block_id, a.leg) <
+               std::tie(b.first_state, b.second_state, b.block_id, b.leg);
+    });
+    return timeline;
+}
+
+// The gates of authored route passages (the deprecated passage requests the ladder episodes still build): each
+// switch at its gate tick after the leg's jump, by first state.
+Array authored_gate_timeline(const Array& passages, const Array& events) {
     static const auto order = [](const std::string& axis) { return axis == "Y" ? 0 : axis == "X" ? 1 : axis == "Z" ? 2 : -1; };
     std::vector<Object> timeline;
     for (const auto& p_value : passages) {
         const Object& passage = fields(p_value);
         const Array& faces = items(at(passage, "faces"));
-        if (get(passage, "phaseSpans")) {
-            const Array& switches = items(at(passage, "switchPhases"));
-            for (std::size_t i = 0; i + 1 < faces.size() && i < switches.size(); ++i) {
-                const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
-                std::int64_t at_phase = as_int(switches[i]);
-                if (const Value* references = get(passage, "phaseReferences")) {
-                    const Object& reference = fields(items(*references).at(i));
-                    at_phase = 3 * (as_int(at(fields(events.at(as_int(at(reference, "leg")))), "jump")) +
-                                    as_int(at(reference, "offset"))) +
-                               as_int(at(reference, "phase"));
-                }
-                const std::int64_t previous = std::max<std::int64_t>(0, at_phase - 1);
-                auto axes = [](const Object& face) {
-                    const std::string& axis = as_text(at(face, "axis"));
-                    return axis == "XZ" ? std::vector<std::string>{"X", "Z"} : std::vector<std::string>{axis};
-                };
-                std::int64_t first_state = std::numeric_limits<std::int64_t>::min();
-                for (const auto& a : axes(first))
-                    for (auto s : phase_states(previous / 3, kPhases[previous % 3], a)) first_state = std::max(first_state, s);
-                std::int64_t second_state = std::numeric_limits<std::int64_t>::max();
-                for (const auto& a : axes(second))
-                    for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a)) second_state = std::min(second_state, s);
-                const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
-                timeline.push_back({{"blockId", at(passage, "blockId")}, {"leg", at(passage, "leg")},
-                                    {"firstState", integer_value(first_state)}, {"secondState", integer_value(second_state)},
-                                    {"phase", integer_value(at_phase)}, {"type", text(fa + "->" + sa)},
-                                    {"kind", text(fa == "Y" || sa == "Y" ? "vertical" : "horizontal")}});
-            }
-            continue;
-        }
         const std::int64_t leg = as_int(at(passage, "leg"));
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
         const Object& event = fields(events[leg]);
@@ -276,33 +283,19 @@ Array gate_timeline(const Array& passages, const Array& events) {
 
 namespace {
 
-Array blockage_usage(const Array& passages) {
-    std::vector<std::pair<std::pair<std::string, Value>, std::array<std::int64_t, 3>>> usage;
-    for (const auto& p_value : passages) {
-        const Object& passage = fields(p_value);
-        const bool block = get(passage, "blockId") != nullptr;
-        const std::pair<std::string, Value> key{block ? "block" : "solid",
-                                                block ? at(passage, "blockId") : get_or_null(passage, "solidIndex")};
+// Each block's blockage counts over the passages through it, in first-passage order.
+std::vector<BlockageUsage> blockage_usage(const std::vector<Passage>& passages) {
+    std::vector<BlockageUsage> usage;
+    for (const Passage& passage : passages) {
         auto found = std::find_if(usage.begin(), usage.end(),
-                                  [&](const auto& u) { return u.first.first == key.first && json_equal(u.first.second, key.second); });
-        if (found == usage.end()) {
-            usage.push_back({key, {0, 0, 0}});
-            found = usage.end() - 1;
-        }
-        const BlockageCounts counts =
-            blockage_counts(codec::from_value<std::vector<EncounterSide>>(at(passage, "faces"), "passage.faces"));
-        found->second[0] += counts.horizontal;
-        found->second[1] += counts.vertical;
-        found->second[2] += counts.total;
+                                  [&](const BlockageUsage& u) { return u.block_id == passage.block_id; });
+        if (found == usage.end()) found = usage.insert(usage.end(), BlockageUsage{passage.block_id});
+        const BlockageCounts counts = blockage_counts(passage.faces);
+        found->horizontal += counts.horizontal;
+        found->vertical += counts.vertical;
+        found->total += counts.total;
     }
-    Array out;
-    for (const auto& [key, counts] : usage) {
-        const Value id = key.first == "block" ? key.second
-                                              : text("solid:" + (is_null(key.second) ? std::string("null") : std::to_string(as_int(key.second))));
-        out.push_back(object({{"blockId", id}, {"horizontal", integer_value(counts[0])},
-                              {"vertical", integer_value(counts[1])}, {"total", integer_value(counts[2])}}));
-    }
-    return out;
+    return usage;
 }
 
 // The vertical clamp.
@@ -520,12 +513,12 @@ public:
 private:
     // ---- closures of solve_contact_branches
     Member* point(const Value& meta);
-    void offer(RepairBranch branch, const Value* selected);
+    void offer(RepairBranch branch, const std::vector<Passage>* selected);
     bool exhausted(const Family& family) const;
     void visit(Member& member);
     void advance(const std::string& name);
     void advance_all();
-    void arrive(RepairBranch branch, const Value& selected, const Value& source);
+    void arrive(RepairBranch branch, const std::vector<Passage>& selected, const Value& source);
     void settle(const Settling& done);
     std::vector<AcceptedVariant> fallbacks() const;
     std::shared_ptr<const RepairState> snapshot();
@@ -577,7 +570,8 @@ private:
     };
     std::vector<Source> repair_sources_;
     std::vector<std::pair<std::string, std::int64_t>> completed_source_metrics_;
-    std::vector<std::pair<std::string, Array>> choices_, choice_alternatives_;
+    std::vector<std::pair<std::string, std::vector<Passage>>> choices_;  // by branch key
+    std::vector<std::pair<std::string, std::vector<std::vector<Passage>>>> choice_alternatives_;
     bool climbing_ = false;
     std::vector<std::pair<std::string, std::unique_ptr<Family>>> families_;
     std::optional<Settling> settling_;
@@ -623,18 +617,22 @@ Member* RepairLoop::point(const Value& meta) {
     return f ? f->point(switches_name(at(fields(meta), "switches"))) : nullptr;
 }
 
-void RepairLoop::offer(RepairBranch branch, const Value* selected) {
+void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected) {
     const std::string key = branch_key(branch.rows, branch.passages, branch.hits);
     if (selected) {
         if (std::none_of(choices_.begin(), choices_.end(), [&](const auto& c) { return c.first == key; }))
-            choices_.emplace_back(key, items(*selected));
+            choices_.emplace_back(key, *selected);
         auto found = std::find_if(choice_alternatives_.begin(), choice_alternatives_.end(),
                                   [&](const auto& c) { return c.first == key; });
         if (found == choice_alternatives_.end()) {
-            choice_alternatives_.emplace_back(key, Array{});
+            choice_alternatives_.emplace_back(key, std::vector<std::vector<Passage>>{});
             found = choice_alternatives_.end() - 1;
         }
-        if (!contains(found->second, *selected)) found->second.push_back(*selected);
+        // Passage sets are equal when their canonical encodings are.
+        const std::string id = digest(codec::encode(*selected));
+        if (std::none_of(found->second.begin(), found->second.end(),
+                         [&](const std::vector<Passage>& s) { return digest(codec::encode(s)) == id; }))
+            found->second.push_back(*selected);
     }
     if (seen_.count(key)) return;
     seen_.insert(key);
@@ -659,9 +657,9 @@ void RepairLoop::visit(Member& member) {
     member.held.clear();
     member.status = "visited";
     for (RepairBranch& b : held) {
-        const Value selected = b.selected.value_or(Value{nullptr});
+        const std::optional<std::vector<Passage>> selected = std::move(b.selected);
         b.selected.reset();
-        offer(std::move(b), &selected);
+        offer(std::move(b), selected ? &*selected : nullptr);
     }
     if (!member.pending) member.status = "settled";
 }
@@ -716,7 +714,7 @@ void RepairLoop::advance_all() {
     for (const auto& name : names) advance(name);
 }
 
-void RepairLoop::arrive(RepairBranch branch, const Value& selected, const Value& source) {
+void RepairLoop::arrive(RepairBranch branch, const std::vector<Passage>& selected, const Value& source) {
     if (!climbing_ || !branch.meta) {
         offer(std::move(branch), &selected);
         return;
@@ -947,13 +945,10 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     const Array& hits = b.hits;
     const Value meta = b.meta.value_or(Value{nullptr});
     const std::string key = branch_key(b.rows, passages, hits);
-    const Array* chosen = nullptr;
+    // branch_key refuses route passages, so a branch describes exactly the passages its variant selected.
+    std::vector<Passage> described;
     for (const auto& [k, v] : choices_)
-        if (k == key) chosen = &v;
-    Array described = passages;
-    if (chosen)
-        for (const auto& p : *chosen)
-            if (!contains(passages, p)) described.push_back(p);
+        if (k == key) described = v;
     best.alternative_rows = b.rows;
     if (!is_null(meta) && get(fields(meta), "branchChoices")) {
         best.alternative_branch_choices = at(fields(meta), "branchChoices");
@@ -965,16 +960,14 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     best.passages = described;
     best.hit_events = hits;
     best.ceiling_events = listed(fields(branch), "ceilingEvents");
-    best.blockage_timeline = gate_timeline(described, items(codec::encode(best.plan.events)));
+    best.blockage_timeline = gate_timeline(described, best.plan.events);
     best.blockage_usage = blockage_usage(described);
     const VerticalCheck& vertical = checked.vertical.value();
     best.vertical = to_value(vertical.vertical);
-    const Value selected = array(chosen ? *chosen : passages);
-    best.selected_interactions = selected;
-    Value alternatives = array({selected});
+    best.selected_interactions = described;
+    best.selected_interaction_alternatives = std::vector<std::vector<Passage>>{described};
     for (const auto& [k, v] : choice_alternatives_)
-        if (k == key) alternatives = array(v);
-    best.selected_interaction_alternatives = alternatives;
+        if (k == key) best.selected_interaction_alternatives = v;
     best.candidate.y = vertical.y;
     best.candidate.vy = vertical.vy;
     best.candidate.on_ground = vertical.on_ground;
@@ -1414,7 +1407,7 @@ SolveResult RepairLoop::run() {
             const Value score = value(add(any_num(r.score), mul(whole(v.score), flt(1e-9))));
             arrive(RepairBranch{score, joined_rows(r.rows, converted), r.passages, r.hits,
                                 at(fields(r.candidate), "yaw"), meta},
-                   codec::encode(selected), text(source_key));
+                   selected, text(source_key));
             continue;
         }
         if (source() && !source_exhausted_ && queue_.empty()) {
@@ -1435,7 +1428,7 @@ SolveResult RepairLoop::run() {
                 arrive(RepairBranch{min_score_less_one(), v.rows, passages, route_hits,
                                     is_truthy(reference_yaw_) ? reference_yaw_ : get_or_null(route_, "warmYaw"),
                                     variant_meta(v, v.family)},
-                       codec::encode(v.selected_passages), Value{nullptr});
+                       v.selected_passages, Value{nullptr});
             }
             if (queue_.empty()) continue;
         }
@@ -1562,7 +1555,7 @@ SolveResult RepairLoop::run() {
             return finish_without_best("error", "geometry_check", error.what());
         }
         const std::vector<ContactConflict> conflicts = checked ? checked->conflicts : std::vector<ContactConflict>{};
-        const Array* chosen = nullptr;
+        const std::vector<Passage>* chosen = nullptr;
         for (const auto& [k, v] : choices_)
             if (k == key) chosen = &v;
         ContactAttempt& logged = attempts_.emplace_back();
@@ -1571,8 +1564,8 @@ SolveResult RepairLoop::run() {
         logged.constraint_count = static_cast<std::int64_t>(rows.size());
         logged.passage_count = static_cast<std::int64_t>(passages.size());
         logged.wall_hit_count = static_cast<std::int64_t>(hits.size());
-        for (const auto& p : chosen ? *chosen : passages)
-            logged.passage_kinds.push_back(as_text(at(fields(p), "kind")));
+        if (chosen)  // branch_key refuses route passages, so only selected passages have kinds
+            for (const Passage& p : *chosen) logged.passage_kinds.push_back(p.kind);
         logged.incumbent_audit_errors = audit_errors;
         for (const ContactConflict& c : conflicts)
             logged.conflicts.push_back({c.check.block.id, c.state, c.check.reason});

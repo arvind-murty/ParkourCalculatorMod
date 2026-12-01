@@ -52,6 +52,20 @@ struct Passage {
     std::optional<std::vector<PhaseReference>> phase_references;  // set once a plan places the switches
 };
 
+// One switch of a passage on a plan: its block and leg, the plan states the switch spans, its movement phase, the
+// face axes it switches between ("X->Z") and whether the vertical takes part.
+struct GateEvent {
+    std::string block_id;
+    std::int64_t leg = 0, first_state = 0, second_state = 0, phase = 0;
+    std::string type, kind;
+};
+
+// A block's blockage counts summed over the passages through it.
+struct BlockageUsage {
+    std::string block_id;
+    std::int64_t horizontal = 0, vertical = 0, total = 0;
+};
+
 // The blockage counts and the passage kind of a face chain.
 BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
 std::string passage_kind(const std::vector<EncounterSide>& chain);

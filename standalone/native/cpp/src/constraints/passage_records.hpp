@@ -12,6 +12,8 @@ PKC_RECORD(EncounterSide);
 PKC_RECORD(BlockageCounts);
 PKC_RECORD(PhaseReference);
 PKC_RECORD(Passage);
+PKC_RECORD(GateEvent);
+PKC_RECORD(BlockageUsage);
 
 template <class R, class V>
 void describe(R& b, V& v, SideBound*) {
@@ -63,6 +65,25 @@ void describe(R& p, V& v, Passage*) {
     v.req("blockageCounts", p.blockage_counts);
     v.req("blockageCount", p.blockage_count);
     v.opt("phaseReferences", p.phase_references);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, GateEvent*) {
+    v.req("blockId", g.block_id);
+    v.req("leg", g.leg);
+    v.req("firstState", g.first_state);
+    v.req("secondState", g.second_state);
+    v.req("phase", g.phase);
+    v.req("type", g.type);
+    v.req("kind", g.kind);
+}
+
+template <class R, class V>
+void describe(R& u, V& v, BlockageUsage*) {
+    v.req("blockId", u.block_id);
+    v.req("horizontal", u.horizontal);
+    v.req("vertical", u.vertical);
+    v.req("total", u.total);
 }
 
 }  // namespace pkc::codec

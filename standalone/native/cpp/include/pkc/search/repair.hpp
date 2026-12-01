@@ -59,7 +59,8 @@ struct RepairBranch {
     std::vector<ConstraintRow> rows;
     Array passages, hits;
     Value warm_yaw;
-    std::optional<Value> meta, cause, selected;
+    std::optional<Value> meta, cause;
+    std::optional<std::vector<Passage>> selected;  // the passages the branch's variant selected
 };
 
 Value to_value(const RepairBranch& branch);
@@ -140,7 +141,8 @@ struct RepairState {
     Nullable<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
     Value reference_warm_yaw;  // the first accepted yaw, or null
-    OrderedMap<Array> interaction_choices, interaction_alternatives;
+    OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
+    OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     Value constraint_generation;  // the generator's saved state, or null without one
     std::optional<std::vector<std::string>> generated_branches;  // with a conflict-driven generator
     std::vector<RouteAttempt> attempt_log;

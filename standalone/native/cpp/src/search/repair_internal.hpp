@@ -22,6 +22,7 @@ struct ContactConflict {
 std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& checks, const Plan& plan,
                                                const Candidate& candidate);
 // The timeline of the passages' gates over the events.
-Array gate_timeline(const Array& passages, const Array& events);
+std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const std::vector<PlanEvent>& events);
+Array authored_gate_timeline(const Array& passages, const Array& events);
 
 }  // namespace pkc

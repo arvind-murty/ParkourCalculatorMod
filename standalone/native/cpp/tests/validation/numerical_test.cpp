@@ -141,7 +141,7 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
     const Value plan = to_value(schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation"))));
     EXPECT_TRUE(json_eq(key(key(best, "plan"), "events"), key(plan, "events")));
-    const Value timeline = array(gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
+    const Value timeline = array(authored_gate_timeline(items(key(best, "passages")), items(key(plan, "events"))));
     EXPECT_TRUE(json_eq(key(summary, "blockageTimeline"), timeline));
     const Array& events = items(timeline);
     EXPECT_GT(events.size(), 3u);
