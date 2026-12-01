@@ -33,6 +33,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -381,12 +382,17 @@ TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     source.list();
     const Continuation& state = source.state();
     std::vector<Value> rejected;
-    for (const Value& x : state.exclusions)
-        if (test::is(key(key(x, "proof"), "reason"), "search_policy")) rejected.push_back(x);
+    for (const FrontierExclusion& x : state.exclusions) {
+        const auto* proof = std::get_if<ProgramProof>(&x.proof);
+        if (proof && proof->reason == "search_policy") rejected.push_back(codec::encode(x));
+    }
     // A fixed filter (at most two run ticks) rejects children only as they are generated; the root has no decision node.
     EXPECT_EQ(static_cast<std::int64_t>(rejected.size()), state.policy_rejections);
     EXPECT_FALSE(rejected.empty());
-    for (const Value& x : state.exclusions) EXPECT_TRUE(expanded.count(dumps(key(x, "node"), false, true))) << dumps(x, false, true);
+    for (const FrontierExclusion& x : state.exclusions) {
+        const Value encoded = codec::encode(x);
+        EXPECT_TRUE(expanded.count(dumps(key(encoded, "node"), false, true))) << dumps(encoded, false, true);
+    }
 }
 
 TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {

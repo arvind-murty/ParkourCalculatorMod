@@ -13,6 +13,7 @@
 #include "pkc/search/comparison.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -88,7 +89,11 @@ NodeSearch FrontierRun::node_search() {
     search.anchors = &anchors;
     search.choices_fn = choices;
     const auto given = screen;
-    search.screen_fn = [given](Program& p, NodeEffects&) { return given ? given(p) : Value{nullptr}; };
+    search.screen_fn = [given](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
+        const Value proof = given ? given(p) : kNull;
+        if (is_null(proof)) return std::nullopt;
+        return codec::from_value<ScreenProof>(proof, "proof");
+    };
     return search;
 }
 

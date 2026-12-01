@@ -193,9 +193,12 @@ Program Frontier::take(std::vector<Program>& programs) const {
 bool Frontier::restore() { return restore_alternatives(*state_, hooks_.live_programs(), hooks_.priority); }
 
 // Each exclusion names the decision node whose expansion generated it, for the solve report.
-void Frontier::commit(const Value& exclusions, std::int64_t screened, std::int64_t policy_rejections,
-                      const Value& node) {
-    for (const Value& exclusion : items(exclusions)) state_->exclusions.push_back(set_key(exclusion, "node", node));
+void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened,
+                      std::int64_t policy_rejections, const Value& node) {
+    for (FrontierExclusion exclusion : exclusions) {
+        exclusion.node = nullable_text(node);
+        state_->exclusions.push_back(std::move(exclusion));
+    }
     state_->screened += screened;
     state_->policy_rejections += policy_rejections;
 }
@@ -241,10 +244,8 @@ void Frontier::minimum_runs(ExpansionState& e) {
                           options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
                           seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
-    for (const Value& found : result.exclusions) {
-        const Object& f = fields(found);
-        commit(at(f, "exclusions"), as_int(at(f, "screened")), as_int(at(f, "policyRejections")), node);
-    }
+    for (const ScreenBatch& found : result.exclusions)
+        commit(found.exclusions, found.screened, found.policy_rejections, node);
     for (const MinimumRuns::Queued& queued : result.queued) {
         const Program& child = queued.child;
         if (queued.meaningful) (*state_->decision_parents)[as_text(node_of(child))] = *child.notes.decision_parent;

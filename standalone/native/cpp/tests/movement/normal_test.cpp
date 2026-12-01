@@ -381,7 +381,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
             ungated.scene = generation_scene;
             return generate_choices(kind, ungated);
         };
-        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        search.screen_fn = [](Program&, NodeEffects&) -> std::optional<ScreenProof> { return std::nullopt; };
         return search;
     };
     hooks.apply = [](const NodeEffects&, const std::string&) {};

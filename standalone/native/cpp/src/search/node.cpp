@@ -264,7 +264,7 @@ bool NodeSearch::admitted(const Program& program) const {
     return program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program);
 }
 
-Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
+std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (screen_fn) return screen_fn(program, effects);
     const NodeFrame& f = frame;
     std::optional<Program> projected;
@@ -279,12 +279,12 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (!bound) bound = hard_bound(bounded);
     if (!bound) bound = reserve_slower(bounded, effects);
     if (!bound) bound = run_bound(bounded, effects);
-    if (bound) return codec::encode(*bound);
+    if (bound) return *bound;
     std::vector<std::string> required;
     if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
-    const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
+    Viability viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
-    if (is_truthy(at(fields(viability), "dead"))) {
+    if (viability.dead) {
         ++effects.viability_excluded;
         return viability;
     }
@@ -296,7 +296,8 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
         walk_offs.push_back(std::move(*selection));
         program.walk_offs = std::move(walk_offs);
     }
-    return proof ? codec::encode(*proof) : kNull;
+    if (proof) return *proof;
+    return std::nullopt;
 }
 
 namespace {
@@ -340,9 +341,8 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     return context;
 }
 
-Value exclusion(const Program& program, const Value& proof, const char* scope) {
-    return object({{"id", text(digest(text(program_physics_key(program))))},
-                   {"ticks", integer_value(program.profile.duration)}, {"proof", proof}, {"scope", text(scope)}});
+FrontierExclusion exclusion(const Program& program, ScreenProof proof, const char* scope) {
+    return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof)};
 }
 
 struct Composed {  // a propose_choices proposal
@@ -385,7 +385,7 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
 
 struct Checked {  // check_child: both screens and acceptance, without frontier state
     std::string outcome;  // screened | rejected | seen | accepted
-    Array exclusions;
+    std::vector<FrontierExclusion> exclusions;
     std::int64_t screened = 0, policy_rejections = 0;
 };
 
@@ -393,16 +393,15 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
               const std::set<std::string>& seen, const std::set<std::string>* queued, NodeEffects& effects) {
     Checked out;
     if (proposal.owned) {  // assess_proposal
-        const Value proof = search.screen(*proposal.owned, effects);
-        if (is_null(proof) && proposal.projected && !search.screen_fn) {
-            const std::optional<ProgramProof> full_proof =
+        std::optional<ScreenProof> proof = search.screen(*proposal.owned, effects);
+        if (!proof && proposal.projected && !search.screen_fn) {
+            std::optional<ProgramProof> full_proof =
                 search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt).first;
-            if (full_proof)
-                out.exclusions.push_back(exclusion(*proposal.full, codec::encode(*full_proof), "unused_extension"));
+            if (full_proof) out.exclusions.push_back(exclusion(*proposal.full, std::move(*full_proof), "unused_extension"));
         }
-        if (!is_null(proof)) {
+        if (proof) {
             out.screened = 1;
-            out.exclusions.push_back(exclusion(*proposal.owned, proof, "owned_proposal"));
+            out.exclusions.push_back(exclusion(*proposal.owned, std::move(*proof), "owned_proposal"));
             out.outcome = "screened";
             return out;
         }
@@ -411,9 +410,8 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
         out.outcome = "rejected";
     } else if (!search.eligible(*proposal.owned, effects)) {
         out.policy_rejections = 1;
-        out.exclusions.push_back(object({{"id", text(digest(text(program_search_key(*proposal.owned))))},
-                                         {"ticks", integer_value(proposal.owned->profile.duration)},
-                                         {"proof", object({{"reason", text("search_policy")}})}}));
+        out.exclusions.push_back({digest(text(program_search_key(*proposal.owned))), proposal.owned->profile.duration,
+                                  std::nullopt, ProgramProof{"search_policy"}});
         out.outcome = "rejected";
     } else {
         const std::string key = program_search_key(*proposal.owned);
@@ -540,7 +538,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
         record.ordinal = static_cast<std::int64_t>(ordinal);
         Composed proposal = compose(search, *parent, choices[ordinal], supports, settings_max_inputs);
         const Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects);
-        record.exclusions = array(checked.exclusions);
+        record.exclusions = checked.exclusions;
         record.screened = checked.screened;
         record.policy_rejections = checked.policy_rejections;
         record.outcome = checked.outcome;
@@ -851,8 +849,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
     auto check_item = [&](Item& item) -> Item& {  // check(item)
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
-            out.exclusions.push_back(object({{"exclusions", array(c.exclusions)}, {"screened", integer_value(c.screened)},
-                                             {"policyRejections", integer_value(c.policy_rejections)}}));
+            out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
             if (c.outcome == "accepted" || c.outcome == "seen") {
                 item.has_child = true;
                 link(search, *item.base, meaningful_choice(item.choice), *item.proposal.owned, complete(*item.proposal.owned));

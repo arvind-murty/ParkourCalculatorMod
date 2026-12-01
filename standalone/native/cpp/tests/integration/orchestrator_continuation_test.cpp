@@ -33,6 +33,7 @@
 #include "constraints/variant_records.hpp"
 #include "movement/settings_records.hpp"
 #include "schema.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/numerics.hpp"
 #include "support/random.hpp"
 #include "search/application_internal.hpp"
@@ -252,10 +253,10 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_TRUE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
+    EXPECT_TRUE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
+    EXPECT_FALSE(prefix_viability(scene, p, {}, 20, std::nullopt).dead);
     scene.blocks.push_back({"lower", "lower", 2, {flt(-2.), flt(2.), flt(-2.), flt(2.)}, flt(-4.)});
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
 }
 
 TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
@@ -263,7 +264,7 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
+    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}).dead);
 }
 
 using test::saved_and_resumed;
@@ -313,7 +314,11 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         search.gate = &gate;
         search.anchors = &anchors;
         search.choices_fn = choices;
-        search.screen_fn = [screen](Program& p, NodeEffects&) { return screen ? screen(p) : Value{nullptr}; };
+        search.screen_fn = [screen](Program& p, NodeEffects&) -> std::optional<ScreenProof> {
+            const Value proof = screen ? screen(p) : kNull;
+            if (is_null(proof)) return std::nullopt;
+            return codec::from_value<ScreenProof>(proof, "proof");
+        };
         return search;
     };
     hooks.apply = [](const NodeEffects&, const std::string&) {};

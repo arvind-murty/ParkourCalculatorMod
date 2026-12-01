@@ -6,15 +6,39 @@
 #include <string>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
+// A floor a descending prefix cannot touch first: its block and top, the inputs checked, the feet's highest height
+// and the first input's verdict (null without inputs).
+struct FloorExclusion {
+    std::string block;
+    Num top;
+    std::int64_t checked_inputs = 0;
+    Num max_feet_y;
+    Nullable<ReachVerdict> first_exclusion;
+};
+
+// Whether an airborne prefix is dead: it cannot meet its outstanding contacts by the horizon, or descends with no
+// first floor contact (the floors it was checked against and why that leaves no move). A live verdict names why it
+// was kept (and a possible first floor contact's block and input).
+struct Viability {
+    bool dead = false;
+    std::string reason;
+    std::optional<std::vector<std::string>> remaining;
+    std::optional<std::string> block;
+    std::optional<std::int64_t> input, through;
+    std::optional<std::vector<std::string>> enabled_types;
+    std::optional<std::vector<FloorExclusion>> floor_exclusions;
+    std::optional<std::string> justification;
+};
+
 // The viability verdict of the program's airborne prefix for `required_contacts` by `terminal_tick`; nullopt or empty
 // types mean normal, stepping and ceiling.
-Value prefix_viability(const Scene& scene, const Program& program, const std::vector<std::string>& required_contacts,
+Viability prefix_viability(const Scene& scene, const Program& program, const std::vector<std::string>& required_contacts,
                        std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types);
 
 }  // namespace pkc

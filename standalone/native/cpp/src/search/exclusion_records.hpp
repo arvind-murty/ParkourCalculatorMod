@@ -2,6 +2,9 @@
 #pragma once
 
 #include "pkc/search/exclusions.hpp"
+#include "pkc/search/node.hpp"
+#include "../reachability/records.hpp"
+#include "../screen_records.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
 #include "anchors/guide_records.hpp"
@@ -11,6 +14,7 @@ namespace pkc::codec {
 
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
+PKC_RECORD(FrontierExclusion);
 PKC_RECORD(TimeBoundExclusion);
 PKC_RECORD(MinimumRunExclusion);
 
@@ -57,6 +61,15 @@ void describe(R& e, V& v, MinimumRunExclusion*) {
     v.opt("recovery", e.recovery);
     v.opt("retired", e.retired);
     v.opt("restorationExclusion", e.restoration_exclusion);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, FrontierExclusion*) {
+    v.req("id", e.id);
+    v.req("ticks", e.ticks);
+    v.opt("scope", e.scope);
+    v.req("proof", e.proof);
+    v.opt("node", e.node);
 }
 
 }  // namespace pkc::codec

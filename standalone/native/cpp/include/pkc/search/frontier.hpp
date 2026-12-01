@@ -82,7 +82,7 @@ struct Continuation {  // persistent_programs' state
     std::vector<std::string> seen;
     std::int64_t generated = 0, expanded = 0, emitted = 0, screened = 0, policy_rejections = 0;
     bool exhausted = false;
-    std::vector<Value> exclusions;
+    std::vector<FrontierExclusion> exclusions;
     // Decision checks (a node evaluator): node solve records by decision node, deferred unknown checks, the decision
     // tree, held alternatives, nodes below a validated group-end arrival.
     std::optional<OrderedMap<NodeEntry>> nodes;
@@ -165,7 +165,8 @@ public:
 private:
     bool complete(const Program& program) const;
     bool restore();
-    void commit(const Value& exclusions, std::int64_t screened, std::int64_t policy_rejections, const Value& node);
+    void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
+                const Value& node);
     void minimum_runs(ExpansionState& e);
     void hold_minimum_runs(ExpansionState& e, const Value& node, const Array& log, const Array& reserves);
     void hold_same_face(ExpansionState& e);

@@ -9,10 +9,12 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
+#include "pkc/reachability/viability.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
@@ -63,16 +65,37 @@ struct NodeEffects {
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };
 
+// Why the node screen dropped a proposal: the gate's program proof (search_policy for a policy rejection), a bound's
+// exclusion proof, or a dead airborne prefix.
+using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
+
+// A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
+// unused_extension; none for a policy rejection) and the proof, and the decision node whose expansion made it once
+// the frontier commits it.
+struct FrontierExclusion {
+    std::string id;
+    std::int64_t ticks = 0;
+    std::optional<std::string> scope;
+    ScreenProof proof;
+    std::optional<Nullable<std::string>> node;
+};
+
+// One checked proposal's frontier exclusions and screen and policy counts.
+struct ScreenBatch {
+    std::vector<FrontierExclusion> exclusions;
+    std::int64_t screened = 0, policy_rejections = 0;
+};
+
 struct NodeSearch {
     NodeFrame frame;
     InteractionGate* gate = nullptr;
     const AnchorScene* anchors = nullptr;
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
     std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)> choices_fn;
-    // Test seam: a proposal's screen proof (null passes it) in place of screen's own checks. Setting it also skips the
+    // Test seam: a proposal's screen proof (none passes it) in place of screen's own checks. Setting it also skips the
     // full program's unused-extension check, which needs the screen and gate; a test with a real
     // gate that relies on those exclusions cannot use it. Empty runs both.
-    std::function<Value(Program& program, NodeEffects& effects)> screen_fn;
+    std::function<std::optional<ScreenProof>(Program& program, NodeEffects& effects)> screen_fn;
 
     std::string candidate_key(const Program& program) const;
     std::optional<ExclusionProof> time_bound(const Program& program) const;
@@ -82,7 +105,8 @@ struct NodeSearch {
     std::optional<ExclusionProof> reserve_slower(Program& program, NodeEffects& effects) const;
     bool eligible(Program& program, NodeEffects& effects) const;
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
-    Value screen(Program& program, NodeEffects& effects) const;  // check_program may add a walk-off selection
+    // check_program may add a walk-off selection.
+    std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
 // The expansion's minimum runs without the frontier state changes: the frontier commits `exclusions` (one entry per
@@ -90,7 +114,7 @@ struct NodeSearch {
 // `log` to minimumRunCandidates and holds each reserve [fields, watch]; `effects` are the DFS state changes.
 // The expansion's `reached` and `landings` are null for a held minimum-run search.
 struct MinimumRuns {
-    Array exclusions;
+    std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
     struct Queued {
         Program child;
@@ -119,7 +143,7 @@ struct ProposalRecord {
     std::string outcome;            // screened | rejected | seen | queued | held (a same-face jump that does not fit)
     std::optional<Program> child;   // the linked child, when queued
     bool meaningful = false;
-    Value exclusions;               // frontier exclusions this proposal adds (node set by the caller)
+    std::vector<FrontierExclusion> exclusions;  // the frontier exclusions this proposal adds (node set by the caller)
     std::int64_t screened = 0, policy_rejections = 0;
     NodeEffects effects;
     std::optional<Value> side_variant;  // the queued child's choice's side-variant tag
