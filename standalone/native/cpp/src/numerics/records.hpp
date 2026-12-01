@@ -16,6 +16,7 @@ PKC_RECORD(Problem);
 PKC_RECORD(DiskObjective);
 PKC_RECORD(DiskSpec);
 PKC_RECORD(DiskDecision);
+PKC_RECORD(DiskRecord);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -136,6 +137,18 @@ void describe(R& d, V& v, DiskDecision*) {
     v.opt("message", d.message);
     v.opt("retried", d.retried);
     v.opt("cached", d.cached);
+}
+
+template <class R, class V>
+void describe(R& d, V& v, DiskRecord*) {
+    v.req("status", d.status);
+    v.req("outcome", d.outcome);
+    v.req("iterations", d.iterations);
+    v.req("cached", d.cached);
+    v.opt("peakRelativeDeficit", d.peak_relative_deficit);
+    v.opt("peakTick", d.peak_tick);
+    v.opt("alarmTicks", d.alarm_ticks);
+    v.opt("objective", d.objective);
 }
 
 }  // namespace pkc::codec

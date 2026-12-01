@@ -68,6 +68,7 @@ struct DiskLevel {
 };
 
 using Controls = std::vector<std::array<double, 2>>;
+Controls controls_of(const std::vector<std::array<Num, 2>>& points);
 
 // The relaxation's verdict on a content: Clarabel's status and the outcome ('feasible', 'limit' or 'infeasible'),
 // a feasible point's controls and objective, the iterations and timings or an exception's message, and whether a
@@ -145,12 +146,18 @@ Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_ro
 Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
                   const DiskLimits& limits);
 
-// deficits(model, controls) as [peak, values, tick of peak].
-Value disk_deficits(const Model& model, const Value& controls);
+// Each tick's relative shortfall of its control below the disk, the peak, and the first tick at the peak (nullopt
+// without ticks).
+struct DiskDeficits {
+    double peak = 0.;
+    std::vector<double> values;
+    std::optional<std::int64_t> tick;
+};
+DiskDeficits disk_deficits(const Model& model, const Controls& controls);
 
 std::vector<Num> ipopt_seed(const Value& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
-Value alarm_ticks(const Model& model, const Value& shortfall, double fraction);
+std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction);
 
 
 // The relaxed dispatch's services for one call. Confirmations and frame-end answers live in the gate's cache (keyed by
@@ -186,7 +193,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
 // A solve_numerical-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
 NumericalResult decided_result(const Problem& problem, double started, const char* status,
                                const std::optional<Candidate>& candidate, const std::string& termination,
-                               const Value& solver_status, const Value& relaxed);
+                               const Value& solver_status, const std::optional<DiskRecord>& relaxed);
 double seconds_now();  // a monotonic clock
 
 }  // namespace pkc

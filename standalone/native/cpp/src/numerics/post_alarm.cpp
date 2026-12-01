@@ -42,12 +42,6 @@ Controls controls_of(const Value& value) {
     return out;
 }
 
-Controls controls_of(const std::vector<std::array<Num, 2>>& points) {
-    Controls out;
-    for (const auto& [x, z] : points) out.push_back({x.value, z.value});
-    return out;
-}
-
 Value controls_value(const Controls& controls) {
     Array out;
     for (const auto& c : controls) out.push_back(array({real(c[0]), real(c[1])}));
@@ -93,7 +87,7 @@ struct Pushed {  // (best accepted or null, last iterate, steps, state)
 
 class Pipeline {
 public:
-    Pipeline(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
+    Pipeline(const Problem& problem, const Value& relaxed_candidate, const DiskRecord& relaxed, double seconds,
              const RelaxedServices& services)
         : started(seconds_now()),
           sense(problem.objective.sense == "MAX" ? 1 : -1),
@@ -184,7 +178,7 @@ private:
     }
 
     double peak(const Controls& controls) const {
-        return num(items(disk_deficits(problem_, controls_value(controls)))[0]).value;
+        return disk_deficits(problem_, controls).peak;
     }
 
     // The validated candidate of a full-strength point, else null.
@@ -265,10 +259,10 @@ private:
             const DiskDecision& r = result.first;
             if (r.outcome != "feasible") continue;
             const std::vector<std::array<Num, 2>>& controls = r.controls.value.value();
-            const Value deficit = disk_deficits(problem_, codec::encode(controls));
-            const double worst = num(items(deficit)[0]).value;
+            const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
+            const double worst = deficit.peak;
             if (worst <= QUADRANT_FULL) return "open";
-            const std::int64_t tick = as_int(items(deficit)[2]);
+            const std::int64_t tick = deficit.tick.value();
             const std::array<Num, 2>& point = controls.at(static_cast<std::size_t>(tick));
             for (auto& child : sector_children(sectors, tick, {point[0].value, point[1].value}))
                 heap.emplace(worst, counter++, std::move(child));
@@ -303,17 +297,15 @@ private:
         const std::vector<Nullable<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
         auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t).value; };
         std::set<std::int64_t> candidates;
-        for (const auto& alarm : items(at(fields(relaxed_), "alarmTicks"))) {
-            const std::int64_t a = as_int(alarm);
+        for (const std::int64_t a : relaxed_.alarm_ticks.value()) {
             for (std::int64_t t = std::max<std::int64_t>(0, a - RACE_WINDOW); t < std::min(ticks, a + RACE_WINDOW + 1); ++t)
                 if (is_jump(t)) candidates.insert(t);
         }
-        const Value deficit = disk_deficits(problem_, controls_value(plain.disk));
-        const Array& shortfall = items(items(deficit)[1]);
+        const std::vector<double> shortfall = disk_deficits(problem_, plain.disk).values;
         std::int64_t top = 0;
         for (std::int64_t t = 1; t < ticks; ++t)
-            if (num(shortfall[t]).value > num(shortfall[top]).value) top = t;
-        if (num(shortfall[top]).value >= SHORT) candidates.insert(top);
+            if (shortfall[t] > shortfall[top]) top = t;
+        if (shortfall[top] >= SHORT) candidates.insert(top);
         const std::vector<Num>& magnitude = problem_.magnitude;
         std::vector<std::pair<std::int64_t, Node>> nodes;
         for (std::int64_t t : candidates) {
@@ -354,7 +346,7 @@ private:
 
     const Problem& problem_;
     const Value& relaxed_candidate_;
-    const Value& relaxed_;
+    const DiskRecord& relaxed_;
     const RelaxedServices& services_;
     double deadline_;
     DiskSpec content_, exact_;  // the problem's content, and with the disks at their exact radius
@@ -363,7 +355,7 @@ private:
 
 // The best accepted candidate or null, and the termination.
 std::pair<Value, std::string> Pipeline::answer() {
-    const std::pair<double, Controls> alarmed_point{num(at(fields(relaxed_), "objective")).value,
+    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value.value().value,
                                                     controls_of(at(fields(relaxed_candidate_), "controls"))};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {kNull, "post_alarm_none"};
@@ -413,7 +405,7 @@ std::pair<Value, std::string> Pipeline::answer() {
 
 }  // namespace
 
-NumericalResult post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const Value& relaxed,
+NumericalResult post_alarm_run(const Problem& problem, const Value& relaxed_candidate, const DiskRecord& relaxed,
                                double seconds, const RelaxedServices& services) {
     Pipeline pipeline(problem, relaxed_candidate, relaxed, seconds, services);
     Value found{nullptr};
@@ -428,15 +420,14 @@ NumericalResult post_alarm_run(const Problem& problem, const Value& relaxed_cand
     }
     if (cancelled) found = kNull;
     const char* status = cancelled ? "cancelled" : !is_null(found) ? "feasible" : "unknown";
-    const Object& r = fields(relaxed);
     const std::optional<Candidate> answer =
         is_null(found) ? std::nullopt : std::optional<Candidate>(candidate_from_value(found));
     NumericalResult result =
-        decided_result(problem, pipeline.started, status, answer, termination, at(r, "status"), relaxed);
+        decided_result(problem, pipeline.started, status, answer, termination, text(relaxed.status), relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
     const Value& disk_objective = at(fields(relaxed_candidate), "objective");
-    Object confirmation{{"peak", at(r, "peakRelativeDeficit")},
-                        {"tick", at(r, "peakTick")},
+    Object confirmation{{"peak", codec::encode(relaxed.peak_relative_deficit.value())},
+                        {"tick", codec::encode(relaxed.peak_tick.value())},
                         {"cached", boolean(false)},
                         {"diskObjective", disk_objective},
                         {"ipoptObjective", kNull},

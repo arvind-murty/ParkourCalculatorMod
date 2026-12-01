@@ -274,11 +274,16 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
         Object found_best = fields(best(real(relaxed.at(static_cast<std::size_t>(i)))));
         put(found_best, "problemHash", text(std::to_string(i)));
         put(found_best, "candidate", object(with(fields(at(found_best, "candidate")), "model", text("relaxed_disk"))));
-        const Value alarm = confirmed.count(i) ? json("[0]") : json("[]");
+        // A solved disk record, alarmed at tick 0 for a point the walk must confirm.
+        const Value disk = object({{"status", text("Solved")},
+                                   {"outcome", text("feasible")},
+                                   {"iterations", integer_value(1)},
+                                   {"cached", boolean(false)},
+                                   {"alarmTicks", confirmed.count(i) ? json("[0]") : json("[]")}});
         return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", object(std::move(found_best))},
                        {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(std::to_string(i))},
                                                                                   {"status", text("feasible")},
-                                                                                  {"disk", object({{"alarmTicks", alarm}})}})})}})})}});
+                                                                                  {"disk", disk}})})}})})}});
     });
     return out;
 }

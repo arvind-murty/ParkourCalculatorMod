@@ -480,7 +480,9 @@ Value alarmed(const SolveResult& result) {
         if (a->diagnostics)
             for (const NumericalDiagnostic& diagnostic : *a->diagnostics)
                 if (json_equal(text(diagnostic.problem_hash), best.problem_hash) && diagnostic.status == "feasible")
-                    return diagnostic.disk ? array(listed(fields(*diagnostic.disk), "alarmTicks")) : array({});
+                    return diagnostic.disk && diagnostic.disk->alarm_ticks
+                               ? codec::encode(*diagnostic.disk->alarm_ticks)
+                               : array({});
     return array({});
 }
 

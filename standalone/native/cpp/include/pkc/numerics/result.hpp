@@ -4,12 +4,25 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/program.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+// The relaxed dispatch's disk record: the candidate solve's verdict and, for a replayed point, its peak relative
+// deficit, the tick at the peak, the alarmed ticks and the disk objective.
+struct DiskRecord {
+    std::string status, outcome;
+    std::int64_t iterations = 0;
+    bool cached = false;
+    std::optional<Num> peak_relative_deficit;
+    std::optional<Nullable<std::int64_t>> peak_tick;
+    std::optional<std::vector<std::int64_t>> alarm_ticks;
+    std::optional<Nullable<Num>> objective;
+};
 
 struct NumericalDiagnostics {
     std::int64_t rejected_candidates = 0;
@@ -33,7 +46,7 @@ struct NumericalResult {
     Num tolerance;
     Array phases;
     std::optional<std::string> backend;  // clarabel or ipopt; absent for a plain IPOPT solve
-    std::optional<Value> disk;           // the relaxed dispatch's disk record
+    std::optional<DiskRecord> disk;      // the relaxed dispatch's
     NumericalDiagnostics diagnostics;
     std::optional<Value> confirmation, frame_end;
     std::optional<std::string> fallback;  // why the relaxed dispatch fell back to IPOPT

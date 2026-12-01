@@ -262,7 +262,8 @@ Value compare(const Problem& p) {
     EXPECT_GE(s * number(key(candidate, "objective")), s * number(key(key(full, "candidate"), "objective")) - 1e-7);
     // Without iterative refinement Clarabel's own states carry residuals of a few 1e-9 (research/clarabel-refinement).
     EXPECT_NEAR(number(key(result, "objective")), number(key(candidate, "objective")), 1e-8);
-    if (number(items(disk_deficits(p, key(result, "controls")))[0]) <= kAlarmFraction)
+    const auto controls = codec::from_value<std::vector<std::array<Num, 2>>>(key(result, "controls"), "controls");
+    if (disk_deficits(p, controls_of(controls)).peak <= kAlarmFraction)
         EXPECT_NEAR(number(key(candidate, "objective")), number(key(key(full, "candidate"), "objective")), 1e-6);
     return candidate;
 }
@@ -534,23 +535,24 @@ Problem analytic(const std::string& name) {
 
 // ---- AlarmTickTests
 
-Value alarm(const Value& jumps, const Value& shortfall) {
+std::vector<std::int64_t> alarm(const Value& jumps, const std::vector<double>& shortfall) {
     Model p;
     p.ticks = 3;
     p.vertical.emplace();
-    for (const Value& j : items(jumps)) p.vertical->jump_velocity.push_back({is_null(j) ? std::nullopt : std::optional(num(j))});
+    for (const Value& j : items(jumps))
+        p.vertical->jump_velocity.push_back({is_null(j) ? std::nullopt : std::optional(num(j))});
     return alarm_ticks(p, shortfall, kAlarmFraction);
 }
 
 TEST(AlarmTickTests, OnlyJumpTicksMoreThanTheFractionShortAlarm) {
-    EXPECT_TRUE(json_eq(json("[0, 2]"), alarm(json("[0.42, null, 0.42]"), json("[0.5, 0.5, 0.5]"))));
-    EXPECT_TRUE(json_eq(json("[2]"), alarm(json("[0.42, null, 0.42]"), array({real(kAlarmFraction), real(.5), real(.11)}))));
+    EXPECT_EQ((std::vector<std::int64_t>{0, 2}), alarm(json("[0.42, null, 0.42]"), {.5, .5, .5}));
+    EXPECT_EQ((std::vector<std::int64_t>{2}), alarm(json("[0.42, null, 0.42]"), {kAlarmFraction, .5, .11}));
 }
 
 TEST(AlarmTickTests, WithoutAVerticalScheduleNothingAlarms) {
     Model p;
     p.ticks = 2;
-    EXPECT_TRUE(json_eq(json("[]"), alarm_ticks(p, json("[1.0, 1.0]"), kAlarmFraction)));
+    EXPECT_TRUE(alarm_ticks(p, {1., 1.}, kAlarmFraction).empty());
 }
 
 // ---- confirmations: the dispatch without the post-alarm pipeline, with IPOPT counted

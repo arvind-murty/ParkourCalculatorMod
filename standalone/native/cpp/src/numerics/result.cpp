@@ -1,6 +1,7 @@
 #include "pkc/numerics/result.hpp"
 
 #include "../codec.hpp"
+#include "records.hpp"
 #include "../validation/candidate_records.hpp"
 
 namespace pkc::codec {
