@@ -454,21 +454,12 @@ namespace {
 struct DecidedCache {
     std::list<std::pair<std::string, Value>> order;  // insertion order, at most 1024
     std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> index;
-    std::map<std::string, Object> stats{{"screen", {}}, {"candidate", {}}};
+    DiskStats stats{{"screen", {}}, {"candidate", {}}};
 };
 
 DecidedCache& decided() {
     static DecidedCache cache;
     return cache;
-}
-
-void bump(Object& counter, const std::string& name) {  // collections.Counter()[name] += 1
-    for (auto& [k, v] : counter)
-        if (k == name) {
-            v = integer_value(as_int(v) + 1);
-            return;
-        }
-    counter.emplace_back(name, integer_value(1));
 }
 
 // _attempt: one run, its verdict and its built problem (null after an exception).
@@ -507,15 +498,15 @@ std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content,
 Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits) {
     DecidedCache& cache = decided();
     const std::string encoded = dumps(content, true, false);
-    Object& stats = cache.stats[kind];
+    OrderedMap<std::int64_t>& stats = cache.stats[kind];
     if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
-        bump(stats, "cacheHits");
+        ++stats["cacheHits"];
         return object(with(fields(hit->second->second), "cached", boolean(true)));
     }
-    bump(stats, "solved");
+    ++stats["solved"];
     const Value result = disk_decide(content, seconds, limits).first;
-    if (get(fields(result), "retried")) bump(stats, "retried");
-    bump(stats, as_text(at(fields(result), "outcome")));
+    if (get(fields(result), "retried")) ++stats["retried"];
+    ++stats[as_text(at(fields(result), "outcome"))];
     cache.order.emplace_back(encoded, result);
     cache.index[encoded] = std::prev(cache.order.end());
     while (cache.order.size() > 1024) {
@@ -531,11 +522,7 @@ void disk_clear_decided() {
     cache.index.clear();
 }
 
-Value disk_stats() {
-    Object out;
-    for (const auto& [kind, counter] : decided().stats) out.emplace_back(kind, object(counter));
-    return object(std::move(out));
-}
+DiskStats disk_stats() { return decided().stats; }
 
 namespace {
 

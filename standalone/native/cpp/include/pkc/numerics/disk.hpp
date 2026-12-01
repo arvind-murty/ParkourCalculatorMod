@@ -5,6 +5,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "pkc/numerics/result.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -89,7 +91,9 @@ std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content,
 // A feasible or infeasible verdict on `content` (a limit hit twice is infeasible), cached process-wide by its
 // canonical JSON, with stats counted per kind ('screen', 'candidate').
 Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits);
-Value disk_stats();  // {kind: {counter: count}}
+// Each kind's counters: cache hits, solved runs, retries and the solved runs' outcomes.
+using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
+DiskStats disk_stats();
 void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
 
 // screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}. A problem screens

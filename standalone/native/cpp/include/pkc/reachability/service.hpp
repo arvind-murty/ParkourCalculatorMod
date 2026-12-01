@@ -18,6 +18,7 @@
 #include "pkc/numerics/result.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
@@ -37,6 +38,12 @@ struct GatePrepared {  // a preparation and the keys the gate derived from it
     std::shared_ptr<const Program> program;
     Preparation result;
     std::string key;
+};
+
+// The gate's metrics: named counts and the seconds spent building block tables, once any were built.
+struct GateMetrics {
+    OrderedMap<std::int64_t> counts;
+    std::optional<Num> block_table_seconds;
 };
 
 class InteractionGate {
@@ -84,7 +91,7 @@ public:
     const NumericalResult* answer(const std::string& kind, const std::string& fingerprint) const;
     void remember_answer(const std::string& kind, const std::string& fingerprint, const NumericalResult& result);
     void count(const std::string& metric, std::int64_t by = 1);
-    const Object& metrics() const { return metrics_; }
+    const GateMetrics& metrics() const { return metrics_; }
     std::int64_t checked = 0;
     Array exclusions;
     // Test seam: builds an approach's choice in place of the normal event choice from the context's state; empty
@@ -110,7 +117,7 @@ private:
     SceneGeometry geometry_;
     std::vector<FaceOption> top_faces_;
     SolidOwners owners_;
-    Object metrics_;
+    GateMetrics metrics_;
     std::map<std::optional<std::string>, FaceTable> face_tables_;
     std::map<double, Trace> jump_traces_;
     // Least recently used first, at most 512 entries of every kind together.

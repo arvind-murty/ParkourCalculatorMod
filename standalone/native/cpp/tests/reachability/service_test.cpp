@@ -23,6 +23,7 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "reachability/records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "support/compiler.hpp"
@@ -97,7 +98,7 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
             EXPECT_TRUE(identical(key(node, "checkedProgram"), object(checked_program)));
             ++checked;
         }
-        EXPECT_TRUE(identical(key(entry, "metrics"), object(gate.metrics())));
+        EXPECT_TRUE(identical(key(entry, "metrics"), codec::encode(gate.metrics())));
     }
     EXPECT_GT(checked, 0);
     EXPECT_TRUE(proofs.count(""));
@@ -136,9 +137,9 @@ TEST(InteractionGateTests, PreparesAsRecorded) {
 
 // ---- proposal analysis
 
-std::int64_t metric(const Object& metrics, const std::string& name) {
-    const Value* n = get(metrics, name);
-    return n ? as_int(*n) : 0;
+std::int64_t metric(const OrderedMap<std::int64_t>& counts, const std::string& name) {
+    const std::int64_t* n = counts.find(name);
+    return n ? *n : 0;
 }
 
 // The gate's session cache over the core prepares with the asking program's warm yaw.
@@ -180,16 +181,15 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
-    EXPECT_EQ(1, metric(gate.metrics(), "coefficientMisses"));
+    EXPECT_EQ(1, metric(gate.metrics().counts, "coefficientMisses"));
 }
 
 // The disk solves: every kind's solved runs and cache hits, and its solved runs alone (one per new content).
 std::pair<std::int64_t, std::int64_t> disk_calls() {
     std::int64_t calls = 0, solved = 0;
-    const Value stats = disk_stats();
-    for (const auto& [kind, counters] : fields(stats)) {
-        const std::int64_t s = metric(fields(counters), "solved");
-        calls += s + metric(fields(counters), "cacheHits");
+    for (const auto& [kind, counters] : disk_stats()) {
+        const std::int64_t s = metric(counters, "solved");
+        calls += s + metric(counters, "cacheHits");
         solved += s;
     }
     return {calls, solved};
@@ -398,7 +398,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const std::vector<MovementChoice> choices = generate_choices("stepping", context);
     EXPECT_EQ(0, corner_calls);  // no late corner fan-out
     EXPECT_TRUE(choices.empty());
-    EXPECT_GE(metric(gate.metrics(), "sequenceExclusions"), 2);
+    EXPECT_GE(metric(gate.metrics().counts, "sequenceExclusions"), 2);
 }
 
 }  // namespace

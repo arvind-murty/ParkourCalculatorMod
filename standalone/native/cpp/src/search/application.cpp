@@ -584,7 +584,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
 struct Session {
     Scene scene;
     MovementSettings cfg;
-    Value checkpoint_identity;
+    Nullable<CheckpointIdentity> checkpoint_identity;
     MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
@@ -602,7 +602,7 @@ struct Session {
 struct SessionSummary {
     std::string termination;
     std::int64_t expanded = 0;  // prefixes this session expanded
-    Value interaction_gate;  // the session gate's summary
+    GateSummary interaction_gate;
     std::int64_t viability_checked = 0, viability_excluded = 0;
 };
 
@@ -650,7 +650,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"goals", array({})},
         {"terminal", kNull},
         {"corridor", codec::encode(search_corridor(s.data))},
-        {"filter", s.checkpoint_identity},
+        {"filter", codec::encode(s.checkpoint_identity)},
         {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
         {"anchorPolicy", policy_settings},
@@ -797,7 +797,7 @@ Object session_report(const Session& s, const SessionSummary& last, const DfsSta
                   {"threshold", real(0.)},
                   {"order", text("goal_arrival_depth_first")},
                   {"comparisonPolicy", text("goal_arrival_dfs")},
-                  {"interactionGate", last.interaction_gate},
+                  {"interactionGate", codec::encode(last.interaction_gate)},
                   {"viability", object({{"checked", integer_value(last.viability_checked)},
                                         {"excluded", integer_value(last.viability_excluded)}})},
                   {"minimumRunPruning",
@@ -809,23 +809,31 @@ Object session_report(const Session& s, const SessionSummary& last, const DfsSta
                            {"certifiedDominance", boolean(false)}})}};
 }
 
-// The event search's discovery settings.
-Object discovery_settings(const Value& settings) {
-    Object limits{{"version", integer_value(1)},
-                  {"maxGraphExpansions", integer_value(5000)},
-                  {"maxGuideMaterializations", integer_value(50)}};
-    if (!is_null(settings)) {
-        for (const auto& [key, value] : fields(settings)) {
-            if (!get(limits, key)) throw std::invalid_argument("Unsupported discoverySettings field");
-            put(limits, key, value);
-        }
-    }
-    const auto* version = std::get_if<std::int64_t>(&at(limits, "version").data);
-    if (!version || *version != 1) throw std::invalid_argument("Unsupported discoverySettings version");
-    for (const char* key : {"maxGraphExpansions", "maxGuideMaterializations"}) {
-        const auto* n = std::get_if<std::int64_t>(&at(limits, key).data);
-        if (!n || *n < 1) throw std::invalid_argument("Discovery work limits must be positive integers");
-    }
+// The event search's discovery work limits.
+struct DiscoveryLimits {
+    std::int64_t max_graph_expansions = 5000, max_guide_materializations = 50;
+};
+
+// The request's discoverySettings: version 1 and positive limits.
+DiscoveryLimits discovery_settings(const Value& settings) {
+    DiscoveryLimits limits;
+    if (is_null(settings)) return limits;
+    const Object& given = fields(settings);
+    for (const auto& [key, _] : given)
+        if (key != "version" && key != "maxGraphExpansions" && key != "maxGuideMaterializations")
+            throw std::invalid_argument("Unsupported discoverySettings field");
+    const auto integer_or = [&given](const char* key, std::int64_t fallback) -> std::optional<std::int64_t> {
+        const Value* value = get(given, key);
+        if (!value) return fallback;
+        const auto* n = std::get_if<std::int64_t>(&value->data);
+        return n ? std::optional<std::int64_t>(*n) : std::nullopt;
+    };
+    if (integer_or("version", 1) != 1) throw std::invalid_argument("Unsupported discoverySettings version");
+    limits.max_graph_expansions = integer_or("maxGraphExpansions", limits.max_graph_expansions).value_or(0);
+    limits.max_guide_materializations =
+        integer_or("maxGuideMaterializations", limits.max_guide_materializations).value_or(0);
+    if (limits.max_graph_expansions < 1 || limits.max_guide_materializations < 1)
+        throw std::invalid_argument("Discovery work limits must be positive integers");
     return limits;
 }
 
@@ -882,7 +890,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
     put(report, "work", codec::encode(work));
     put(report, "expandedPrefixes", integer_value(totals.expanded));
     put(report, "elapsedSeconds", real(seconds_now() - s.started));
-    put(report, "compiler", run.counted.summary());
+    put(report, "compiler", codec::encode(run.counted.summary()));
     const char* backend = dfs ? "anchor_goals_v1" : "event_goals_v1";
     put(report, "backend", text(backend));
     put(report, "routeAttempts", codec::encode(totals.allocations));
@@ -936,9 +944,9 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
 Value search_event_routes(Run& run, const Value& fixture_request, const Value& task_goal, const Value& discovery,
                           const Value& anchor_search, const Settings& settings,
                           const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
-                          const Value& checkpoint_identity) {
+                          const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
-    const Object limits = discovery_settings(discovery);
+    const DiscoveryLimits limits = discovery_settings(discovery);
     Value request_value = fixture_request;  // a resumed run's is the saved effectiveRequest
     Scene scene = prepare_scene(request_value);
     const GoalSpec task = goal_spec(scene, task_goal);
@@ -957,7 +965,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                                                {"scene", scene_without_search(scene)},
                                                {"task", codec::encode(task)},
                                                {"roots", kNull},
-                                               {"filter", checkpoint_identity},
+                                               {"filter", codec::encode(checkpoint_identity)},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
                                                {"domain", codec::encode(cfg.domain)},
                                                {"postAlarm", text(settings.post_alarm)}}));
@@ -1071,8 +1079,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
         for (const auto& [_, d] : dfs.discovery.items) open = open || !d.exhausted;
-        const bool discoverable = open && totals.used_expansions < as_int(at(limits, "maxGraphExpansions")) &&
-                                  totals.used_materializations < as_int(at(limits, "maxGuideMaterializations"));
+        const bool discoverable = open && totals.used_expansions < limits.max_graph_expansions &&
+                                  totals.used_materializations < limits.max_guide_materializations;
         if (!active && !discoverable) break;
         if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
@@ -1127,7 +1135,7 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
-                          const Value& checkpoint_identity) {
+                            const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now();
     const Object& request = fields(request_value);
     if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
@@ -1152,7 +1160,7 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
                        {"expandedPrefixes", integer_value(0)},
                        {"movementGeneration", array({})},
                        {"work", codec::encode(work.summary())},
-                       {"compiler", Compiler(true).summary()},
+                       {"compiler", codec::encode(Compiler(true).summary())},
                        {"elapsedSeconds", real(seconds_now() - started)},
                        {"threshold", real(0.)},
                        {"objectiveOptimalityProven", boolean(false)},
@@ -1270,11 +1278,10 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
         if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
         std::sort(sorted.begin(), sorted.end());
     }
-    const Value identity = object({{"initialJumpInputs", inputs ? codec::encode(*inputs) : kNull},
-                                   {"searchHorizon", integer_value(max_inputs)}});
+    const CheckpointIdentity identity{{inputs}, max_inputs};
     const Settings settings = task_settings(fixture_value, options);
     Run run{options};
-    const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, identity);
+    const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, {identity});
     Array validation;
     const Object& r = fields(result);
     if (!is_null(at(r, "best"))) {

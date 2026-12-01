@@ -94,9 +94,8 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     const std::vector<std::string>& anchors = r.g.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
         transfer_bound(r.s, r.g, anchors[i], anchors[i + 1], test::motion(key(data(), "motion")), gate, {});
-    const Value summary = compiler.summary();
-    const Value* calls = get(fields(key(summary, "calls")), "compile");
-    EXPECT_EQ(0, calls ? std::get<std::int64_t>(calls->data) : 0) << "No ceiling has a height window in this pillar scene";
+    const std::int64_t* calls = compiler.summary().calls.find("compile");
+    EXPECT_EQ(0, calls ? *calls : 0) << "No ceiling has a height window in this pillar scene";
 }
 
 TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAndRequiresLatches) {
@@ -173,9 +172,8 @@ Bound bound_with_gate(const Scene& s, const GuidePlan& g, const MotionBound& mot
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(s), cache, compiler, 1);
     const Value result = codec::encode(transfer_bound(s, g, "start", "goal", motion, gate, {}));
-    const Value summary = compiler.summary();
-    const Value* calls = get(fields(key(summary, "calls")), "compile");
-    return {result, calls ? std::get<std::int64_t>(calls->data) : 0};
+    const std::int64_t* calls = compiler.summary().calls.find("compile");
+    return {result, calls ? *calls : 0};
 }
 
 TEST(TransferTimeBoundTests, ReachableCeilingDisablesClockFarCeilingReusesSharedReachability) {

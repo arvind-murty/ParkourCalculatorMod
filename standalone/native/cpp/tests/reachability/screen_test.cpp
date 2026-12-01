@@ -289,10 +289,10 @@ TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
 
 // disk_stats' counter of `kind`, zero when not counted yet.
 std::int64_t disk_count(const std::string& kind, const std::string& counter) {
-    const Value stats = disk_stats();
-    const Value* counters = get(fields(stats), kind);
-    const Value* n = counters ? get(fields(*counters), counter) : nullptr;
-    return n ? as_int(*n) : 0;
+    const DiskStats stats = disk_stats();
+    const auto counters = stats.find(kind);
+    const std::int64_t* n = counters == stats.end() ? nullptr : counters->second.find(counter);
+    return n ? *n : 0;
 }
 
 // With one iteration in each limit, the first run and its retry both stop at the

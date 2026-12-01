@@ -10,6 +10,8 @@
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/spatial/event_routes.hpp"
+#include "../reachability/records.hpp"
+#include "application_internal.hpp"
 #include "dfs_state_records.hpp"
 
 namespace pkc {
@@ -42,8 +44,32 @@ struct EventSearchState {
 
 namespace codec {
 
+PKC_RECORD(CheckpointIdentity);
+PKC_RECORD(CompilerSummary);
+PKC_RECORD(GateSummary);
 PKC_RECORD(RouteAllocation);
 PKC_RECORD(EventSearchState);
+
+template <class R, class V>
+void describe(R& c, V& v, CheckpointIdentity*) {
+    v.req("initialJumpInputs", c.initial_jump_inputs);
+    v.req("searchHorizon", c.search_horizon);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, CompilerSummary*) {
+    v.req("calls", c.calls);
+    v.req("elapsedSeconds", c.elapsed_seconds);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, GateSummary*) {
+    v.req("checked", g.checked);
+    v.req("excluded", g.excluded);
+    v.req("exclusions", g.exclusions);
+    v.req("metrics", g.metrics);
+    v.req("relaxation", g.relaxation);
+}
 
 template <class R, class V>
 void describe(R& a, V& v, RouteAllocation*) {

@@ -89,12 +89,7 @@ InteractionGate::InteractionGate(Scene scene)
       owners_(solid_owners(scene_)) {}
 
 void InteractionGate::count(const std::string& metric, std::int64_t by) {
-    for (auto& [k, v] : metrics_)
-        if (k == metric) {
-            v = integer_value(as_int(v) + by);
-            return;
-        }
-    metrics_.emplace_back(metric, integer_value(by));
+    metrics_.counts[metric] += by;
 }
 
 template <class T>
@@ -197,13 +192,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     for (const auto& n : table.ceiling) table.ceiling_solids.insert(solid_of[n]);
     count("blockTableBuilds");  // reports and profiling read these metric names
     double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
-    bool found = false;
-    for (auto& [k, v] : metrics_)
-        if (k == "blockTableSeconds") {
-            v = real(num(v).value + seconds);
-            found = true;
-        }
-    if (!found) metrics_.emplace_back("blockTableSeconds", real(0. + seconds));
+    metrics_.block_table_seconds = Num{metrics_.block_table_seconds.value_or(Num{}).value + seconds};
     return face_tables_.emplace(name, std::move(table)).first->second;
 }
 

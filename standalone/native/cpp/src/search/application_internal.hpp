@@ -51,6 +51,12 @@ inline Value every_other(const Value& vector3) {  // [x, z] of [x, y, z]
 
 // ---- the compiler: coefficient tables, scene checks and footprints, with every call counted
 
+// The compiler's calls and their elapsed seconds, by call name.
+struct CompilerSummary {
+    OrderedMap<std::int64_t> calls;
+    OrderedMap<Num> elapsed_seconds;
+};
+
 class Compiler {
 public:
     explicit Compiler(bool counted) : counted_(counted) {}
@@ -94,12 +100,7 @@ public:
         return h;
     }
 
-    Value summary() const {
-        Object calls, seconds;
-        for (const auto& [name, n] : counts_) calls.emplace_back(name, integer_value(n));
-        for (const auto& [name, s] : seconds_) seconds.emplace_back(name, real(s));
-        return object({{"calls", object(std::move(calls))}, {"elapsedSeconds", object(std::move(seconds))}});
-    }
+    const CompilerSummary& summary() const { return summary_; }
 
 private:
     // The coefficient request of a route and plan.
@@ -134,27 +135,11 @@ private:
         return result;
     }
 
-    void count(const std::string& name) {
-        for (auto& [key, n] : counts_)
-            if (key == name) {
-                ++n;
-                return;
-            }
-        counts_.emplace_back(name, 1);
-    }
-
-    void add_seconds(const std::string& name, double elapsed) {
-        for (auto& [key, s] : seconds_)
-            if (key == name) {
-                s += elapsed;
-                return;
-            }
-        seconds_.emplace_back(name, elapsed);
-    }
+    void count(const std::string& name) { ++summary_.calls[name]; }
+    void add_seconds(const std::string& name, double elapsed) { summary_.elapsed_seconds[name].value += elapsed; }
 
     bool counted_;
-    std::vector<std::pair<std::string, std::int64_t>> counts_;
-    std::vector<std::pair<std::string, double>> seconds_;
+    CompilerSummary summary_;
 };
 
 // ---- the interaction gate's session: its cache, preparations and analysis over the gate core
@@ -162,7 +147,15 @@ private:
 // The cache and metrics an event search's gates share (the adapter's interaction_cache and interaction_metrics).
 struct GateCache {
     std::vector<std::pair<std::string, std::any>> entries;  // least recently used first; each a shared_ptr<const T>
-    Object metrics;
+    OrderedMap<std::int64_t> metrics;
+};
+
+// A session gate's share of the core's checks and exclusions, its metrics, and the disk solves since it began.
+struct GateSummary {
+    std::int64_t checked = 0, excluded = 0;
+    Array exclusions;  // the core's exclusion proofs
+    GateMetrics metrics;
+    OrderedMap<OrderedMap<std::int64_t>> relaxation;  // by disk solve kind
 };
 
 class Gate {
@@ -215,33 +208,25 @@ public:
     }
 
     // This gate's share of the core's query log and the relaxation counts since it began.
-    Value summary() const {
-        Object metrics = cache_.metrics;
-        for (const auto& [name, value] : core->metrics()) {
-            const Value* own = get(metrics, name);
-            put(metrics, name, own ? integer_value(as_int(*own) + as_int(value)) : value);
-        }
+    GateSummary summary() const {
+        GateSummary out;
+        out.checked = core->checked - core_checked_;
         const Array& all = core->exclusions;
-        Array exclusions(all.begin() + std::min<std::int64_t>(core_excluded_, static_cast<std::int64_t>(all.size())),
-                         all.end());
-        Object relaxation;
-        const Value stats = disk_stats();
-        for (const auto& [kind, counts] : fields(stats)) {
-            const Value* before = get(fields(relaxation_start_), kind);
-            Object grown;  // Counter subtraction keeps the positive counts
-            for (const auto& [name, n] : fields(counts)) {
-                const Value* was = before ? get(fields(*before), name) : nullptr;
-                const std::int64_t delta = as_int(n) - (was ? as_int(*was) : 0);
-                if (delta > 0) grown.emplace_back(name, integer_value(delta));
+        out.exclusions.assign(
+            all.begin() + std::min<std::int64_t>(core_excluded_, static_cast<std::int64_t>(all.size())), all.end());
+        out.excluded = static_cast<std::int64_t>(out.exclusions.size());
+        out.metrics.counts = cache_.metrics;
+        for (const auto& [name, n] : core->metrics().counts.items) out.metrics.counts[name] += n;
+        out.metrics.block_table_seconds = core->metrics().block_table_seconds;
+        for (const auto& [kind, counts] : disk_stats()) {
+            const auto before = relaxation_start_.find(kind);
+            OrderedMap<std::int64_t>& grown = out.relaxation[kind];  // only the counters that grew
+            for (const auto& [name, n] : counts.items) {
+                const std::int64_t* was = before == relaxation_start_.end() ? nullptr : before->second.find(name);
+                if (const std::int64_t delta = n - (was ? *was : 0); delta > 0) grown[name] = delta;
             }
-            relaxation.emplace_back(kind, object(std::move(grown)));
         }
-        const std::int64_t excluded = static_cast<std::int64_t>(exclusions.size());
-        return object({{"checked", integer_value(core->checked - core_checked_)},
-                       {"excluded", integer_value(excluded)},
-                       {"exclusions", array(std::move(exclusions))},
-                       {"metrics", object(std::move(metrics))},
-                       {"relaxation", object(std::move(relaxation))}});
+        return out;
     }
 
     std::shared_ptr<InteractionGate> core;
@@ -255,8 +240,7 @@ private:
         auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == key; });
         const bool hit = found != entries.end();
         const std::string metric = kind + (hit ? "Hits" : "Misses");
-        const Value* seen = get(cache_.metrics, metric);
-        put(cache_.metrics, metric, integer_value(seen ? as_int(*seen) + 1 : 1));
+        ++cache_.metrics[metric];
         std::shared_ptr<const T> result;
         if (hit) {
             result = std::any_cast<std::shared_ptr<const T>>(found->second);
@@ -273,7 +257,7 @@ private:
     Compiler& compiler_;
     double seconds_;
     std::int64_t core_checked_, core_excluded_;
-    Value relaxation_start_;
+    DiskStats relaxation_start_;
 };
 
 // One solve's environment: the services every session's search shares.
@@ -324,9 +308,14 @@ Value turns_summary(const Value& observations);
 void check_route_domain(const Value& domain);
 // The scene's movement settings with only the generators the event route search runs.
 MovementSettings event_movement_settings(const Scene& scene);
+// What a checkpointed search's context hashes from the fixture: the initial-jump domain and the solve horizon.
+struct CheckpointIdentity {
+    Nullable<std::vector<std::int64_t>> initial_jump_inputs;
+    std::int64_t search_horizon = 0;
+};
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
-                          const Value& checkpoint_identity);
+                            const Nullable<CheckpointIdentity>& checkpoint_identity);
 
 }  // namespace pkc
