@@ -237,6 +237,13 @@ int moves(const std::string& report_path, const std::string& out_path, const std
         // The frame's anchor guide point [x, y, z]: the next guide point the moves' facts are measured against.
         const Array& guide = items(at(fields(at(frame, "guide")), "target"));
         const std::array<double, 2> target{num(guide.at(0)).value, num(guide.at(2)).value};
+        // The frame's guide points up to its target: the route the moves' route progress is measured along.
+        std::vector<std::array<double, 2>> route;
+        for (const Value& point : items(at(fields(at(frame, "guide")), "points"))) {
+            route.push_back({num(items(point).at(0)).value, num(items(point).at(2)).value});
+            if (route.back() == target) break;
+        }
+        if (route.back() != target) route.push_back(target);
         // The frame's guide leg, from its first guide point to the target: what O10 reads at an ordinary decision.
         const Array& first = items(items(at(fields(at(frame, "guide")), "points")).at(0));
         const double leg_x = target[0] - num(first.at(0)).value, leg_z = target[1] - num(first.at(2)).value;
@@ -346,7 +353,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                         if (fresh)
                             state.moves.push_back(object({{"move", text(frame::describe(choice))},
                                                           {"generator", text(kind)},
-                                                          {"facts", frame::choice_facts(context, program, choice, *child, target)},
+                                                          {"facts", frame::choice_facts(context, program, choice, *child, route)},
                                                           {"screen", screened(*child)},
                                                           {"solved", boolean(tried(program, *child))},
                                                           {"excluded", saved_exclusion(*child)},
@@ -368,7 +375,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (fresh) {
                     state.frame = frame_id;
                     state.tick = program.profile.duration;
-                    state.facts = frame::state_facts(context, program, target);
+                    state.facts = frame::state_facts(context, program, route);
                     order.push_back(key);
                 }
                 if (matches.empty()) {
@@ -639,15 +646,20 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
     return 0;
 }
 
-// frame_facts expand CASE SEQUENCES TARGET_X TARGET_Z OUT: per line of SEQUENCES (moves '|'-separated, built as
-// `sequence` builds them), one JSON line in the format of `moves`: the end state's tick and facts, and every move the
-// generators build there (unscreened) with its facts against the guide point TARGET and the screen's reason, or null;
-// `error` when the sequence does not build. No solves.
-int expand(const std::string& case_path, const std::string& sequences_path, double target_x, double target_z,
+// frame_facts expand CASE SEQUENCES ROUTE OUT: per line of SEQUENCES (moves '|'-separated, built as `sequence` builds
+// them), one JSON line in the format of `moves`: the end state's tick and facts, and every move the generators build
+// there (unscreened) with its facts against the guide points ROUTE ("x,z;x,z;...", the last one the target) and the
+// screen's reason, or null; `error` when the sequence does not build. No solves.
+int expand(const std::string& case_path, const std::string& sequences_path, const std::string& route_text,
            const std::string& out_path) {
     const auto [scene, base] = case_context(case_path);
     InteractionGate gate(scene);
-    const std::array<double, 2> target{target_x, target_z};
+    std::vector<std::array<double, 2>> route;
+    std::stringstream points(route_text);
+    for (std::string point; std::getline(points, point, ';');) {
+        const std::size_t comma = point.find(',');
+        route.push_back({std::stod(point.substr(0, comma)), std::stod(point.substr(comma + 1))});
+    }
     std::ifstream sequences(sequences_path);
     std::ofstream out(out_path);
     for (std::string moves_text; std::getline(sequences, moves_text);) {
@@ -670,11 +682,11 @@ int expand(const std::string& case_path, const std::string& sequences_path, doub
                 if (!child) continue;
                 const Value proof = gate.check_program(std::make_shared<const Program>(*child), kNull).first;
                 moves.push_back(object({{"move", text(frame::describe(choice))}, {"generator", text(kind)},
-                                        {"facts", frame::choice_facts(context, program, choice, *child, target)},
+                                        {"facts", frame::choice_facts(context, program, choice, *child, route)},
                                         {"screen", is_null(proof) ? kNull : get_or_null(fields(proof), "reason")}}));
             }
         out << dumps(object({{"sequence", text(moves_text)}, {"tick", integer_value(program.profile.duration)},
-                             {"facts", frame::state_facts(context, program, target)}, {"moves", array(std::move(moves))}}),
+                             {"facts", frame::state_facts(context, program, route)}, {"moves", array(std::move(moves))}}),
                      false, true)
             << '\n';
     }
@@ -836,11 +848,10 @@ int main(int argc, char** argv) {
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
-    if (command == "expand" && argc == 7)
-        return expand(argv[2], argv[3], std::stod(argv[4]), std::stod(argv[5]), argv[6]);
+    if (command == "expand" && argc == 6) return expand(argv[2], argv[3], argv[4], argv[5]);
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | expand CASE SEQUENCES TARGET_X TARGET_Z OUT | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | expand CASE SEQUENCES ROUTE OUT | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }

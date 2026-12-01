@@ -34,12 +34,11 @@ Rect bounding(const std::vector<Region>& regions) {
     return out;
 }
 
-// Where a move ending in the air is headed: the expanded boxes of its last case event (the face a slab boost steps
-// onto, the ceiling a grind enters under), in player space.
-std::optional<Rect> case_region(const MovementChoice& choice) {
-    if (choice.terminal_support.value || choice.profile.case_events.empty()) return std::nullopt;
+// Where a case heads: the expanded boxes of its event (the face a slab boost steps onto, the ceiling a grind enters
+// under), in player space.
+std::optional<Rect> case_region(const CaseEvent& event) {
     Array solids;
-    for (const Box& b : choice.profile.case_events.back().boxes)
+    for (const Box& b : event.boxes)
         solids.push_back(array({real(b[0].value), real(b[1].value), real(b[2].value), real(b[3].value),
                                 real(b[4].value), real(b[5].value)}));
     if (solids.empty()) return std::nullopt;
@@ -71,6 +70,37 @@ double distance(const Rect& r, const std::array<double, 2>& p) {
     return std::hypot(dx, dz);
 }
 
+std::array<double, 2> centre(const Rect& r) { return {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2}; }
+
+// Where `program` departs from: the face it stands on; in the air after a case that came at or after its take-off,
+// where that case heads (the face a slab boost steps onto, the ceiling a grind enters under).
+std::optional<Rect> departure_region(const GenerationContext& context, const Program& program) {
+    if (std::optional<Rect> face = face_region(context, program)) return face;
+    const std::vector<bool>& grounded = program.profile.grounded;
+    const auto& cases = program.profile.case_events;
+    if (cases.empty() || grounded.empty() || grounded.back()) return std::nullopt;
+    std::int64_t takeoff = static_cast<std::int64_t>(grounded.size()) - 1;
+    while (takeoff >= 0 && !grounded[static_cast<std::size_t>(takeoff)]) --takeoff;
+    if (cases.back().input < takeoff) return std::nullopt;
+    return case_region(cases.back());
+}
+
+// The arc length along the polyline `route` of its point nearest `p` (the first such point on ties).
+double route_position(const std::vector<std::array<double, 2>>& route, const std::array<double, 2>& p) {
+    double best = INFINITY, at = 0., arc = 0.;
+    for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+        const double sx = route[i + 1][0] - route[i][0], sz = route[i + 1][1] - route[i][1];
+        const double length = std::hypot(sx, sz);
+        const double t = length > 0.
+            ? std::clamp(((p[0] - route[i][0]) * sx + (p[1] - route[i][1]) * sz) / (length * length), 0., 1.)
+            : 0.;
+        const double d = std::hypot(route[i][0] + t * sx - p[0], route[i][1] + t * sz - p[1]);
+        if (d < best) best = d, at = arc + t * length;
+        arc += length;
+    }
+    return at;
+}
+
 Value rect_value(const Rect& r) { return array({real(r[0]), real(r[1]), real(r[2]), real(r[3])}); }
 
 }  // namespace
@@ -91,18 +121,19 @@ std::optional<std::array<double, 4>> face_region(const GenerationContext& contex
 }
 
 Value choice_facts(const GenerationContext& context, const Program& parent, const MovementChoice& choice,
-                   const Program& child, const std::array<double, 2>& target) {
+                   const Program& child, const std::vector<std::array<double, 2>>& route) {
+    const std::array<double, 2>& target = route.back();
     Object out{{"kind", text(move_of(choice))},
                {"ticks", integer_value(choice.profile.duration)},
                {"jumps", boolean(!choice.profile.jump.empty() && choice.profile.jump.front())},
                {"onto", choice.terminal_support.value ? text(*choice.terminal_support.value) : kNull}};
-    const std::optional<Rect> departure = face_region(context, parent);
+    const std::optional<Rect> departure = departure_region(context, parent);
     if (!departure) {
-        for (const char* key : {"entries", "end", "progress", "offset"}) out.emplace_back(key, kNull);
+        for (const char* key : {"entries", "end", "progress", "offset", "routeProgress"}) out.emplace_back(key, kNull);
         return object(std::move(out));
     }
-    const std::array<double, 2> centre{((*departure)[0] + (*departure)[2]) / 2, ((*departure)[1] + (*departure)[3]) / 2};
-    const double dx = target[0] - centre[0], dz = target[1] - centre[1], length = std::hypot(dx, dz);
+    const std::array<double, 2> from = centre(*departure);
+    const double dx = target[0] - from[0], dz = target[1] - from[1], length = std::hypot(dx, dz);
     const std::optional<LegClass> leg = length > 0. ? std::optional<LegClass>(leg_class(dx, dz)) : std::nullopt;
     Array entries;
     for (const PositionConstraint& row : choice.profile.position_constraints) {
@@ -125,10 +156,11 @@ Value choice_facts(const GenerationContext& context, const Program& parent, cons
     out.emplace_back("entries", array(std::move(entries)));
     // Grounded at the end: the face it stands on. In the air: where its case heads, else its last contact.
     std::optional<Rect> end = face_region(context, child);
-    if (!end && !choice.terminal_support.value) end = case_region(choice);
+    if (!end && !choice.terminal_support.value && !choice.profile.case_events.empty())
+        end = case_region(choice.profile.case_events.back());
     if (!end) end = end_region(parent, child);
     if (!end) {
-        for (const char* key : {"end", "progress", "offset"}) out.emplace_back(key, kNull);
+        for (const char* key : {"end", "progress", "offset", "routeProgress"}) out.emplace_back(key, kNull);
         return object(std::move(out));
     }
     out.emplace_back("end", rect_value(*end));
@@ -139,17 +171,20 @@ Value choice_facts(const GenerationContext& context, const Program& parent, cons
         const std::array<double, 2> normal{-dz / length, dx / length};
         double lo = 0., hi = 0.;
         for (int k = 0; k < 2; ++k) {
-            const double u = ((*end)[k] - centre[k]) * normal[k], v = ((*end)[k + 2] - centre[k]) * normal[k];
+            const double u = ((*end)[k] - from[k]) * normal[k], v = ((*end)[k + 2] - from[k]) * normal[k];
             lo += std::min(u, v);
             hi += std::max(u, v);
         }
         offset = lo > 0. ? lo : hi < 0. ? -hi : 0.;
     }
     out.emplace_back("offset", real(offset));
+    out.emplace_back("routeProgress", real(route_position(route, centre(*end)) - route_position(route, from)));
     return object(std::move(out));
 }
 
-Value state_facts(const GenerationContext& context, const Program& program, const std::array<double, 2>& target) {
+Value state_facts(const GenerationContext& context, const Program& program,
+                  const std::vector<std::array<double, 2>>& route) {
+    const std::array<double, 2>& target = route.back();
     // One flag per tick boundary: ticks between grounded boundaries are run ticks; an airborne stretch of n
     // boundaries is an airtime of n + 1 (the jump tick and the air ticks).
     const std::vector<bool>& grounded = program.profile.grounded;
@@ -162,10 +197,9 @@ Value state_facts(const GenerationContext& context, const Program& program, cons
     Object out{{"ticks", integer_value(program.profile.duration)},
                {"groundTicks", integer_value(static_cast<std::int64_t>(ground > 0 ? ground - 1 : 0))},
                {"airTicks", integer_value(static_cast<std::int64_t>(ground > 0 && air > 0 ? air + 1 : 0))}};
-    const std::optional<Rect> face = face_region(context, program);
+    const std::optional<Rect> face = departure_region(context, program);
     if (!face) {
-        out.emplace_back("depth", kNull);
-        out.emplace_back("gap", kNull);
+        for (const char* key : {"depth", "gap", "routeLeft"}) out.emplace_back(key, kNull);
         return object(std::move(out));
     }
     const double dx = target[0] - ((*face)[0] + (*face)[2]) / 2, dz = target[1] - ((*face)[1] + (*face)[3]) / 2;
@@ -175,6 +209,10 @@ Value state_facts(const GenerationContext& context, const Program& program, cons
         : 0.;
     out.emplace_back("depth", real(depth));
     out.emplace_back("gap", real(distance(*face, target)));
+    double length_total = 0.;
+    for (std::size_t k = 0; k + 1 < route.size(); ++k)
+        length_total += std::hypot(route[k + 1][0] - route[k][0], route[k + 1][1] - route[k][1]);
+    out.emplace_back("routeLeft", real(length_total - route_position(route, centre(*face))));
     return object(std::move(out));
 }
 
