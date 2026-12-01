@@ -10,6 +10,7 @@
 #include "pkc/movement/ladder/choices.hpp"
 #include "movement/contact_records.hpp"
 #include "movement/ladder/choices_internal.hpp"
+#include "movement/ladder/composition_records.hpp"
 #include "movement/ladder/schedule_records.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
 #include "pkc/scene/ladders.hpp"
@@ -68,8 +69,8 @@ Airborne airborne_case() {
     }
     EpisodeOptions options;
     options.max_inputs = 60;
-    options.initial_velocity = real(kRestCarry);
-    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
+    options.initial_velocity = flt(kRestCarry);
+    const Value program = test::compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
     return {scene, array(episodes), program};
 }
 
@@ -242,6 +243,48 @@ Value movement_choice_value(const std::string& kind, const Value& initial, const
     return value_or_null(ladder_choice(kind, initial_y_state(initial), codec::from_value<Trace>(trace, "trace"),
                                        contact_events_from_value(array(contacts)),
                                        codec::from_value<std::vector<MovementUnit>>(array(units), "units"), events));
+}
+
+LadderComposition composition_of(const Value& program) {
+    return codec::from_value<LadderComposition>(program, "program");
+}
+Value compose_ladder_episodes(const Value& source_top, const Value& target_top, const Value& episodes,
+                              const EpisodeOptions& options) {
+    return value_or_null(pkc::compose_ladder_episodes(
+        num(source_top), top_of(target_top), codec::from_value<std::vector<LadderEpisode>>(episodes, "episodes"),
+        options));
+}
+Value open_program(const Value& event) { return value_or_null(pkc::open_program(event_of(event))); }
+Value program_seed(const Value& program, std::int64_t horizon) {
+    const ContactSeed seed = pkc::program_seed(composition_of(program), horizon);
+    return object({{"ticks", integer_value(seed.ticks)},
+                   {"trace", codec::encode(seed.trace)},
+                   {"ladderTicks", codec::encode(seed.ladder_ticks)}});
+}
+Value recompose(const Value& prefix, const Value& episodes, const Value& target_top, std::int64_t max_inputs,
+                const Value& sneak, const Value& contacts) {
+    return value_or_null(pkc::recompose(
+        composition_of(prefix), codec::from_value<std::vector<LadderEpisode>>(episodes, "episodes"),
+        top_of(target_top), max_inputs,
+        is_null(sneak) ? std::nullopt : std::optional(codec::from_value<std::vector<bool>>(sneak, "sneak")),
+        is_null(contacts) ? std::nullopt : std::optional(contact_events_from_value(contacts))));
+}
+Value finish_programs(const Value& prefix, const Value& target_top, const Array& solids, std::int64_t max_inputs,
+                      std::int64_t max_contact_variants, std::int64_t max_events, const ContactStops& stops) {
+    return codec::encode(pkc::finish_programs(composition_of(prefix), num(target_top), boxes_of(solids), max_inputs,
+                                              max_contact_variants, max_events, stops));
+}
+Value append_ladder_programs(const Value& prefix, const Value& column, const Value& wall, const AppendOptions& options,
+                             const ContactStops& stops) {
+    return codec::encode(pkc::append_ladder_programs(composition_of(prefix),
+                                                     codec::from_value<LadderRegion>(column, "column"),
+                                                     codec::from_value<ClimbWall>(wall, "wall"), options, stops));
+}
+Value iter_chain_programs(const Value& first, const Array& regions, const Array& solids, const Value& target,
+                          const ChainOptions& options, const ContactStops& stops) {
+    return codec::encode(pkc::iter_chain_programs(
+        event_of(first), codec::from_value<std::vector<LadderRegion>>(array(regions), "regions"), boxes_of(solids),
+        codec::from_value<Support>(merged(codec::encode(Support{}), target), "target"), options, stops));
 }
 
 }  // namespace pkc::test

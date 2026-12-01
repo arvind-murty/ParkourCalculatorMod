@@ -102,7 +102,7 @@ AirborneCase airborne_case() {
     }
     EpisodeOptions options;
     options.max_inputs = 60;
-    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
+    const Value program = test::compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
     return {to_value(scene), array(episodes), program};
 }
 
@@ -265,8 +265,8 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
 TEST(MovementContactTests, FinalAirSeedPreservesOriginalStateAndNeverInsertsAnotherJump) {
     const AirborneCase airborne = airborne_case();
     const Value events = key(airborne.program, "ladderEvents");
-    const Value start = open_program(items(events).at(0));
-    const Value seed = program_seed(start, 40);
+    const Value start = test::open_program(items(events).at(0));
+    const Value seed = test::program_seed(start, 40);
     const Value trace = key(seed, "trace"), start_trace = key(start, "trace");
     EXPECT_TRUE(json_eq(key(start_trace, "position"), prefix(key(trace, "position"), 7)));
     EXPECT_TRUE(json_eq(key(start_trace, "velocity"), prefix(key(trace, "velocity"), 7)));
@@ -282,9 +282,9 @@ TEST(MovementContactTests, FinalAirSeedPreservesOriginalStateAndNeverInsertsAnot
 
 TEST(MovementContactTests, FinalAirContactRecomputesLandingWithoutMovingEarlierAnchors) {
     const AirborneCase airborne = airborne_case();
-    const Value start = recompose(airborne.program, airborne.episodes, kNull, 48, kNull, kNull);
+    const Value start = test::recompose(airborne.program, airborne.episodes, kNull, 48, kNull, kNull);
     const Value c = ceiling(.1, 3.07 + kBodyHeight, 2, 2, 5.2, 3);
-    const Value finished = finish_programs(start, integer_value(3), {c}, 48, 8, 3, ContactStops{});
+    const Value finished = test::finish_programs(start, integer_value(3), {c}, 48, 8, 3, ContactStops{});
     const Value choices = key(finished, "programs");
     const Value& changed = first_where(choices, [](const Value& x) {
         const Value profile = key(x, "profile");

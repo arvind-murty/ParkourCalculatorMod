@@ -11,6 +11,7 @@
 #include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/contacts.hpp"
 #include "pkc/movement/ladder/schedules.hpp"
+#include "pkc/movement/ladder/transfers.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc::test {
@@ -73,5 +74,22 @@ Value with_contacts(const Value& schedule, const Array& extra, const Value& colu
                     const Value& target_top, std::int64_t max_inputs);
 Value movement_choice_value(const std::string& kind, const Value& initial, const Value& trace, const Array& contacts,
                             const Array& units, const Array& ladder_events);
+
+// The episode composition and ladder transfers on fixture JSON, each result as JSON (null for none).
+LadderComposition composition_of(const Value& program);
+Value compose_ladder_episodes(const Value& source_top, const Value& target_top, const Value& episodes,
+                              const EpisodeOptions& options);
+Value open_program(const Value& event);
+Value program_seed(const Value& program, std::int64_t horizon);  // {ticks, trace, ladderTicks}
+// A null sneak or contacts: the prefix's.
+Value recompose(const Value& prefix, const Value& episodes, const Value& target_top, std::int64_t max_inputs,
+                const Value& sneak, const Value& contacts);
+Value finish_programs(const Value& prefix, const Value& target_top, const Array& solids, std::int64_t max_inputs,
+                      std::int64_t max_contact_variants, std::int64_t max_events, const ContactStops& stops);
+Value append_ladder_programs(const Value& prefix, const Value& column, const Value& wall, const AppendOptions& options,
+                             const ContactStops& stops);
+// The target is a support ({top, bounds}); {programs, report}.
+Value iter_chain_programs(const Value& first, const Array& regions, const Array& solids, const Value& target,
+                          const ChainOptions& options, const ContactStops& stops);
 
 }  // namespace pkc::test

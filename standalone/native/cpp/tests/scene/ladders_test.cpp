@@ -188,17 +188,17 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
 
 TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     const Airborne c = airborne_case();
-    const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    const Value prefix = test::open_program(items(key(c.program, "ladderEvents")).at(0));
     const Value column = key(items(c.episodes).at(1), "column");
     const Value contexts = test::movement_contexts(column, json("[]"), true);
     const Value fall = items(contexts).at(0);
     AppendOptions options;
-    options.toward = json("[0.5, 2.5]");
+    options.toward = {flt(0.5), flt(2.5)};
     options.max_inputs = 48;
     options.max_entry = 6;
     options.max_programs = 16;
     options.max_contact_variants = 0;
-    const Value result = append_ladder_programs(prefix, column, fall, options, {});
+    const Value result = test::append_ladder_programs(prefix, column, fall, options, {});
     EXPECT_TRUE(is_truthy(key(result, "programs")));
     const std::size_t cut = static_cast<std::size_t>(as_int(key(key(prefix, "profile"), "duration"))) + 1;
     for (const Value& p : items(key(result, "programs"))) {

@@ -59,7 +59,7 @@ using test::first_where;
 EpisodeOptions episode_options(std::int64_t max_inputs) {
     EpisodeOptions options;
     options.max_inputs = max_inputs;
-    options.initial_velocity = real(kRestCarry);
+    options.initial_velocity = flt(kRestCarry);
     return options;
 }
 
@@ -164,7 +164,7 @@ TEST(MovementUnitTests, OpenBottomExitUsesRealFallCapAndNoLanding) {
 TEST(MovementUnitTests, OpenPrefixDoesNotRequireAReachableProvisionalFloor) {
     const Airborne c = airborne_case();
     const Value first_episode = array({items(c.episodes).at(0)});
-    const Value prefix = compose_ladder_episodes(integer_value(1), kNull, first_episode, episode_options(60));
+    const Value prefix = test::compose_ladder_episodes(integer_value(1), kNull, first_episode, episode_options(60));
     EXPECT_TRUE(json_eq(text("airborne"), key(prefix, "terminal")));
     EXPECT_TRUE(json_eq(integer_value(6), key(key(prefix, "profile"), "duration")));
     EXPECT_TRUE(json_eq(head(key(key(c.program, "trace"), "position"), 7), key(key(prefix, "trace"), "position")));
@@ -173,7 +173,8 @@ TEST(MovementUnitTests, OpenPrefixDoesNotRequireAReachableProvisionalFloor) {
     std::int64_t jumps = 0;
     for (const Value& j : items(key(key(prefix, "profile"), "jump"))) jumps += is_truthy(j);
     EXPECT_EQ(1, jumps);
-    EXPECT_TRUE(is_null(compose_ladder_episodes(integer_value(1), integer_value(100), first_episode, episode_options(60))));
+    EXPECT_TRUE(is_null(
+        test::compose_ladder_episodes(integer_value(1), integer_value(100), first_episode, episode_options(60))));
 }
 
 TEST(MovementUnitTests, OpenTerminalRejectsARealFloorContactInsteadOfLabelingItAirborne) {
