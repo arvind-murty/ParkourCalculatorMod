@@ -3,39 +3,56 @@
 
 #include <algorithm>
 
-#include "../coefficient_records.hpp"
+#include "records.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/route.hpp"
 
 namespace pkc {
 
+Model plan_model(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start) {
+    Model model;
+    model.magnitude = coefficients.magnitude;
+    model.friction = coefficients.friction;
+    model.base = coefficients.base;
+    model.movement = coefficients.movement;
+    model.label = coefficients.label;
+    model.ticks = plan.ticks;
+    model.walls = plan.walls;
+    model.contacts = codec::from_value<std::vector<HorizontalContact>>(array(plan.contacts), "plan.contacts");
+    model.position = {start.position[0], start.position[2]};
+    model.velocity = {start.velocity[0], start.velocity[2]};
+    model.threshold = route.physics_threshold.value_or(flt(.005));
+    return model;
+}
+
+Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                     const SceneInitial& start) {
+    Problem problem;
+    static_cast<Model&>(problem) = plan_model(route, plan, coefficients, start);
+    for (ConstraintRow& wall : problem.walls)
+        if (!wall.op) wall.op = "PLUS";
+    const Objective& objective = route.guide_objective.value_or(route.objective);
+    problem.objective.axis = objective.axis;
+    problem.objective.sense = objective.sense;
+    problem.objective.custom_yaw = objective.custom_yaw;
+    problem.objective.tick = plan.ticks;
+    return problem;
+}
+
 Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
                           const Candidate* parent) {
-    const std::array<Num, 3>& position = route.initial.position;
-    const std::array<Num, 3>& velocity = route.initial.velocity;
-    Object problem = fields(codec::encode(coefficients));  // the coefficients extended: existing keys keep their place
-    if (plan.vertical) put(problem, "vertical", to_value(*plan.vertical));
-    put(problem, "version", integer_value(1));
-    put(problem, "ticks", integer_value(plan.ticks));
-    put(problem, "position", array({value(position[0]), value(position[2])}));
-    put(problem, "velocity", array({value(velocity[0]), value(velocity[2])}));
-    put(problem, "yaw", initial_guess(route, plan, parent));
-    put(problem, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(problem, "walls", to_value(plan.walls));
-    put(problem, "contacts", array(plan.contacts));
-    const Value objective = to_value(route.guide_objective.value_or(route.objective));
-    put(problem, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));
-    if (plan.ladder_ticks) put(problem, "ladderTicks", booleans(*plan.ladder_ticks));
+    Problem problem = plan_problem(route, plan, coefficients, route.initial);
+    problem.vertical = plan.vertical;
+    problem.ladder_ticks = plan.ladder_ticks;
+    problem.yaw = nums(initial_guess(route, plan, parent));
     if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
         // The parent answer's facings, kept apart from `yaw`.
         const std::vector<Num>& yaw = *route.warm_yaw;
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(plan.ticks, yaw.size()));
-        Array kept;
-        for (std::size_t t = 0; t < ticks; ++t) kept.push_back(value(yaw[t]));
-        put(problem, "warmYaw", array(std::move(kept)));
+        problem.warm_yaw.emplace(yaw.begin(), yaw.begin() + static_cast<std::ptrdiff_t>(ticks));
     }
-    return prepare_problem(object(std::move(problem)));
+    return problem;
 }
 
 }  // namespace pkc

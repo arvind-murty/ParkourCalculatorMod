@@ -68,30 +68,21 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
     vertical.contacts = std::move(merged);
     std::set<std::int64_t> hit_states;
     for (const auto& c : plan.contacts) hit_states.insert(as_int(at(fields(c), "state")));
+    const auto ticks = static_cast<std::size_t>(n);
+    Problem problem;
+    problem.ticks = n;
+    problem.position = problem.velocity = {whole(0), whole(0)};
+    problem.magnitude = std::vector<Num>(ticks, flt(.1));
+    problem.friction = problem.base = problem.yaw = std::vector<Num>(ticks, whole(0));
     double x = 0.;
-    Array synthetic_hits;
     for (std::int64_t t = 0; t < n; ++t) {
         const bool hit = hit_states.count(t + 1);
         x += hit ? .05 : .1;
-        if (hit)
-            synthetic_hits.push_back(object({{"state", integer_value(t + 1)}, {"axis", integer_value(0)},
-                                             {"direction", integer_value(1)}, {"plane", real(x)}}));
+        if (hit) problem.contacts.push_back({t + 1, 0, flt(x), whole(1)});
     }
-    const Value vertical_value = to_value(vertical);
-    const Problem problem = prepare_problem(object({
-        {"version", integer_value(1)},
-        {"ticks", integer_value(n)},
-        {"position", array({integer_value(0), integer_value(0)})},
-        {"velocity", array({integer_value(0), integer_value(0)})},
-        {"magnitude", array(Array(n, real(.1)))},
-        {"friction", array(Array(n, integer_value(0)))},
-        {"base", array(Array(n, integer_value(0)))},
-        {"yaw", array(Array(n, integer_value(0)))},
-        {"contacts", array(std::move(synthetic_hits))},
-        {"ladderTicks", plan.ladder_ticks ? booleans(*plan.ladder_ticks) : array(Array(n + 1, boolean(false)))},
-        {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})},
-        {"vertical", vertical_value},
-    }));
+    problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
+    problem.objective = {"X", "MAX", std::nullopt, n};
+    problem.vertical = vertical;
     const Value checked_value = to_value(validate(problem, numbers(problem.yaw)));
     const Object& checked = fields(checked_value);
     bool terminal_ground = true;

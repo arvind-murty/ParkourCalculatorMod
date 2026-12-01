@@ -20,6 +20,7 @@
 #include "pkc/constraints/avoidance.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/search/identity.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -1138,30 +1139,15 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     // ConstraintVariants.for_plan: the same builder for a fixed-allocation collision repair, its inputs rebuilt from
     // the record (completed numerical requests and the generation cursor are not).
     const Value& route_value = record.route;
-    const Object& route = fields(route_value);
     const Object& plan = fields(record.plan);
     const Object& vertical = fields(record.vertical);
     const Route typed_route = route_from_value(route_value);
-    const Coefficients coefficients =
-        hooks_.compile(coefficient_request(typed_route, plan_from_value(record.plan)), seconds);
-    const std::int64_t ticks = as_int(at(plan, "ticks"));
-    auto every_other = [](const Value& list) {
-        const Array& a = items(list);
-        Array out;
-        for (std::size_t i = 0; i < a.size(); i += 2) out.push_back(a[i]);
-        return array(std::move(out));
-    };
-    const Object& initial = fields(at(route, "initial"));
-    Object model = fields(codec::encode(coefficients));
-    put(model, "ticks", at(plan, "ticks"));
-    put(model, "walls", at(plan, "walls"));
-    put(model, "contacts", at(plan, "contacts"));
-    put(model, "position", every_other(at(initial, "position")));
-    put(model, "velocity", every_other(at(initial, "velocity")));
-    const Value* threshold = get(route, "physicsThreshold");
-    put(model, "threshold", threshold ? *threshold : real(.005));
-    put(model, "vertical", at(vertical, "vertical"));
-    put(model, "ladderTicks", get(plan, "ladderTicks") ? at(plan, "ladderTicks") : array(Array(ticks + 1, boolean(false))));
+    const Plan typed_plan = plan_from_value(record.plan);
+    const std::int64_t ticks = typed_plan.ticks;
+    const Coefficients coefficients = hooks_.compile(coefficient_request(typed_route, typed_plan), seconds);
+    Model analysed = plan_model(typed_route, typed_plan, coefficients, typed_route.initial);
+    analysed.vertical = codec::from_value<VerticalSetup>(at(vertical, "vertical"), "vertical");
+    analysed.ladder_ticks = typed_plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     // The plan's scene contacts as the route's contact events: each keeps its fields, with a named axis.
     Array route_contacts;
     std::vector<ContactEvent> contacts;
@@ -1199,7 +1185,6 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();
     inputs.solids = o_.geometry.value().solids;
-    const Model analysed = model_from_value(object(std::move(model)));
     inputs.envelopes = reachable_envelopes(analysed, at(vertical, "y"), std::nullopt);
     inputs.envelopes.model = analysed;
     if (o_.validation_scope) {

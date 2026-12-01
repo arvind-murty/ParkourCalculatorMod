@@ -25,6 +25,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/solver.hpp"
@@ -1166,21 +1167,11 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     const Object& plan = fields(plan_value);
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.
     const double seconds = work_only() ? INFINITY : 5;
-    Object request = fields(codec::encode(compiler.compile(coefficient_request(route, scheduled), seconds)));
-    put(request, "vertical", to_value(check.vertical));
-    const SceneInitial& initial = scene.initial;
-    const Value objective = to_value(route.guide_objective.value_or(route.objective));
     const Candidate& witness = best.candidate;
-    put(request, "version", integer_value(1));
-    put(request, "ticks", integer_value(scheduled.ticks));
-    put(request, "position", array({value(initial.position[0]), value(initial.position[2])}));
-    put(request, "velocity", array({value(initial.velocity[0]), value(initial.velocity[2])}));
-    put(request, "yaw", codec::encode(witness.yaw));
-    put(request, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(request, "walls", at(plan, "walls"));
-    put(request, "contacts", at(plan, "contacts"));
-    put(request, "objective", object(with(fields(objective), "tick", integer_value(scheduled.ticks))));
-    const Problem problem = prepare_problem(object(std::move(request)));
+    Problem problem =
+        plan_problem(route, scheduled, compiler.compile(coefficient_request(route, scheduled), seconds), scene.initial);
+    problem.vertical = check.vertical;
+    problem.yaw = witness.yaw;
     // A relaxed search witness replays its own acceleration vectors.
     Candidate replayed = witness.model == "relaxed_disk"
                              ? validate_controls(problem, codec::encode(witness.controls.value()))

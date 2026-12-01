@@ -11,6 +11,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "numerics/records.hpp"
 #include "value_ops.hpp"
@@ -66,24 +67,15 @@ Value required_contact(const Envelopes& envelopes, const std::string& context_ke
 }  // namespace
 
 Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal) {
-    const Route& route = prepared.route;
     const Plan& plan = prepared.plan;
-    Model model;
-    model.magnitude = coefficients.magnitude;
-    model.friction = coefficients.friction;
-    model.base = coefficients.base;
-    model.movement = coefficients.movement;
-    model.label = coefficients.label;
+    Model model = plan_model(prepared.route, plan, coefficients, prepared.route.initial);
+    if (open_terminal)
+        model.walls.erase(std::remove_if(model.walls.begin(), model.walls.end(),
+                                         [](const ConstraintRow& row) {
+                                             return row.name && row.name->rfind("landing:1:", 0) == 0;
+                                         }),
+                          model.walls.end());
     model.vertical = prepared.vertical.vertical;
-    model.ticks = plan.ticks;
-    for (const auto& row : plan.walls) {
-        bool landing = row.name && row.name->rfind("landing:1:", 0) == 0;
-        if (!open_terminal || !landing) model.walls.push_back(row);
-    }
-    model.contacts = codec::from_value<std::vector<HorizontalContact>>(array(plan.contacts), "plan.contacts");
-    model.position = {route.initial.position[0], route.initial.position[2]};
-    model.velocity = {route.initial.velocity[0], route.initial.velocity[2]};
-    model.threshold = route.physics_threshold.value_or(flt(.005));
     model.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(plan.ticks + 1, false));
     return model;
 }

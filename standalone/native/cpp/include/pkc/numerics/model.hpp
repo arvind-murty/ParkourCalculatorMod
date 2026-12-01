@@ -54,7 +54,7 @@ struct Problem : Model {
     NumericalObjective objective;
     std::optional<std::vector<Num>> warm_yaw;  // post-alarm hint (numerics/post_alarm.hpp): the parent's facings
     Num start_yaw;
-    Nullable<Num> seconds;  // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity
+    Nullable<Num> seconds{Num{10.}};  // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity
     bool stop_on_feasible = false;
     std::string objective_mode = "configured";  // or constant_zero
     std::int64_t max_iterations = 10000;

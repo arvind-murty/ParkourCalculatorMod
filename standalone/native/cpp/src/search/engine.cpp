@@ -8,13 +8,13 @@
 #include <utility>
 #include <vector>
 
-#include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
 #include "result_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -125,22 +125,13 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Coefficients& coefficients = analysis->coefficients;
     mark("coefficientCompilation");
     const Value objective = to_value(route.guide_objective.value_or(route.objective));
-    auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
-    Object model = fields(codec::encode(coefficients));
-    put(model, "version", integer_value(1));
-    put(model, "ticks", integer_value(plan.ticks));
-    put(model, "walls", to_value(plan.walls));
-    put(model, "contacts", array(plan.contacts));
-    put(model, "position", planar(scene.initial.position));
-    put(model, "velocity", planar(scene.initial.velocity));
-    put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(model, "vertical", to_value(vertical.vertical));
-    put(model, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));
+    Problem reference = plan_problem(route, plan, coefficients, scene.initial);
+    reference.vertical = vertical.vertical;
     const Envelopes& envelopes = analysis->envelopes;
     mark("reachability");
     const Value reference_yaw = initial_guess(route, plan, nullptr);
-    const Candidate reference_check =
-        validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw);
+    reference.yaw = nums(reference_yaw);
+    const Candidate reference_check = validate(reference, reference_yaw);
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     std::vector<ContactCheck> checks;
