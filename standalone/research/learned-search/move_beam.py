@@ -10,7 +10,7 @@ it is in, and landing on the stage's anchor starts the next. Each state's allowe
 does not rule out) get the model's scores, turned into a distribution per state (softmax); moves with one
 description (variants that differ only in rows) share their mass. A variant's score is the sum of its moves'
 log-probabilities. The WIDTH best partial variants are kept per step; a variant ends when it lands on the last
-stage's anchor, or after DEPTH moves. REFERENCE ('|'-separated
+stage's anchor, or after DEPTH moves (the best unfinished ones are written when none finishes). REFERENCE ('|'-separated
 moves after PREFIX) is scored along its own states. Writes the finished variants, best first, to OUT_MD and the raw
 beam beside it as JSON.
 """
@@ -91,10 +91,10 @@ def beam(model, case, prefix, stages, width, depth):
                 step = {'move': name, 'logp': logp, 'rank': rank, 'ticks': facts['ticks'], 'onto': facts['onto']}
                 variant = (score + logp, steps + [step])
                 (finished if stage_of(stages, variant[1]) == len(stages) else pool).append(variant)
-        frontier = sorted(pool, key=lambda v: -v[0])[:width]
-        if not frontier:
+        if not pool:
             break
-    return sorted(finished, key=lambda v: -v[0])
+        frontier = sorted(pool, key=lambda v: -v[0])[:width]
+    return sorted(finished, key=lambda v: -v[0]), frontier
 
 
 def reference_score(model, case, prefix, stages, moves):
@@ -111,11 +111,18 @@ def reference_score(model, case, prefix, stages, moves):
     return sum(s['logp'] for s in steps), steps
 
 
-def markdown(finished, reference):
+def variant_table(variants):
     out = ['| # | Score | Ticks | Moves (rank of each at its state) |', '|---|---|---|---|']
-    for i, (score, steps) in enumerate(finished, 1):
+    for i, (score, steps) in enumerate(variants, 1):
         moves = ' · '.join(f"{s['move']} ({s['rank']})" for s in steps)
         out.append(f"| {i} | {score:.2f} | {sum(s['ticks'] for s in steps)} | {moves} |")
+    return out
+
+
+def markdown(finished, frontier, reference):
+    out = variant_table(finished)
+    if not finished:
+        out += ['', 'None finished; the last step\'s best unfinished variants:', ''] + variant_table(frontier[:10])
     if reference:
         score, steps = reference
         out += ['', f'Reference: score {score:.2f}', '', '| Move | Rank | Allowed | Log-probability |',
@@ -129,10 +136,11 @@ def main(label_dir, moves_dir, case, prefix, stages, out_md, width, depth, refer
     model = move_ranker.fit(groups, 'labelAll')
     prefix = prefix.split('|')
     stages = [tuple(stage.split('=', 1)) for stage in stages.split('/')]
-    finished = beam(model, case, prefix, stages, int(width), int(depth))
+    finished, frontier = beam(model, case, prefix, stages, int(width), int(depth))
     ref = reference_score(model, case, prefix, stages, reference.split('|')) if reference else None
-    Path(out_md).write_text(markdown(finished, ref))
-    Path(out_md).with_suffix('.json').write_text(json.dumps({'finished': finished, 'reference': ref}, indent=1))
+    Path(out_md).write_text(markdown(finished, frontier, ref))
+    Path(out_md).with_suffix('.json').write_text(json.dumps({'finished': finished, 'frontier': frontier,
+                                                             'reference': ref}, indent=1))
 
 
 if __name__ == '__main__':
