@@ -313,7 +313,7 @@ void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const 
     if (option) {
         entry.emplace_back("item", integer_value(*item));
         entry.emplace_back("optionRows", to_value(option->rows));
-        entry.emplace_back("passage", option->passage.value_or(Value{nullptr}));
+        entry.emplace_back("passage", option->passage ? codec::encode(*option->passage) : Value{nullptr});
     }
     state_->screen_exclusions.push_back(object(std::move(entry)));
     metric("screenExclusions");
@@ -480,7 +480,10 @@ std::optional<Value> ConstraintVariants::next_variant() {
                 row.t1.reset();
                 out_rows.push_back(to_value(row));
             }
-            for (const auto& p : done.passages) observations.push_back(object(with(fields(p), "kind", text("passage"))));
+            for (Passage observed : done.passages) {
+                observed.kind = "passage";
+                observations.push_back(codec::encode(observed));
+            }
             for (const auto& c_value : ordered) {
                 const Object& c = fields(c_value);
                 const Value* sides = get(c, "sides");
@@ -489,7 +492,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
             }
             return object({{"rows", array(std::move(out_rows))},
                            {"passages", array({})},
-                           {"selectedPassages", array(done.passages)},
+                           {"selectedPassages", codec::encode(done.passages)},
                            {"semanticObservations", array(std::move(observations))},
                            {"score", integer_value(s.emitted)},
                            {"family", text(digest(array(std::move(family))))},
@@ -541,10 +544,9 @@ std::optional<Value> ConstraintVariants::next_variant() {
         }
         Object choice;
         if (option.passage) {
-            const Object& passage = fields(*option.passage);
             Array sides, switches;
-            for (const auto& side : items(at(passage, "faces"))) sides.push_back(at(fields(side), "key"));
-            for (const auto& a : items(at(passage, "switchPhases"))) switches.push_back(integer_value(i64(a) / 3));
+            for (const EncounterSide& side : option.passage->faces) sides.push_back(codec::encode(side.key));
+            for (std::int64_t a : option.passage->switch_phases) switches.push_back(integer_value(a / 3));
             choice = {{"item", integer_value(*current.chosen_item)}, {"sides", array(std::move(sides))},
                       {"switches", array(std::move(switches))}};
         } else {

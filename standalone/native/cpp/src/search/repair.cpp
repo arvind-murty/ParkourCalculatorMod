@@ -289,10 +289,11 @@ Array blockage_usage(const Array& passages) {
             usage.push_back({key, {0, 0, 0}});
             found = usage.end() - 1;
         }
-        const Object counts = fields(blockage_counts(items(at(passage, "faces"))));
-        found->second[0] += as_int(at(counts, "horizontal"));
-        found->second[1] += as_int(at(counts, "vertical"));
-        found->second[2] += as_int(at(counts, "total"));
+        const BlockageCounts counts =
+            blockage_counts(codec::from_value<std::vector<EncounterSide>>(at(passage, "faces"), "passage.faces"));
+        found->second[0] += counts.horizontal;
+        found->second[1] += counts.vertical;
+        found->second[2] += counts.total;
     }
     Array out;
     for (const auto& [key, counts] : usage) {

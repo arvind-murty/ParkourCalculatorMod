@@ -177,7 +177,7 @@ SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelope
 
 bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
 
-Value describe(const VariantItem& item, const std::vector<std::array<std::int64_t, 3>>& spans);
+Passage describe(const VariantItem& item, const std::vector<std::array<std::int64_t, 3>>& spans);
 
 // One encounter follows a simple side walk, with its entry allowed as exit.
 std::optional<std::vector<std::int64_t>> continuation(const VariantItem& item,
@@ -477,7 +477,7 @@ Value to_value(const VariantItem& item) { return codec::encode(item); }
 
 namespace {
 
-Value describe(const VariantItem& item, const std::vector<std::array<std::int64_t, 3>>& spans) {
+Passage describe(const VariantItem& item, const std::vector<std::array<std::int64_t, 3>>& spans) {
     // Exact phase spans are diagnostic truth; integer gates remain convenient labels for consumers that display a
     // tick. Generated rows are never rebuilt from these labels.
     std::vector<std::pair<std::int64_t, std::int64_t>> timeline;
@@ -509,31 +509,23 @@ Value describe(const VariantItem& item, const std::vector<std::array<std::int64_
         }
     }
     const std::vector<EncounterSide>& sides = *item.sides;
-    Array fs, gates, switch_phases, phase_spans, entry_faces, exit_faces;
-    for (auto i : chosen) fs.push_back(to_value(sides.at(i)));
+    Passage p;
+    p.cluster_id = *item.cluster_id;
+    p.members = *item.members;
+    p.block_id = *item.owner;
+    p.segment = {*item.begin, *item.end};
+    for (auto i : chosen) p.faces.push_back(sides.at(i));
     for (std::size_t n = 1; n < switches.size(); ++n) {
-        gates.push_back(integer_value(switches[n] / 3));
-        switch_phases.push_back(integer_value(switches[n]));
+        p.gates.push_back(switches[n] / 3);
+        p.switch_phases.push_back(switches[n]);
     }
-    for (const auto& [a, b, f] : spans)
-        phase_spans.push_back(array({integer_value(a), integer_value(b), codec::encode(sides.at(f).key)}));
-    for (auto i : entry) entry_faces.push_back(to_value(sides.at(i)));
-    for (auto i : *item.exit_faces) exit_faces.push_back(to_value(sides.at(i)));
-    const auto count = static_cast<std::int64_t>(fs.size());
-    return object({{"leg", integer_value(0)},
-                   {"clusterId", integer_value(*item.cluster_id)},
-                   {"members", codec::encode(*item.members)},
-                   {"blockId", text(*item.owner)},
-                   {"segment", array({integer_value(*item.begin), integer_value(*item.end)})},
-                   {"faces", array(fs)},
-                   {"gates", array(std::move(gates))},
-                   {"switchPhases", array(std::move(switch_phases))},
-                   {"phaseSpans", array(std::move(phase_spans))},
-                   {"entryFaces", array(std::move(entry_faces))},
-                   {"exitFaces", array(std::move(exit_faces))},
-                   {"kind", text(passage_kind(fs))},
-                   {"blockageCounts", blockage_counts(fs)},
-                   {"blockageCount", integer_value(std::max<std::int64_t>(0, count - 1))}});
+    for (const auto& [a, b, f] : spans) p.phase_spans.emplace_back(a, b, sides.at(f).key);
+    for (auto i : entry) p.entry_faces.push_back(sides.at(i));
+    for (auto i : *item.exit_faces) p.exit_faces.push_back(sides.at(i));
+    p.kind = passage_kind(p.faces);
+    p.blockage_counts = blockage_counts(p.faces);
+    p.blockage_count = std::max<std::int64_t>(0, static_cast<std::int64_t>(p.faces.size()) - 1);
+    return p;
 }
 
 Value history_value(const std::vector<std::int64_t>& history) { return codec::encode(history); }

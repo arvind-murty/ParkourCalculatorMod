@@ -37,17 +37,15 @@ std::vector<std::int64_t> phase_states(std::int64_t tick, const std::string& pha
     return phase == "Y" ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick + 1};
 }
 
-Value blockage_counts(const Array& chain) {
+BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain) {
     std::int64_t horizontal = 0;
-    for (std::size_t i = 0; i + 1 < chain.size(); ++i)
-        horizontal += as_text(at(fields(chain[i]), "axis")) != "Y" && as_text(at(fields(chain[i + 1]), "axis")) != "Y";
+    for (std::size_t i = 0; i + 1 < chain.size(); ++i) horizontal += chain[i].axis != "Y" && chain[i + 1].axis != "Y";
     const auto total = static_cast<std::int64_t>(chain.size()) - 1;
-    return object({{"horizontal", integer_value(horizontal)}, {"vertical", integer_value(total - horizontal)},
-                   {"total", integer_value(total)}});
+    return {horizontal, total - horizontal, total};
 }
 
-std::string passage_kind(const Array& chain) {
-    const auto count = std::get<std::int64_t>(at(fields(blockage_counts(chain)), "horizontal").data);
+std::string passage_kind(const std::vector<EncounterSide>& chain) {
+    const std::int64_t count = blockage_counts(chain).horizontal;
     return count == 1 ? "cross_neo" : count == 2 ? "wide_neo" : count == 0 ? "vertical_passage" : "long_neo";
 }
 

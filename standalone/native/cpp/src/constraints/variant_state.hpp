@@ -15,19 +15,9 @@
 #include "../codec.hpp"
 #include "../program_records.hpp"
 #include "contact_records.hpp"
+#include "passage_records.hpp"
 
 namespace pkc {
-
-// A cluster side an encounter can touch; its region's unbounded edges are null.
-struct EncounterSide {
-    std::vector<std::tuple<std::string, std::int64_t, Num>> key;  // [axis, direction, plane] per bound
-    std::vector<SideBound> bounds;
-    std::vector<std::int64_t> owners;
-    std::array<Nullable<Num>, 4> region;
-    std::string axis;  // X, Z, Y, or XZ for a corner
-    std::int64_t direction = 0;
-    Nullable<Num> plane;
-};
 
 // The faces an encounter can touch at one movement phase (3 * tick + Y/X/Z), each with its rows and cost.
 struct EncounterPhase {
@@ -76,7 +66,7 @@ struct VariantItem {
 // An item's option: its rows, and for an encounter the passage they describe.
 struct VariantOption {
     std::vector<ConstraintRow> rows;
-    std::optional<Value> passage;
+    std::optional<Passage> passage;
 };
 
 // One partial side walk of an encounter cover (encounter_option's pending entries).
@@ -99,7 +89,8 @@ struct VariantNode {
     std::int64_t item = 0;
     std::optional<std::vector<std::int64_t>> remaining;
     std::vector<ConstraintRow> rows;
-    Array passages, choices;
+    std::vector<Passage> passages;
+    Array choices;
     std::optional<std::int64_t> chosen_item;
     std::optional<VariantItem> prepared;
     std::optional<VariantCursor> cursor;
@@ -146,9 +137,7 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
 
 namespace pkc::codec {
 
-PKC_RECORD(SideBound);
 PKC_RECORD(VariantProfile);
-PKC_RECORD(EncounterSide);
 PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
 PKC_RECORD(CheckIdentity);
@@ -166,25 +155,6 @@ void describe(R& p, V& v, VariantProfile*) {
     v.req("contactEvents", p.contact_events);
     v.req("caseEvents", p.case_events);
     v.opt("regionChoices", p.region_choices);
-}
-
-template <class R, class V>
-void describe(R& b, V& v, SideBound*) {
-    v.req("axis", b.axis);
-    v.req("direction", b.direction);
-    v.req("plane", b.plane);
-    v.req("owners", b.owners);
-}
-
-template <class R, class V>
-void describe(R& s, V& v, EncounterSide*) {
-    v.req("key", s.key);
-    v.req("bounds", s.bounds);
-    v.req("owners", s.owners);
-    v.req("region", s.region);
-    v.req("axis", s.axis);
-    v.req("direction", s.direction);
-    v.req("plane", s.plane);
 }
 
 template <class R, class V>

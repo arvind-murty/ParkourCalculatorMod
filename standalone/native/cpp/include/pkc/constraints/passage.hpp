@@ -1,0 +1,59 @@
+// The passages an obstacle encounter's faces describe, and the sides they are made of.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "pkc/program.hpp"
+#include "pkc/spatial/surfaces.hpp"
+
+namespace pkc {
+
+using SideKey = std::vector<std::tuple<std::string, std::int64_t, Num>>;  // [axis, direction, plane] per bound
+
+// A cluster side an encounter can touch; its region's unbounded edges are null.
+struct EncounterSide {
+    SideKey key;
+    std::vector<SideBound> bounds;
+    std::vector<std::int64_t> owners;
+    std::array<Nullable<Num>, 4> region;
+    std::string axis;  // X, Z, Y, or XZ for a corner
+    std::int64_t direction = 0;
+    Nullable<Num> plane;
+};
+
+// How many switches between consecutive faces stay horizontal, involve the vertical, and in all.
+struct BlockageCounts {
+    std::int64_t horizontal = 0, vertical = 0, total = 0;
+};
+
+// A passage switch on a plan: its leg, the offset from that leg's jump and the movement phase (0 Y, 1 X, 2 Z).
+struct PhaseReference {
+    std::int64_t leg = 0, offset = 0, phase = 0;
+};
+
+// One encounter's passage over its stretch: the faces it passes in order and the phases it switches at.
+struct Passage {
+    std::int64_t leg = 0, cluster_id = 0;
+    std::vector<std::int64_t> members;
+    std::string block_id;
+    std::array<std::int64_t, 2> segment{};
+    std::vector<EncounterSide> faces;
+    std::vector<std::int64_t> gates, switch_phases;  // each switch's tick, and its phase 3 * tick + Y/X/Z
+    std::vector<std::tuple<std::int64_t, std::int64_t, SideKey>> phase_spans;  // [first, last phase, face]
+    std::vector<EncounterSide> entry_faces, exit_faces;
+    std::string kind;
+    BlockageCounts blockage_counts;
+    std::int64_t blockage_count = 0;
+    std::optional<std::vector<PhaseReference>> phase_references;  // set once a plan places the switches
+};
+
+// The blockage counts and the passage kind of a face chain.
+BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
+std::string passage_kind(const std::vector<EncounterSide>& chain);
+
+}  // namespace pkc
