@@ -427,13 +427,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.comparison_context_set = f.comparison_context_id.has_value();
     n.tick_peers = f.tick_peers ? *f.tick_peers : object({});
     n.tick_peer_revision = f.tick_peer_revision.value_or(0);
-    if (state_.best.value) {
-        const Value best = to_value(*state_.best.value);
-        const Object& b = fields(best);
-        const Value* T = get(b, "T");
-        const Value* plan = get(b, "plan");
-        n.incumbent = object({{"T", T ? *T : plan ? get_or_null(fields(*plan), "ticks") : Value{nullptr}}});
-    }
+    if (state_.best.value) n.incumbent = object({{"T", integer_value(state_.best.value->witness.plan.ticks)}});
     n.hard_latches = latches_value();
     n.transfers = state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({});
     n.latch_revision = state_.latch_revision;
@@ -1391,7 +1385,7 @@ bool DfsSearch::improves(const Record& record) const {
     // A finish ranked no better than the incumbent cannot become it: its relaxed value bounds its answer.
     const Value objective = to_value(options_.scene.objective);
     return !state_.best.value || json_compare(candidate_rank(*record.witness, objective),
-                                            candidate_rank(to_value(*state_.best.value), objective)) < 0;
+                                            candidate_rank(state_.best.value->witness, objective)) < 0;
 }
 
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
@@ -1403,18 +1397,16 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
                              {"arrival", chosen.arrival.value ? integer_value(*chosen.arrival.value) : Value{nullptr}},
                              {"key", record_priority(chosen, f)}});
     for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
-    Incumbent candidate{*chosen.child, Value{}, fields(to_value(*chosen.witness))};
-    erase(candidate.annotations, "movementProgram");
-    erase(candidate.annotations, "blockIds");
-    candidate.block_ids = array({text(options_.scene.start_block), text(options_.scene.goal_block)});
+    const Incumbent candidate{*chosen.child,
+                              array({text(options_.scene.start_block), text(options_.scene.goal_block)}),
+                              *chosen.witness};
     const Value objective = to_value(options_.scene.objective);
-    const Value candidate_value = to_value(candidate);
-    if (!state_.best.value || json_compare(candidate_rank(candidate_value, objective),
-                                         candidate_rank(to_value(*state_.best.value), objective)) < 0) {
+    if (!state_.best.value || json_compare(candidate_rank(candidate.witness, objective),
+                                         candidate_rank(state_.best.value->witness, objective)) < 0) {
         state_.best.value = candidate;
         if (!state_.first_full_solution_seconds)
             state_.first_full_solution_seconds = flt(hooks_.monotonic() - options_.started);
-        hooks_.accepted(candidate_value);
+        hooks_.accepted(to_value(candidate));
         transition("incumbent", f, {{"candidate", text(chosen.id)},
                                     {"objective", value(chosen.witness->candidate.objective)}});
     }

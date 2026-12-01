@@ -376,6 +376,7 @@ template <class R, class V>
 void describe(R& i, V& v, Incumbent*) {
     v.req("movementProgram", i.movement_program);
     v.req("blockIds", i.block_ids);
+    describe(i.witness, v, static_cast<RouteBest*>(nullptr));
 }
 
 template <class R, class V>

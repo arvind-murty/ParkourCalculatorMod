@@ -219,10 +219,10 @@ struct LocalSetupAlias {
     Value request;
 };
 
-struct Incumbent {  // a final record's witness copy holding the record's child as its movement program
+struct Incumbent {  // a final record's witness, flat beside the record's child as its movement program
     SharedProgram movement_program;
     Value block_ids;
-    Object annotations;  // the witness's keys
+    RouteBest witness;
 };
 
 struct DfsState {
