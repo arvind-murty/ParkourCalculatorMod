@@ -150,8 +150,8 @@ public:
     // The program's decision point on the guide plan.
     GuidePoint decision_point(const Program& program, const GuidePlan& guides) const;
     // The objective toward the next required anchor (decision_objective).
-    Value program_objective(const Program& program, const GuidePlan& guides,
-                            const std::vector<std::string>& anchors) const;
+    Objective program_objective(const Program& program, const GuidePlan& guides,
+                                const std::vector<std::string>& anchors) const;
     // advantageous_targets: (kind, name) keys; a slab boost or corner cancel on no face has no name.
     std::set<std::pair<std::string, std::optional<std::string>>> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
@@ -171,9 +171,9 @@ private:
 // `point` keeps its numbers' kinds in the label.
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<Num>& point);
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
-Value decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                         const Value& fallback);
-Value onward_objective(const GuidePlan& guides, std::int64_t span, const Value& fallback);
+Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
+                             const Objective& fallback);
+Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback);
 
 // A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
 // its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its

@@ -423,7 +423,7 @@ Value InteractionGate::sequence(const GenerationContext& context, const Movement
 }
 
 Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                  const Value& objective, const std::vector<ConstraintRow>& rows) {
+                                  const Objective& objective, const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
     route.objective = {"X", "MAX"};
@@ -450,12 +450,12 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
 }
 
 std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
-                                                       const Value& given_objective) {
+                                                       const std::optional<Objective>& given_objective) {
     auto analysis = this->analysis(program);
     if (!analysis) return {object({{"reason", text("vertical_schedule")}}), Value{nullptr}};
-    const Value objective = is_null(given_objective) ? to_value(scene_.objective) : given_objective;
+    const Objective objective = given_objective.value_or(scene_.objective);
     const auto cut = walk_off_tick(*program);
-    const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
+    const std::string key = "screen:" + analysis->key + ":" + digest(to_value(objective)) + ":" +
                             (cut ? std::to_string(*cut) : std::string("null"));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     auto relax = [&](const std::vector<ConstraintRow>& rows) {

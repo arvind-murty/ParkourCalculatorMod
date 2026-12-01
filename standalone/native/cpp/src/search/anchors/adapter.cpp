@@ -120,9 +120,9 @@ StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& c
          {"points", codec::encode(std::vector<GuidePoint>(points.begin() + first, points.begin() + last))},
          {"target", codec::encode(points[static_cast<std::size_t>(end + 1)])},
          {"hardConstraints", boolean(false)}});
-    const Value objective = onward_objective(guide_plan_, end, to_value(data_.scene.objective));
+    const Objective objective = onward_objective(guide_plan_, end, data_.scene.objective);
     const Value score_context = text(digest(
-        object({{"request", to_value(request)}, {"guide", guide}, {"objective", objective},
+        object({{"request", to_value(request)}, {"guide", guide}, {"objective", to_value(objective)},
                 {"policy", policy_settings_}})));
     const Value corridor = object({{"kind", text("event_guidance")}, {"schema", integer_value(1)},
                                    {"domainId", text(data_.domain_id.value())}, {"request", text(request.id)},

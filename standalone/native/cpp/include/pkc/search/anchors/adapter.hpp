@@ -41,7 +41,9 @@ struct GoalBatch {
 
 // A goal's stage: its guide, score context, progress objective and the corridor that names its adapter.
 struct StageFacts {
-    Value guide, score_context, objective, corridor;
+    Value guide, score_context;
+    Objective objective;
+    Value corridor;
 };
 
 Value to_value(const GoalRequest& request);

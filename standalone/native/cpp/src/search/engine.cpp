@@ -122,7 +122,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
     const Value& coefficients = analysis->coefficient;
     mark("coefficientCompilation");
-    const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
+    const Value objective = to_value(route.guide_objective.value_or(route.objective));
     auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
     Object model = fields(coefficients);
     put(model, "version", integer_value(1));

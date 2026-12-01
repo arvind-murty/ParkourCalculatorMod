@@ -333,9 +333,9 @@ const DfsSearch::Stage& DfsSearch::stage(Frame& f) {
 
 bool DfsSearch::final_frame(const Frame& f) const { return f.goal_request.terminal; }
 
-Value DfsSearch::guide_objective(Frame& f) {
-    // The stage's progress objective; a final frame keeps the scene objective (null).
-    if (final_frame(f)) return Value{nullptr};
+std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
+    // The stage's progress objective; a final frame keeps the scene objective.
+    if (final_frame(f)) return std::nullopt;
     return stage(f).objective;
 }
 
@@ -737,7 +737,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     Route route = prepared->route;
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
-    if (!is_null(args.guide_objective)) {
+    if (args.guide_objective) {
         route.objective = {"X", "MAX"};
         route.guide_objective = args.guide_objective;
     }

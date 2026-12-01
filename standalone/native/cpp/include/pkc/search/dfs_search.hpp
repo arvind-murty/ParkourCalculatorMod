@@ -41,7 +41,7 @@ using Snapshot = std::shared_ptr<const DfsSnapshot>;
 struct LegArgs {
     std::string landing;
     SolvePolicy policy;
-    Value guide_objective;
+    std::optional<Objective> guide_objective;  // the stage's progress objective; absent in the final frame
     double seconds = 0;
     std::optional<double> candidate_seconds;
     bool progress = false, own_work = false;
@@ -147,7 +147,7 @@ private:
                         const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
-    Value guide_objective(Frame& f);
+    std::optional<Objective> guide_objective(Frame& f);
     std::pair<std::int64_t, std::int64_t> span_info(Frame& f);
     std::tuple<std::int64_t, std::int64_t, std::int64_t> group_span(Frame& f);
     PriorityKey priority(const Program& program, Frame& f, const std::string& identity = "");

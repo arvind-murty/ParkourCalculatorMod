@@ -272,7 +272,9 @@ struct GuideView {
     GuidePlan guide_plan;
     std::vector<std::string> anchors;
     std::shared_ptr<AnchorScene> scene;
-    Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
+    Value program_objective(const Program& p) const {
+        return to_value(scene->program_objective(p, guide_plan, anchors));
+    }
 };
 
 GuideView guide_view(const RouteDomain& data, const Scene& s, const std::vector<std::string>& anchors) {
@@ -382,7 +384,7 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
 // The objective of moving from `point` toward `target` in the XZ plane.
 Value aim(const Value& point, const Value& target) {
     const Array &p = items(point), &t = items(target);
-    return direction_objective(num(t[0]).value - num(p[0]).value, num(t[2]).value - num(p[2]).value);
+    return to_value(direction_objective(num(t[0]).value - num(p[0]).value, num(t[2]).value - num(p[2]).value));
 }
 
 TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
@@ -396,7 +398,7 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     EXPECT_TRUE(json_eq(key(to_value(s.initial), "position"), points.front()));
     EXPECT_TRUE(json_eq(codec::encode(nearest(*plan.covers.find("mid"), plan.points.back())), points.at(1)));
     EXPECT_FALSE(plan.turns.empty());
-    const Value objective = onward_objective(plan, 0, to_value(s.objective));
+    const Value objective = to_value(onward_objective(plan, 0, s.objective));
     ASSERT_EQ(3u, points.size());
     const Array &e = items(points.at(1)), &n = items(points.at(2));
     const double expected = std::atan2(-(num(n[0]).value - num(e[0]).value), num(n[2]).value - num(e[2]).value) * (180.0 / M_PI);
@@ -413,7 +415,8 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
     // Landing on the group's last anchor aims as the group end does.
     const Program landed = history(s, {"start", "mid"});
-    EXPECT_TRUE(json_eq(onward_objective(adapter.guide_plan, 0, to_value(s.objective)), adapter.program_objective(landed)));
+    EXPECT_TRUE(
+        json_eq(to_value(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
     // Ending airborne aims from the block it took off from.
     Program airborne = history(s, {"start", "mid"});
     airborne.terminal_support.value.reset();
@@ -443,9 +446,9 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     t.margin = flt(.3);
     g.turns = {t};
     EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")),
-                        decision_objective(g, 1, GuidePoint{whole(3), whole(5), whole(-1)}, to_value(s.objective))));
+                        to_value(decision_objective(g, 1, GuidePoint{whole(3), whole(5), whole(-1)}, s.objective))));
     EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")),
-                        decision_objective(g, 1, GuidePoint{whole(3), whole(-5), whole(1)}, to_value(s.objective))));
+                        to_value(decision_objective(g, 1, GuidePoint{whole(3), whole(-5), whole(1)}, s.objective))));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {

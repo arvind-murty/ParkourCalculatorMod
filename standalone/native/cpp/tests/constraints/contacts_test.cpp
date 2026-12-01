@@ -567,7 +567,7 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
 
 // The gate's proof for the program, appending a run-off's launch-support selection to the program's walkOffs.
 Value check_program(InteractionGate& gate, Program& program) {
-    auto [proof, selection] = gate.check_program(std::make_shared<const Program>(program), kNull);
+    auto [proof, selection] = gate.check_program(std::make_shared<const Program>(program), std::nullopt);
     if (!is_null(selection)) {
         Object v = fields(to_value(program));
         const Value* walk_offs = get(v, "walkOffs");
@@ -726,7 +726,7 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     const auto analysis = gate.analysis(shared);
     ASSERT_TRUE(analysis);
     for (const ConstraintRow& row : runoff.walk_offs->at(0).options) {
-        const Value verdict = gate.relaxation(shared, *analysis, to_value(scene.objective), {row});
+        const Value verdict = gate.relaxation(shared, *analysis, scene.objective, {row});
         EXPECT_FALSE(json_equal(key(verdict, "outcome"), text("infeasible")));
     }
 }

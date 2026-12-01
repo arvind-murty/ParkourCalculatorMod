@@ -415,7 +415,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         // The stubs read the leg's arguments as JSON; a decision check has none.
         const Value options = args ? object({{"landing", text(args->landing)},
                                              {"policy", codec::encode(args->policy)},
-                                             {"guideObjective", args->guide_objective},
+                                             {"guideObjective", args->guide_objective
+                                                                    ? to_value(*args->guide_objective)
+                                                                    : kNull},
                                              {"finalRoute", args->final_route}})
                                    : kNull;
         return test::solve_result(stub(frame, program, options, node));

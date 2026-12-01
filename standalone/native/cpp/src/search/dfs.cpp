@@ -156,7 +156,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         result.full_scene_validated = false;
     } else {
         Route route = prepared->route;
-        if (!is_null(solve.objective)) {
+        if (solve.objective) {
             route.objective = {"X", "MAX"};
             route.guide_objective = solve.objective;
         }

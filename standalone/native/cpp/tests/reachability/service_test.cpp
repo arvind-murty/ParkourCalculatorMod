@@ -86,7 +86,7 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
                 ASSERT_TRUE(analysis);
                 EXPECT_TRUE(identical(key(node, "analysis"), analysis_value(*analysis)));
             }
-            const auto [proof, selection] = gate.check_program(program, kNull);
+            const auto [proof, selection] = gate.check_program(program, std::nullopt);
             EXPECT_TRUE(identical(key(node, "check"), proof));
             Object checked_program = fields(key(node, "program"));
             if (!is_null(selection)) {
@@ -175,8 +175,8 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     put(p, "profile", object(profile));
     InteractionGate gate(scene);
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
-    const Value first = gate.check_program(program, kNull).first;
-    const Value second = gate.check_program(program, kNull).first;
+    const Value first = gate.check_program(program, std::nullopt).first;
+    const Value second = gate.check_program(program, std::nullopt).first;
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
@@ -200,7 +200,7 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
     const Scene scene = test::flat_scene();
     Value p = test::flight(scene, 2);
-    const Value objective = json(R"({"axis": "X", "sense": "MAX", "customYaw": 30.0})");
+    const Objective objective{"X", "MAX", flt(30.)};
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
@@ -217,7 +217,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     Gate gate(core, cache, compiler, 1);
     Object route = fields(to_value(gate.prepare(program_from_value(p), scene, false)->route));
     put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
-    put(route, "guideObjective", objective);
+    put(route, "guideObjective", to_value(objective));
     const SolveHooks hooks = test::route_compiler();
     RelaxedServices relaxed;
     relaxed.full = hooks.solve;
@@ -347,9 +347,9 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     InteractionGate gate(scene);
     const Coefficients compiler;
     gate.coefficient_compiler = compiler;
-    const Value proof = gate.check_program(std::make_shared<const Program>(*owned), kNull).first;
+    const Value proof = gate.check_program(std::make_shared<const Program>(*owned), std::nullopt).first;
     Value full_proof = kNull;  // the full program is screened when the owned one passes
-    if (is_null(proof)) full_proof = gate.check_program(std::make_shared<const Program>(full), kNull).first;
+    if (is_null(proof)) full_proof = gate.check_program(std::make_shared<const Program>(full), std::nullopt).first;
     ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
     EXPECT_TRUE(is_null(proof));
     EXPECT_FALSE(is_null(full_proof));

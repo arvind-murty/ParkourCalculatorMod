@@ -70,10 +70,11 @@ public:
     Value sequence(const GenerationContext& context, const MovementChoice& choice);
     // (proof or null, the run-off's launch-support face selection or null); callers append the selection to the
     // program's walkOffs. A null objective is the scene's.
-    std::pair<Value, Value> check_program(const std::shared_ptr<const Program>& program, const Value& objective);
+    std::pair<Value, Value> check_program(const std::shared_ptr<const Program>& program,
+                                          const std::optional<Objective>& objective);
     // The disk screen's verdict (numerics/disk.hpp), or null outside its class.
     Value relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                     const Value& objective, const std::vector<ConstraintRow>& rows);
+                     const Objective& objective, const std::vector<ConstraintRow>& rows);
 
     // Whether a no-jump run-off can leave its launch support.
     bool walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label);

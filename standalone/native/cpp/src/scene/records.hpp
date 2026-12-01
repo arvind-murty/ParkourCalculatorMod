@@ -54,6 +54,7 @@ template <class R, class V>
 void describe(R& o, V& v, Objective*) {
     v.req("axis", o.axis);
     v.req("sense", o.sense);
+    v.opt("customYaw", o.custom_yaw);
 }
 
 template <class R, class V>

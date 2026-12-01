@@ -5,7 +5,7 @@
 
 namespace pkc {
 
-Value direction_objective(double x, double z);  // the objective of moving along the unit direction (x, z)
+Objective direction_objective(double x, double z);  // the objective of moving along the unit direction (x, z)
 GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point);  // the cover's point nearest to `point`
 
 }  // namespace pkc

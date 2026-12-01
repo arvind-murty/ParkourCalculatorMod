@@ -45,7 +45,8 @@ struct InputPolicy {
 };
 
 struct Objective {
-    std::string axis, sense;  // X or Z; MAX or MIN
+    std::string axis, sense;     // X or Z; MAX or MIN
+    std::optional<Num> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
 };
 
 struct Scene {

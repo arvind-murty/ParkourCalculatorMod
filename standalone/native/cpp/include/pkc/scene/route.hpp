@@ -68,7 +68,7 @@ struct Route {
     std::optional<bool> terminal_support_required;
     std::optional<Num> physics_threshold;
     std::optional<std::vector<Num>> warm_yaw;
-    std::optional<Value> guide_objective;
+    std::optional<Objective> guide_objective;
     std::optional<Value> source;  // a captured route's provenance, echoed by the allocation search
 };
 

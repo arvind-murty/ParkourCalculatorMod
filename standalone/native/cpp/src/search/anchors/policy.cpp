@@ -330,10 +330,10 @@ GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& 
     return {flt((x0 + x1) / 2), top, flt((z0 + z1) / 2)};
 }
 
-Value AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
-                                     const std::vector<std::string>& anchors) const {
+Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+                                         const std::vector<std::string>& anchors) const {
     return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
-                              to_value(scene_.objective));
+                              scene_.objective);
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<Num>& point) {
@@ -366,15 +366,15 @@ LegClass leg_class(double dx, double dz) {
     return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
 }
 
-Value direction_objective(double x, double z) {
-    return object({{"axis", text("X")}, {"sense", text("MAX")}, {"customYaw", real(degrees(std::atan2(-x, z)))}});
+Objective direction_objective(double x, double z) {
+    return {"X", "MAX", flt(degrees(std::atan2(-x, z)))};
 }
 
 namespace {
 
 // direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
 // maximization; `fallback` when the direction has no length.
-Value toward(double dx, double dz, const Value& fallback) {
+Objective toward(double dx, double dz, const Objective& fallback) {
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
     return direction_objective(dx / length, dz / length);
@@ -382,8 +382,8 @@ Value toward(double dx, double dz, const Value& fallback) {
 
 }  // namespace
 
-Value decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                         const Value& fallback) {
+Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
+                             const Objective& fallback) {
     const double px = point[0].value, pz = point[2].value;
     std::int64_t i = reached + 1;
     const GuideTurn* turn = nullptr;
@@ -403,7 +403,7 @@ Value decision_objective(const GuidePlan& guides, std::int64_t reached, const Gu
     return toward(target[0].value - px, target[2].value - pz, fallback);
 }
 
-Value onward_objective(const GuidePlan& guides, std::int64_t span, const Value& fallback) {
+Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
     // At E aim onward to N, rather than back toward E's landing point.
     const std::int64_t i = span + 1;
     if (i + 1 >= static_cast<std::int64_t>(guides.points.size())) return fallback;

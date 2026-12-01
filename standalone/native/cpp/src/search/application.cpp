@@ -1280,7 +1280,7 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     const double seconds = work_only() ? INFINITY : 5;
     Object request = fields(compiler.compile(route_value, plan_value, seconds));
     const SceneInitial& initial = scene.initial;
-    const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
+    const Value objective = to_value(route.guide_objective.value_or(route.objective));
     const Object& candidate_in = fields(at(best, "candidate"));
     put(request, "version", integer_value(1));
     put(request, "ticks", at(plan, "ticks"));

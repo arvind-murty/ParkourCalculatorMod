@@ -116,7 +116,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const
     root.terminal_support.value = scene.start_block;
     auto landed = [&](Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support.value != goal) return false;
-        auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), kNull);
+        auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), std::nullopt);
         if (!is_null(selection)) {
             Object v = fields(to_value(p));
             const Value* walk_offs = get(v, "walkOffs");

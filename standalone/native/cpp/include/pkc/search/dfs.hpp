@@ -28,7 +28,7 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
 struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
-    Value objective;         // the node view's objective, or null
+    std::optional<Objective> objective;  // the node view's objective
     Value adapter_identity;  // the node view's corridor JSON, or null
 };
 
