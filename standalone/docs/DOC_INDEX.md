@@ -55,7 +55,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract: Stepping terminology and cases |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract: Comparing candidates: ticks, inputs and progress |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
-| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Standalone continuous IPOPT solver |
+| [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solvers: IPOPT and the disk relaxation |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
 | [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | Literature / research findings: Generic route discovery: geometry, relevant interactions, and compact route languages |
 | [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | Literature / research findings: Heuristic source review: Baritone and Stratfinder |

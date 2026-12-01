@@ -1,4 +1,16 @@
-# Standalone continuous IPOPT solver
+# Numerical solvers: IPOPT and the disk relaxation
+
+## Contract
+
+- Two backends answer a fixed-input request: the IPOPT worker on the full model, a local optimizer, and the Clarabel
+  disk relaxation (`|a| <= magnitude`), a convex relaxation whose infeasible verdict excludes the full request.
+- The parent validator replays every returned witness in scalar arithmetic; returned positions and success flags are
+  never trusted.
+- Clarabel never leaves a request undecided: `Solved`/`AlmostSolved` is feasible, a limit is retried once, and every
+  other outcome is infeasible.
+- A relaxed point is alarmed when a jump tick leaves more than 10% of its acceleration unused; alarmed points are
+  answered at full strength (post-alarm pipeline or IPOPT).
+- Neither backend certifies global optimality or infeasibility.
 
 The numerical solver, anchor orchestration and local replay share one implementation; see [architecture](../ARCHITECTURE.md).
 
@@ -116,7 +128,7 @@ an unlimited budget. The worker diagnostics' `callOptions.seconds` is null for s
 
 For each axis, the model zeroes an incoming component only if its absolute value is below `threshold`. It adds the fixed-magnitude control vector `magnitude[t] * (cos(base[t] + radians(yaw[t])), sin(base[t] + radians(yaw[t])))`, applies an optional ladder component cap, clips prescribed wall contacts and advances position. Normal collision velocity is reset; surviving components are multiplied by `friction[t]` to store the next velocity. IPOPT optimizes X/Z states and facings. Optional scalar Y replay validates the prescribed vertical schedule.
 
-The historical `walls` field contains all scalar constraints. Modes `X`, `Z` and `F` evaluate a single state/input or combine `t1` and optional `t2` with `op: PLUS` or `MINUS`. Comparisons are `GE`, `LE` or `EQ`. Facing residuals wrap to (-180,180]. `DXZ` evaluates `abs(dx) - abs(dz)` and `DZX` reverses the axes, using the two referenced position states. Bounds/equality corridors from a TAS are compiled before export; a direct `EQ` row is checked as an equality at the solver tolerance.
+The `walls` field contains all scalar constraints. Modes `X`, `Z` and `F` evaluate a single state/input or combine `t1` and optional `t2` with `op: PLUS` or `MINUS`. Comparisons are `GE`, `LE` or `EQ`. Facing residuals wrap to (-180,180]. `DXZ` evaluates `abs(dx) - abs(dz)` and `DZX` reverses the axes, using the two referenced position states. Bounds/equality corridors from a TAS are compiled before export; a direct `EQ` row is checked as an equality at the solver tolerance.
 
 The objective selects X or Z with `MAX`/`MIN`. Optional `customYaw` projects onto `(-sin(yaw), cos(yaw))`. `type: MOTION` requires a custom yaw and a positive tick; it projects that tick's displacement instead of position. `smoothLambda` must be zero. Optional `maxIterations` defaults to 10000. Optional `fallbackYaw` contains `n` facings for an alternative automatic-inertia initialization. Like `yaw`, it is excluded from the physical problem hash. Explicit inertia patterns and threshold-zero requests retain their single-phase solve.
 
@@ -156,7 +168,7 @@ Ladder ticks stay fixed when the path changes. Climb-proven cells infer a schedu
 
 Optional local Java replay supports exact movement arithmetic with declared contacts or discovery against a supplied static collision scene, neighboring-angle repair and `SaveIO` TAS export. It requires no running Minecraft client. See [REPLAY.md](REPLAY.md) for scene format, commands, regression evidence and supported mechanics. Continuous acceptance and local replay acceptance remain separate results.
 
-See [MOVEMENT_PORT.md](MOVEMENT_PORT.md) for the current limitations and coefficient compilation workflow. The supplied legacy numerical fixtures retain their original sprint assumptions for benchmark reproduction; recompile them with the mod input state before using them for Minecraft replay. Local collision discovery covers the supported 1.8.9 static-block/ladder profile, not every Minecraft mechanic or a complete real11 world snapshot.
+See [MOVEMENT_PORT.md](MOVEMENT_PORT.md) for the current limitations and coefficient compilation workflow. The numerical fixtures keep their original sprint assumptions; recompile them with the mod input state before using them for Minecraft replay. Local collision discovery covers the supported 1.8.9 static-block/ladder profile, not every Minecraft mechanic or a complete real11 world snapshot.
 
 The parent validator uses standard-library scalar arithmetic in world coordinates. It reconstructs the path from returned facings, including actual automatic inertia and conditional wall clipping, and checks every requested row. The CasADi worker uses separate sparse state variables and relative positions. Returned positions or success flags are not trusted for acceptance.
 
@@ -164,11 +176,11 @@ These are local optimizations and prescribed-contact continuous trajectories. Th
 
 ## Disk relaxation
 
-`numerics.disk` solves the convex relaxation of a threshold-0 request with
-Clarabel (`reachability` extra): each tick's acceleration `|a[t]| == magnitude[t]`
+`numerics/disk` solves the convex relaxation of a threshold-0 request with
+Clarabel: each tick's acceleration `|a[t]| == magnitude[t]`
 becomes `|a[t]| <= magnitude[t] + 1e-9`. Every other row is the worker's, with
 retained position/velocity/acceleration states: exact dynamics, fixed or interval
-starts, contact resets with the `SOLVER_MARGIN` reach row, and X/Z walls. Equalities go in
+starts, contact resets with the `kSolverMargin` reach row, and X/Z walls. Equalities go in
 Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
 Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9`
 feasibility/gap tolerances (`1e-8` infeasibility) and iterative refinement off
@@ -182,33 +194,33 @@ threshold, ladder ticks, an inertia pattern or non-X/Z rows have no spec.
 `PrimalInfeasible`/`AlmostPrimalInfeasible` exclude the full request (the disk
 contains the circle). Every other status (a non-finite point, `NumericalError`,
 `InsufficientProgress`, an exception, a limit hit on the retry too) is also
-infeasible, so Clarabel never leaves a request undecided (user, 2026-11-22).
+infeasible, so Clarabel never leaves a request undecided.
 Results are cached process-wide by the canonical spec (1024 entries), shared with the interaction gate's program
 screens. `validate_controls` (`validation/numerical.hpp`)
 replays the returned acceleration vectors through the same scalar checks as
 `validate` (which converts facings to full-strength vectors first) and also
-rejects a vector outside its disk by more than `REPLAY_TOLERANCE`. `deficits` reports each
+rejects a vector outside its disk by more than `kReplayTolerance`. `deficits` reports each
 tick's relative acceleration shortfall.
 
-`RelaxedDispatch(gate=...).solve` has `solve`'s signature and result
-shape and is what automatic discovery hands `find_route`. A feasible relaxed point
+`RelaxedDispatch` in `solve` mode has the numerical solve's result
+shape and is what the anchor search hands `find_route`. A feasible relaxed point
 that passes `validate_controls` returns `status: feasible` with the candidate
 (`model: relaxed_disk`, `controls`, derived facings as a seed), `backend:
 clarabel`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
 request returns `unknown` with the Clarabel status in `workerStatus`, and so does
 a relaxed point the validator rejects (`termination: disk_rejected`; the replay
-only fails a solved point by numerical error, user 2026-11-23). IPOPT answers, with
+only fails a solved point by numerical error). IPOPT answers, with
 `backend: ipopt` and `fallback: unsupported`, only requests with no spec. Every relaxed result lists its
 alarm ticks in `disk.alarmTicks`: jump ticks (`vertical.jumpVelocity`;
 `alarm_ticks`; a request without that schedule never alarms) with a relative
-acceleration shortfall above 10%. `solve` never confirms; the repair loop's
-confirmation walk decides which alarmed candidates to confirm. `confirmed`
-confirms a relaxed optimum of an optimization request (`stop_on_feasible=False`)
+acceleration shortfall above 10%. `solve` mode never confirms; the post-alarm
+pipeline or the repair loop's confirmation walk answers alarmed candidates. `confirmed`
+mode confirms a relaxed optimum of an optimization request (`stopOnFeasible` false)
 that alarms. A jump input always
 applies its whole sprint-jump push, so a relaxed optimum that brakes it can be
 impossible at full strength.
 IPOPT re-solves the same request once and its result replaces the relaxed one.
-Every tick is seeded with its disk direction turned by `SEED_TILT` (`1e-4` rad,
+Every tick is seeded with its disk direction turned by `kSeedTilt` (`1e-4` rad,
 `ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. The
 turn breaks mirror symmetry: on a symmetric request Clarabel returns the
 symmetric optimum, whose short-tick direction lies exactly between the two
@@ -238,16 +250,16 @@ answer ends the search; later steps run only without one.
 
 1. Setup: the request's own disk solve gives the bound (its objective) and the disk
    point; one more solve gives the central point (no objective). Push problems use
-   the exact disk `|a| <= magnitude`. Setup solves follow `disk.solve`'s limits
+   the exact disk `|a| <= magnitude`. Setup solves follow the disk solve's limits
    (`decide`); a limit the deadline cut short is no verdict.
 2. Push: up to `PUSH_CAP` (10) solves of `w*cost - sum_t y_t.a_t` updated through
-   `solver.update(q=...)`, from the central point (a child's warm prefix,
+   Clarabel's linear-cost update, from the central point (a child's warm prefix,
    `warmYaw`, starts at full strength along the parent's facings). `w` starts at
    0.3; after a full-strength step that follows another, `w` grows by 1.2 (to
    1e3) and `y` moves on with momentum 0.5; a short step after one halves `w` and
    returns `y` to the last full-strength point. A point is accepted only at full
    strength: every tick's shortfall below 1e-6 and `validate` passing at the
-   point's facings, so every answer is a physical candidate (user, 2026-11-23).
+   point's facings, so every answer is a physical candidate.
    The push stops within `G` (1e-2) of its bound, after a gain below `G/10` over
    3 steps, or at the cap.
 3. An accepted answer more than `G` below the bound gets up to 3 objective-cut
@@ -282,10 +294,9 @@ The problem field `warmYaw` is a hint: validated by `prepare`, left out of
 
 ### Frame-end re-solves
 
-`RelaxedDispatch.full_strength` answers a request at full strength for the
+`RelaxedDispatch` in `full_strength` mode answers a request at full strength for the
 search's [frame-end re-solve](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)
-of a chosen witness, alarmed or not (user, 2026-11-23,
-[evidence](../../research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves)).
+of a chosen witness, alarmed or not ([evidence](../../research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves)).
 After the request's disk solve (an unsupported request goes to IPOPT, and an
 infeasible or validator-rejected point is `unknown` as in `solve`):
 
@@ -323,6 +334,6 @@ The worker removes exact duplicate wall expressions and retains the strongest lo
 Phase diagnostics include `wallReduction` (original/retained counts and original-index source groups), `simpleBoundExtraction`, and `constraintRowsBeforeExtraction` (after reduction, before extraction; not the final backend general-row count). [Detailed contracts, measurements and test results](../IPOPT_CONSTRAINT_REDUCTION.md).
 
 
-## Pure feasibility (2026-11-04)
+## Pure feasibility
 
-Early stopping and objective choice are independent after the 2026-11-10 integration. `--feasibility-only`, `stop_on_feasible=True` and request `stopOnFeasible: true` retain the configured directional objective by default. Explicit request `objectiveMode: constant_zero` selects pure feasibility and requires feasible stopping. Default `objectiveMode: configured` does not imply optimization continued past the first feasible point. Every original constraint/contact is still checked; `candidate.objective` remains its measured value. An already valid seed can return before worker startup. [Integration and compatibility](../ARCHITECTURE.md), [earlier mode benchmarks](../IPOPT_FEASIBILITY_MODE.md).
+Early stopping and objective choice are independent. `--feasibility-only` and request `stopOnFeasible: true` retain the configured directional objective by default. Explicit request `objectiveMode: constant_zero` selects pure feasibility and requires feasible stopping. Default `objectiveMode: configured` does not imply optimization continued past the first feasible point. Every original constraint/contact is still checked; `candidate.objective` remains its measured value. An already valid seed can return before worker startup. [Integration and compatibility](../ARCHITECTURE.md), [mode benchmarks](../IPOPT_FEASIBILITY_MODE.md).
