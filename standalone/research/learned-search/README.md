@@ -226,6 +226,9 @@ on the axis and side toward the next ground contact. The counts cover every reco
 
 ## Probing a frame's held strats
 
+These commands check one frame by hand (a strat list, one named route and its solve); they are debugging tools, not
+part of the model pipeline, whose candidates come from the model's per-move proposals.
+
 `frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over the held SET
 (comma list of faces held as one, register S12) from the case's initial state with `pkc/frame/held_strats.hpp`: it
 lands on ENTRY (`move:face` or `face`) by an ordinary move, tries run ticks on the set only while no jump onto a face
