@@ -41,6 +41,7 @@
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
+#include "validation/candidate_records.hpp"
 
 namespace pkc {
 namespace {
@@ -257,27 +258,27 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         const bool ground = is_truthy(c[3]);
         const std::vector<std::optional<Num>> jump{is_truthy(c[4]) ? std::optional<Num>(Num{jump_rise, false})
                                                                    : std::nullopt};
-        auto step = [&](double plane_shift, Array* failures) {
+        auto step = [&](double plane_shift, std::vector<VerticalFailure>* failures) {
             Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
                            {"plane", real(num(c[5]).value + plane_shift)}, {"case", text(kind)}};
             for (const auto& [k, v] : fields(c[6])) contact.emplace_back(k, v);
             return vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
                                  Num{.005, false}, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
         };
-        Array failures;
+        std::vector<VerticalFailure> failures;
         const StepResult result = step(0, &failures);
         EXPECT_TRUE(failures.empty()) << kind;
         EXPECT_EQ(result.proposed.value, num(c[7]).value) << kind;
         EXPECT_EQ(result.carry.value, 0.) << kind;
         EXPECT_EQ(result.ground, is_truthy(c[8])) << kind;
-        Array shifted;
+        std::vector<VerticalFailure> shifted;
         step(1, &shifted);
         EXPECT_FALSE(shifted.empty()) << kind;
     }
     for (double height : {.1, .42, .5, f32(.6), .60001, .75, 1.25}) {
         const Value contact = object({{"state", integer_value(1)}, {"direction", integer_value(-1)},
                                       {"plane", real(1 + height)}, {"case", text("normal_step")}});
-        Array failures;
+        std::vector<VerticalFailure> failures;
         const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))), {std::nullopt}, {false}, Num{.005, false}, 0,
                                                 Num{1., false}, Num{kRestCarry, false}, false, true, 0, &failures);
         if (height <= f32(.6)) {
@@ -287,7 +288,7 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         } else {
             ASSERT_EQ(failures.size(), 1u) << height;
             EXPECT_TRUE(json_eq(json(R"({"state": 1, "reason": "invalid_movement_case", "case": "normal_step"})"),
-                              failures[0])) << height;
+                              codec::encode(failures[0]))) << height;
         }
     }
 }
@@ -309,7 +310,7 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
         Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)}, {"plane", c[3]}, {"case", text(kind)}};
         for (const auto& [k, v] : fields(c[4])) contact.emplace_back(k, v);
         const std::vector<std::optional<Num>> jump{jumps ? std::optional<Num>(Num{jump_rise, false}) : std::nullopt};
-        Array failures;
+        std::vector<VerticalFailure> failures;
         vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
                       Num{.005, false}, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
         EXPECT_FALSE(failures.empty()) << kind;

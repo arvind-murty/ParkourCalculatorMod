@@ -172,7 +172,7 @@ private:
     // The validated candidate of a full-strength point, if any.
     std::optional<Candidate> accept(const Controls& controls) const {
         if (peak(controls) >= kPostAlarmFull) return std::nullopt;
-        Candidate candidate = validate(problem_, numbers(post_alarm_facings(problem_, controls)));
+        Candidate candidate = validate(problem_, post_alarm_facings(problem_, controls));
         if (!candidate.feasible) return std::nullopt;
         return candidate;
     }

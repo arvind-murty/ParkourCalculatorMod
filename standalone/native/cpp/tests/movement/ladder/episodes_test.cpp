@@ -170,7 +170,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         }
         const Problem prepared = prepare_problem(key(e, "problem"));
         const Value p = to_value(prepared);
-        const Value c = to_value(validate(prepared, key(p, "yaw")));
+        const Value c = to_value(validate(prepared, nums(key(p, "yaw"))));
         EXPECT_TRUE(is_truthy(key(c, "feasible"))) << canonical_json(c);
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));

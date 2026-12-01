@@ -83,7 +83,7 @@ void assert_answer(const Problem& p, const Value& result, const std::string& met
     EXPECT_TRUE(json_eq(key(key(result, "candidate"), "objective"), key(confirmation, "ipoptObjective")));
     EXPECT_TRUE(json_eq(integer_value(0), key(confirmation, "ipoptCalls")));
     EXPECT_FALSE(has(key(result, "candidate"), "model"));
-    EXPECT_TRUE(is_truthy(key(to_value(validate(p, key(key(result, "candidate"), "yaw"))), "feasible")));
+    EXPECT_TRUE(is_truthy(key(to_value(validate(p, nums(key(key(result, "candidate"), "yaw")))), "feasible")));
 }
 
 TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {

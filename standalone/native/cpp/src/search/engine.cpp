@@ -125,9 +125,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     reference.vertical = vertical.vertical;
     const Envelopes& envelopes = analysis->envelopes;
     mark("reachability");
-    const Value reference_yaw = initial_guess(route, plan, nullptr);
-    reference.yaw = nums(reference_yaw);
-    const Candidate reference_check = validate(reference, reference_yaw);
+    reference.yaw = nums(initial_guess(route, plan, nullptr));
+    const Candidate reference_check = validate(reference, reference.yaw);
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     std::vector<ContactCheck> checks;

@@ -48,7 +48,13 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
     for (const auto& c : problem.contacts) contacts[{c.state, c.axis}] = &c;
     const Num threshold = problem.threshold;
     const std::vector<Num>& friction = problem.friction;
-    Array missed, wrong_side, mismatches, caps, cap_mismatches, movement_mismatches, vertical_failures;
+    std::vector<ContactMiss> missed;
+    std::vector<WrongSideContact> wrong_side;
+    std::vector<PatternMismatch> mismatches;
+    std::vector<Branches> caps;
+    std::vector<CapMismatch> cap_mismatches;
+    std::vector<MovementMismatch> movement_mismatches;
+    std::vector<VerticalFailure> vertical_failures;
     const std::vector<bool> ladder = problem.ladder_ticks.value_or(std::vector<bool>(n + 1, false));
     const std::optional<VerticalSetup>& vertical = problem.vertical;
     const std::optional<CompiledMovement>& movement = problem.movement;
@@ -74,7 +80,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
     }
     for (std::int64_t t = 0; t < n; ++t) {
         Pair move, next_velocity;
-        Array tick_caps;
+        Branches tick_caps{};
         bool hit = false;
         for (std::int64_t axis = 0; axis < 2; ++axis) {
             const Num incoming = velocities[t][axis];
@@ -83,11 +89,10 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                 const std::int64_t branch = (*inertia)[t][axis];
                 if ((branch == 0 && !zero) ||
                     ((branch == -1 || branch == 1) && mul(whole(branch), incoming).value < threshold.value))
-                    mismatches.push_back(object({{"tick", integer_value(t)}, {"axis", integer_value(axis)},
-                                                 {"incoming", value(incoming)}, {"branch", integer_value(branch)}}));
+                    mismatches.push_back({t, axis, incoming, branch});
             }
             Num displacement = add(zero ? whole(0) : incoming, controls[t][axis]);
-            tick_caps.push_back(integer_value(ladder[t] ? cap_branch(displacement.value) : 0));
+            tick_caps[axis] = ladder[t] ? cap_branch(displacement.value) : 0;
             if (ladder_pattern && ladder[t]) {
                 const std::int64_t b = (*ladder_pattern)[t][axis];
                 const double d = displacement.value;
@@ -95,8 +100,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                                    : b == 1 ? d >= kCap - kReplayTolerance
                                             : -kCap - kReplayTolerance <= d && d <= kCap + kReplayTolerance;
                 if (!valid)
-                    cap_mismatches.push_back(object({{"tick", integer_value(t)}, {"axis", integer_value(axis)},
-                                                     {"raw", value(displacement)}, {"branch", integer_value(b)}}));
+                    cap_mismatches.push_back({t, axis, displacement, b});
             }
             if (ladder[t]) displacement = num_max(flt(-kCap), num_min(flt(kCap), displacement));  // clamp
             Num proposed = add(positions[t][axis], displacement);
@@ -106,11 +110,9 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                 const Num approach = mul(direction, sub(positions[t][axis], plane));
                 const Num reach = mul(direction, sub(proposed, plane));
                 if (approach.value > kReplayTolerance)
-                    wrong_side.push_back(object({{"state", integer_value(t + 1)}, {"axis", integer_value(axis)},
-                                                 {"violation", value(approach)}}));
+                    wrong_side.push_back({t + 1, axis, approach});
                 if (reach.value < 0)
-                    missed.push_back(object({{"state", integer_value(t + 1)}, {"axis", integer_value(axis)},
-                                             {"shortBy", value(neg(reach))}}));
+                    missed.push_back({t + 1, axis, neg(reach)});
                 if (approach.value <= kReplayTolerance && reach.value >= 0) {
                     hit |= reach.value > 0;
                     proposed = plane;
@@ -124,11 +126,10 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         }
         positions.push_back(move);
         velocities.push_back(next_velocity);
-        caps.push_back(array(std::move(tick_caps)));
+        caps.push_back(tick_caps);
         previous_hits.push_back(hit);
         if (movement && hit != movement->horizontal_collision[t + 1])
-            movement_mismatches.push_back(
-                object({{"state", integer_value(t + 1)}, {"reason", text("horizontal_collision_schedule")}}));
+            movement_mismatches.push_back({t + 1, "horizontal_collision_schedule"});
         if (vertical) {
             StepResult step = vertical_step(rows, jumps, sneak, vertical_threshold, t, y[t], vy[t], ladder[t],
                                             grounded[t], kReplayTolerance, &vertical_failures);
@@ -136,11 +137,11 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
             vy.push_back(vertical_carry(step.carry, ladder[t + 1], previous_hits[t + 1]));
             grounded.push_back(step.ground);
             if (movement && grounded[t] != movement->ground[t])
-                movement_mismatches.push_back(object({{"state", integer_value(t)}, {"reason", text("ground_schedule")}}));
+                movement_mismatches.push_back({t, "ground_schedule"});
         }
     }
     Num worst = flt(0.0);
-    Value worst_name{nullptr};
+    Nullable<std::string> worst_name;
     if (vertical) {
         for (const auto& [expected, values, label] : {std::tuple{&vertical->reference_position, &y, "Y"},
                                                        std::tuple{&vertical->reference_velocity, &vy, "VY"}}) {
@@ -149,7 +150,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                 Num violation = num_abs(sub((*values)[state], (**expected)[state]));
                 if (violation.value > worst.value) {
                     worst = violation;
-                    worst_name = text(std::string(label) + "@" + std::to_string(state));
+                    worst_name.value = std::string(label) + "@" + std::to_string(state);
                 }
             }
         }
@@ -179,7 +180,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         const Num violation = cmp == "EQ" ? num_abs(residual) : num_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
-            worst_name = text(wall.name.value_or(mode + "@" + std::to_string(t1)));
+            worst_name.value = wall.name.value_or(mode + "@" + std::to_string(t1));
         }
     }
     const NumericalObjective& objective = problem.objective;
@@ -230,12 +231,9 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
 
 }  // namespace
 
-Candidate validate(const Problem& problem, const Value& yaw_value) {
+Candidate validate(const Problem& problem, const std::vector<Num>& yaw) {
     const std::int64_t n = problem.ticks;
-    if (!is_list(yaw_value) || static_cast<std::int64_t>(items(yaw_value).size()) != n)
-        fail("Wrong returned facing count");
-    std::vector<Num> yaw;
-    for (const auto& v : items(yaw_value)) yaw.push_back(number(v, "returned facing"));
+    if (static_cast<std::int64_t>(yaw.size()) != n) fail("Wrong returned facing count");
     const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Pair> controls;
     for (std::int64_t t = 0; t < n; ++t) {
@@ -245,16 +243,9 @@ Candidate validate(const Problem& problem, const Value& yaw_value) {
     return replay(problem, yaw, controls);
 }
 
-Candidate validate_controls(const Problem& problem, const Value& controls_value) {
-    const std::int64_t n = problem.ticks;
-    const auto ticks = static_cast<std::size_t>(n);
-    if (!is_list(controls_value) || items(controls_value).size() != ticks ||
-        std::any_of(items(controls_value).begin(), items(controls_value).end(),
-                    [](const Value& c) { return !is_list(c) || items(c).size() != 2; }))
-        fail("Wrong returned control count");
-    std::vector<Pair> controls;
-    for (const auto& c : items(controls_value))
-        controls.push_back({number(items(c)[0], "returned control"), number(items(c)[1], "returned control")});
+Candidate validate_controls(const Problem& problem, const std::vector<Pair>& controls) {
+    const auto ticks = static_cast<std::size_t>(problem.ticks);
+    if (controls.size() != ticks) fail("Wrong returned control count");
     const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Num> yaw;
     for (std::size_t t = 0; t < ticks; ++t)
@@ -271,7 +262,7 @@ Candidate validate_controls(const Problem& problem, const Value& controls_value)
         result.feasible = false;
         if (excess[worst] > result.violation.value) {
             result.violation = flt(excess[worst]);
-            result.worst_constraint = text("acceleration_disk@" + std::to_string(worst));
+            result.worst_constraint.value = "acceleration_disk@" + std::to_string(worst);
         }
     }
     result.controls = controls;

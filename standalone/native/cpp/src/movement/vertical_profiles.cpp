@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "../validation/candidate_records.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/vertical.hpp"
 
@@ -98,11 +99,9 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
 
     std::vector<Num> positions{y}, velocities{vy}, moves;
     std::vector<bool> grounds{ground}, refreshes;
-    Array failures;
+    std::vector<VerticalFailure> failures;
     bool landed = false;
-    auto failure = [&](std::int64_t state) {
-        failures.push_back(object({{"state", integer_value(state)}, {"reason", text("occupied_y_outside_region")}}));
-    };
+    auto failure = [&](std::int64_t state) { failures.push_back({state, "occupied_y_outside_region"}); };
     auto inside = [&](const Num& value) {
         return occupied->first.value <= value.value && value.value < occupied->second.value;
     };
@@ -175,7 +174,7 @@ Value trace_ladder_schedule(const Value& initial, const Value& ladder_value, con
                    {"onGround", bools(grounds, grounds.size())},
                    {"movement", nums(moves)},
                    {"climbRefreshed", bools(refreshes, refreshes.size())},
-                   {"failures", array(std::move(failures))},
+                   {"failures", codec::encode(failures)},
                    {"vertical", object(config)},
                    {"ladderTicks", bools(ladder, count + 1)},
                    {"sneak", bools(sneak, count)},

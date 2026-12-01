@@ -294,8 +294,8 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
             auto checked_candidate = [&](const Problem& problem_now, const Candidate& returned,
                                          std::vector<SupportFailure>* failures) -> std::optional<Candidate> {
                 const bool relaxed = returned.controls.has_value();
-                Candidate candidate = relaxed ? validate_controls(problem_now, codec::encode(*returned.controls))
-                                              : validate(problem_now, numbers(returned.yaw));
+                Candidate candidate = relaxed ? validate_controls(problem_now, *returned.controls)
+                                              : validate(problem_now, returned.yaw);
                 const std::vector<std::array<Num, 2>>& positions = candidate.positions;
                 std::vector<SupportFailure> failed;
                 for (const auto& [tick, block, kind] : scheduled.support_checks) {
@@ -312,7 +312,7 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;
                 if (relaxed) candidate.model = returned.model;
                 candidate.raw_movement = raw_movement(problem_now, candidate);
-                if (problem_now.movement) candidate.movement = codec::encode(*problem_now.movement);
+                candidate.movement = problem_now.movement;
                 candidate.friction = problem_now.friction;
                 return candidate;
             };

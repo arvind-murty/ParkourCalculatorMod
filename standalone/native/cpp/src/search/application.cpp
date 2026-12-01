@@ -156,16 +156,16 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
     out.velocities = {vy};
     out.grounded = {ground};
     for (std::int64_t tick = 0; tick < kMaxInputs; ++tick) {
-        Array failures;
+        std::vector<VerticalFailure> failures;
         StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
         if (step.carry.value < 0 && y.value >= target_top.value && step.proposed.value <= target_top.value) {
             contacts = {VerticalContactRow{tick + 1, -1, target_top}};
-            failures = Array{};
+            failures.clear();
             step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
         }
         if (!failures.empty())
             throw std::invalid_argument("The existing vertical model rejected the derived profile: " +
-                                        dumps(array(failures), false, false));
+                                        dumps(codec::encode(failures), false, false));
         vy = vertical_carry(step.carry, false, false);
         y = step.proposed;
         ground = step.ground;
@@ -1174,8 +1174,8 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     problem.yaw = witness.yaw;
     // A relaxed search witness replays its own acceleration vectors.
     Candidate replayed = witness.model == "relaxed_disk"
-                             ? validate_controls(problem, codec::encode(witness.controls.value()))
-                             : validate(problem, numbers(problem.yaw));
+                             ? validate_controls(problem, witness.controls.value())
+                             : validate(problem, problem.yaw);
     replayed.raw_movement = raw_movement(problem, replayed);
     bool support = true;
     for (const auto& [tick, block, kind] : scheduled.support_checks) {

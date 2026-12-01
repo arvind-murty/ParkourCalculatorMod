@@ -617,7 +617,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
     std::string termination = "disk_finished";
     const Controls controls = controls_of(relaxed_point.controls.value());
     if (disk_deficits(problem, controls).peak < kPostAlarmFull) {
-        Candidate checked = validate(problem, numbers(post_alarm_facings(problem, controls)));
+        Candidate checked = validate(problem, post_alarm_facings(problem, controls));
         if (checked.feasible) answer = std::move(checked);
     }
     if (!answer) {
@@ -703,7 +703,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     const Value solver_status = text(solved.status);
     if (solved.outcome == "infeasible")
         return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", solver_status, relaxed);
-    Candidate candidate = validate_controls(problem, codec::encode(solved.controls));
+    Candidate candidate = validate_controls(problem, solved.controls.value.value());
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
     if (!candidate.feasible)
         return decided_result(problem, started, "unknown", std::nullopt, "disk_rejected", solver_status, relaxed);

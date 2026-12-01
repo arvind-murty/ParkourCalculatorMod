@@ -83,7 +83,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
     problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     problem.objective = {"X", "MAX", std::nullopt, n};
     problem.vertical = vertical;
-    const Value checked_value = to_value(validate(problem, numbers(problem.yaw)));
+    const Value checked_value = to_value(validate(problem, problem.yaw));
     const Object& checked = fields(checked_value);
     bool terminal_ground = true;
     if (!profiles.empty() && plan.stage == "jump") {

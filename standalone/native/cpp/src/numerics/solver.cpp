@@ -72,6 +72,14 @@ std::string rstrip(std::string text) {
     return text;
 }
 
+// The facings a worker candidate message returned; malformed ones throw std::invalid_argument, rejecting it.
+std::vector<Num> returned_facings(const Value& yaw) {
+    if (!is_list(yaw)) fail("Wrong returned facing count");
+    std::vector<Num> out;
+    for (const Value& v : items(yaw)) out.push_back(number(v, "returned facing"));
+    return out;
+}
+
 // A spawned worker: its pid, the parent's pipe ends and its exit code once reaped.
 struct Worker {
     pid_t pid = -1;
@@ -180,7 +188,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     if (!is_cancelled()) {
         std::optional<Candidate> seed;
         try {
-            seed = validate(problem, numbers(problem.yaw));
+            seed = validate(problem, problem.yaw);
         } catch (const std::invalid_argument&) {
         }
         if (seed) accept(*seed);
@@ -329,7 +337,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                         if (!yaw) throw std::invalid_argument("'yaw'");
                         Candidate candidate;
                         try {
-                            candidate = validate(problem, *yaw);
+                            candidate = validate(problem, returned_facings(*yaw));
                         } catch (const std::invalid_argument& failure) {
                             ++rejected;
                             last_rejection = text(failure.what());

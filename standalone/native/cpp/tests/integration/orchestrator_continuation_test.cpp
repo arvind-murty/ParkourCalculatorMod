@@ -81,7 +81,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
              {"base", reals(std::vector<double>(n, 0.))}, {"yaw", reals(yaw)}, {"threshold", real(0.)},
              {"walls", array({})},
              {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})}}))));
-        const Value candidate = to_value(validate(prepare_problem(object(model)), at(model, "yaw")));
+        const Value candidate = to_value(validate(prepare_problem(object(model)), nums(at(model, "yaw"))));
         const Value positions = key(candidate, "positions");
         Array walls = items(at(model, "walls"));
         for (std::int64_t t : {4, 8, 12}) {
@@ -161,14 +161,14 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
                  {"yaw", reals(yaw)}, {"threshold", real(0.)}, {"walls", array({})},
                  {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(8)}})}}))));
             const Value yaws = at(model, "yaw");
-            const Value free = to_value(validate(prepare_problem(object(model)), yaws));
+            const Value free = to_value(validate(prepare_problem(object(model)), nums(yaws)));
             const Value free_positions = key(free, "positions");
             const double a = number(items(items(free_positions).at(3)).at(static_cast<std::size_t>(axis)));
             const double b = number(items(items(free_positions).at(4)).at(static_cast<std::size_t>(axis)));
             put(model, "contacts", array({object({{"state", integer_value(4)}, {"axis", integer_value(axis)},
                                                   {"plane", real((a + b) / 2)},
                                                   {"direction", integer_value(b > a ? 1 : -1)}})}));
-            const Value clipped = to_value(validate(prepare_problem(object(model)), yaws));
+            const Value clipped = to_value(validate(prepare_problem(object(model)), nums(yaws)));
             EXPECT_TRUE(is_truthy(key(clipped, "feasible")));
             Array walls = items(at(model, "walls"));
             const Value clipped_positions = key(clipped, "positions");

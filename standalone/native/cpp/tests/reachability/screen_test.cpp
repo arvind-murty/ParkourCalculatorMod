@@ -191,7 +191,7 @@ TEST(ScreenTests, PerAxisZeroingAndTurnsDoNotRejectAKnownWitness) {
         request.emplace_back("walls", json("[]"));
         request.emplace_back("objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}}));
         Value p = to_value(prepare_problem(object(request)));
-        const Value witness = to_value(validate(prepare_problem(p), key(p, "yaw")));
+        const Value witness = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
         p = pinned(p, witness);
         EXPECT_TRUE(is_null(ruled_out(p))) << sample;
     }
@@ -225,7 +225,7 @@ TEST(ScreenTests, ContactCapScreenKeepsRandomValidWitnesses) {
         request.emplace_back("objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}}));
         Value p = to_value(prepare_problem(object(request)));
         for (std::int64_t t = 0; t < n; ++t) {
-            const Value candidate = to_value(validate(prepare_problem(p), key(p, "yaw")));
+            const Value candidate = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
             Array contacts = items(key(p, "contacts"));
             for (int axis = 0; axis < 2; ++axis) {
                 const Array& positions = items(key(candidate, "positions"));
@@ -238,7 +238,7 @@ TEST(ScreenTests, ContactCapScreenKeepsRandomValidWitnesses) {
             }
             p = with_field(p, "contacts", array(contacts));
         }
-        const Value witness = to_value(validate(prepare_problem(p), key(p, "yaw")));
+        const Value witness = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
         EXPECT_TRUE(is_truthy(key(witness, "feasible"))) << sample;
         p = pinned(p, witness);
         EXPECT_TRUE(is_null(ruled_out(p))) << sample;

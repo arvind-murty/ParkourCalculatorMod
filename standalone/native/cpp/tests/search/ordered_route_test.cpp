@@ -353,7 +353,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "vertical", key(best, "vertical"));
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Problem problem = prepare_problem(object(request));
-        EXPECT_TRUE(is_truthy(key(to_value(validate(problem, key(candidate, "yaw"))), "feasible")));
+        EXPECT_TRUE(is_truthy(key(to_value(validate(problem, nums(key(candidate, "yaw")))), "feasible")));
         const Value vertical = to_value(validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan)));
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
@@ -515,7 +515,7 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
     hooks.solve = [](const Problem& problem, double, bool, const std::function<void(const Candidate&)>& on_incumbent) {
-        const Candidate candidate = validate(problem, numbers(problem.yaw));
+        const Candidate candidate = validate(problem, problem.yaw);
         on_incumbent(candidate);
         NumericalResult result;
         result.status = "feasible";

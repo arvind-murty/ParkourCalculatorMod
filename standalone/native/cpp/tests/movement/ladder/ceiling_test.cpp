@@ -525,7 +525,7 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
         const Problem prepared = prepare_problem(key(evidence, "problem"));
         const Value problem = to_value(prepared);
         const Value candidate = key(evidence, "candidate");
-        const Value checked = to_value(validate(prepared, key(candidate, "yaw")));
+        const Value checked = to_value(validate(prepared, nums(key(candidate, "yaw"))));
         EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
             EXPECT_TRUE(json_eq(key(checked, field), key(candidate, field))) << field;

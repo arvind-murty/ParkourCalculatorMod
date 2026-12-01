@@ -50,12 +50,11 @@ Value vertical_move(const Object& config, std::int64_t tick, const Value& veloci
 
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
                          const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
-                         const Num& velocity, bool on_ladder, bool grounded, double tolerance, Array* failures) {
-    auto failure = [&](std::int64_t state, const char* reason, Object extra = {}) {
-        if (!failures) return;
-        Object row{{"state", integer_value(state)}, {"reason", text(reason)}};
-        for (auto& field : extra) row.push_back(std::move(field));
-        failures->push_back(object(std::move(row)));
+                         const Num& velocity, bool on_ladder, bool grounded, double tolerance,
+                         std::vector<VerticalFailure>* failures) {
+    auto failure = [&](std::int64_t state, const char* reason, std::optional<std::string> movement_case = std::nullopt,
+                       std::optional<Num> short_by = std::nullopt) {
+        if (failures) failures->push_back({state, reason, std::move(movement_case), short_by});
     };
     Num movement = std::abs(velocity.value) < threshold.value ? flt(0.0) : velocity;
     bool jumping = jumps[tick].has_value();
@@ -106,7 +105,7 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
                          kind == "corner_blip_up";
             } else {
                 failed = true;
-                failure(tick + 1, "invalid_movement_case", {{"case", text(kind)}});
+                failure(tick + 1, "invalid_movement_case", kind);
             }
         } else if (contact.step) {
             double rise = sub(plane, position).value;
@@ -127,7 +126,7 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
             if (approach.value > tolerance || reach.value < 0) {
                 failed = true;
                 Num short_by = num_max(num_max(approach, {-reach.value, reach.integral}), flt(0.0));
-                failure(tick + 1, "missed_vertical_contact", {{"shortBy", value(short_by)}});
+                failure(tick + 1, "missed_vertical_contact", std::nullopt, short_by);
             } else {
                 proposed = plane;
                 carry = flt(0.0);

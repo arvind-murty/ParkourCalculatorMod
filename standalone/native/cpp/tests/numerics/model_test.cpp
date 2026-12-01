@@ -31,7 +31,7 @@ Value updated(const Value& row, std::initializer_list<std::pair<const char*, Val
 }
 
 Value check(const Object& request, const Value& yaw) {
-    return to_value(validate(prepare_problem(object(request)), yaw));
+    return to_value(validate(prepare_problem(object(request)), nums(yaw)));
 }
 
 using test::number;
@@ -127,7 +127,7 @@ TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
     for (std::size_t i = 0; i < 4; ++i) {
         const Value& yaw = yaws[i];
         SCOPED_TRACE("yaw " + std::to_string(i));
-        EXPECT_THROW(to_value(validate(request, yaw)), std::invalid_argument);
+        EXPECT_THROW(to_value(validate(request, nums(yaw))), std::invalid_argument);
     }
 }
 

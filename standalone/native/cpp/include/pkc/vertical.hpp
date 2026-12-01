@@ -33,12 +33,20 @@ struct StepResult {
     bool failed;
 };
 
+// A vertical step's failure: the state and why, with the invalid movement case or how far a missed contact was short.
+struct VerticalFailure {
+    std::int64_t state = 0;
+    std::string reason;
+    std::optional<std::string> movement_case;  // key "case"
+    std::optional<Num> short_by;
+};
+
 // One tick's vertical step; jumps[t] is the config's jumpVelocity[t]. `failures`, when given, receives the
 // itemized failures.
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
                          const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
                          const Num& velocity, bool on_ladder, bool grounded, double tolerance,
-                         Array* failures = nullptr);
+                         std::vector<VerticalFailure>* failures = nullptr);
 
 // vertical_move(config, tick, velocity, on_ladder) on a vertical config's threshold, jumpVelocity and sneak.
 Value vertical_move(const Object& config, std::int64_t tick, const Value& velocity, bool on_ladder);

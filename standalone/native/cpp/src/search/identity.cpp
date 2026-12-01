@@ -95,9 +95,11 @@ std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidat
     cut(candidate.yaw, through);
     if (candidate.raw_movement) cut(*candidate.raw_movement, through);
     if (candidate.movement) {
-        Array movement = items(*candidate.movement);
-        cut(movement, through);
-        candidate.movement = array(std::move(movement));
+        CompiledMovement& movement = *candidate.movement;
+        cut(movement.horizontal_collision, through + 1);
+        for (auto* per_tick : {&movement.ground, &movement.sprinting, &movement.air_sprinting}) cut(*per_tick, through);
+        cut(movement.move_forward, through);
+        cut(movement.move_strafe, through);
     }
     if (candidate.friction) cut(*candidate.friction, through);
     cut(vertical.y, through + 1);

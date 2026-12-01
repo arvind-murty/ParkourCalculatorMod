@@ -21,7 +21,7 @@ public:
     bool consider(const Value& yaw) {
         Candidate candidate;
         try {
-            candidate = validate(problem_, yaw);
+            candidate = validate(problem_, nums(yaw));
         } catch (const std::invalid_argument&) {
             return false;
         }

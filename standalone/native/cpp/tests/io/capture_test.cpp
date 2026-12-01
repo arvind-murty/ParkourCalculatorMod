@@ -64,14 +64,14 @@ TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
         bool ground = std::get<bool>(at(config, "onGround").data);
         for (std::int64_t t = 0; t < ticks; ++t) {
             const auto i = static_cast<std::size_t>(t);
-            Array errors;
+            std::vector<VerticalFailure> errors;
             const StepResult step = vertical_step(rows, jumps, sneak, threshold, t, y, vy,
                                                   std::get<bool>(ladder[i].data), ground, 1e-7, &errors);
             y = step.proposed;
             ground = step.ground;
             vy = vertical_carry(step.carry, std::get<bool>(ladder[i + 1].data),
                                 std::get<bool>(key(source[i + 1], "wallCollision").data));
-            EXPECT_TRUE(json_eq(json("[]"), array(errors)));
+            EXPECT_TRUE(errors.empty());
             EXPECT_TRUE(json_eq(items(at(config, "referencePosition"))[i + 1], value(y)));
             EXPECT_TRUE(json_eq(items(at(config, "referenceVelocity"))[i + 1], value(vy)));
             EXPECT_TRUE(json_eq(key(source[i + 1], "onGround"), boolean(ground)));
@@ -112,7 +112,7 @@ TEST(CaptureTests, VerticalReferenceFailureCannotBeAcceptedAsFeasible) {
                                       "onGround": false, "previousHorizontalCollision": false,
                                       "sneak": [false], "jumpVelocity": [null],
                                       "referencePosition": [0, 0.1]})"));
-    const Value result = to_value(validate(prepare_problem(object(request)), json("[0]")));
+    const Value result = to_value(validate(prepare_problem(object(request)), nums(json("[0]"))));
     EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(json_eq(text("Y@1"), key(result, "worstConstraint")));
 }

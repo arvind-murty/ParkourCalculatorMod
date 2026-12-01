@@ -160,10 +160,10 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
             if (selected_step) continue;
             VerticalContactRow row{1, -1, block.top};
             row.step = true;
-            Array failures;
-            vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)), num(velocity.at(0)), false,
-                          true, 0, &failures);
-            if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
+            const bool stair_fails = vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)),
+                                                   num(velocity.at(0)), false, true, 0)
+                                         .failed;
+            if (stair_fails || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
             emit(1, block, "unplanned_stair");
         }
     }
