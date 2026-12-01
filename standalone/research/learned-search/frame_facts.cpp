@@ -130,8 +130,9 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
 // unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
 // arrival's is the one taken. One JSON line
 // per (frame, state): the state's tick, every move offered (described, with its generator and its facts against the
-// frame's anchor guide point, frame::choice_facts, and the reason the search's screen rules it out, or null) and, per
-// move taken, the records that took it. States shared by several records are written once.
+// frame's anchor guide point, frame::choice_facts; the reason the search's screen rules it out, or null; whether a
+// program the search solved feasibly in the frame, a node or an arrival, contains it) and, per move taken, the
+// records that took it. States shared by several records are written once.
 int moves(const std::string& report_path, const std::string& out_path) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
@@ -167,6 +168,42 @@ int moves(const std::string& report_path, const std::string& out_path) {
         const auto start_found = is_null(candidate) ? record_programs.end() : record_programs.find(as_text(candidate));
         if (!is_null(candidate) && start_found == record_programs.end()) continue;
         const Program& start = start_found == record_programs.end() ? initial : start_found->second;
+        // What the search solved in this frame (feasible nodes and arrivals): a move one of them contains was tried.
+        struct Solved {
+            Program program;
+            std::string jumps;
+            std::set<std::string> rows;
+        };
+        std::vector<Solved> solved;
+        auto add_solved = [&](const Value& program_value) {
+            Solved s{program_from_value(program_value), "", {}};
+            for (bool j : s.program.profile.jump) s.jumps += j ? 'J' : '-';
+            for (const PositionConstraint& row : s.program.profile.position_constraints) s.rows.insert(row_text(row));
+            solved.push_back(std::move(s));
+        };
+        const Value& generation = get_or_null(frame, "generation");
+        const Value& continuation = is_null(generation) ? kNull : get_or_null(fields(generation), "continuation");
+        if (!is_null(continuation))
+            for (const auto& [node_id, node] : fields(get_or_null(fields(continuation), "nodes")))
+                if (const Value* program = get(fields(node), "program"); program && !is_null(*program)) add_solved(*program);
+        for (const Value& record_value : items(at(frame, "records")))
+            if (as_text(at(fields(record_value), "status")) == "feasible") add_solved(at(fields(record_value), "program"));
+        auto tried = [&](const Program& parent, const Program& child) {
+            std::string jumps;
+            for (bool j : child.profile.jump) jumps += j ? 'J' : '-';
+            const std::string signature = move_signature(child, child.profile.duration);
+            for (const Solved& s : solved) {
+                if (s.program.profile.duration < child.profile.duration || s.jumps.compare(0, jumps.size(), jumps) != 0)
+                    continue;
+                if (move_signature(s.program, child.profile.duration) != signature) continue;
+                bool rows = true;
+                for (std::size_t r = parent.profile.position_constraints.size();
+                     rows && r < child.profile.position_constraints.size(); ++r)
+                    rows = s.rows.count(row_text(child.profile.position_constraints[r])) > 0;
+                if (rows) return true;
+            }
+            return false;
+        };
         for (const Value& record_value : items(at(frame, "records"))) {
             const Object& record = fields(record_value);
             if (as_text(at(record, "status")) != "feasible") continue;
@@ -201,8 +238,9 @@ int moves(const std::string& report_path, const std::string& out_path) {
                         if (fresh)
                             state.moves.push_back(object({{"move", text(frame::describe(choice))},
                                                           {"generator", text(kind)},
-                                                          {"facts", frame::choice_facts(program, choice, *child, target)},
-                                                          {"screen", screened(*child)}}));
+                                                          {"facts", frame::choice_facts(context, program, choice, *child, target)},
+                                                          {"screen", screened(*child)},
+                                                          {"solved", boolean(tried(program, *child))}}));
                         // Taken: the same moves as the arrival so far, and every row the move adds is one of the arrival's.
                         bool same = child->profile.duration <= arrival.profile.duration &&
                                     move_signature(*child, child->profile.duration) ==

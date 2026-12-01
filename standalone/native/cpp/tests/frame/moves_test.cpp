@@ -10,6 +10,7 @@
 #include "search/application_internal.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
+#include "value_ops.hpp"
 
 namespace pkc {
 namespace {
@@ -19,7 +20,8 @@ using test::key;
 using test::number;
 
 // From a start block onto a slab-high block in the direction of the target: the slab boost enters the slab across
-// its x- side, which the start face reaches past, moving forward, and ends nearer the target.
+// its x- side, which the start face reaches past, moving forward, and ends nearer the target, as does every move
+// that ends standing on the slab (a step up adds no contact event, so its face comes from its terminal support).
 TEST(ChoiceFactTests, ASlabBoostTowardTheTargetEntersForwardFromBehindItsSideAndMakesProgress) {
     Object request = test::flat_request();
     put(request, "initial", json(R"({"position": [-0.5, 1, 0], "velocity": [0.2, -0.0784000015258789, 0], "yaw": -90})"));
@@ -50,12 +52,17 @@ TEST(ChoiceFactTests, ASlabBoostTowardTheTargetEntersForwardFromBehindItsSideAnd
             break;
         }
     ASSERT_EQ(1, program.profile.duration);
-    bool boosted = false;
+    bool boosted = false, stood = false;
     for (const MovementChoice& choice : from(program)) {
         const std::optional<Program> child = append_choice(program, choice);
         if (!child) continue;
-        const Value facts = frame::choice_facts(program, choice, *child, {8.5, 0.});
+        const Value facts = frame::choice_facts(context, program, choice, *child, {8.5, 0.});
         EXPECT_GE(number(key(facts, "offset")), 0.) << dumps(facts, false, true);
+        // Every move that ends standing on the slab (a step up, a jump onto it) ends nearer the target.
+        if (json_equal(key(facts, "onto"), text("low"))) {
+            stood = true;
+            EXPECT_GT(number(key(facts, "progress")), 0.) << frame::describe(choice) << dumps(facts, false, true);
+        }
         if (frame::describe(choice) != "slab_boost x- 1t onto air") continue;
         boosted = true;
         EXPECT_EQ("slab_boost", as_text(key(facts, "kind")));
@@ -69,6 +76,7 @@ TEST(ChoiceFactTests, ASlabBoostTowardTheTargetEntersForwardFromBehindItsSideAnd
         EXPECT_GT(number(key(facts, "progress")), 0.) << dumps(facts, false, true);
     }
     EXPECT_TRUE(boosted);
+    EXPECT_TRUE(stood);
 }
 
 }  // namespace

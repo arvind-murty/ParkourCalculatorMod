@@ -14,12 +14,13 @@ namespace pkc::frame {
 // - entries: per side its outside rows enter across, {axis, sign (the direction it moves across the plane), plane,
 //   beyond (the face the player departs from reaches past the plane, so the player can stand behind it), heading
 //   ('forward', 'sideways' or 'backward' against the direction from the departure face to `target`, O10's leg class)};
-// - end: the region the move ends in: ending in the air after a case (a slab boost, a grind), the expanded boxes of
-//   the face or ceiling it heads for; otherwise its last ground contact, or its last contact;
+// - end: the region the move ends in: grounded, the merged top face it stands on (its terminal support at its feet,
+//   as the search finds a program's face); ending in the air after a case (a slab boost, a grind), the expanded boxes
+//   of the face or ceiling it heads for; otherwise its last contact;
 // - progress: how much nearer `target` the end region is than the departure face (nearest points);
 // - offset: how far the end region lies off the line from the departure face's centre to `target`.
-// Null fields where the parent has no ground contact.
-Value choice_facts(const Program& parent, const MovementChoice& choice, const Program& child,
-                   const std::array<double, 2>& target);
+// The departure face is the parent's face the same way; null fields where the parent stands on none (in the air).
+Value choice_facts(const GenerationContext& context, const Program& parent, const MovementChoice& choice,
+                   const Program& child, const std::array<double, 2>& target);
 
 }  // namespace pkc::frame

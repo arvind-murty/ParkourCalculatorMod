@@ -6,14 +6,26 @@
 #include <string>
 
 #include "pkc/frame/held_strats.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/spatial/surfaces.hpp"
+#include "../schema.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc::frame {
 namespace {
 
 using Rect = std::array<double, 4>;  // [x lo, z lo, x hi, z hi]
+
+Rect bounding_value(const Array& regions) {
+    Rect out{INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (const Value& r : regions)
+        for (int k = 0; k < 4; ++k) {
+            const double v = num(items(r).at(static_cast<std::size_t>(k))).value;
+            out[k] = k < 2 ? std::min(out[k], v) : std::max(out[k], v);
+        }
+    return out;
+}
 
 Rect bounding(const std::vector<Region>& regions) {
     Rect out{INFINITY, INFINITY, -INFINITY, -INFINITY};
@@ -42,13 +54,12 @@ std::optional<Rect> case_region(const MovementChoice& choice) {
     return out;
 }
 
-// The region of the last contact event `child` added to `parent`: its last ground contact, else its last contact.
+// The region of the last contact event `child` added to `parent`.
 std::optional<Rect> end_region(const Program& parent, const Program& child) {
     const auto& events = child.profile.contact_events;
     std::optional<Rect> last;
     for (std::size_t i = parent.profile.contact_events.size(); i < events.size(); ++i) {
         if (!events[i].regions || events[i].regions->empty()) continue;
-        if (events[i].axis == "Y" && events[i].direction == -1) return std::nullopt;  // grounded: ground_region below
         last = bounding(*events[i].regions);
     }
     return last;
@@ -60,17 +71,34 @@ double distance(const Rect& r, const std::array<double, 2>& p) {
     return std::hypot(dx, dz);
 }
 
+// The merged top face a grounded program stands on, as the search finds it (`program_faces`): the face named by its
+// terminal support at its feet's height, in player space.
+std::optional<Rect> face_region(const GenerationContext& context, const Program& program) {
+    if (!program.terminal_support.value || program.profile.position.empty()) return std::nullopt;
+    const double feet = program.profile.position.back().value;
+    std::optional<Rect> out;
+    for (const FaceOption& face : context_top_faces(context)) {
+        if (num(face.plane).value != feet || face_name(face, context_owners(context)) != *program.terminal_support.value)
+            continue;
+        const Rect r = bounding_value(face.regions);
+        out = out ? Rect{std::min((*out)[0], r[0]), std::min((*out)[1], r[1]), std::max((*out)[2], r[2]),
+                         std::max((*out)[3], r[3])}
+                  : r;
+    }
+    return out;
+}
+
 Value rect_value(const Rect& r) { return array({real(r[0]), real(r[1]), real(r[2]), real(r[3])}); }
 
 }  // namespace
 
-Value choice_facts(const Program& parent, const MovementChoice& choice, const Program& child,
-                   const std::array<double, 2>& target) {
+Value choice_facts(const GenerationContext& context, const Program& parent, const MovementChoice& choice,
+                   const Program& child, const std::array<double, 2>& target) {
     Object out{{"kind", text(move_of(choice))},
                {"ticks", integer_value(choice.profile.duration)},
                {"jumps", boolean(!choice.profile.jump.empty() && choice.profile.jump.front())},
                {"onto", choice.terminal_support.value ? text(*choice.terminal_support.value) : kNull}};
-    const std::optional<Rect> departure = ground_region(parent);
+    const std::optional<Rect> departure = face_region(context, parent);
     if (!departure) {
         for (const char* key : {"entries", "end", "progress", "offset"}) out.emplace_back(key, kNull);
         return object(std::move(out));
@@ -97,9 +125,10 @@ Value choice_facts(const Program& parent, const MovementChoice& choice, const Pr
                                   {"beyond", boolean(beyond)}, {"heading", text(heading)}}));
     }
     out.emplace_back("entries", array(std::move(entries)));
-    std::optional<Rect> end = case_region(choice);
+    // Grounded at the end: the face it stands on. In the air: where its case heads, else its last contact.
+    std::optional<Rect> end = face_region(context, child);
+    if (!end && !choice.terminal_support.value) end = case_region(choice);
     if (!end) end = end_region(parent, child);
-    if (!end) end = ground_region(child);
     if (!end) {
         for (const char* key : {"end", "progress", "offset"}) out.emplace_back(key, kNull);
         return object(std::move(out));
