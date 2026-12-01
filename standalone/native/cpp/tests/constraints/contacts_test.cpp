@@ -479,7 +479,7 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
 using test::boxes_request;
 
 struct Faces {
-    Value result;
+    WalkOffFaces result;
     std::vector<std::pair<std::string, std::string>> faces;
     std::vector<std::string> ids;
 };
@@ -512,13 +512,14 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Array landing_boxes;
     for (const Support& b : scene.blocks)
         if (b.id == landing) landing_boxes.push_back(to_value(solids.at(b.solid_index.value())));
-    const std::optional<Value> found =
+    const std::optional<WalkOffFaces> found =
         walk_off_faces(scene, SceneGeometry(solids), program, 1, envelopes, array(landing_boxes));
     if (!found) return std::nullopt;
     Faces out{*found, {}, {}};
-    for (const Value& r : items(key(*found, "options"))) out.faces.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")));
+    for (const ConstraintRow& r : found->options) out.faces.emplace_back(r.mode, r.cmp);
     for (const Support& b : scene.blocks)
-        if (contains(items(key(*found, "solids")), integer_value(b.solid_index.value()))) out.ids.push_back(b.id);
+        if (std::find(found->solids.begin(), found->solids.end(), b.solid_index.value()) != found->solids.end())
+            out.ids.push_back(b.id);
     std::sort(out.ids.begin(), out.ids.end());
     return out;
 }
@@ -547,12 +548,13 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     EXPECT_EQ(Rows{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().faces);
     const Named diagonal{{"low", json("[3, -1, 3, 5, 0, 5]")}};
     Faces f = faces("low", diagonal).value();
-    EXPECT_TRUE(json_eq(json(R"([[["X", "GE"], ["Z", "GE"]], true])"), array({rows_value(f.faces), key(f.result, "diagonal")})));
+    EXPECT_TRUE(json_eq(json(R"([[["X", "GE"], ["Z", "GE"]], true])"),
+                        array({rows_value(f.faces), boolean(f.result.diagonal)})));
     EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "LE"}}),
               faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().faces);
     f = faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value();
     EXPECT_TRUE(json_eq(json(R"([[["Z", "LE"], ["X", "GE"], ["X", "LE"], ["Z", "GE"]], false])"),
-                      array({rows_value(f.faces), key(f.result, "diagonal")})));
+                      array({rows_value(f.faces), boolean(f.result.diagonal)})));
     EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
 }
 
@@ -563,7 +565,7 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
     Array ids;
     for (const std::string& id : f.ids) ids.push_back(text(id));
     EXPECT_TRUE(json_eq(array({json(R"(["ext", "start"])"), real(3 + kHalfWidth)}),
-                      array({array(ids), items(key(f.result, "region")).at(2)})));
+                      array({array(ids), value(f.result.region.at(2))})));
     EXPECT_FALSE(faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).has_value());
 }
 

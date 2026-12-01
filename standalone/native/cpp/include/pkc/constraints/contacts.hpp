@@ -34,9 +34,17 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
 std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
                                               const std::string& block_id, const Region& region, double x, double z);
 
-// The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.
-// `landing_boxes` may be null.
-std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                    std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes);
+// The faces a program can walk off at a cut: the launch support's solids, the bounding region of their exposed tops,
+// whether the walk-off leaves diagonally, and the face rows it can leave by.
+struct WalkOffFaces {
+    std::vector<std::int64_t> solids;
+    Region region;
+    bool diagonal = false;
+    std::vector<ConstraintRow> options;
+};
+
+// The faces the program can walk off at `cut`, or nullopt when there are none; `landing_boxes` may be null.
+std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+                                           std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes);
 
 }  // namespace pkc

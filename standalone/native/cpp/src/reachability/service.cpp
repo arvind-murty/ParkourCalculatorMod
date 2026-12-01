@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
@@ -382,13 +383,13 @@ bool InteractionGate::walk_off(const GenerationContext& context, const Value& la
     const std::int64_t cut = context.program->profile.duration;
     auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_boxes);
     ++checked;
-    if (!faces || !items(at(fields(*faces), "options")).empty()) return true;
+    if (!faces || !faces->options.empty()) return true;
     Object exclusion = label;
     exclusion.emplace_back("frame", context.frame_id);
-    exclusion.emplace_back("horizontal", at(fields(*faces), "region"));
+    exclusion.emplace_back("horizontal", codec::encode(faces->region));
     exclusion.emplace_back("input", integer_value(cut));
     exclusion.emplace_back("proof", object({{"ruledOut", boolean(true)}, {"reason", text("launch_support_not_left")},
-                                            {"tick", integer_value(cut)}, {"solids", at(fields(*faces), "solids")}}));
+                                            {"tick", integer_value(cut)}, {"solids", codec::encode(faces->solids)}}));
     exclusions.push_back(object(std::move(exclusion)));
     return false;
 }
@@ -461,21 +462,21 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
         };
         Value proof = required(program);
         if (is_truthy(proof)) return made(proof, Value{nullptr});
-        std::optional<Value> faces;
+        std::optional<WalkOffFaces> faces;
         if (cut) faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes, landing_boxes(*program, *cut));
         if (!faces) {
             if (wall_hits) return made(Value{nullptr}, Value{nullptr});
             const Value checked = relax({});
             return made(infeasible(checked) ? at(fields(checked), "proof") : Value{nullptr}, Value{nullptr});
         }
-        const Object& f = fields(*faces);
-        if (items(at(f, "options")).empty())
+        const WalkOffFaces& f = *faces;
+        if (f.options.empty())
             return made(object({{"reason", text("launch_support_not_left")}, {"input", integer_value(*cut)},
-                                {"solids", at(f, "solids")}}),
+                                {"solids", codec::encode(f.solids)}}),
                         Value{nullptr});
         std::vector<ConstraintRow> kept;
         proof = Value{nullptr};
-        for (const ConstraintRow& row : constraint_rows_from_value(at(f, "options"))) {
+        for (const ConstraintRow& row : f.options) {
             const Value checked = wall_hits ? Value{nullptr} : relax({row});
             if (infeasible(checked)) {
                 proof = at(fields(checked), "proof");
@@ -484,11 +485,10 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
             kept.push_back(row);
             // Without the relaxed screen (wall hits, or outside its class) every open reachable face goes to the
             // node solve; restricting where the screen runs widens what reaches this fallback.
-            if (!is_null(checked) && !is_truthy(at(f, "diagonal"))) break;
+            if (!is_null(checked) && !f.diagonal) break;
         }
         if (kept.empty()) return made(proof, Value{nullptr});
-        return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"solids", at(f, "solids")},
-                                            {"options", to_value(kept)}}));
+        return made(Value{nullptr}, codec::encode(WalkOff{*cut, kept, f.solids}));
     });
     return *verdict;
 }

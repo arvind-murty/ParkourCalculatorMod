@@ -170,7 +170,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
     return checks;
 }
 
-std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
                                     std::int64_t cut, const Envelopes& envelopes, const Value& landing_boxes) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
@@ -226,12 +226,7 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
         std::vector<Region> start;
         for (const auto& [b, r] : regions)
             if (launch.count(*b->solid_index)) start.push_back(r);
-        if (!start.empty()) {
-            Array sorted;
-            for (auto s : launch) sorted.push_back(integer_value(s));
-            return object({{"solids", array(sorted)}, {"region", codec::encode(bounding(start))},
-                           {"diagonal", boolean(false)}, {"options", array({})}});
-        }
+        if (!start.empty()) return WalkOffFaces{{launch.begin(), launch.end()}, bounding(start), false, {}};
     }
     std::vector<const std::vector<std::size_t>*> held;
     for (const auto& [_, g] : groups) {
@@ -345,10 +340,7 @@ std::optional<Value> walk_off_faces(const Scene& scene, const SceneGeometry& geo
     for (const auto& f : chosen)
         if (!is_truthy(at(fields(interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}})), "ruledOut")))
             options.push_back(face.at(f));
-    Array sorted;
-    for (auto s : members) sorted.push_back(integer_value(s));
-    return object({{"solids", array(sorted)}, {"region", codec::encode(region)},
-                   {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", to_value(options)}});
+    return WalkOffFaces{{members.begin(), members.end()}, region, beyond[0] != 0 && beyond[1] != 0, options};
 }
 
 }  // namespace pkc
