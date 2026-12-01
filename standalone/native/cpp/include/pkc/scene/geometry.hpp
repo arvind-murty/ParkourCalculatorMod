@@ -22,5 +22,7 @@ Value route_footprints(const Value& blocks, bool standing);
 
 // expanded_box(box): a collision box as the player-feet region that touches it.
 std::array<Num, 6> expanded_box(const Box& box);
+// Whether two boxes have the same bounds, by value.
+bool same_box(const Box& a, const Box& b);
 
 }  // namespace pkc

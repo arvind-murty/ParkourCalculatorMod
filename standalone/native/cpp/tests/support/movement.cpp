@@ -6,6 +6,7 @@
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
+#include "scene/records.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
@@ -42,6 +43,10 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.threshold = Num{0., false};
     c.gate = &gate;
     return c;
+}
+
+std::vector<LegProfile> leg_profiles(const Value& profiles) {
+    return codec::from_value<std::vector<LegProfile>>(profiles, "profiles");
 }
 
 Value stepping_fixture(const std::string& name) {

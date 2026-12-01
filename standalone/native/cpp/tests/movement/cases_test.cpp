@@ -359,7 +359,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         for (const Value& c : items(key(a, "sceneContacts")))
             moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
         EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
-        const Value profiles = key(compiled, "profiles");
+        const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
         EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(b)).feasible);
         const Value partial = to_value(schedule(route, {2}, "run"));
         EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
@@ -472,14 +472,14 @@ using test::route_compiler;
 // floor checks.
 Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Value compiled = compile_program(scene, program, true);
-    const Value profiles = key(compiled, "profiles");
+    const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
-                                      items(profiles), nullptr);
+                                      profiles, nullptr);
     return to_value(
         solve_contact_branches(key(compiled, "route"), profiles, checks, compiler, options, nullptr));
 }

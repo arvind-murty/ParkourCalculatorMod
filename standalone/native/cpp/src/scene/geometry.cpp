@@ -241,4 +241,10 @@ std::array<Num, 6> expanded_box(const Box& box) {
             add(box[3], half_width), box[4], add(box[5], half_width)};
 }
 
+bool same_box(const Box& a, const Box& b) {
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (a[i].value != b[i].value) return false;
+    return true;
+}
+
 }  // namespace pkc

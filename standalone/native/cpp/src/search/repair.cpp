@@ -510,7 +510,8 @@ struct Settling {
 
 class RepairLoop {
 public:
-    RepairLoop(const Value& route_value, const Value& profiles, const std::vector<ContactCheck>& checks,
+    RepairLoop(const Value& route_value, const std::vector<LegProfile>& profiles,
+               const std::vector<ContactCheck>& checks,
                const SolveHooks& hooks, const RepairOptions& options, ConstraintVariants* initial)
         : route_(fields(route_value)), profiles_(profiles), checks_(checks), hooks_(hooks), o_(options),
           source_(initial) {}
@@ -558,7 +559,7 @@ private:
     }
 
     Object route_;
-    Value profiles_;
+    std::vector<LegProfile> profiles_;
     std::vector<ContactCheck> checks_;
     const SolveHooks& hooks_;
     const RepairOptions& o_;
@@ -1179,12 +1180,11 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     }
     VariantInputs inputs;
     VariantProfile& profile = inputs.profile;
-    const Array& profiles = items(profiles_);
     const Array& events = items(at(plan, "events"));
-    for (std::size_t i = 0; i < std::min(profiles.size(), events.size()); ++i)
-        for (const auto& c : listed(fields(profiles[i]), "caseEvents")) {
-            CaseEvent& e = profile.case_events.emplace_back(codec::from_value<CaseEvent>(c, "caseEvent"));
+    for (std::size_t i = 0; i < std::min(profiles_.size(), events.size()); ++i)
+        for (CaseEvent e : profiles_[i].profile.case_events) {
             e.input += as_int(at(fields(events[i]), "jump"));
+            profile.case_events.push_back(std::move(e));
         }
     profile.grounded = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
     profile.contact_events = std::move(contacts);
@@ -1225,7 +1225,7 @@ SolveResult RepairLoop::run() {
                                  {"optimizeGoal", boolean(o_.optimize_goal)},
                                  {"rankEqualCost", boolean(o_.rank_equal_cost)},
                                  {"oracleRejection", boolean(o_.oracle_rejection)}});
-    current_context_ = repair_context(route_, profiles_, o_.geometry ? to_value(*o_.geometry) : kNull,
+    current_context_ = repair_context(route_, codec::encode(profiles_), o_.geometry ? to_value(*o_.geometry) : kNull,
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
     const RepairState* resume = o_.resume_state.get();
@@ -1739,7 +1739,8 @@ std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& pass
                  true, false);
 }
 
-SolveResult solve_contact_branches(const Value& route, const Value& profiles, const std::vector<ContactCheck>& checks,
+SolveResult solve_contact_branches(const Value& route, const std::vector<LegProfile>& profiles,
+                                   const std::vector<ContactCheck>& checks,
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants) {
     RepairLoop loop(route, profiles, checks, hooks, options, initial_variants);

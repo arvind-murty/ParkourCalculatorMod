@@ -9,6 +9,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -22,6 +23,7 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
+std::vector<LegProfile> leg_profiles(const Value& profiles);  // a compiled route's or fixture's leg profiles
 // Programs of one `kind` choice from
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
 std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal = "goal",

@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
@@ -17,7 +18,7 @@ namespace pkc {
 struct Preparation {
     std::string key;  // the identity a gate session caches it under; empty from gate_prepare
     Route route;
-    Array profiles;
+    std::vector<LegProfile> profiles;
     Plan plan;
     VerticalCheck vertical;
 };

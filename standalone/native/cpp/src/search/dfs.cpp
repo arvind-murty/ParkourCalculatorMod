@@ -169,7 +169,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         eo.node_query = true;
         eo.climb_families = true;
         eo.timings["programCompilation"] = flt(prepared_at - t);
-        result = evaluate_prepared(scene, program, route, array(prepared->profiles), prepared->vertical,
+        result = evaluate_prepared(scene, program, route, prepared->profiles, prepared->vertical,
                                    evaluate, eo);
     }
     const NodeHooks::Repair result_repair = result.repair_state;

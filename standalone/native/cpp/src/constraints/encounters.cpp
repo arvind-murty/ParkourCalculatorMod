@@ -189,20 +189,6 @@ VariantProfile variant_profile(const Profile& profile) {
     return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices};
 }
 
-VariantProfile variant_profile(const Value& compiled) {
-    const Object& p = fields(compiled);
-    VariantProfile out;
-    if (const Value* v = get(p, "grounded"))
-        out.grounded = codec::from_value<std::vector<bool>>(*v, "profile.grounded");
-    if (const Value* v = get(p, "contactEvents"))
-        out.contact_events = codec::from_value<std::vector<ContactEvent>>(*v, "profile.contactEvents");
-    if (const Value* v = get(p, "caseEvents"))
-        out.case_events = codec::from_value<std::vector<CaseEvent>>(*v, "profile.caseEvents");
-    if (const Value* v = get(p, "regionChoices"))
-        out.region_choices = codec::from_value<std::vector<RegionChoice>>(*v, "profile.regionChoices");
-    return out;
-}
-
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
                                                                      std::int64_t through) {
     // A query ending at an airborne head hit does not create a landing boundary.

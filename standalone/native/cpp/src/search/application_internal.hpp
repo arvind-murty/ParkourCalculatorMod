@@ -283,9 +283,9 @@ Value empty_program(const Value& initial_value, double threshold);
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
                                                                                   const Num& target_top,
                                                                                   const Num& threshold);
-// The same flight as a profile {duration, landingPhase, position, velocity, grounded,
-// contacts, jump}, or null.
-Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
+// The same flight as a program profile (a first-tick jump, no sneak or ladder ticks), or nullopt.
+std::optional<Profile> ordinary_jump_program_profile(const Num& source_top, const Num& target_top,
+                                                     const Num& threshold);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,

@@ -29,6 +29,7 @@
 #include "schema.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
+#include "support/movement.hpp"
 #include "support/random.hpp"
 #include "search/repair_internal.hpp"
 #include "gate_internal.hpp"
@@ -177,7 +178,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(c, "y")));
         // The evidence predates plans carrying movement units, which the vertical check does not read.
         const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
-        EXPECT_TRUE(validate_vertical_schedule(route_from_value(key(e, "route")), key(e, "profiles"), saved_plan).feasible);
+        EXPECT_TRUE(validate_vertical_schedule(route_from_value(key(e, "route")),
+                                               test::leg_profiles(key(e, "profiles")), saved_plan).feasible);
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
         const Value checked =

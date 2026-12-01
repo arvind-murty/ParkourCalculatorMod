@@ -6,9 +6,18 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "codec.hpp"
+#include "scene/records.hpp"
 #include "schema.hpp"
 
 namespace pkc {
+namespace {
+
+// The program's one leg, from the start support to the goal support.
+LegProfile leg_profile(const Scene& scene, const Program& program) {
+    return {program.profile, scene.start_block + "@0", scene.goal_block + "@1", "movement"};
+}
+
+}  // namespace
 
 Value compile_program(const Scene& scene, const Program& program, bool require_complete) {
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
@@ -28,10 +37,7 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
                                  {"bounds", codec::encode(found.bounds)},
                                  {"top", value(found.top)}}));
     }
-    Object profile = fields(to_value(program.profile));
-    put(profile, "sourceBlock", at(fields(blocks[0]), "id"));
-    put(profile, "targetBlock", at(fields(blocks[1]), "id"));
-    put(profile, "profileKind", text("movement"));
+    const Value profile = codec::encode(leg_profile(scene, program));
     Object route = {{"version", integer_value(1)},
                     {"initial", to_value(scene.initial)},
                     {"blocks", array(blocks)},
@@ -50,10 +56,10 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
                 {"verticalModel", text("pkc/vertical")}, {"solidSideFaces", boolean(false)}}));
     put(route, "sharedMovement", boolean(true));
     put(route, "ceilingEvents", array({}));
-    put(route, "verticalProfiles", array({object(profile)}));
+    put(route, "verticalProfiles", array({profile}));
     put(route, "ladderEvents", array({}));
     Array contact_events;
-    for (const auto& event : items(at(profile, "contactEvents")))
+    for (const auto& event : items(at(fields(profile), "contactEvents")))
         contact_events.push_back(object(with(fields(event), "leg", integer_value(0))));
     put(route, "contactEvents", array(std::move(contact_events)));
     // compile_program's edits to the compiled route
@@ -68,26 +74,25 @@ Value compile_program(const Scene& scene, const Program& program, bool require_c
     }
     return object({{"status", text("derived")},
                    {"route", object(std::move(route))},
-                   {"profiles", array({object(std::move(profile))})}});
+                   {"profiles", array({profile})}});
 }
 
 std::optional<Preparation> gate_prepare(const Scene& scene, const Program& program, bool require_complete) {
-    const Value compiled_value = compile_program(scene, program, require_complete);
-    const Object& compiled = fields(compiled_value);
-    Object profile = fields(items(at(compiled, "profiles")).at(0));
-    const Route route = prepare_route(at(compiled, "route"));
+    const Value compiled = compile_program(scene, program, require_complete);
+    const Route route = prepare_route(at(fields(compiled), "route"));
+    std::vector<LegProfile> profiles{leg_profile(scene, program)};
     Plan plan = schedule(route, {0});
-    VerticalCheck vertical = validate_vertical_schedule(route, array({object(profile)}), plan);
+    VerticalCheck vertical = validate_vertical_schedule(route, profiles, plan);
     if (!vertical.feasible) return std::nullopt;
     plan.vertical = with_reference(vertical);
-    return Preparation{"", route, {object(std::move(profile))}, std::move(plan), std::move(vertical)};
+    return Preparation{"", route, std::move(profiles), std::move(plan), std::move(vertical)};
 }
 
 Value to_value(const Preparation& p) {
     Object out;
     if (!p.key.empty()) out.emplace_back("key", text(p.key));
     out.emplace_back("route", to_value(p.route));
-    out.emplace_back("profiles", array(p.profiles));
+    out.emplace_back("profiles", codec::encode(p.profiles));
     out.emplace_back("plan", to_value(p.plan));
     out.emplace_back("vertical", to_value(p.vertical));
     return object(std::move(out));

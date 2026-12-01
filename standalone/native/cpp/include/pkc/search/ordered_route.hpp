@@ -94,7 +94,8 @@ struct RouteBest {
     std::optional<Value> route;
     std::optional<Value> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
-    std::optional<Value> alternative_branch_choices, alternative_branch_key, profiles;
+    std::optional<Value> alternative_branch_choices, alternative_branch_key;
+    std::optional<std::vector<LegProfile>> profiles;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
     std::optional<Array> hit_events, ceiling_events;

@@ -484,14 +484,14 @@ Program select(const Program& program, const Scene& scene, const std::string& ki
 // checks.
 Value numerical_solve(const Scene& scene, const Program& program) {
     const Value compiled = compile_program(scene, program, true);
-    const Value profiles = key(compiled, "profiles");
+    const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = scene.collision_scene;
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
-                                      items(profiles), nullptr);
+                                      profiles, nullptr);
     const Value result = to_value(
         solve_contact_branches(key(compiled, "route"), profiles, checks, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {

@@ -79,9 +79,11 @@ Value descending_scene() {
 }
 
 // The ordinary jump profile between the two tops with the default threshold.
-Value ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
-    return ordinary_jump_profile_value(Num{static_cast<double>(source_top), true},
-                                       Num{static_cast<double>(target_top), true}, Num{.005, false});
+std::optional<LegProfile> ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
+    const std::optional<Profile> profile = ordinary_jump_program_profile(
+        Num{static_cast<double>(source_top), true}, Num{static_cast<double>(target_top), true}, Num{.005, false});
+    if (!profile) return std::nullopt;
+    return LegProfile{*profile};
 }
 
 std::vector<std::string> check_blocks(const std::vector<ContactCheck>& checks) {  // each check's block id
@@ -93,9 +95,9 @@ std::vector<std::string> check_blocks(const std::vector<ContactCheck>& checks) {
 TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
     Scene scene = prepare_scene(descending_scene());
     scene.blocks.push_back({"unselected", std::nullopt, std::nullopt, {whole(5), whole(6), whole(0), whole(1)}, flt(2.5)});
-    const Value profile = ordinary_jump_profile(2, 1);
-    ASSERT_FALSE(is_null(profile));
-    const std::vector<std::string> ids = check_blocks(floor_checks(scene, {"start", "goal"}, {profile}, nullptr));
+    const std::optional<LegProfile> profile = ordinary_jump_profile(2, 1);
+    ASSERT_TRUE(profile.has_value());
+    const std::vector<std::string> ids = check_blocks(floor_checks(scene, {"start", "goal"}, {*profile}, nullptr));
     EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
     EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
 }
@@ -106,9 +108,9 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     blocks.at(1) = object(with(fields(blocks.at(1)), "top", integer_value(2)));
     put(request, "blocks", array(blocks));
     const Scene scene = prepare_scene(object(request));
-    const Value profile = ordinary_jump_profile(2, 2);
-    ASSERT_FALSE(is_null(profile));
-    EXPECT_TRUE(floor_checks(scene, {"start", "goal"}, {profile}, nullptr).empty());
+    const std::optional<LegProfile> profile = ordinary_jump_profile(2, 2);
+    ASSERT_TRUE(profile.has_value());
+    EXPECT_TRUE(floor_checks(scene, {"start", "goal"}, {*profile}, nullptr).empty());
 }
 
 // ---- floor contacts
@@ -139,7 +141,7 @@ Program ordinary_jump(const Scene& scene) {  // the first normal landing program
     throw std::out_of_range("no ordinary jump");
 }
 
-Array profiles_of(const Program& p) { return {to_value(p.profile)}; }
+std::vector<LegProfile> profiles_of(const Program& p) { return {LegProfile{p.profile}}; }
 
 TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     const Scene scene = descending_collision_scene();
@@ -162,7 +164,7 @@ TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
 
 TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCancel) {
     Scene scene = descending_collision_scene(2.5);
-    const Array ordinary = profiles_of(ordinary_jump(scene));
+    const std::vector<LegProfile> ordinary = profiles_of(ordinary_jump(scene));
     const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
     std::vector<std::pair<std::string, std::int64_t>> described;
     for (const ContactCheck& c : checks) described.emplace_back(c.reason, c.offset);
@@ -179,7 +181,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     const Scene scene = descending_collision_scene();
     const Value compiled = compile_program(scene, ordinary_jump(scene), true);
     const std::vector<ContactCheck> checks =
-        floor_checks(scene, {"start", "goal"}, items(key(compiled, "profiles")), nullptr);
+        floor_checks(scene, {"start", "goal"}, test::leg_profiles(key(compiled, "profiles")), nullptr);
     std::vector<std::pair<std::string, std::int64_t>> described;
     for (const ContactCheck& c : checks) described.emplace_back(c.block.id, c.offset);
     EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"start", 11}}), described);
@@ -448,8 +450,12 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
 
 TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
-    const Value profile = json(R"({"duration": 2, "position": [1.5, 1.2, 0.9], "velocity": [-0.1, -0.2, -0.3],
-                                   "jump": [false, false], "sneak": [false, false]})");
+    LegProfile profile;
+    profile.profile.duration = 2;
+    profile.profile.position = {Num{1.5}, Num{1.2}, Num{.9}};
+    profile.profile.velocity = {Num{-.1}, Num{-.2}, Num{-.3}};
+    profile.profile.jump = profile.profile.sneak = {false, false};
+    profile.profile.ladder_ticks = {false, false, false};
     Scene with_start = scene;
     with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, whole(5)});
     std::vector<ContactCheck> checks;

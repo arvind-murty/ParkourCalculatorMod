@@ -39,11 +39,6 @@ void check_rectangle(const Value* bounds, const char* shape, const char* bound, 
 
 Array nulls(std::size_t n) { return Array(n, kNull); }
 
-Array listed(const Object& object, const char* key) {
-    const Value* value = get(object, key);
-    return value ? items(*value) : Array{};
-}
-
 }  // namespace
 
 bool supports(const RouteBlock& block, double x, double z, const std::string& kind) {
@@ -234,7 +229,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     const std::vector<RouteBlock>& blocks = route.blocks;
     if ((stage != "jump" && stage != "run") || allocation.empty() || allocation.size() > airtimes.size())
         fail("Invalid allocation or stage");
-    const std::vector<Value> profiles = route.vertical_profiles.value_or(std::vector<Value>{});
+    const std::vector<LegProfile> no_profiles;
+    const std::vector<LegProfile>& profiles = route.vertical_profiles ? *route.vertical_profiles : no_profiles;
     std::vector<bool> grounded, jump;
     std::vector<PlanEvent> events;
     std::vector<std::tuple<std::int64_t, std::int64_t, std::string>> supports_at = {{0, 0, "initial"}};
@@ -261,18 +257,13 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
             break;
         }
         std::int64_t airtime = airtimes[i];
-        const Object empty;
-        const Object& profile = i < profiles.size() ? fields(profiles[i]) : empty;
-        if (const Value* listed_grounded = get(profile, "grounded")) {
-            const Array& values = items(*listed_grounded);
-            for (std::size_t k = 0; k + 1 < values.size(); ++k) grounded.push_back(is_truthy(values[k]));
+        if (i < profiles.size()) {
+            const Profile& profile = profiles[i].profile;
+            grounded.insert(grounded.end(), profile.grounded.begin(), profile.grounded.end() - 1);
+            jump.insert(jump.end(), profile.jump.begin(), profile.jump.end());
         } else {
             grounded.push_back(true);
             for (std::int64_t k = 1; k < airtime; ++k) grounded.push_back(false);
-        }
-        if (const Value* listed_jump = get(profile, "jump")) {
-            for (const Value& v : items(*listed_jump)) jump.push_back(is_truthy(v));
-        } else {
             jump.push_back(kind == "jump");
             for (std::int64_t k = 1; k < airtime; ++k) jump.push_back(false);
         }
@@ -374,43 +365,34 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
         const PlanEvent& event = events[i];
         if (!event.landing.value) continue;
-        const Object& profile = fields(profiles[i]);
+        const Profile& profile = profiles[i].profile;
         std::int64_t leg = event.leg, offset = event.jump;
         std::int64_t duration = airtimes[leg];
-        for (ConstraintRow row : constraint_rows_from_value(array(listed(profile, "positionConstraints")))) {
+        for (ConstraintRow row : profile.position_constraints) {
             *row.t1 += offset;
             walls.push_back(std::move(row));
         }
-        for (const auto& case_value : listed(profile, "caseEvents")) {
-            const Object& c = fields(case_value);
-            const Value& kind = at(c, "case");
-            if (is_text(kind, {"normal_step", "slab_boost"})) {
+        for (const CaseEvent& c : profile.case_events) {
+            if (c.movement_case == "normal_step" || c.movement_case == "slab_boost") {
                 bool owned = std::any_of(route_events.begin(), route_events.end(), [&](const Value& e_value) {
                     const Object& e = fields(e_value);
                     if (as_int(at(e, "leg")) != leg || !json_equal(get_or_null(e, "role"), text("step")) ||
-                        !json_equal(at(e, "offset"), at(c, "input")) || !json_equal(at(e, "plane"), at(c, "plane")))
+                        as_int(at(e, "offset")) != c.input || num(at(e, "plane")).value != c.plane.value)
                         return false;
                     const Array& event_boxes = items(at(e, "boxes"));
-                    for (const auto& b : items(at(c, "boxes")))
-                        if (contains(event_boxes, b)) return true;
+                    for (const Box& b : c.boxes)
+                        if (contains(event_boxes, to_value(b))) return true;
                     return false;
                 });
                 if (owned) continue;
             }
-            scene_contacts.push_back(object({{"state", integer_value(offset + as_int(at(c, "input")) + 1)},
+            scene_contacts.push_back(object({{"state", integer_value(offset + c.input + 1)},
                                              {"axis", integer_value(1)}, {"direction", integer_value(-1)},
-                                             {"plane", at(c, "plane")}, {"boxes", at(c, "boxes")},
-                                             {"movementCase", kind}}));
+                                             {"plane", value(c.plane)}, {"boxes", codec::encode(c.boxes)},
+                                             {"movementCase", text(c.movement_case)}}));
         }
-        std::vector<bool> occupied(duration + 1, false), selected(duration, false);
-        if (const Value* flags = get(profile, "ladderTicks")) {
-            occupied.clear();
-            for (const auto& v : items(*flags)) occupied.push_back(is_truthy(v));
-        }
-        if (const Value* flags = get(profile, "sneak")) {
-            selected.clear();
-            for (const auto& v : items(*flags)) selected.push_back(is_truthy(v));
-        }
+        const std::vector<bool>& occupied = profile.ladder_ticks;
+        const std::vector<bool>& selected = profile.sneak;
         if (static_cast<std::int64_t>(occupied.size()) != duration + 1 ||
             static_cast<std::int64_t>(selected.size()) != duration)
             fail("Profile medium/input arrays have inconsistent lengths");
@@ -453,9 +435,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
                 units.push_back(codec::encode(shifted_unit(unit, fire)));
     }
     plan.movement_units = std::move(units);
-    if (std::any_of(profiles.begin(), profiles.end(), [](const Value& p) {
-            return json_equal(get_or_null(fields(p), "composition"), text("movement_program"));
-        }))
+    if (std::any_of(profiles.begin(), profiles.end(),
+                    [](const LegProfile& p) { return p.profile.composition == "movement_program"; }))
         plan.movement_composition = true;
     plan.ticks = state;
     plan.grounded = std::move(grounded);

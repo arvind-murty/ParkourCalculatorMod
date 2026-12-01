@@ -193,21 +193,22 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
     return std::make_pair(jump->duration, std::move(positions));
 }
 
-Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold) {
+std::optional<Profile> ordinary_jump_program_profile(const Num& source_top, const Num& target_top,
+                                                     const Num& threshold) {
     const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
-    if (!jump) return kNull;
-    Array positions, velocities, grounded, contacts, jumps{boolean(true)};
-    for (const Num& y : jump->positions) positions.push_back(value(y));
-    for (const Num& vy : jump->velocities) velocities.push_back(value(vy));
-    for (bool g : jump->grounded) grounded.push_back(boolean(g));
-    for (const VerticalContactRow& c : jump->contacts)
-        contacts.push_back(object({{"state", integer_value(c.state)}, {"plane", value(c.plane)},
-                                   {"direction", integer_value(c.direction)}}));
-    for (std::int64_t tick = 1; tick < jump->duration; ++tick) jumps.push_back(boolean(false));
-    return object({{"duration", integer_value(jump->duration)}, {"landingPhase", text("pre")},
-                   {"position", array(std::move(positions))}, {"velocity", array(std::move(velocities))},
-                   {"grounded", array(std::move(grounded))}, {"contacts", array(std::move(contacts))},
-                   {"jump", array(std::move(jumps))}});
+    if (!jump) return std::nullopt;
+    Profile p;
+    p.duration = jump->duration;
+    p.position = jump->positions;
+    p.velocity = jump->velocities;
+    p.grounded = jump->grounded;
+    p.jump.assign(static_cast<std::size_t>(jump->duration), false);
+    p.jump.at(0) = true;
+    p.sneak.assign(static_cast<std::size_t>(jump->duration), false);
+    p.ladder_ticks.assign(static_cast<std::size_t>(jump->duration) + 1, false);
+    for (const VerticalContactRow& c : jump->contacts) p.contacts.push_back({c.state, c.direction, c.plane});
+    p.landing_phase = "pre";
+    return p;
 }
 
 namespace {

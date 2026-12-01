@@ -775,7 +775,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings["programCompilation"] = flt(prepared_at - started);
-    return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, array(prepared->profiles),
+    return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, prepared->profiles,
                              prepared->vertical, evaluate, eo);
 }
 

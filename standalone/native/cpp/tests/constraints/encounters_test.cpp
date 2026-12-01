@@ -217,12 +217,14 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
 }
 
 // A landing contact event on `support` with its expanded face region.
-Value landing_on(const Box6& support) {
-    return object({{"contactEvents",
-                    array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
-                                   {"role", text("landing")}, {"boxes", array({box_value(support)})},
-                                   {"regions",
-                                    array({test::face_region(items(box_value(support)), 1, flt(1e-6))})}})})}});
+VariantProfile landing_on(const Box6& support) {
+    VariantProfile out;
+    out.contact_events = codec::from_value<std::vector<ContactEvent>>(
+        array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
+                       {"role", text("landing")}, {"boxes", array({box_value(support)})},
+                       {"regions", array({test::face_region(items(box_value(support)), 1, flt(1e-6))})}})}),
+        "contactEvents");
+    return out;
 }
 
 VariantItem clustered_item(ConstraintVariants& owner) {
@@ -237,7 +239,7 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     Args a = with_box(Args{}, box);
     a.n = 4;
     a.position = {.5, -2.};
-    a.profile = variant_profile(landing_on(support));
+    a.profile = landing_on(support);
     a.magnitude = 2.;
     Source s = source(a);
     // prepare_item returns the prepared item.
@@ -286,7 +288,7 @@ TEST(EncounterTests, ConditionedClearBridgeDoesNotRemoveAnOppositeExitFace) {
 
 TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
     Args a;
-    a.profile = variant_profile(landing_on({-2., 0., -2., 0., 1., 0.}));
+    a.profile = landing_on({-2., 0., -2., 0., 1., 0.});
     a.magnitude = 2.;
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.back()));
@@ -323,12 +325,14 @@ TEST(EncounterTests, WholeOverOrUnderClearanceHasNoHorizontalRows) {
 }
 
 TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
-    const Value profile = json(R"({"grounded": [false, false, false, false, false, false, false, false], "contactEvents": [
+    VariantProfile profile;
+    profile.grounded.assign(8, false);
+    profile.contact_events = codec::from_value<std::vector<ContactEvent>>(json(R"([
         {"axis": "Y", "direction": 1, "offset": 1, "role": "ceiling"},
-        {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}]})");
+        {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}])"), "contactEvents");
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
-    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(variant_profile(profile), 7));
-    EXPECT_EQ((Segments{{0, 3}}), landing_segments(variant_profile(profile), 3));
+    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(profile, 7));
+    EXPECT_EQ((Segments{{0, 3}}), landing_segments(profile, 3));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
@@ -674,9 +678,9 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
 }
 
 TEST(EncounterTests, SettledStretchesGetNoItem) {
-    const Value airborne = json(R"({"grounded": [false, false, true, false, false]})");
-    EXPECT_EQ(2, settled_through(variant_profile(airborne), 4));
-    EXPECT_EQ(4, settled_through(variant_profile(json(R"({"grounded": [false, false, false, false, true]})")), 4));
+    const VariantProfile airborne{{false, false, true, false, false}};
+    EXPECT_EQ(2, settled_through(airborne, 4));
+    EXPECT_EQ(4, settled_through(VariantProfile{{false, false, false, false, true}}, 4));
     using Stretches = std::set<std::pair<std::int64_t, std::int64_t>>;
     auto stretches_of = [](const ConstraintVariants& owner) {
         Stretches out;
@@ -688,7 +692,7 @@ TEST(EncounterTests, SettledStretchesGetNoItem) {
     auto stretches = [&](std::int64_t settled) {
         Args a;
         a.n = 4;
-        a.profile = variant_profile(airborne);
+        a.profile = airborne;
         a.settled = settled;
         return stretches_of(*source(a).owner);
     };
@@ -697,7 +701,7 @@ TEST(EncounterTests, SettledStretchesGetNoItem) {
     // A conflict-driven obstacle a re-solve hit on a settled stretch gets its item there.
     Args hit;
     hit.n = 4;
-    hit.profile = variant_profile(airborne);
+    hit.profile = airborne;
     hit.settled = 2;
     hit.obstacles = Obstacles{{0, 0}};
     EXPECT_EQ((Stretches{{0, 2}}), stretches_of(*source(hit).owner));
@@ -730,7 +734,7 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
 
 TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     // Landing at state 2: the movement from state 1 ends on the landing and is swept by the stretch before it.
-    const VariantProfile airborne = variant_profile(json(R"({"grounded": [false, false, true, false, false]})"));
+    const VariantProfile airborne{{false, false, true, false, false}};
     Args a;
     a.n = 4;
     a.profile = airborne;
@@ -843,7 +847,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         const std::shared_ptr<const Preparation> prepared =
             node.profile.duration ? gate.prepare(node, scene, false) : nullptr;
         if (!prepared) continue;
-        const VariantProfile profile = variant_profile(prepared->profiles.at(0));
+        const VariantProfile profile = variant_profile(prepared->profiles.at(0).profile);
         const Plan& plan = prepared->plan;
         const auto analysis = core->analyze_model(prepared->route, plan, prepared->vertical, kNull);
         const Envelopes& envelopes = analysis->envelopes;

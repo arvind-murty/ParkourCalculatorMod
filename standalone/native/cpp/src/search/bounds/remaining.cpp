@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../schema.hpp"
+#include "pkc/scene/geometry.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -41,12 +42,6 @@ double cover_distance(const std::vector<Cover>& left, const std::vector<Cover>& 
             best = std::min(best, std::hypot(dx, dz));
         }
     return best;
-}
-
-bool same_box(const Box& a, const Box& b) {
-    for (std::size_t i = 0; i < a.size(); ++i)
-        if (a[i].value != b[i].value) return false;
-    return true;
 }
 
 }  // namespace

@@ -146,8 +146,8 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         work->before_solve();
         return solve_result(find(r, search));
     };
-    o.vertical_check = [](const Value&, const Value&, const Plan&) { return vertical(); };
-    return to_value(solve_contact_branches(request, json("[]"), {}, hooks, o, nullptr));
+    o.vertical_check = [](const Value&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };
+    return to_value(solve_contact_branches(request, {}, {}, hooks, o, nullptr));
 }
 
 }  // namespace pkc::test::repair_resume

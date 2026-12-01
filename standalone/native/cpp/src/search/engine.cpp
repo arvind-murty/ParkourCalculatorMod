@@ -85,8 +85,8 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 }
 
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                        const Value& profiles, const VerticalCheck& vertical, const EvaluateHooks& hooks,
-                        const EvaluateOptions& options) {
+                              const std::vector<LegProfile>& profiles, const VerticalCheck& vertical,
+                              const EvaluateHooks& hooks, const EvaluateOptions& options) {
     OrderedMap<Num> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
@@ -132,7 +132,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     std::vector<ContactCheck> checks;
     const std::vector<std::int64_t>& solid_indices = scope.solid_indices;
-    for (ContactCheck& c : floor_checks(scene, {scene.start_block, scene.goal_block}, items(profiles), &envelopes)) {
+    for (ContactCheck& c : floor_checks(scene, {scene.start_block, scene.goal_block}, profiles, &envelopes)) {
         const std::int64_t solid = c.block.solid_index.value();
         if (std::find(solid_indices.begin(), solid_indices.end(), solid) == solid_indices.end() || c.offset >= through)
             continue;
@@ -155,7 +155,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
 
     VariantInputs inputs;
     inputs.route = route;
-    inputs.profile = variant_profile(items(profiles).at(0));
+    inputs.profile = variant_profile(profiles.at(0).profile);
     inputs.solids = scene.collision_scene.value().solids;
     inputs.through = through;
     inputs.solid_indices = scope.solid_indices;

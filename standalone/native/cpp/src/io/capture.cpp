@@ -159,7 +159,10 @@ Problem attach_capture(const Value& request, const Value& capture, std::optional
         sneak.push_back(boolean(contains(keys, text("SNEAK"))));
         put(config, "jumpVelocity", array(jumps));
         put(config, "sneak", array(sneak));
-        const double raw = num(vertical_move(config, t, component(states[start + t], "vel", 1), ladder[t])).value;
+        const Nullable<Num> impulse = is_null(jumps.back()) ? Nullable<Num>{} : Nullable<Num>{num(jumps.back())};
+        const double raw = vertical_move(num(at(config, "threshold")), impulse, is_truthy(sneak.back()),
+                                         num(component(states[start + t], "vel", 1)), ladder[t])
+                               .value;
         const double actual = num(component(states[start + t + 1], "pos", 1)).value -
                               num(component(states[start + t], "pos", 1)).value;
         if (std::fabs(raw - actual) > kTolerance) {

@@ -29,6 +29,7 @@
 #include "schema.hpp"
 #include "support/repair.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -354,7 +355,8 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
         const Problem problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(to_value(validate(problem, nums(key(candidate, "yaw")))), "feasible")));
-        const Value vertical = to_value(validate_vertical_schedule(route_from_value(key(best, "route")), key(best, "profiles"), plan_from_value(plan)));
+        const Value vertical = to_value(validate_vertical_schedule(
+            route_from_value(key(best, "route")), test::leg_profiles(key(best, "profiles")), plan_from_value(plan)));
         EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));

@@ -266,7 +266,7 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
-                const VerticalCheck vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
+                const VerticalCheck vertical = validate_vertical_schedule(route, *route.vertical_profiles, scheduled);
                 if (!vertical.feasible) {
                     RouteProbe blocked = outcome("blocked", std::nullopt, scheduled);
                     blocked.attempt.certificate = AttemptCertificate{"vertical_schedule"};

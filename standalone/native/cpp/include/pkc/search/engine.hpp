@@ -55,8 +55,9 @@ struct EvaluateOptions {
 
 // evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
 // schedule.
-SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route, const Value& profiles,
-                        const VerticalCheck& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
+SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
+                              const std::vector<LegProfile>& profiles, const VerticalCheck& vertical,
+                              const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.
 WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts);  // over every attempt's diagnostics

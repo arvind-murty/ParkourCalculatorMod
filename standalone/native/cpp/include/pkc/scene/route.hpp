@@ -44,8 +44,15 @@ struct ProfileDerivation {
     bool solid_side_faces = false;
 };
 
-// A prepared route: one leg per airtime between consecutive blocks. Contact and ceiling events and vertical profiles
-// stay JSON until their own records exist.
+// One route leg's vertical profile: the movement program's profile, the blocks it runs between and its kind
+// (compile_program sets all three).
+struct LegProfile {
+    Profile profile;
+    std::optional<std::string> source_block, target_block, profile_kind;
+};
+
+// A prepared route: one leg per airtime between consecutive blocks. Contact and ceiling events stay JSON until their
+// own records exist.
 struct Route {
     std::int64_t version = 1;
     SceneInitial initial;
@@ -64,7 +71,7 @@ struct Route {
     std::vector<Value> contact_events;
     std::optional<ProfileDerivation> profile_derivation;
     std::optional<bool> shared_movement;
-    std::optional<std::vector<Value>> vertical_profiles;
+    std::optional<std::vector<LegProfile>> vertical_profiles;
     std::optional<bool> terminal_support_required;
     std::optional<Num> physics_threshold;
     std::optional<std::vector<Num>> warm_yaw;

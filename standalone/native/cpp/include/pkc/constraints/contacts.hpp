@@ -8,9 +8,9 @@
 
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
@@ -28,7 +28,7 @@ struct ContactCheck {
 
 // The floor checks of `block_ids` for `profiles`; `envelopes` may be null.
 std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std::string>& block_ids,
-                                       const Array& profiles, const Envelopes* envelopes);
+                                       const std::vector<LegProfile>& profiles, const Envelopes* envelopes);
 
 // The rows that avoid a contact conflict, given its leg, offset, reason, block id, region and position.
 std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,

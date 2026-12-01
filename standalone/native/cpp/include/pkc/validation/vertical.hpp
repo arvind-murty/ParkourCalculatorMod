@@ -17,7 +17,8 @@ struct VerticalCheck {
     std::vector<bool> on_ground;
 };
 
-VerticalCheck validate_vertical_schedule(const Route& route, const Value& profiles, const Plan& plan);
+VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<LegProfile>& profiles,
+                                         const Plan& plan);
 Value to_value(const VerticalCheck& check);
 
 // The check's setup with its heights and vertical speeds as the reference a solve uses.

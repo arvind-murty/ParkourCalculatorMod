@@ -92,6 +92,7 @@ PKC_RECORD(RouteBlock);
 PKC_RECORD(ContactEntry);
 PKC_RECORD(WalkOffExit);
 PKC_RECORD(ProfileDerivation);
+PKC_RECORD(LegProfile);
 PKC_RECORD(Route);
 PKC_RECORD(VerticalSetup);
 PKC_RECORD(PlanEvent);
@@ -168,6 +169,14 @@ template <class R, class V>
 void describe(R& e, V& v, WalkOffExit*) {
     v.req("axis", e.axis);
     v.req("direction", e.direction);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, LegProfile*) {
+    describe(p.profile, v, static_cast<Profile*>(nullptr));
+    v.opt("sourceBlock", p.source_block);
+    v.opt("targetBlock", p.target_block);
+    v.opt("profileKind", p.profile_kind);
 }
 
 template <class R, class V>

@@ -13,38 +13,37 @@
 namespace pkc {
 namespace {
 
-Value slice(const Array& values, std::int64_t first, std::int64_t end) {  // the items in [first, end), clamped
+// Whether values[first, end) (clamped) equals `expected` value by value.
+bool slice_equals(const std::vector<Num>& values, std::int64_t first, std::int64_t end,
+                  const std::vector<Num>& expected) {
     const auto size = static_cast<std::int64_t>(values.size());
     first = std::min(std::max(first, std::int64_t{0}), size);
     end = std::min(std::max(end, first), size);
-    return array(Array(values.begin() + first, values.begin() + end));
+    return std::equal(values.begin() + first, values.begin() + end, expected.begin(), expected.end(),
+                      [](const Num& a, const Num& b) { return a.value == b.value; });
 }
 
-bool is_program(const Object& profile) {
-    const Value* composition = get(profile, "composition");
-    return composition && std::holds_alternative<std::string>(composition->data) &&
-           as_text(*composition) == "movement_program";
-}
+bool is_program(const Profile& profile) { return profile.composition == "movement_program"; }
 
 }  // namespace
 
-VerticalCheck validate_vertical_schedule(const Route& route, const Value& profiles_value, const Plan& plan) {
-    const Array& profiles = items(profiles_value);
+VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<LegProfile>& profiles,
+                                         const Plan& plan) {
     const std::int64_t n = plan.ticks;
     const std::vector<PlanEvent>& events = plan.events;
     const std::size_t pairs = std::min(events.size(), profiles.size());
     std::vector<VerticalContact> contacts;
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];
-        const Object& profile = fields(profiles[i]);
+        const Profile& profile = profiles[i].profile;
         const std::int64_t jump = event.jump;
         if (event.landing.value)
-            for (VerticalContact contact : vertical_contacts_from_value(at(profile, "contacts"))) {
+            for (VerticalContact contact : profile.contacts) {
                 contact.state += jump;
                 contacts.push_back(std::move(contact));
             }
         for (std::int64_t tick = event.landed; tick < jump; ++tick)
-            contacts.push_back({tick + 1, -1, num(items(at(profile, "position"))[0])});
+            contacts.push_back({tick + 1, -1, profile.position.at(0)});
     }
     if (plan.vertical_contacts)
         contacts.insert(contacts.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
@@ -74,35 +73,30 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
     problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     problem.objective = {"X", "MAX", std::nullopt, n};
     problem.vertical = vertical;
-    const Value checked_value = to_value(validate(problem, problem.yaw));
-    const Object& checked = fields(checked_value);
+    Candidate checked = validate(problem, problem.yaw);
     bool terminal_ground = true;
     if (!profiles.empty() && plan.stage == "jump") {
         // the profile of the plan's last event; no events reads the last profile.
         const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
-        const Object& last_profile = fields(profiles.at(last));
-        if (is_program(last_profile)) terminal_ground = is_truthy(items(at(last_profile, "grounded")).back());
+        const Profile& last_profile = profiles.at(last).profile;
+        if (is_program(last_profile)) terminal_ground = last_profile.grounded.back();
     }
     bool matched = true;
-    const Array& y = items(at(checked, "y"));
-    const Array& vy = items(at(checked, "vy"));
+    std::vector<Num> y = checked.y.value(), vy = checked.vy.value();
+    std::vector<bool> on_ground = checked.on_ground.value();
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];
-        const Object& profile = fields(profiles[i]);
+        const Profile& profile = profiles[i].profile;
         if (is_program(profile) && event.landing.value) {
             const std::int64_t first = event.jump, end = *event.landing.value + 1;
-            matched = matched && json_equal(slice(y, first, end), at(profile, "position")) &&
-                      json_equal(slice(vy, first, end), at(profile, "velocity"));
+            matched = matched && slice_equals(y, first, end, profile.position) &&
+                      slice_equals(vy, first, end, profile.velocity);
         }
     }
     std::vector<bool> grounded = plan.grounded;
     grounded.push_back(terminal_ground);
-    const Value expected_ground = booleans(grounded);
-    const bool feasible = matched && is_truthy(at(checked, "feasible")) &&
-                          json_equal(at(checked, "onGround"), expected_ground);
-    return VerticalCheck{feasible, std::move(vertical), codec::from_value<std::vector<Num>>(at(checked, "y"), "y"),
-                         codec::from_value<std::vector<Num>>(at(checked, "vy"), "vy"),
-                         codec::from_value<std::vector<bool>>(at(checked, "onGround"), "onGround")};
+    const bool feasible = matched && checked.feasible && on_ground == grounded;
+    return VerticalCheck{feasible, std::move(vertical), std::move(y), std::move(vy), std::move(on_ground)};
 }
 
 Value to_value(const VerticalCheck& check) {

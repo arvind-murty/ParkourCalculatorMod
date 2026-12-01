@@ -44,8 +44,6 @@ struct VariantProfile {
 
 // The generator's view of a program profile.
 VariantProfile variant_profile(const Profile& profile);
-// The generator's view of a compiled route profile: a program profile's fields beside its route labels.
-VariantProfile variant_profile(const Value& compiled);
 
 // The decision a variant records for one item: a closed obstacle segment's side family (kind "cluster"), or a contact
 // region's, walk-off's or contact check's exact rows by their digest (kinds "region", "walk_off", "contact").
