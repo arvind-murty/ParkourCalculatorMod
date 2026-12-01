@@ -12,7 +12,6 @@ namespace pkc {
 
 // free_rectangles(boxes): maximal closed X/Z rectangles disjoint from the boxes' open rectangles.
 std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes);
-Value free_rectangles(const Value& boxes);  // the same on JSON boxes, rows as lists
 
 // One bounding plane of a free side region: the plane `axis` = `plane`, faced by moving in `direction`, and the
 // solids whose faces lie in it.

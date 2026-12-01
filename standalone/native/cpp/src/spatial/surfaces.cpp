@@ -25,10 +25,6 @@ const int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};
 
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 
-Num number_of(const Value& v) {
-    if (auto* i = std::get_if<std::int64_t>(&v.data)) return whole(*i);
-    return flt(std::get<double>(v.data));
-}
 
 Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }  // `a` on ties
 Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  // `a` on ties
@@ -194,18 +190,6 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
             }
         }
     return result;
-}
-
-Value free_rectangles(const Value& boxes_value) {
-    std::vector<NumBox> boxes;
-    for (const auto& b : items(boxes_value)) {
-        NumBox box;
-        for (int i = 0; i < 6; ++i) box[i] = number_of(items(b)[i]);
-        boxes.push_back(box);
-    }
-    Array out;
-    for (const auto& r : free_rectangles(boxes)) out.push_back(rect_value(r));
-    return array(std::move(out));
 }
 
 SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
