@@ -235,7 +235,9 @@ the core's own generators, including grinds and ceiling hops, with the search's 
 program.
 Each strat is followed by every way to land on TARGET, and the first LIMIT are each solved once with `solve_program`
 (`search/application.hpp`, the production node solve) and their witness's guide points written. `frame_facts choices
-CASE` lists every choice the generators build from the case's initial state. Each move names the sides its outside rows enter from (`grind x+`), so variants that differ in parkour terms are
+CASE` lists every choice the generators build from the case's initial state. `frame_facts sequence CASE MOVES OUT
+SECONDS` builds one program by the moves named in MOVES (`|`-separated, as the probe describes them, such as
+`grind z+ 1t onto air`) and solves it once with `solve_program`. Each move names the sides its outside rows enter from (`grind x+`), so variants that differ in parkour terms are
 separate strats. The solved strats' obstacle sides (`obstacleSides`: each avoidance branch row on the obstacle's
 cluster face, with the side's corners) are shared by the frame, and every line gets `facts` per side: the side's
 corner nearest the take-off face, the take-off guide point (that face's point nearest the corner), the direction of

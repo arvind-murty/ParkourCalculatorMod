@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <fstream>
@@ -186,6 +187,81 @@ Array strat_facts(const frame::HeldStrat& held, const Array& sides) {
     return out;
 }
 
+// frame_facts sequence CASE MOVES OUT SECONDS: builds one program from the case's initial state by the moves named in
+// MOVES ('|'-separated, each as frame::describe names a choice, "grind z+ 1t onto air"), taking at each step the first
+// choice the generators build with that description whose program the search's screen does not rule out (several
+// choices share a description), and solves it once with solve_program for SECONDS,
+// writing one JSON line: the moves, the status, the witness's facts and the obstacle sides the solve tried.
+int sequence(const std::string& case_path, const std::string& moves_text, const std::string& out_path, double seconds) {
+    std::ifstream in(case_path);
+    std::stringstream text_in;
+    text_in << in.rdbuf();
+    const Value scene = prepare_scene(at(fields(loads(text_in.str())), "request"));
+    GenerationContext base;
+    base.scene = std::make_shared<const GenerationScene>(scene);
+    base.threshold = Num{0., false};
+    base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
+    InteractionGate gate(scene);
+    Program program = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
+    Array moves;
+    std::stringstream list(moves_text);
+    for (std::string wanted; std::getline(list, wanted, '|');) {
+        GenerationContext context = base;
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = base.max_inputs - program.profile.duration;
+        std::optional<Program> next;
+        std::set<std::string> offered;
+        for (const char* kind : {"normal", "stepping", "ceiling"}) {
+            for (const MovementChoice& choice : generate_choices(kind, context)) {
+                const std::string name = frame::describe(choice);
+                offered.insert(name);
+                if (name != wanted) continue;
+                std::optional<Program> child = append_choice(program, choice);
+                if (child && is_null(gate.check_program(std::make_shared<const Program>(*child), kNull).first)) {
+                    next = std::move(child);
+                    break;
+                }
+            }
+            if (next) break;
+        }
+        if (!next) {
+            std::cerr << "no choice '" << wanted << "' the screen allows after " << dumps(array(moves), false, true) << "; offered:\n";
+            for (const std::string& name : offered) std::cerr << "  " << name << '\n';
+            return 1;
+        }
+        program = std::move(*next);
+        moves.push_back(text(wanted));
+    }
+    Object line{{"moves", array(std::move(moves))}, {"ticks", integer_value(program.profile.duration)},
+                {"program", to_value(program)}};
+    // The search's screen on the whole program: a proof here means the node solve stops before solving.
+    line.emplace_back("screen", gate.check_program(std::make_shared<const Program>(program), kNull).first);
+    SolveCaseOptions options;
+    options.worker = PKC_NUMERICS_WORKER;
+    try {
+        const Value solved = object(with(with(fields(to_value(program)), "decisionNode", text("sequence")),
+                                         "decisionDepth", integer_value(1)));
+        const Value result = solve_program(scene, solved, options, seconds);
+        if (const char* dump = std::getenv("FRAME_FACTS_RESULTS"))
+            std::ofstream(std::string(dump) + ".json") << dumps(result, false, true);
+        const Object& r = fields(result);
+        line.emplace_back("status", at(r, "status"));
+        const Value& repair = get_or_null(r, "repairState");
+        const Value accepted = is_truthy(repair) ? get_or_null(fields(repair), "acceptedResult") : kNull;
+        const Value best = is_truthy(accepted) ? get_or_null(fields(accepted), "best") : kNull;
+        if (is_truthy(best)) {
+            line.emplace_back("objective", get_or_null(fields(at(fields(best), "candidate")), "objective"));
+            for (auto& field : witness_facts(scene, fields(best))) line.push_back(std::move(field));
+        }
+        if (is_truthy(repair)) line.emplace_back("obstacleSides", array(obstacle_sides(scene, fields(repair))));
+    } catch (const std::exception& error) {
+        line.emplace_back("status", text(std::string("error: ") + error.what()));
+    }
+    std::ofstream(out_path) << dumps(object(std::move(line)), false, true) << '\n';
+    return 0;
+}
+
 // frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS: the held strats over the held SET (comma
 // list of generator face names) from the case's initial state, entering on ENTRY ("move:face" or "face") and ending on
 // TAKEOFF (pkc/frame/held_strats.hpp), each followed by every way to land on TARGET ("-": none), in held strat order;
@@ -339,9 +415,10 @@ int main(int argc, char** argv) {
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "choices" && argc == 3) return choices(argv[2]);
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
+    if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }
