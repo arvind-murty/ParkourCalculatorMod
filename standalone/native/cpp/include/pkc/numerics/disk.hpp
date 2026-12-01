@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -19,11 +20,38 @@
 
 namespace pkc {
 
-// A model's canonical content, or null outside the supported class. A problem's own objective wins unless its mode is
+// A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
+using DiskRow = std::tuple<std::string, std::int64_t, Nullable<std::int64_t>, std::string, std::string, Num>;
+
+// A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
+// value's missing fields are null.
+struct DiskObjective {
+    std::int64_t tick = 0;
+    Nullable<std::string> axis, sense;
+    Nullable<Num> custom_yaw;
+    Nullable<std::string> type;
+};
+
+inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model version
+
+// A model's canonical disk content: what the relaxation solves and its decided cache keys on.
+struct DiskSpec {
+    std::int64_t ticks = 0;
+    std::array<Num, 2> position, velocity;
+    std::vector<Num> magnitude, friction;
+    std::int64_t version = kModelVersion;
+    std::vector<DiskRow> rows;  // sorted, without repeats
+    std::vector<HorizontalContact> contacts;
+    Nullable<std::array<std::array<Num, 2>, 4>> initial_intervals;
+    std::optional<DiskObjective> objective;
+};
+
+// A model's disk content, or nullopt outside the supported class. A problem's own objective wins unless its mode is
 // constant_zero; `objective` (may be null) is the objective otherwise.
-Value disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective, bool strict);
-Value disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
-                bool strict);
+std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                  const Value* objective, bool strict);
+std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                  const Value* objective, bool strict);
 
 inline constexpr double kDiskAllowance = 1e-9;  // ALLOWANCE, added to every disk's radius
 
@@ -33,9 +61,9 @@ struct DiskCut {
     double nx, nz, rhs;
 };
 
-// The level row: `objective` (a spec objective) >= value for MAX, <= value for MIN, apart from the content's own.
+// The level row: `objective` >= value for MAX, <= value for MIN, apart from the content's own.
 struct DiskLevel {
-    Value objective;
+    DiskObjective objective;
     double value;
 };
 
@@ -50,7 +78,7 @@ std::string disk_outcome(const std::string& status, bool finite);
 // 'infeasible'. `update_q` replaces the linear cost for another solve. Malformed content throws std::invalid_argument.
 class DiskProblem {
 public:
-    DiskProblem(const Value& content, double time_limit, unsigned max_iter, const std::vector<DiskCut>& cuts = {},
+    DiskProblem(const DiskSpec& content, double time_limit, unsigned max_iter, const std::vector<DiskCut>& cuts = {},
                 const std::optional<DiskLevel>& level = std::nullopt);
     ~DiskProblem();
     DiskProblem(const DiskProblem&) = delete;
@@ -83,14 +111,14 @@ struct DiskLimits {
 
 // decide(content, seconds, cuts, level): (verdict, built problem) from one run, a limit retried once with the retry
 // limits, a second limit infeasible. The built problem is null after an exception.
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content, double seconds,
+std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
                                                            const DiskLimits& limits,
                                                            const std::vector<DiskCut>& cuts = {},
                                                            const std::optional<DiskLevel>& level = std::nullopt);
 
 // A feasible or infeasible verdict on `content` (a limit hit twice is infeasible), cached process-wide by its
-// canonical JSON, with stats counted per kind ('screen', 'candidate').
-Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits);
+// canonical encoding, with stats counted per kind ('screen', 'candidate').
+Value disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind, const DiskLimits& limits);
 // Each kind's counters: cache hits, solved runs, retries and the solved runs' outcomes.
 using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
 DiskStats disk_stats();
@@ -124,7 +152,7 @@ struct RelaxedServices {
     std::function<void(const std::string& kind, const std::string& fingerprint, const NumericalResult& result)>
         remember;
     // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
-    std::function<Value(const Value& content, double seconds)> candidate_solve;
+    std::function<Value(const DiskSpec& content, double seconds)> candidate_solve;
     // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('' before the first step, then
     // 'push', 'probes', 'quadrant', 'race', 'decay'), asked on entering a step and at every deadline check; empty leaves
     // the deadline to the clock.

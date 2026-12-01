@@ -3,6 +3,7 @@
 
 #include "../codec.hpp"
 #include "../scene/records.hpp"
+#include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 
 namespace pkc::codec {
@@ -12,6 +13,8 @@ PKC_RECORD(NumericalObjective);
 PKC_RECORD(CompiledMovement);
 PKC_RECORD(Model);
 PKC_RECORD(Problem);
+PKC_RECORD(DiskObjective);
+PKC_RECORD(DiskSpec);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -94,6 +97,29 @@ void describe(R& p, V& v, Problem*) {
     v.opt("ladderPattern", p.ladder_pattern);
     v.opt("initialIntervals", p.initial_intervals);
     v.opt("source", p.source);
+}
+
+template <class R, class V>
+void describe(R& o, V& v, DiskObjective*) {
+    v.req("tick", o.tick);
+    v.req("axis", o.axis);
+    v.req("sense", o.sense);
+    v.req("customYaw", o.custom_yaw);
+    v.req("type", o.type);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, DiskSpec*) {
+    v.req("ticks", s.ticks);
+    v.req("position", s.position);
+    v.req("velocity", s.velocity);
+    v.req("magnitude", s.magnitude);
+    v.req("friction", s.friction);
+    v.req("version", s.version);
+    v.req("rows", s.rows);
+    v.req("contacts", s.contacts);
+    v.req("initialIntervals", s.initial_intervals);
+    v.opt("objective", s.objective);
 }
 
 }  // namespace pkc::codec

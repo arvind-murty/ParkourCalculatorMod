@@ -156,7 +156,7 @@ TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
 TEST(PipelineTests, TheDeadlineLeavesTheRequestUndecidedAndUncached) {
     // The pipeline needs this request's relaxed solve in the process-wide decided cache (without it it ends
     // 'disk_finished'); ctest runs each test alone, so prime it.
-    disk_cached_solve(disk_spec(alarmed("quadrant"), {}, nullptr, true), 20., "candidate", DiskLimits{});
+    disk_cached_solve(disk_spec(alarmed("quadrant"), {}, nullptr, true).value(), 20., "candidate", DiskLimits{});
     Gate gate;
     const Value result = confirm(alarmed("quadrant"), gate, 1e-3).first;
     EXPECT_TRUE(json_eq(json(R"(["unknown", "time_limit"])"), seq({key(result, "status"), key(result, "termination")})));

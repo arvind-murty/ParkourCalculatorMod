@@ -21,6 +21,7 @@ extern "C" {
 
 #include "../angles.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/post_alarm.hpp"
@@ -31,15 +32,9 @@ extern "C" {
 namespace pkc {
 namespace {
 
-const int kModelVersion = 1;
 const double kTol = 1e-9;
 const double kInfeasibilityTol = 1e-8;
 const double kSeedTilt = 1e-4;
-
-bool is_one(const Value& value, std::string_view expected) {
-    auto* held = std::get_if<std::string>(&value.data);
-    return held && *held == expected;
-}
 
 // -x keeping its kind: -0 of an integer is 0, of a real -0.0.
 double negated(const Num& x) { return x.integral ? static_cast<double>(-static_cast<std::int64_t>(x.value)) : -x.value; }
@@ -89,26 +84,24 @@ struct Cost {
     double offset = 0., sign = 0.;
 };
 
-Cost cost_of(const Value* objective_value, std::int64_t n, std::size_t columns,
-             const std::function<std::size_t(int, std::int64_t)>& pos, const std::vector<Num>& position) {
+Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns,
+             const std::function<std::size_t(int, std::int64_t)>& pos, const std::array<Num, 2>& position) {
     Cost out{std::vector<double>(columns, 0.)};
-    if (!objective_value || is_null(*objective_value)) return out;
-    const Object& objective = fields(*objective_value);
-    const std::int64_t tick = as_int(at(objective, "tick"));
+    if (!objective) return out;
+    const std::int64_t tick = objective->tick;
     if (tick < 0 || tick > n) return out;
-    out.sign = as_text(at(objective, "sense")) == "MAX" ? -1. : 1.;
-    const Value& custom = get_or_null(objective, "customYaw");
-    if (!is_null(custom)) {
-        const double angle = radians(num(custom).value);
+    out.sign = objective->sense.value.value() == "MAX" ? -1. : 1.;
+    if (objective->custom_yaw.value) {
+        const double angle = radians(objective->custom_yaw.value->value);
         const double weights[2] = {-std::sin(angle), std::cos(angle)};
-        const bool motion = is_one(get_or_null(objective, "type"), "MOTION") && tick > 0;
+        const bool motion = objective->type.value == "MOTION" && tick > 0;
         out.offset = motion ? 0. : weights[0] * position[0].value + weights[1] * position[1].value;
         for (int axis = 0; axis < 2; ++axis) {
             out.cost[pos(axis, tick)] += out.sign * weights[axis];
             if (motion) out.cost[pos(axis, tick - 1)] -= out.sign * weights[axis];
         }
     } else {
-        const int axis = as_text(at(objective, "axis")) == "X" ? 0 : 1;
+        const int axis = objective->axis.value.value() == "X" ? 0 : 1;
         out.cost[pos(axis, tick)] = out.sign;
         out.offset = position[axis].value;
     }
@@ -117,36 +110,27 @@ Cost cost_of(const Value* objective_value, std::int64_t n, std::size_t columns,
 
 }  // namespace
 
-DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned max_iter,
+DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned max_iter,
                          const std::vector<DiskCut>& cuts, const std::optional<DiskLevel>& level)
     : solver_(std::make_unique<Solver>()) {
     const double started = seconds_now();
-    const Object& content = fields(content_value);
-    const std::int64_t n = as_int(at(content, "ticks"));
+    const std::int64_t n = content.ticks;
     const std::size_t width = 3 * n + 2;
     std::function<std::size_t(int, std::int64_t)> pos = [&](int axis, std::int64_t t) { return axis * width + t; };
     auto vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
     auto control = [&](int axis, std::int64_t t) { return axis * width + 2 * (n + 1) + t; };
     Block equalities, inequalities;
-    const std::vector<Num> position = [&] {
-        std::vector<Num> out;
-        for (const auto& v : items(at(content, "position"))) out.push_back(num(v));
-        return out;
-    }();
-    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;
-    for (const auto& c : items(at(content, "contacts")))
-        contacts[{as_int(at(fields(c), "state")), as_int(at(fields(c), "axis"))}] = &fields(c);
-    const Value& initial = at(content, "initialIntervals");
-    const Array& velocity = items(at(content, "velocity"));
-    const Array& friction = items(at(content, "friction"));
+    const std::array<Num, 2>& position = content.position;
+    std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;
+    for (const HorizontalContact& c : content.contacts) contacts[{c.state, c.axis}] = &c;
+    const auto& initial = content.initial_intervals.value;
     for (int axis = 0; axis < 2; ++axis) {
-        if (is_null(initial)) {
+        if (!initial) {
             equalities.row({{pos(axis, 0), 1.}}, 0.);
-            equalities.row({{vel(axis, 0), 1.}}, num(velocity[axis]).value);
+            equalities.row({{vel(axis, 0), 1.}}, content.velocity[axis].value);
         } else {
             // Interval starts are absolute; positions are offsets from `position`.
-            const Array& bounds = items(initial);
-            auto bound = [&](int which) { return num(items(bounds[which])[axis]); };
+            auto bound = [&](int which) { return (*initial)[which][axis]; };
             const Num origin = position[axis];
             inequalities.row({{pos(axis, 0), -1.}}, sub(origin, bound(0)).value);
             inequalities.row({{pos(axis, 0), 1.}}, sub(bound(1), origin).value);
@@ -158,12 +142,12 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
             if (found == contacts.end()) {
                 equalities.row({{pos(axis, t + 1), 1.}, {pos(axis, t), -1.}, {vel(axis, t), -1.}, {control(axis, t), -1.}},
                                0.);
-                const Num f = num(friction[t]);
+                const Num f = content.friction[t];
                 equalities.row({{vel(axis, t + 1), 1.}, {vel(axis, t), negated(f)}, {control(axis, t), negated(f)}}, 0.);
             } else {
-                const Object& contact = *found->second;
-                const double plane = sub(num(at(contact, "plane")), position[axis]).value;
-                const double d = num(at(contact, "direction")).value;
+                const HorizontalContact& contact = *found->second;
+                const double plane = sub(contact.plane, position[axis]).value;
+                const double d = contact.direction.value;
                 equalities.row({{pos(axis, t + 1), 1.}}, plane);
                 equalities.row({{vel(axis, t + 1), 1.}}, 0.);
                 inequalities.row({{pos(axis, t), d}}, d * plane);
@@ -171,15 +155,13 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
             }
         }
     }
-    for (const auto& row_value : items(at(content, "rows"))) {
-        const Array& row = items(row_value);
-        const int axis = as_text(row[0]) == "X" ? 0 : 1;
-        const std::int64_t t = as_int(row[1]);
+    for (const auto& [mode, t, t2, op, cmp, rhs] : content.rows) {
+        const int axis = mode == "X" ? 0 : 1;
         std::vector<std::pair<std::size_t, double>> entries{{pos(axis, t), 1.}};
         Num offset = position[axis];
-        if (!is_null(row[2])) {
-            const double sign = as_text(row[3]) == "MINUS" ? -1. : 1.;
-            const std::size_t column = pos(axis, as_int(row[2]));
+        if (t2.value) {
+            const double sign = op == "MINUS" ? -1. : 1.;
+            const std::size_t column = pos(axis, *t2.value);
             auto same = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == column; });
             if (same != entries.end()) {
                 same->second = same->second + sign;
@@ -188,8 +170,6 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
             }
             offset = add(offset, flt(sign * position[axis].value));
         }
-        const std::string& cmp = as_text(row[4]);
-        const Num rhs = num(row[5]);
         if (cmp == "EQ") {
             equalities.row(entries, sub(rhs, offset).value);
         } else if (cmp == "LE") {
@@ -204,7 +184,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
     const std::size_t columns = 2 * width;
     if (level) {
         const Cost weights = cost_of(&level->objective, n, columns, pos, position);
-        const bool maximized = as_text(at(fields(level->objective), "sense")) == "MAX";
+        const bool maximized = level->objective.sense.value.value() == "MAX";
         std::vector<std::pair<std::size_t, double>> entries;
         for (std::size_t i = 0; i < columns; ++i)
             if (weights.cost[i] != 0.) entries.emplace_back(i, maximized ? -weights.sign * weights.cost[i]
@@ -212,9 +192,8 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         inequalities.row(entries, maximized ? weights.offset - level->value : level->value - weights.offset);
     }
     Block disks;
-    const Array& magnitudes = items(at(content, "magnitude"));
     for (std::int64_t t = 0; t < n; ++t) {
-        disks.rhs.insert(disks.rhs.end(), {num(magnitudes[t]).value + kDiskAllowance, 0., 0.});
+        disks.rhs.insert(disks.rhs.end(), {content.magnitude[t].value + kDiskAllowance, 0., 0.});
         for (int axis = 0; axis < 2; ++axis) {
             disks.rows.push_back(3 * t + 1 + axis);
             disks.columns.push_back(control(axis, t));
@@ -242,7 +221,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         }
         colptr[c + 1] = rowval.size();
     }
-    Cost objective = cost_of(get(content, "objective"), n, columns, pos, position);
+    Cost objective = cost_of(content.objective ? &*content.objective : nullptr, n, columns, pos, position);
     cost_ = std::move(objective.cost);
     offset_ = objective.offset;
     sense_ = objective.sign;
@@ -334,13 +313,13 @@ Value DiskProblem::run() {
 namespace {
 
 // `own` is a problem's objective, which wins over `objective_value`.
-Value spec(const Model& model, const NumericalObjective* own, const std::vector<ConstraintRow>& extra_rows,
-           const Value* objective_value, bool strict) {
-    if (model.threshold.value != 0) return {nullptr};
+std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
+                             const std::vector<ConstraintRow>& extra_rows, const Value* objective_value, bool strict) {
+    if (model.threshold.value != 0) return std::nullopt;
     if (model.ladder_ticks)
         for (bool flag : *model.ladder_ticks)
-            if (flag) return {nullptr};
-    if (model.inertia_pattern) return {nullptr};
+            if (flag) return std::nullopt;
+    if (model.inertia_pattern) return std::nullopt;
     const std::int64_t n = model.ticks;
     auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
     // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one (1 == 1.0) is
@@ -360,46 +339,44 @@ Value spec(const Model& model, const NumericalObjective* own, const std::vector<
         }
         return true;
     };
-    if (!collect(model.walls) || !collect(extra_rows)) return {nullptr};
-    Array sorted;
+    if (!collect(model.walls) || !collect(extra_rows)) return std::nullopt;
+    DiskSpec out;
+    out.ticks = n;
+    out.position = {model.position[0], model.position[1]};
+    out.velocity = {model.velocity[0], model.velocity[1]};
+    out.magnitude = model.magnitude;
+    out.friction = model.friction;
     for (const auto& [key, rhs] : rows) {
         const auto& [mode, t, t2, op, cmp, _] = key;
-        sorted.push_back(array({text(mode), integer_value(t), t2 ? integer_value(*t2) : Value{nullptr}, text(op),
-                                text(cmp), value(rhs)}));
+        out.rows.emplace_back(mode, t, Nullable<std::int64_t>{t2}, op, cmp, rhs);
     }
-    Object result{{"ticks", integer_value(n)},
-                  {"position", numbers({model.position[0], model.position[1]})},
-                  {"velocity", numbers({model.velocity[0], model.velocity[1]})},
-                  {"magnitude", numbers(model.magnitude)},
-                  {"friction", numbers(model.friction)},
-                  {"version", integer_value(kModelVersion)},
-                  {"rows", array(std::move(sorted))},
-                  {"contacts", codec::encode(model.contacts)},
-                  {"initialIntervals", model.initial_intervals ? codec::encode(*model.initial_intervals) : kNull}};
+    out.contacts = model.contacts;
+    out.initial_intervals = {model.initial_intervals};
     if (own) {
-        result.emplace_back("objective", object({{"tick", integer_value(own->tick)},
-                                                 {"axis", text(own->axis)},
-                                                 {"sense", text(own->sense)},
-                                                 {"customYaw", own->custom_yaw ? value(*own->custom_yaw) : kNull},
-                                                 {"type", text(own->type)}}));
+        out.objective = DiskObjective{own->tick, {own->axis}, {own->sense}, {own->custom_yaw}, {own->type}};
     } else if (objective_value && !is_null(*objective_value)) {
-        const Object objective = with(fields(*objective_value), "tick", integer_value(n));
-        Object selected;
-        for (const char* key : {"tick", "axis", "sense", "customYaw", "type"})
-            selected.emplace_back(key, get_or_null(objective, key));
-        result.emplace_back("objective", object(std::move(selected)));
+        const Object& objective = fields(*objective_value);
+        const auto text_of = [&](const char* key) {
+            const Value* v = get(objective, key);
+            return v && !is_null(*v) ? Nullable<std::string>{as_text(*v)} : Nullable<std::string>{};
+        };
+        const Value* yaw = get(objective, "customYaw");
+        out.objective = DiskObjective{n, text_of("axis"), text_of("sense"),
+                                      yaw && !is_null(*yaw) ? Nullable<Num>{num(*yaw)} : Nullable<Num>{},
+                                      text_of("type")};
     }
-    return object(std::move(result));
+    return out;
 }
 
 }  // namespace
 
-Value disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective, bool strict) {
+std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                  const Value* objective, bool strict) {
     return spec(model, nullptr, extra_rows, objective, strict);
 }
 
-Value disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
-                bool strict) {
+std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                  const Value* objective, bool strict) {
     return spec(problem, problem.objective_mode == "constant_zero" ? nullptr : &problem.objective, extra_rows,
                 objective, strict);
 }
@@ -463,7 +440,7 @@ DecidedCache& decided() {
 }
 
 // _attempt: one run, its verdict and its built problem (null after an exception).
-std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const Value& content, double time_limit, unsigned max_iter,
+std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit, unsigned max_iter,
                                                        const std::vector<DiskCut>& cuts,
                                                        const std::optional<DiskLevel>& level) {
     try {
@@ -482,7 +459,7 @@ std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const Value& content, dou
 
 }  // namespace
 
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content, double seconds,
+std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
                                                            const DiskLimits& limits, const std::vector<DiskCut>& cuts,
                                                            const std::optional<DiskLevel>& level) {
     auto result = attempt(content, std::min(limits.cap, seconds), limits.max_iter, cuts, level);
@@ -495,9 +472,9 @@ std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content,
     return result;
 }
 
-Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits) {
+Value disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind, const DiskLimits& limits) {
     DecidedCache& cache = decided();
-    const std::string encoded = dumps(content, true, false);
+    const std::string encoded = dumps(codec::encode(content), true, false);
     OrderedMap<std::int64_t>& stats = cache.stats[kind];
     if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
         ++stats["cacheHits"];
@@ -526,11 +503,9 @@ DiskStats disk_stats() { return decided().stats; }
 
 namespace {
 
-Value screen(const Value& content, const DiskLimits& limits) {
-    if (is_null(content) ||
-        (items(at(fields(content), "rows")).empty() && !is_truthy(get_or_null(fields(content), "contacts"))))
-        return Value{nullptr};
-    const Value result = disk_cached_solve(content, limits.retry_cap, "screen", limits);
+Value screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
+    if (!content || (content->rows.empty() && content->contacts.empty())) return Value{nullptr};
+    const Value result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
     const Object& r = fields(result);
     Object checked{{"outcome", at(r, "outcome")}, {"status", at(r, "status")}};
     if (as_text(at(r, "outcome")) == "infeasible") {
@@ -726,13 +701,14 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
         result.fallback = reason;
         return result;
     };
-    const Value content = disk_spec(problem, {}, nullptr, true);
-    if (is_null(content)) return full("unsupported");
+    const std::optional<DiskSpec> content = disk_spec(problem, {}, nullptr, true);
+    if (!content) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", kNull, kNull);
-    const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
-                                                        : disk_cached_solve(content, seconds, "candidate", services.limits);
+    const Value solved_value = services.candidate_solve
+                                   ? services.candidate_solve(*content, seconds)
+                                   : disk_cached_solve(*content, seconds, "candidate", services.limits);
     const Object& solved = fields(solved_value);
     Object relaxed;
     for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));

@@ -42,11 +42,6 @@ using test::read;
 using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 using test::with_field;
-Value without(const Value& row, std::string_view name) {
-    Object out = fields(row);
-    erase(out, name);
-    return object(out);
-}
 double sense(const Problem& p) { return p.objective.sense == "MAX" ? 1 : -1; }
 
 Value full_controls(const Problem& p, const Value& yaw) {
@@ -61,8 +56,8 @@ Value full_controls(const Problem& p, const Value& yaw) {
 
 // The strict spec solved at the cap, and its controls' replay (null without controls).
 std::pair<Value, Value> relaxed(const Problem& p) {
-    const Value content = disk_spec(p, {}, nullptr, true);
-    const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
+    const Value result =
+        disk_cached_solve(disk_spec(p, {}, nullptr, true).value(), kDefaults.cap, "candidate", kDefaults);
     const Value& controls = key(result, "controls");
     return {result, is_truthy(controls) ? to_value(validate_controls(p, controls)) : kNull};
 }
@@ -74,14 +69,19 @@ Problem request(std::int64_t ticks, double magnitude, std::initializer_list<std:
     return prepare_problem(object(value));
 }
 
-Value spec(const Problem& p, bool strict = true) { return disk_spec(p, {}, nullptr, strict); }
+DiskSpec spec(const Problem& p, bool strict = true) { return disk_spec(p, {}, nullptr, strict).value(); }
 
-Value cached_solve(const Value& content, double seconds, const DiskLimits& limits = kDefaults) {
+DiskSpec without_objective(DiskSpec content) {
+    content.objective.reset();
+    return content;
+}
+
+Value cached_solve(const DiskSpec& content, double seconds, const DiskLimits& limits = kDefaults) {
     return disk_cached_solve(content, seconds, "candidate", limits);
 }
 
 // DiskProblem(...).run() is _attempt's verdict; these inputs never reach its exception branch.
-Value attempt(const Value& content, const std::vector<DiskCut>& cuts = {},
+Value attempt(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
               const std::optional<DiskLevel>& level = std::nullopt) {
     return DiskProblem(content, kDefaults.cap, kDefaults.max_iter, cuts, level).run();
 }
@@ -232,11 +232,11 @@ TEST(ArchivedReal11Tests, RequestsIterativeRefinementLeftUndecidedArePrimalInfea
     const Value undecided = read("disk-undecided.json.gz");
     for (const Value& row : items(key(undecided, "rows"))) {
         const std::string id = dumps(key(row, "capturedId"), true, true);
-        const Value content = spec(prepare_problem(key(row, "request")));
+        const DiskSpec content = spec(prepare_problem(key(row, "request")));
         const Value result = cached_solve(content, kDefaults.cap);
         EXPECT_EQ("infeasible", as_text(key(result, "outcome"))) << id;
         EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "status")))) << id;
-        const Value stripped = without(content, "objective");
+        const DiskSpec stripped = without_objective(content);
         EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(cached_solve(stripped, kDefaults.cap), "status")))) << id;
     }
 }
@@ -313,7 +313,7 @@ TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
                                              "friction": [0.5], "base": [0.0], "threshold": 0.0,
                                              "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 1.0}], "contacts": []})"));
     const auto outcome = [&] {
-        return as_text(key(cached_solve(disk_spec(model, {}, nullptr, true), kDefaults.cap), "outcome"));
+        return as_text(key(cached_solve(disk_spec(model, {}, nullptr, true).value(), kDefaults.cap), "outcome"));
     };
     EXPECT_EQ("infeasible", outcome());
     model.initial_intervals = {{{flt(.85), flt(-.1)}, {flt(.95), flt(.1)}, {flt(0.), flt(0.)}, {flt(0.), flt(0.)}}};
@@ -328,14 +328,15 @@ TEST(StartAndStatusTests, UnreachableLandingBoxIsPrimalInfeasible) {
 }
 
 TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsInfeasible) {
-    const Value content = spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.3}])")}}));
+    const DiskSpec content =
+        spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.3}])")}}));
     DiskLimits one = kDefaults;
     one.max_iter = 1;
     const Value first = cached_solve(content, kDefaults.cap, one);
     EXPECT_TRUE(json_eq(json(R"(["feasible", true, false])"),
                       array({key(first, "outcome"), key(first, "retried"), key(first, "cached")})));
     EXPECT_TRUE(is_truthy(key(cached_solve(content, kDefaults.cap), "cached")));
-    const Value other =
+    const DiskSpec other =
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.29}])")}}));
     DiskLimits both = one;
     both.retry_max_iter = 1;
@@ -346,7 +347,7 @@ TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsIn
 }
 
 TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) {
-    const Value content =
+    const DiskSpec content =
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.31}])")}}));
     DiskLimits tiny = kDefaults;  // cap and retry cap 1e-12
     tiny.cap = tiny.retry_cap = 1e-12;
@@ -357,7 +358,7 @@ TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) 
         lifted = cached_solve(content, tiny.cap, tiny);
         DiskLimits counted_limits = tiny;
         counted_limits.max_iter = counted_limits.retry_max_iter = 1;
-        const Value other =
+        const DiskSpec other =
             spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.32}])")}}));
         counted = cached_solve(other, tiny.cap, counted_limits);
     }
@@ -370,30 +371,31 @@ TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) 
 }
 
 TEST(StartAndStatusTests, CutAndLevelRows) {
-    const Value content = spec(request(1, .1));
+    const DiskSpec content = spec(request(1, .1));
     const Value free = attempt(content);
     EXPECT_NEAR(number(items(items(key(free, "controls"))[0])[0]), .1, 1e-7);
     // -a_x >= .05 excludes the free optimum's direction; the tick ends on the cut.
     const Value cut = attempt(content, {DiskCut{0, -1., 0., .05}});
     EXPECT_NEAR(number(items(items(key(cut, "controls"))[0])[0]), -.05, 1e-7);
-    const Value stripped = without(content, "objective");
+    const DiskSpec stripped = without_objective(content);
     const double objective = number(key(free, "objective"));
     for (const auto& [s, v, outcome] : {std::tuple{"MAX", objective + .01, "infeasible"},
                                         std::tuple{"MAX", objective - .01, "feasible"},
                                         std::tuple{"MIN", objective - .3, "infeasible"},
                                         std::tuple{"MIN", objective - .1, "feasible"}}) {
-        const DiskLevel level{with_field(key(content, "objective"), "sense", text(s)), v};
+        DiskObjective objective_row = content.objective.value();
+        objective_row.sense = {s};
+        const DiskLevel level{objective_row, v};
         const Value result = attempt(stripped, {}, level);
         EXPECT_EQ(outcome, as_text(key(result, "outcome"))) << s << " " << v;
     }
 }
 
 TEST(StartAndStatusTests, UnsupportedRequestsHaveNoSpec) {
-    EXPECT_TRUE(is_null(spec(request(2, .1, {{"threshold", real(.005)}}))));
+    EXPECT_FALSE(disk_spec(request(2, .1, {{"threshold", real(.005)}}), {}, nullptr, true).has_value());
     const Value facing = json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90.0}])");
-    EXPECT_TRUE(is_null(spec(request(2, .1, {{"walls", facing}}))));
-    const Value screened = spec(request(2, .1, {{"walls", facing}}), false);
-    EXPECT_TRUE(json_eq(json("[]"), key(screened, "rows")));
+    EXPECT_FALSE(disk_spec(request(2, .1, {{"walls", facing}}), {}, nullptr, true).has_value());
+    EXPECT_TRUE(spec(request(2, .1, {{"walls", facing}}), false).rows.empty());
 }
 
 // ---- DispatchTests
@@ -483,7 +485,7 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
         const Value outside = json(R"({"status": "Solved", "outcome": "feasible", "controls": [[0.2, 0.0], [0.0, 0.0]],
                                        "objective": 0.0, "iterations": 1, "cached": false})");
         const auto [result, calls, incumbents] =
-            dispatch(request(2, .1), false, kDefaults, [&](const Value&, double) { return outside; });
+            dispatch(request(2, .1), false, kDefaults, [&](const DiskSpec&, double) { return outside; });
         EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                                  key(result, "candidate"), calls_value(calls)})));

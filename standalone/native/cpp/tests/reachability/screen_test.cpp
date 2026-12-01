@@ -19,6 +19,7 @@
 #include "support/random.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
+#include "numerics/records.hpp"
 
 namespace pkc {
 namespace {
@@ -334,19 +335,20 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
     for (const auto& [name, value] : fields(run)) put(request, name, value);
     Problem problem = prepare_problem(object(request));
     const std::vector<ConstraintRow> none;
-    EXPECT_TRUE(json_eq(json(R"("Z")"), key(key(disk_spec(problem, none, &supplied, false), "objective"), "axis")));
-    EXPECT_TRUE(json_eq(json("2"), key(key(disk_spec(problem, none, &supplied, false), "objective"), "tick")));
-    EXPECT_EQ(nullptr, get(fields(disk_spec(problem, none, nullptr, false)), "objective"));
+    const DiskObjective given = disk_spec(problem, none, &supplied, false).value().objective.value();
+    EXPECT_EQ(std::optional<std::string>("Z"), given.axis.value);
+    EXPECT_EQ(2, given.tick);
+    EXPECT_FALSE(disk_spec(problem, none, nullptr, false).value().objective.has_value());
     problem.objective_mode = "configured";
     EXPECT_TRUE(json_eq(json(R"({"tick": 1, "axis": "X", "sense": "MAX", "customYaw": null, "type": "POSITION"})"),
-                      key(disk_spec(problem, none, &supplied, false), "objective")));
+                        codec::encode(disk_spec(problem, none, &supplied, false).value().objective.value())));
 }
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     Model model = model_of(disk_model(1.75));
     model.walls.push_back(ConstraintRow{"EQ", "F", std::nullopt, Num{90., false}, 0});
     const std::vector<ConstraintRow> none;
-    EXPECT_TRUE(is_null(disk_spec(model, none, nullptr, true)));
+    EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
     EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
     Model open = model;
     open.walls.clear();

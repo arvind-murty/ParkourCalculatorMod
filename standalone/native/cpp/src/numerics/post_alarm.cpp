@@ -47,11 +47,16 @@ Value controls_value(const Controls& controls) {
     return array(std::move(out));
 }
 
-Value without_objective(const Value& content) {
-    Object out;
-    for (const auto& [k, v] : fields(content))
-        if (k != "objective") out.emplace_back(k, v);
-    return object(std::move(out));
+DiskSpec without_objective(DiskSpec content) {
+    content.objective.reset();
+    return content;
+}
+
+// The problem's disk content; the pipeline runs only on problems inside the disk class.
+DiskSpec content_of(const Problem& problem) {
+    std::optional<DiskSpec> content = disk_spec(problem, {}, nullptr, true);
+    if (!content) throw std::invalid_argument("The post-alarm pipeline needs a problem in the disk class");
+    return *content;
 }
 
 double objective_of(const Value& candidate) { return num(at(fields(candidate), "objective")).value; }
@@ -86,11 +91,9 @@ public:
         : started(seconds_now()),
           sense(problem.objective.sense == "MAX" ? 1 : -1),
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
-          deadline_(started + seconds), content_(disk_spec(problem, {}, nullptr, true)) {
-        Array magnitude;
-        for (const auto& m : items(at(fields(content_), "magnitude")))
-            magnitude.push_back(real(num(m).value - kDiskAllowance));
-        exact_ = object(with(fields(content_), "magnitude", array(std::move(magnitude))));
+          deadline_(started + seconds), content_(content_of(problem)) {
+        exact_ = content_;
+        for (Num& m : exact_.magnitude) m = flt(m.value - kDiskAllowance);
     }
 
     std::pair<Value, std::string> answer();
@@ -118,7 +121,8 @@ private:
         if (step_deadline()) throw Stop{"time_limit"};
     }
 
-    std::pair<Value, std::shared_ptr<DiskProblem>> decide(const Value& content, const std::vector<DiskCut>& cuts = {},
+    std::pair<Value, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
+                                                          const std::vector<DiskCut>& cuts = {},
                                                           const std::optional<DiskLevel>& level = std::nullopt) {
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
@@ -129,7 +133,7 @@ private:
         return result;
     }
 
-    Node node(const Value& content, const std::vector<DiskCut>& cuts = {},
+    Node node(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
               const std::optional<DiskLevel>& level = std::nullopt,
               const std::optional<std::pair<double, Controls>>& disk_point = std::nullopt) {
         Node out;
@@ -236,7 +240,7 @@ private:
     // (4 quadrants, then halves), each sector relaxed to its chord, diving on the parent's peak shortfall.
     std::string quadrant() {
         enter("quadrant");
-        const Value free = without_objective(content_);
+        const DiskSpec free = without_objective(content_);
         const std::vector<Num>& magnitude = problem_.magnitude;
         using Entry = std::tuple<double, std::int64_t, Sectors>;
         auto later = [](const Entry& a, const Entry& b) {
@@ -271,7 +275,7 @@ private:
         enter("probes");
         while (probes_made < LEVEL_PROBES && sense * (plain.bound - objective_of(found_best)) > G) {
             ++probes_made;
-            const DiskLevel level{at(fields(content_), "objective"), objective_of(found_best) + sense * LEVEL_STEP};
+            const DiskLevel level{content_.objective.value(), objective_of(found_best) + sense * LEVEL_STEP};
             Node probe = node(exact_, {}, level);
             if (!probe.feasible) break;
             const Pushed pushed = push(probe, &probe.central, PROBE_CAP, true);
@@ -346,7 +350,7 @@ private:
     const Value& relaxed_;
     const RelaxedServices& services_;
     double deadline_;
-    Value content_, exact_;
+    DiskSpec content_, exact_;  // the problem's content, and with the disks at their exact radius
     std::string step_;  // the step deadline_at is asked about
 };
 
