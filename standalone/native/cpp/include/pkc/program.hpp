@@ -417,6 +417,11 @@ std::string program_physics_key(const Program& program);
 std::string program_search_key(const Program& program);
 Program truncate_program(const Program& program, std::int64_t ticks);
 
+// The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
+// events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only
+// in those rows. Search records and the learned search's dataset join on it.
+std::string move_key(const Program& parent, const Program& child);
+
 // The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 

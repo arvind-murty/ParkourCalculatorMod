@@ -200,6 +200,8 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
 Value semantic_settings(const AnchorPolicy& policy);  // as an identity key
 // The request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
 SearchCaps search_caps(const Object& request);
+// Why a program breaks the caps: "accepted_program" (the jump or run caps) or "initial_jump_inputs", else none.
+std::optional<std::string> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
 std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,

@@ -665,6 +665,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.prior_calls = prior_calls;
     o.initial_expanded = initial_expanded;
     o.comparison_policy = kComparisonPolicy;
+    o.records = run.options.records;
     DfsSearch search(std::move(state), std::move(o), std::move(h), run.core, anchors, adapter);
     std::string termination;
     struct Counts {  // the adapter summary's counts, added however the run ends
@@ -1188,6 +1189,12 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     }
     const CheckpointIdentity identity{{inputs}, max_inputs};
     const Settings settings = task_settings(fixture_value, options);
+    if (options.records)
+        options.records->write(is_null(options.resume_state)
+                                   ? object({{"event", text("header")}, {"version", integer_value(1)},
+                                             {"implementation", text("native")}, {"case", text(digest(fixture_value))},
+                                             {"workOnly", boolean(settings.work_only)}})
+                                   : object({{"event", text("resume")}}));
     Run run{options};
     const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, {identity});
     Array validation;

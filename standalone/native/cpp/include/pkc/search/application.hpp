@@ -32,6 +32,7 @@ struct SolveCaseOptions {
     Value metadata;
     bool save_progress = false;
     Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
+    std::shared_ptr<SearchRecords> records;  // the run's search records (io/search_records.hpp); null writes none
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,

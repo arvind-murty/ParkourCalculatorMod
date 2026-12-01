@@ -97,6 +97,9 @@ struct NodeSearch {
     // full program's unused-extension check, which needs the screen and gate; a test with a real
     // gate that relies on those exclusions cannot use it. Empty runs both.
     std::function<std::optional<ScreenProof>(Program& program, NodeEffects& effects)> screen_fn;
+    // Build a search-records candidate event for each checked proposal (ProposalRecord::candidate,
+    // MinimumRuns::candidates); the search itself is the same either way.
+    bool records = false;
 
     std::string candidate_key(const Program& program) const;
     std::optional<ExclusionProof> time_bound(const Program& program) const;
@@ -105,7 +108,10 @@ struct NodeSearch {
     void reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const;
     std::optional<ExclusionProof> reserve_slower(Program& program, NodeEffects& effects) const;
     bool eligible(Program& program, NodeEffects& effects) const;
+    // The proof eligible rejects with, else none.
+    std::optional<ExclusionProof> ineligibility(Program& program, NodeEffects& effects) const;
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
+    std::optional<ExclusionProof> refusal(const Program& program) const;  // why admitted refuses the program
     // check_program may add a walk-off selection.
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
@@ -158,6 +164,7 @@ struct MinimumRuns {
     std::vector<Queued> queued;
     std::vector<MinimumRunLog> log;
     std::vector<HeldMinimumRun> reserves;
+    Array candidates;  // with NodeSearch::records: a candidate event per checked proposal, in check order
 };
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>>>& reached,
@@ -191,6 +198,7 @@ struct ProposalRecord {
         Nullable<SameFaceFit> fit;
     };
     std::optional<Ordinary> ordinary;
+    Value candidate;  // with NodeSearch::records: the proposal's candidate event, else null
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision

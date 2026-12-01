@@ -149,7 +149,8 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
 struct FrontierHooks {
     std::function<void()> budget;  // throws Timeout when cancelled, out of work or past the deadline
     PriorityHook priority;
-    std::function<bool(Program& program)> eligible;                                      // program_filter
+    // program_filter: the proof a program fails it with, else none.
+    std::function<std::optional<ExclusionProof>(Program& program)> ineligibility;
     std::function<std::vector<Program>()> live_programs;
     // The decision check of the program in flight against the node table, which its hooks update in place.
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate_node;
@@ -159,6 +160,8 @@ struct FrontierHooks {
     std::function<void(const NodeEffects& effects, const std::string& context_id)> apply;
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<Value()> termination;                  // the work budget's termination
+    // Writes a search-records event (io/search_records.hpp); empty when records are off.
+    std::function<void(const Value& event)> record;
 };
 
 struct FrontierOptions {
@@ -196,6 +199,8 @@ private:
     void expand(ExpansionState& e);
     void update(const std::string& reason = "running");
     std::optional<Program> run();
+    // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
+    void record(const Program& program, const char* fate, Object extra = {}) const;
 
     GenerationReport* report_;
     Continuation* state_;

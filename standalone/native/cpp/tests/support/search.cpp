@@ -68,6 +68,7 @@ FrontierRun::FrontierRun(const Scene& s) : scene(s), gate(s), anchors(s), policy
 
 NodeSearch FrontierRun::node_search() {
     NodeSearch search;
+    search.records = static_cast<bool>(record);
     NodeFrame& f = search.frame;
     f.scene = scene;
     f.goal_block = scene.goal_block;
@@ -119,13 +120,19 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
         return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
     };
-    hooks.eligible = [this](Program& p) { return eligible ? eligible(p) : true; };
+    hooks.ineligibility = [this](Program& p) {
+        if (!eligible || eligible(p)) return std::optional<ExclusionProof>{};
+        ExclusionProof proof;
+        proof.reason = "test_filter";
+        return std::optional<ExclusionProof>{proof};
+    };
     hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return Value{nullptr}; };
+    hooks.record = record;
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 

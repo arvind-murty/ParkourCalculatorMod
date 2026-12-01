@@ -678,6 +678,24 @@ std::string program_search_key(const Program& program) {
     return key;
 }
 
+std::string move_key(const Program& parent, const Program& child) {
+    std::string out;
+    for (bool j : child.profile.jump) out += j ? 'J' : '-';
+    out += '|';
+    for (bool g : child.profile.grounded) out += g ? 'G' : '-';
+    for (const CaseEvent& e : child.profile.case_events)
+        out += "|case:" + e.movement_case + "@" + std::to_string(e.input);
+    for (const ContactEvent& e : child.profile.contact_events) {
+        const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
+        out += "|contact:" + e.axis + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
+    }
+    const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
+    for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)
+        out += "|row:" + rows[r].mode + rows[r].cmp + float_text(rows[r].rhs.value) + "@" +
+               std::to_string(rows[r].t1.value()) + ":" + (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
+    return out;
+}
+
 Program truncate_program(const Program& program, std::int64_t ticks) {
     const std::int64_t n = program.profile.duration;
     if (ticks < 1 || ticks > n) pkc::fail("prefix ticks is out of range");

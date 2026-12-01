@@ -1,5 +1,6 @@
 // pkc_solve: one task through the solve entry (search/application.hpp). The report is a checkpoint store at --output;
-// --resume continues from a report (io/store.hpp read_report).
+// --resume continues from a report (io/store.hpp read_report); --records writes the search records
+// (io/search_records.hpp), appending to them on --resume.
 #include <atomic>
 #include <csignal>
 #include <cstdint>
@@ -25,7 +26,7 @@ extern "C" void on_signal(int) { cancel = true; }
 
 int usage(const std::string& message) {
     std::cerr << "usage: pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] "
-                 "[--seconds S] [--max-solver-calls N]\n"
+                 "[--seconds S] [--max-solver-calls N] [--records RECORDS.jsonl]\n"
               << message << "\n";
     return 2;
 }
@@ -33,7 +34,7 @@ int usage(const std::string& message) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::optional<std::string> input, output, resume;
+    std::optional<std::string> input, output, resume, records;
     pkc::SolveCaseOptions options;
     const std::vector<std::string> args(argv + 1, argv + argc);
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -59,6 +60,9 @@ int main(int argc, char** argv) {
         } else if (arg == "--resume") {
             resume = next();
             if (!resume) return usage("--resume needs a value");
+        } else if (arg == "--records") {
+            records = next();
+            if (!records) return usage("--records needs a value");
         } else {
             return usage("unknown argument " + arg);
         }
@@ -82,6 +86,7 @@ int main(int argc, char** argv) {
             if (!state || !pkc::is_truthy(*state)) return usage("Resume report has no saved automatic search state");
             options.resume_state = *state;
         }
+        if (records) options.records = std::make_shared<pkc::SearchRecords>(*records, resume.has_value());
         options.worker = pkc::worker_beside(argv[0]);
         options.cancelled = [] { return cancel.load(); };
         options.store = std::make_shared<pkc::CheckpointStore>(*output);

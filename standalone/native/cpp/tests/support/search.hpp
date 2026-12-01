@@ -56,6 +56,7 @@ struct FrontierRun {
     std::vector<GuidePoint> guide_points;
     Value policy_context;
     double seconds = 2;
+    std::function<void(const Value& event)> record;  // the search records' sink; unset writes none
 
     explicit FrontierRun(const Scene& s);
 

@@ -1,0 +1,10 @@
+real11-no-anchors: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 129 events
+real11-physical-anchors: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 7/7 frames ok; 126 events
+straight2-anchored: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 21 events
+straight2-open: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 21 events
+straight4-anchored: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 3/3 frames ok; 59 events
+straight4-open: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 31 events
+straight6-anchored: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 5/5 frames ok; 75 events
+straight6-open: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 29 events
+straight8-anchored: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 7/7 frames ok; 91 events
+straight8-open: exit on 0 off 0; on vs off: 0 differences; 0 distinct paths; checker exit 0, 1/1 frames ok; 37 events

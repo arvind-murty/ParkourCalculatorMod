@@ -27,6 +27,7 @@
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
+#include "search/result_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -124,6 +125,7 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     std::optional<std::vector<Program>> initial;
     std::vector<GuidePoint> guide;  // a guide leg, which gives the same-face fit
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
+    std::function<void(const Value& event)> record;  // the search records' sink
 };
 
 struct Outcome {
@@ -156,6 +158,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     run.seconds = 20;
     run.guide_points = o.guide;
     run.gate.answer_query = o.answer_query;
+    run.record = o.record;
     if (o.policy == Policy::ground)
         run.ordinary = [](const Program& p) { return boundary_state(p).on_ground; };
     if (o.policy == Policy::turnaround)  // the DFS's hook
@@ -405,6 +408,34 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
         kinds.insert(as_text(items(parsed).at(0)));
     }
     EXPECT_EQ(std::set<std::string>{"scan"}, kinds);
+}
+
+// The frontier's search records leave the search unchanged and reconcile with its counters.
+TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
+    const Scene s = step35();
+    Options o = screened(late(3));  // screens the early run counts, so the minimum-run search scans past them
+    const Outcome off = frontier(s, o);
+    std::vector<Value> events;
+    o.record = [&events](const Value& event) { events.push_back(event); };
+    const Outcome on = frontier(s, o);
+    EXPECT_TRUE(test::identical(codec::encode(off.emitted), codec::encode(on.emitted)));
+    EXPECT_TRUE(test::identical(codec::encode(off.state.pending), codec::encode(on.state.pending)));
+    EXPECT_TRUE(test::identical(codec::encode(off.state.exclusions), codec::encode(on.state.exclusions)));
+    EXPECT_EQ(off.state.seen, on.state.seen);
+    std::map<std::string, std::int64_t> fates, sources;
+    for (const Value& event : events) {
+        ++fates[as_text(key(event, "fate"))];
+        if (as_text(key(event, "event")) == "candidate") ++sources[as_text(key(event, "source"))];
+    }
+    EXPECT_EQ(on.state.generated, sources["expansion"]);
+    EXPECT_EQ(on.state.screened, fates["screened"]);
+    EXPECT_EQ(on.state.policy_rejections, fates["policy_rejected"] + fates["policy_rejected_at_take"]);
+    EXPECT_EQ(on.state.expanded, fates["expanded"]);
+    EXPECT_EQ(on.state.emitted, fates["emitted"]);
+    EXPECT_GT(fates["screened"], 0);
+    EXPECT_GT(fates["queued"], 0);
+    EXPECT_GT(sources["minimum_runs"], 0);
+    EXPECT_EQ(0, fates["accepted"]);  // an accepted move's fate is settled where it is queued
 }
 
 TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
