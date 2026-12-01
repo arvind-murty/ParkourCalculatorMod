@@ -338,7 +338,8 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                         if (!candidate.feasible) {
                             ++rejected;
                             Object kept;
-                            for (const auto& [key, value] : fields(to_value(candidate)))
+                            const Value encoded = to_value(candidate);
+                            for (const auto& [key, value] : fields(encoded))
                                 if (key != "yaw" && key != "positions" && key != "velocity" && key != "y" &&
                                     key != "vy" && key != "onGround" && key != "horizontalCollision" &&
                                     key != "ladderPattern")
