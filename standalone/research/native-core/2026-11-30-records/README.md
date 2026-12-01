@@ -25,6 +25,21 @@ holds. Its frame 3 splits the gap between `generated` and accepted plus excluded
 Accepted plus excluded is 537, which exceeds `generated` by the 81 minimum-run candidates (61 screened, 16 queued,
 4 held) that `generated` does not count.
 
+The full work-only run of the same case (`checks/real11-extended-anchors.txt`, 1,024 solver calls, ending at
+`numerical_call_limit`: 151 s with records, 149 s without) gives identical reports with records on and off and passes
+the checker on every frame. Its frame 3, the handoff's count case (the 2026-11-24 timed run at an older revision
+reported `generated` 3,183 there), splits the same way:
+
+| Records (frame 3) | Count | Counter |
+| --- | --- | --- |
+| main-expansion candidates: 1,836 queued, 145 held same-face, 18 held side variants, 2,363 screened, 79 policy-rejected | 4,441 | `generated` 4,441 |
+| accepted: 1,999 from the main expansion, 260 queued and 40 held side variants from the minimum-run search | 2,299 | `seen` 2,299 |
+| screened 2,363 + 712 (minimum runs), policy-rejected 79 | 3,154 | `exclusions` 3,154 |
+| minimum-run run-tick bases (in neither) | 230 | |
+
+Accepted plus excluded is 5,453, which exceeds `generated` by the 1,012 minimum-run candidates `generated` does not
+count. The frame solved 393 nodes and expanded 344; 1,717 programs were still pending when the call limit ended it.
+
 Tests at `a69d2325`: `ctest` 680/680 in the release, UBSan and ASan trees. One UBSan suite run failed
 `SteppingNumericalTests.FreshOriginalStateSolvesForEveryCase` once under `-j2`; it passed three runs alone and the
 whole UBSan suite again.

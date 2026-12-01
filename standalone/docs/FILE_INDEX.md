@@ -57,7 +57,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29633 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 311574 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313798 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -1844,10 +1844,11 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/native-core/2026-11-24-work-only/gate-native-mode-report.json](../research/native-core/2026-11-24-work-only/gate-native-mode-report.json) | 15919 |
 | [research/native-core/2026-11-24-work-only/gate-python-mode-replay-report.json](../research/native-core/2026-11-24-work-only/gate-python-mode-replay-report.json) | 15920 |
 | [research/native-core/2026-11-24-work-only/gate-python-mode-report.json](../research/native-core/2026-11-24-work-only/gate-python-mode-report.json) | 15919 |
-| [research/native-core/2026-11-30-records/README.md](../research/native-core/2026-11-30-records/README.md) | 2084 |
+| [research/native-core/2026-11-30-records/README.md](../research/native-core/2026-11-30-records/README.md) | 3200 |
 | [research/native-core/2026-11-30-records/acceptance-summary.txt](../research/native-core/2026-11-30-records/acceptance-summary.txt) | 1210 |
 | [research/native-core/2026-11-30-records/acceptance.sh](../research/native-core/2026-11-30-records/acceptance.sh) | 1103 |
 | [research/native-core/2026-11-30-records/checks/real11-extended-anchors-64-calls.txt](../research/native-core/2026-11-30-records/checks/real11-extended-anchors-64-calls.txt) | 429 |
+| [research/native-core/2026-11-30-records/checks/real11-extended-anchors.txt](../research/native-core/2026-11-30-records/checks/real11-extended-anchors.txt) | 434 |
 | [research/native-core/2026-11-30-records/checks/real11-no-anchors.txt](../research/native-core/2026-11-30-records/checks/real11-no-anchors.txt) | 117 |
 | [research/native-core/2026-11-30-records/checks/real11-physical-anchors.txt](../research/native-core/2026-11-30-records/checks/real11-physical-anchors.txt) | 762 |
 | [research/native-core/2026-11-30-records/checks/straight2-anchored.txt](../research/native-core/2026-11-30-records/checks/straight2-anchored.txt) | 112 |
