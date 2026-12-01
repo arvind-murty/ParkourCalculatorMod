@@ -26,6 +26,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -221,11 +222,23 @@ std::string sort_text(const Value& v) {  // a reserve member's sort text
     return dumps(v, false, true);
 }
 
+// A continuation's minimum-run log, as the solve report writes it.
+std::vector<Value> logs(const Continuation& state) {
+    std::vector<Value> out;
+    for (const MinimumRunLog& r : state.minimum_run_candidates.value()) out.push_back(codec::encode(r));
+    return out;
+}
+
+// A program's held minimum-run search, as its checkpoint writes it; null without one.
+Value search_of(const Program& p) {
+    return p.notes.minimum_run_search ? codec::encode(*p.notes.minimum_run_search) : kNull;
+}
+
 // Waiting reserves registered for the root decision (its node is null): (kind, entry key or scan target, start).
 Value reserves(const Continuation& state, const Value& node = kNull) {
     std::vector<std::pair<std::string, Value>> found;
     for (const auto& [name, h] : state.alternatives.value().items) {
-        const Value search = h.programs.at(0).notes.minimum_run_search.value_or(kNull);
+        const Value search = search_of(h.programs.at(0));
         if (!is_truthy(search) || !json_eq(node, key(search, "node")) || h.next >= static_cast<std::int64_t>(h.programs.size()))
             continue;
         Array held;
@@ -256,7 +269,7 @@ bool contains(const Value& list, const Value& item) {  // item in list
 
 Value candidates(const Continuation& state, const Value& outcome = kNull, const Value& search_key = kNull) {
     Array out;
-    for (const Value& r : state.minimum_run_candidates.value())
+    for (const Value& r : logs(state))
         if (is_null(key(r, "node")) && (is_null(outcome) || json_eq(outcome, key(r, "outcome"))) &&
             (is_null(search_key) || json_eq(search_key, key(r, "key"))))
             out.push_back(array({key(r, "key"), key(r, "k"), key(r, "outcome")}));
@@ -265,7 +278,7 @@ Value candidates(const Continuation& state, const Value& outcome = kNull, const 
 
 Value with_key(const Continuation& state, const char* search_key) {  // [r for r in minimumRunCandidates if key == ...]
     Array out;
-    for (const Value& r : state.minimum_run_candidates.value())
+    for (const Value& r : logs(state))
         if (test::is(key(r, "key"), search_key)) out.push_back(r);
     return array(out);
 }
@@ -337,7 +350,6 @@ const Value& only(const Value& list) {  // (x,) = list
 Value node_value(const Program& p) {
     return p.notes.decision_node && p.notes.decision_node->value ? text(*p.notes.decision_node->value) : kNull;
 }
-Value search_of(const Program& p) { return p.notes.minimum_run_search.value_or(kNull); }
 
 Array to_values(const std::vector<Program>& programs) {
     Array out;
@@ -550,7 +562,7 @@ TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     EXPECT_LT(*std::max_element(runoffs.begin(), runoffs.end()), jumped);
     // Without a reachability gate in this test a run-off onto goal is built too; middle is the point.
     Array kept;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (test::is(key(rec, "outcome"), "kept")) kept.push_back(array({key(rec, "key"), key(rec, "N")}));
     EXPECT_TRUE(contains(array(kept), array({text(R"(["landing", "middle"])"), integer_value(jumped)})));
 }
@@ -643,7 +655,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
     EXPECT_TRUE(contains(reserves(r.state), array({text("dominated"), lid, integer_value(1)})));
     for (const Program& p : r.state.pending) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
     std::optional<std::int64_t> A;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (json_eq(lid, key(rec, "key"))) {
             A = as_int(key(rec, "A"));
             break;
@@ -694,7 +706,7 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
                          object({{"ticks", integer_value(2)}, {"owner", text("slab")}, {"node", node_value(*boost)}})));
     // No run-up jump fits under N = 2; only the walking step-up is built.
     Array all;
-    for (const Value& rec : *r.state.minimum_run_candidates) all.push_back(array({key(rec, "key"), key(rec, "outcome")}));
+    for (const Value& rec : logs(r.state)) all.push_back(array({key(rec, "key"), key(rec, "outcome")}));
     EXPECT_TRUE(json_eq(json(R"([["[\"step\", \"slab\"]", "kept"]])"), array(all)));
 }
 
@@ -796,7 +808,7 @@ TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     Array widened;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (test::is(key(rec, "outcome"), "kept") && json_eq(goal, key(rec, "key")))
             widened.push_back(array({key(rec, "key"), key(rec, "k"), key(rec, "lower"), key(rec, "N"), key(rec, "round")}));
     EXPECT_TRUE(json_eq(array({array({goal, integer_value(3), integer_value(na), integer_value(nb), integer_value(1)})}), array(widened)));
@@ -830,7 +842,7 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
     EXPECT_TRUE(json_eq(reserves(whole.state), reserves(rest.state)));
     const auto root = [](const Continuation& state) {
         Array out;
-        for (const Value& rec : state.minimum_run_candidates.value())
+        for (const Value& rec : logs(state))
             if (is_null(key(rec, "node"))) out.push_back(rec);
         return array(out);
     };

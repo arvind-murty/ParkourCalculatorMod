@@ -20,6 +20,12 @@ PKC_RECORD(Profile);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
+PKC_RECORD(AdvantageousEntry);
+PKC_RECORD(KeptRun);
+PKC_RECORD(LandedOwner);
+PKC_RECORD(ExpansionLanding);
+PKC_RECORD(HeldEntry);
+PKC_RECORD(MinimumRunSearch);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
 // The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
@@ -27,6 +33,58 @@ PKC_MEMOIZED(MovementUnit);
 PKC_MEMOIZED(Profile);
 PKC_MEMOIZED(Trace);
 PKC_MEMOIZED(Program);
+
+template <class R, class V>
+void describe(R& e, V& v, AdvantageousEntry*) {
+    v.req("key", e.key);
+    v.req("A", e.airtime);
+    v.req("via", e.via);
+    v.opt("limit", e.limit);
+}
+
+template <class R, class V>
+void describe(R& k, V& v, KeptRun*) {
+    v.req("key", k.key);
+    v.req("total", k.total);
+    v.req("A", k.airtime);
+    v.req("nodes", k.nodes);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, LandedOwner*) {
+    v.req("owner", l.owner);
+    v.req("node", l.node);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, ExpansionLanding*) {
+    v.req("ticks", l.ticks);
+    v.req("owner", l.owner);
+    v.opt("node", l.node);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, HeldEntry*) {
+    v.req("entry", h.entry);
+    v.req("start", h.start);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, MinimumRunSearch*) {
+    v.req("node", s.node);
+    v.req("kind", s.kind);
+    v.opt("entry", s.entry);
+    v.opt("entries", s.entries);
+    v.opt("target", s.target);
+    v.opt("dead", s.dead);
+    v.opt("landings", s.landings);
+    v.opt("start", s.start);
+    v.opt("N", s.landing_limit);
+    v.opt("lower", s.lower);
+    v.opt("kept", s.kept);
+    v.opt("landed", s.landed);
+    v.req("round", s.round);
+}
 
 template <class R, class V>
 void describe(R& r, V& v, RestoredRun*) {

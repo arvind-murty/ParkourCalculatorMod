@@ -12,7 +12,8 @@
 
 namespace pkc {
 
-Viability prefix_viability(const Scene& scene, const Program& program, const std::vector<std::string>& required_contacts,
+Viability prefix_viability(const Scene& scene, const Program& program,
+                           const std::vector<std::string>& required_contacts,
                            std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types) {
     const auto live = [](const char* reason) { return Viability{false, reason}; };
     if (required_contacts.empty()) return live("no_outstanding_contact_requirement");
@@ -47,7 +48,8 @@ Viability prefix_viability(const Scene& scene, const Program& program, const std
         const Box top_face{b[0], block.top, b[2], b[1], block.top, b[3]};
         FloorExclusion floor{block.id, block.top, remaining, highest};
         for (std::int64_t t = 0; t < remaining; ++t) {
-            ReachVerdict checked = interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
+            ReachVerdict checked =
+                interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
             if (!checked.ruled_out) {
                 Viability out = live("possible_first_floor_contact");
                 out.block = block.id;

@@ -37,6 +37,7 @@
 #include "search/node_internal.hpp"
 #include "schema.hpp"
 #include "search/anchors/guide_records.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/repair.hpp"
 #include "support/values.hpp"
 
@@ -721,8 +722,9 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     InteractionGate gate(s);
     const AnchorScene a(s);
     Array keys;
-    for (const Value& e : advantageous_candidates(gate, a, std::string("start"), flt(1.), "goal", {"normal", "stepping"}, flt(0.))) {
-        const Value k = json(as_text(key(e, "key")));
+    for (const AdvantageousEntry& e :
+         advantageous_candidates(gate, a, std::string("start"), flt(1.), "goal", {"normal", "stepping"}, flt(0.))) {
+        const Value k = json(e.key);
         const std::string target = as_text(items(k).at(1));
         if (target != "A+B" && target != "goal") keys.push_back(k);
     }
@@ -862,8 +864,9 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     auto entries_of = [&](const std::vector<std::string>& kinds) {
         InteractionGate gate(s);
         std::map<std::string, Value> out;
-        for (const Value& e : advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
-            out[as_text(key(e, "key"))] = e;  // the last entry of a key wins
+        for (const AdvantageousEntry& e :
+             advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
+            out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };
     std::map<std::string, Value> entries = entries_of(types);
@@ -1059,9 +1062,9 @@ TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfIts
     const Schedule sprint{sprint_m, sprint_f};
     auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
                   const Schedule& schedule) {
-        return same_face_fit(nums(point), nums(velocity), leg,
-                             codec::from_value<std::vector<Region>>(regions, "regions"), schedule.magnitudes,
-                             schedule.frictions);
+        return codec::encode(same_face_fit(nums(point), nums(velocity), leg,
+                                           codec::from_value<std::vector<Region>>(regions, "regions"),
+                                           schedule.magnitudes, schedule.frictions));
     };
     auto radius = [](double speed, const Schedule& schedule) {
         return travel_radii(speed, schedule.magnitudes, schedule.frictions, 0.).back();

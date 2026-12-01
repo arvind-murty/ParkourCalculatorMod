@@ -171,8 +171,62 @@ struct RestoredRun {
     std::string candidate;
 };
 
+// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key (the
+// compact JSON list naming it, [kind, name]), its fastest airtime, the face a run-off or step-up reaches (null for a
+// jump), and a run-off's tick limit.
+struct AdvantageousEntry {
+    std::string key;
+    std::int64_t airtime = 0;  // key "A"
+    Nullable<std::string> via;
+    std::optional<std::int64_t> limit;
+};
+
+// A run that reached an advantageous target: its key, its total ticks and airtime, and the decision nodes reaching it.
+struct KeptRun {
+    std::string key;
+    std::int64_t total = 0, airtime = 0;
+    std::vector<Nullable<std::string>> nodes;
+};
+
+// A face a queued child lands on later, by the child's decision node.
+struct LandedOwner {
+    std::string owner;
+    Nullable<std::string> node;
+};
+
+// An ordinary decision's landing on another face: its ticks after the decision and its owner, with the child's
+// decision node once it is queued.
+struct ExpansionLanding {
+    std::int64_t ticks = 0;
+    std::string owner;
+    std::optional<Nullable<std::string>> node;
+};
+
+// A dominated advantageous entry held for later, and the run count it resumes from.
+struct HeldEntry {
+    AdvantageousEntry entry;
+    std::int64_t start = 0;
+};
+
+// A held minimum-run search at a decision node, and the state its kind resumes from: the next run count of an entry
+// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
+// the blocking owner (widen).
+struct MinimumRunSearch {
+    Nullable<std::string> node;
+    std::string kind;
+    std::optional<AdvantageousEntry> entry;
+    std::optional<std::vector<HeldEntry>> entries;
+    std::optional<std::string> target;
+    std::optional<std::vector<std::string>> dead;
+    std::optional<std::vector<ExpansionLanding>> landings;
+    std::optional<std::int64_t> start, landing_limit, lower;  // landing_limit: key "N"
+    std::optional<std::vector<KeptRun>> kept;
+    std::optional<std::vector<LandedOwner>> landed;
+    std::int64_t round = 0;
+};
+
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
-// the search learned about it. The structured entries stay JSON until the search state has records.
+// the search learned about it.
 struct SearchNotes {
     std::optional<std::vector<Num>> decision_point, decision_velocity;  // X and Z at the decision
     std::optional<std::string> decision_point_source;
@@ -187,7 +241,8 @@ struct SearchNotes {
     std::optional<Nullable<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
-    std::optional<Value> minimum_run_search, side_variant;
+    std::optional<MinimumRunSearch> minimum_run_search;
+    std::optional<Value> side_variant;
     std::optional<RestoredRun> restored_run;
 };
 

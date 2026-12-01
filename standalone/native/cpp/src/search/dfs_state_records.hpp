@@ -21,6 +21,7 @@ Value encode(const Generation& generation);
 namespace codec {
 
 PKC_RECORD(SideMove);
+PKC_RECORD(HeldSameFace);
 PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
 PKC_RECORD(SideReserve);
@@ -58,6 +59,13 @@ void describe(R& m, V& v, SideMove*) {
     v.req("forwards", m.forwards);
     v.req("held", m.held);
     v.req("complete", m.complete);
+}
+
+// A held fit's fields with its program beside them.
+template <class R, class V>
+void describe(R& h, V& v, HeldSameFace*) {
+    describe(h.fit, v, static_cast<SameFaceFit*>(nullptr));
+    v.req("program", h.program);
 }
 
 template <class R, class V>

@@ -1083,8 +1083,9 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     std::vector<std::string> types;
     for (const Value& type : items(key(s.movement_search.value(), "types"))) types.push_back(as_text(type));
     std::vector<std::string> candidate_keys;
-    for (const Value& e : advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
-        candidate_keys.push_back(as_text(key(e, "key")));
+    for (const AdvantageousEntry& e :
+         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
+        candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), R"(["anchor", "mid"])"));
 
     const Value initial_velocity = key(to_value(s.initial), "velocity");

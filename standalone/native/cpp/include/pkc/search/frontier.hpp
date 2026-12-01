@@ -36,14 +36,20 @@ struct SideMove {  // one step's or slab boost's sides queued by this expansion 
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
 
+// A jump back onto its launch face that does not fit there, held with its program.
+struct HeldSameFace {
+    SameFaceFit fit;
+    Program program;
+};
+
 struct ExpansionState {  // one decision's expansion, a movement type at a time
     Program program;
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
     // An ordinary decision's jump-now children for minimum_runs: advantageous key -> [[node, landed ticks]], and the
     // landings on other faces.
-    std::optional<OrderedMap<std::vector<Value>>> reached;
-    std::optional<std::vector<Value>> landings;
-    std::optional<std::vector<Value>> held;  // same-face fits with their program
+    std::optional<OrderedMap<std::vector<ReachedBy>>> reached;
+    std::optional<std::vector<ExpansionLanding>> landings;
+    std::optional<std::vector<HeldSameFace>> held;
     std::optional<OrderedMap<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
@@ -89,7 +95,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<Nullable<std::string>>> decision_parents;
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
-    std::optional<std::vector<Value>> minimum_run_candidates;
+    std::optional<std::vector<MinimumRunLog>> minimum_run_candidates;
     std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<Value>> side_variants;  // the solve report's record of each reserved side
@@ -168,7 +174,8 @@ private:
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const Value& node);
     void minimum_runs(ExpansionState& e);
-    void hold_minimum_runs(ExpansionState& e, const Value& node, const Array& log, const Array& reserves);
+    void hold_minimum_runs(ExpansionState& e, const Value& node, const std::vector<MinimumRunLog>& log,
+                           const std::vector<HeldMinimumRun>& reserves);
     void hold_same_face(ExpansionState& e);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<Value>& tag, Program child);
     void hold_sides(ExpansionState& e);

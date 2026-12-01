@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -109,10 +110,41 @@ struct NodeSearch {
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
+// Whether a jump back onto its launch face fits there: the room ahead along the guide leg against the jump's travel
+// (fits when the room exceeds it by kSameFaceFitFactor); a held fit adds the face's name and the landing's ticks.
+struct SameFaceFit {
+    Num room, jump;
+    bool fits = false;
+    std::optional<std::string> face;
+    std::optional<std::int64_t> total;
+};
+
+// One minimum-run search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
+// landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a
+// same-face jump, which adds its room and jump) and the decision nodes it queued.
+struct MinimumRunLog {
+    Nullable<std::string> node;
+    std::string key;
+    Nullable<std::int64_t> k, total, airtime, landing_limit;
+    std::int64_t lower = 0, round = 0;
+    std::string outcome;
+    std::vector<Nullable<std::string>> nodes;
+    std::optional<Num> room, jump;
+};
+
+// A minimum-run search held as an alternative of its decision until the watched nodes' branches die.
+struct HeldMinimumRun {
+    MinimumRunSearch search;
+    std::vector<Nullable<std::string>> watch;
+};
+
+// A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
+using ReachedBy = std::tuple<Nullable<std::string>, Nullable<std::int64_t>>;
+
 // The expansion's minimum runs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
-// `log` to minimumRunCandidates and holds each reserve [fields, watch]; `effects` are the DFS state changes.
-// The expansion's `reached` and `landings` are null for a held minimum-run search.
+// `log` to minimumRunCandidates and holds each reserve; `effects` are the DFS state changes.
+// The expansion's `reached` and `landings` are absent for a held minimum-run search.
 struct MinimumRuns {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
@@ -124,18 +156,21 @@ struct MinimumRuns {
         std::optional<Value> side_variant;      // its choice's side-variant tag
     };
     std::vector<Queued> queued;
-    Array log, reserves;
+    std::vector<MinimumRunLog> log;
+    std::vector<HeldMinimumRun> reserves;
 };
-MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const Value& reached, const Value& landings,
+MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
+                         const std::optional<OrderedMap<std::vector<ReachedBy>>>& reached,
+                         const std::optional<std::vector<ExpansionLanding>>& landings,
                          const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
-// The advantageous candidates from `launch` toward `next_owner`:
-// the entries {key, A, via[, limit]} sorted by key. A null launch is a program on no face.
-Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors, const std::optional<std::string>& launch,
-                              const Num& top, const std::string& next_owner, const std::vector<std::string>& types,
-                              const Num& threshold);
+// The advantageous candidates from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
+std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
+                                                       const std::optional<std::string>& launch, const Num& top,
+                                                       const std::string& next_owner,
+                                                       const std::vector<std::string>& types, const Num& threshold);
 
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {
@@ -147,9 +182,15 @@ struct ProposalRecord {
     std::int64_t screened = 0, policy_rejections = 0;
     NodeEffects effects;
     std::optional<Value> side_variant;  // the queued child's choice's side-variant tag
-    // An ordinary decision's accepted child: {targets (advantageous keys as JSON), landed (its earliest landing's
-    // ticks after the decision, or null), landings (the expansion's landings without their node), fit (or null)}.
-    Value ordinary;
+    // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
+    // decision (null without one), its landings on other faces, and its same-face fit (null without one).
+    struct Ordinary {
+        std::vector<std::string> targets;
+        Nullable<std::int64_t> landed;
+        std::vector<ExpansionLanding> landings;
+        Nullable<SameFaceFit> fit;
+    };
+    std::optional<Ordinary> ordinary;
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision

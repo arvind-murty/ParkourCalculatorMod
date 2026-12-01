@@ -15,6 +15,8 @@ namespace pkc::codec {
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);
+PKC_RECORD(SameFaceFit);
+PKC_RECORD(MinimumRunLog);
 PKC_RECORD(TimeBoundExclusion);
 PKC_RECORD(MinimumRunExclusion);
 
@@ -70,6 +72,31 @@ void describe(R& e, V& v, FrontierExclusion*) {
     v.opt("scope", e.scope);
     v.req("proof", e.proof);
     v.opt("node", e.node);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, SameFaceFit*) {
+    v.req("room", f.room);
+    v.req("jump", f.jump);
+    v.req("fits", f.fits);
+    v.opt("face", f.face);
+    v.opt("total", f.total);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, MinimumRunLog*) {
+    v.req("node", l.node);
+    v.req("key", l.key);
+    v.req("k", l.k);
+    v.req("total", l.total);
+    v.req("A", l.airtime);
+    v.req("N", l.landing_limit);
+    v.req("lower", l.lower);
+    v.req("round", l.round);
+    v.req("outcome", l.outcome);
+    v.req("nodes", l.nodes);
+    v.opt("room", l.room);
+    v.opt("jump", l.jump);
 }
 
 }  // namespace pkc::codec

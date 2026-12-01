@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../movement/settings_records.hpp"
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -36,9 +37,7 @@ Nullable<std::string> parent_of(const Program& program) {
     return program.notes.decision_parent.value_or(Nullable<std::string>{});
 }
 
-bool minimum_run_search(const Program& program) {
-    return program.notes.minimum_run_search && is_truthy(*program.notes.minimum_run_search);
-}
+bool minimum_run_search(const Program& program) { return program.notes.minimum_run_search.has_value(); }
 
 }  // namespace
 
@@ -203,24 +202,22 @@ void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int
     state_->policy_rejections += policy_rejections;
 }
 
-void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const Array& log, const Array& reserves) {
+void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const std::vector<MinimumRunLog>& log,
+                                 const std::vector<HeldMinimumRun>& reserves) {
     // Log a minimum-run search's candidates and hold each reserved run count as an alternative of the decision.
     if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
     state_->minimum_run_candidates->insert(state_->minimum_run_candidates->end(), log.begin(), log.end());
-    for (const Value& reserve : reserves) {
-        const Value& reserve_fields = items(reserve).at(0);
-        const std::string key = digest(array({node, text("minimumRunTicks"), reserve_fields}));
+    for (const HeldMinimumRun& reserve : reserves) {
+        const std::string key = digest(array({node, text("minimumRunTicks"), codec::encode(reserve.search)}));
         if (state_->alternatives->contains(key)) continue;
         Program held = e.program;
         held.notes.needs_node_solve.reset();
-        held.notes.minimum_run_search = reserve_fields;
+        held.notes.minimum_run_search = reserve.search;
         held.notes.decision_node = Nullable<std::string>{key};
         held.notes.decision_parent = nullable_text(node);
         HeldAlternative alternative;
         alternative.programs.push_back(std::move(held));
-        std::vector<Nullable<std::string>> watch;
-        for (const Value& n : items(items(reserve).at(1))) watch.push_back(nullable_text(n));
-        alternative.watch = std::move(watch);
+        alternative.watch = reserve.watch;
         (*state_->alternatives)[key] = std::move(alternative);
         (*state_->decision_parents)[key] = nullable_text(node);
     }
@@ -228,19 +225,12 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const Arr
 
 void Frontier::minimum_runs(ExpansionState& e) {
     // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
-    const Value node = minimum_run_search(e.program) ? at(fields(*e.program.notes.minimum_run_search), "node")
+    const Value node = minimum_run_search(e.program) ? codec::encode(e.program.notes.minimum_run_search->node)
                                                      : node_of(e.program);
-    Value reached{nullptr}, landings{nullptr};
-    if (e.reached) {
-        Object r;
-        for (const auto& [key, rows] : e.reached->items) r.emplace_back(key, array(Array(rows.begin(), rows.end())));
-        reached = object(std::move(r));
-    }
-    if (e.landings) landings = array(Array(e.landings->begin(), e.landings->end()));
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const MinimumRuns result =
-        pkc::minimum_runs(native, e.program, reached, landings,
+        pkc::minimum_runs(native, e.program, e.reached, e.landings,
                           options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
                           seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
@@ -260,11 +250,11 @@ void Frontier::hold_same_face(ExpansionState& e) {
     // Hold each jump back onto the launch face of an ordinary decision P that does not fit it (O11) until P is
     // exhausted: nothing below P's node pending, the search's reserves included (restore_alternatives).
     const Value node = node_of(e.program);
-    const std::vector<Value> held = e.held.value_or(std::vector<Value>{});
+    const std::vector<HeldSameFace> held = e.held.value_or(std::vector<HeldSameFace>{});
     e.held.reset();
-    for (const Value& h : held) {
-        const Object& fit = fields(h);
-        const Program child = program_from_value(at(fit, "program"));
+    for (const HeldSameFace& h : held) {
+        const SameFaceFit& fit = h.fit;
+        const Program& child = h.program;
         HeldAlternative alternative;
         alternative.programs.push_back(child);
         alternative.watch = std::vector<Nullable<std::string>>{
@@ -272,19 +262,11 @@ void Frontier::hold_same_face(ExpansionState& e) {
         (*state_->alternatives)[digest(array({node, text("sameFace"), node_of(child)}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-        state_->minimum_run_candidates->push_back(
-            object({{"node", node},
-                    {"key", text(dumps(array({text("same_face"), at(fit, "face")}), false, false))},
-                    {"k", integer_value(0)},
-                    {"total", at(fit, "total")},
-                    {"A", Value{nullptr}},
-                    {"N", Value{nullptr}},
-                    {"lower", integer_value(0)},
-                    {"round", integer_value(0)},
-                    {"outcome", text("held")},
-                    {"nodes", array({node_of(child)})},
-                    {"room", at(fit, "room")},
-                    {"jump", at(fit, "jump")}}));
+        MinimumRunLog log{nullable_text(node), dumps(array({text("same_face"), text(fit.face.value())}), false, false),
+                          {0}, {fit.total.value()}, {}, {}, 0, 0, "held", {nullable_text(node_of(child))}};
+        log.room = fit.room;
+        log.jump = fit.jump;
+        state_->minimum_run_candidates->push_back(std::move(log));
     }
 }
 
@@ -418,15 +400,17 @@ void Frontier::expand(ExpansionState& e) {
         if (record.outcome == "held") {
             // Held, not live: it sets no N and beats no run-tick candidate.
             if (!e.held) e.held.emplace();
-            e.held->push_back(set_key(at(fields(record.ordinary), "fit"), "program", to_value(child)));
+            e.held->push_back({record.ordinary->fit.value.value(), child});
         } else if (record.outcome == "queued") {
             queue_child(e, e.program, record.side_variant, child);
             if (e.reached) {
-                const Object& found = fields(record.ordinary);
-                for (const Value& target : items(at(found, "targets")))
-                    (*e.reached)[as_text(target)].push_back(array({node_of(child), at(found, "landed")}));
-                for (const Value& landing : items(at(found, "landings")))
-                    e.landings->push_back(set_key(landing, "node", node_of(child)));
+                const ProposalRecord::Ordinary& found = record.ordinary.value();
+                for (const std::string& target : found.targets)
+                    (*e.reached)[target].push_back({nullable_text(node_of(child)), found.landed});
+                for (ExpansionLanding landing : found.landings) {
+                    landing.node = nullable_text(node_of(child));
+                    e.landings->push_back(std::move(landing));
+                }
             }
         }
     }
@@ -550,11 +534,10 @@ std::optional<Program> Frontier::run() {
                     settle_sides(node_of(program), &result);
                     program.notes.needs_node_solve.reset();
                 }
-                const std::optional<Value>& search = program.notes.minimum_run_search;
                 ExpansionState e;
                 e.program = program;
                 e.kind = minimum_run_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
-                if ((!search || is_null(*search)) && hooks_.ordinary(program)) {
+                if (!minimum_run_search(program) && hooks_.ordinary(program)) {
                     // Ordinary decision: the types yield jump-now children; minimum_runs adds run ticks.
                     e.reached.emplace();
                     e.landings.emplace();
