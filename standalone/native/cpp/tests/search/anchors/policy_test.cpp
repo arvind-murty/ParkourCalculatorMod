@@ -335,7 +335,8 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_FALSE(view.program_allowed(cursor, skipped));
     EXPECT_TRUE(view.program_allowed(cursor, visited));
     const auto candidate = view.adapter->candidate(skipped, request, cursor, false);
-    EXPECT_TRUE(json_eq(text("missing_prior_anchor"), key(candidate(json("{}"), kPositions, json("{}"), kNull), "reason")));
+    const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull);
+    EXPECT_EQ("missing_prior_anchor", verdict.reason.value().value.value_or(""));
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
 }
 
@@ -505,9 +506,9 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     const GoalRequest request = requests.at(0);
     const Program p = history(s, {"start"});
     const auto node = view.adapter->candidate(p, request, cursor, true);
-    EXPECT_TRUE(is_truthy(key(node(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    EXPECT_TRUE(node(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull).accepted);
     const auto bound = view.adapter->candidate(p, request, cursor, false);
-    EXPECT_FALSE(is_truthy(key(bound(json("{}"), kPositions, json("{}"), kNull), "accepted")));
+    EXPECT_FALSE(bound(Plan{}, test::candidate(kPositions), VerticalCheck{}, kNull).accepted);
     const auto feet_allowed = view.feet_allowed(cursor, p);
     EXPECT_TRUE(feet_allowed("optional"));
     EXPECT_TRUE(feet_allowed("start"));

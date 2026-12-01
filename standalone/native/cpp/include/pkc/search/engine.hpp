@@ -29,7 +29,7 @@ struct EvaluateHooks {
     // the gate's reachable faces of `face` as {ticks, solids (sorted)}
     std::function<Value(const std::string& face)> reachable_faces;
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
-    std::function<Value(const Value& plan, const Value& candidate, const Value& vertical, const Value& scope)> candidate;
+    CandidateCheck candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     std::function<void(const WorkCounts& counts)> record_counts;  // adds numerical_counts to the parent and scoped work

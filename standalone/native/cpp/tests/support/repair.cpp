@@ -107,12 +107,17 @@ Value outcome(const Value& value) {
     return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")}, {"best", best(value)}});
 }
 
-Value vertical() {
-    return json(R"({"feasible": true, "vertical": {}, "y": [1, 1, 1], "vy": [0, 0, 0], "onGround": [true, true, true]})");
+VerticalCheck vertical() {
+    VerticalCheck check;
+    check.feasible = true;
+    check.y = {whole(1), whole(1), whole(1)};
+    check.vy = {whole(0), whole(0), whole(0)};
+    check.on_ground = {true, true, true};
+    return check;
 }
 
 Filter accepts(bool accepted) {
-    return [accepted](const Value&, const Value&, const Value&) { return object({{"accepted", boolean(accepted)}}); };
+    return [accepted](const Plan&, const Candidate&, const VerticalCheck&) { return FilterVerdict{accepted}; };
 }
 
 Value invoke(const Value& request, const Find& find, const Filter& filter_candidate, Extra extra) {
@@ -138,7 +143,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         work->before_solve();
         return solve_result(find(r, search));
     };
-    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    o.vertical_check = [](const Value&, const Value&, const Plan&) { return vertical(); };
     return to_value(solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr));
 }
 

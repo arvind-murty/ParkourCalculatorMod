@@ -89,41 +89,45 @@ std::string solve_identity(const Scene& scene, const Value& program, const Value
                           {"body", array({real(kHalfWidth), real(kBodyHeight)})}, {"coefficients", coefficients}}));
 }
 
-std::tuple<Value, Value, Value> validation_prefix(const Value& plan_value, const Value& candidate_value,
-                                                  const Value& vertical_value, std::int64_t through) {
-    if (through == as_int(at(fields(plan_value), "ticks"))) return {plan_value, candidate_value, vertical_value};
-    auto prefix = [](const Value& list, std::int64_t n) {
-        const Array& a = items(list);
-        return array(Array(a.begin(), a.begin() + std::min<std::int64_t>(n, static_cast<std::int64_t>(a.size()))));
+std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidate candidate, VerticalCheck vertical,
+                                                             std::int64_t through) {
+    if (through == plan.ticks) return {std::move(plan), std::move(candidate), std::move(vertical)};
+    const auto cut = [](auto& list, std::int64_t n) {
+        if (static_cast<std::int64_t>(list.size()) > n) list.resize(static_cast<std::size_t>(n));
     };
-    Object p = fields(plan_value), c = fields(candidate_value), v = fields(vertical_value);
-    put(p, "ticks", integer_value(through));
-    for (const char* key : {"jump", "grounded", "sneak"})
-        if (const Value* list = get(p, key)) put(p, key, prefix(*list, through));
-    if (const Value* ladder = get(p, "ladderTicks")) put(p, "ladderTicks", prefix(*ladder, through + 1));
-    Array contacts, checks;
-    for (const auto& e : listed(p, "sceneContacts"))
+    plan.ticks = through;
+    cut(plan.jump, through);
+    cut(plan.grounded, through);
+    if (plan.sneak) cut(*plan.sneak, through);
+    if (plan.ladder_ticks) cut(*plan.ladder_ticks, through + 1);
+    std::vector<Value> contacts;
+    for (const Value& e : plan.scene_contacts)
         if (as_int(at(fields(e), "offset")) < through) contacts.push_back(e);
-    for (const auto& e : listed(p, "supportChecks"))
-        if (as_int(items(e)[0]) < through) checks.push_back(e);
-    put(p, "sceneContacts", array(std::move(contacts)));
-    put(p, "supportChecks", array(std::move(checks)));
-    for (const char* key : {"positions", "velocity"})
-        if (const Value* list = get(c, key)) put(c, key, prefix(*list, through + 1));
-    for (const char* key : {"yaw", "rawMovement", "movement", "friction"})
-        if (const Value* list = get(c, key)) put(c, key, prefix(*list, through));
-    for (const char* key : {"y", "vy", "onGround"}) put(v, key, prefix(at(v, key), through + 1));
-    if (const Value* vertical = get(v, "vertical")) {
-        Object inner = fields(*vertical);
-        for (const char* key : {"jumpVelocity", "sneak"})
-            if (const Value* list = get(inner, key)) put(inner, key, prefix(*list, through));
-        Array kept;
-        for (const auto& e : listed(inner, "contacts"))
-            if (as_int(at(fields(e), "state")) <= through) kept.push_back(e);
-        put(inner, "contacts", array(std::move(kept)));
-        put(v, "vertical", object(std::move(inner)));
+    plan.scene_contacts = std::move(contacts);
+    std::vector<SupportCheck> checks;
+    for (const SupportCheck& c : plan.support_checks)
+        if (std::get<0>(c) < through) checks.push_back(c);
+    plan.support_checks = std::move(checks);
+    cut(candidate.positions, through + 1);
+    cut(candidate.velocity, through + 1);
+    cut(candidate.yaw, through);
+    if (candidate.raw_movement) cut(*candidate.raw_movement, through);
+    if (candidate.movement) {
+        Array movement = items(*candidate.movement);
+        cut(movement, through);
+        candidate.movement = array(std::move(movement));
     }
-    return {object(std::move(p)), object(std::move(c)), object(std::move(v))};
+    if (candidate.friction) cut(*candidate.friction, through);
+    cut(vertical.y, through + 1);
+    cut(vertical.vy, through + 1);
+    cut(vertical.on_ground, through + 1);
+    cut(vertical.vertical.jump_velocity, through);
+    cut(vertical.vertical.sneak, through);
+    std::vector<VerticalContact> kept;
+    for (const VerticalContact& c : vertical.vertical.contacts)
+        if (c.state <= through) kept.push_back(c);
+    vertical.vertical.contacts = std::move(kept);
+    return {std::move(plan), std::move(candidate), std::move(vertical)};
 }
 
 }  // namespace pkc

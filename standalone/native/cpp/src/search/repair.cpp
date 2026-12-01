@@ -482,6 +482,18 @@ Value alarmed(const SolveResult& result) {
     return array({});
 }
 
+// A solved point's audit: its contact conflicts, then its vertical schedule, candidate check and scene check, each
+// run only once the previous one passes.
+struct PointAudit {
+    Array conflicts;
+    bool accepted = false;
+    std::optional<VerticalCheck> vertical;
+    std::optional<std::string> reason;  // why a point without conflicts failed
+    std::optional<FilterVerdict> verdict;
+    std::optional<Value> geometry_check;
+    bool reported_acceptance = false;  // the work counted it as accepted
+};
+
 class RepairLoop {
 public:
     RepairLoop(const Value& route_value, const Value& profiles, const Value& checks, const SolveHooks& hooks,
@@ -506,8 +518,11 @@ private:
     void publish(const std::shared_ptr<const RepairState>* state = nullptr);
     SolveResult finish(SolveResult result);
     Value build_branch(const RepairBranch& branch, const Value& warm_yaw) const;
-    Object audit_point(const RouteBest& best, const Value& branch, const Array& passages);
-    RouteBest enrich_point(const RouteBest& best, const Object& checked, const Value& branch, const RepairBranch& b);
+    PointAudit audit_point(const RouteBest& best, const Value& branch, const Array& passages);
+    RouteBest enrich_point(const RouteBest& best, const PointAudit& checked, const Value& branch,
+                           const RepairBranch& b);
+    Value scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
+                      double seconds) const;
     std::vector<std::size_t> walk_order() const;
     Value examine(std::size_t index);
     void walk();
@@ -523,9 +538,9 @@ private:
     SolveResult route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
         return o_.route_search ? o_.route_search(branch, hooks_, search, confirmation) : find_route(branch, hooks_, search);
     }
-    Value vertical_check(const Value& route, const Value& plan) const {
+    VerticalCheck vertical_check(const Value& route, const Plan& plan) const {
         return o_.vertical_check ? o_.vertical_check(route, profiles_, plan)
-                                 : to_value(validate_vertical_schedule(route_from_value(route), profiles_, plan_from_value(plan)));
+                                 : validate_vertical_schedule(route_from_value(route), profiles_, plan);
     }
 
     Object route_;
@@ -864,57 +879,57 @@ Value RepairLoop::build_branch(const RepairBranch& b, const Value& warm_yaw) con
     return object(std::move(branch));
 }
 
-Object RepairLoop::audit_point(const RouteBest& best, const Value& branch, const Array& passages) {
-    const Value plan_value = to_value(best.plan), candidate_value = to_value(best.candidate);
-    const Object &plan = fields(plan_value), &candidate = fields(candidate_value);
-    const Array conflicts = contact_conflicts(checks_, plan, candidate);
-    Object checked{{"conflicts", array(conflicts)}, {"accepted", boolean(false)}};
-    if (!conflicts.empty()) return checked;
-    const Value vertical = vertical_check(branch, plan_value);
-    put(checked, "vertical", vertical);
-    if (!is_truthy(at(fields(vertical), "feasible"))) {
-        put(checked, "reason", text("vertical_schedule_mismatch"));
+// The scene check of a point: on the whole scene, or on the validation scope's solids through its tick.
+Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
+                              double seconds) const {
+    if (is_null(o_.validation_scope))
+        return check_geometry(o_.geometry, fields(to_value(plan)), fields(to_value(candidate)),
+                              fields(to_value(vertical)), hooks_, seconds);
+    const Object& scope = fields(o_.validation_scope);
+    const Array& indices = items(at(scope, "solidIndices"));
+    Object selected = fields(o_.geometry);
+    Array solids;
+    for (const auto& i : indices) solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
+    put(selected, "solids", array(std::move(solids)));
+    const auto [p, c, v] = validation_prefix(plan, candidate, vertical, as_int(at(scope, "through")));
+    Object g = fields(check_geometry(object(std::move(selected)), fields(to_value(p)), fields(to_value(c)),
+                                     fields(to_value(v)), hooks_, seconds));
+    if (const Value* index = get(g, "solidIndex")) put(g, "solidIndex", indices.at(as_int(*index)));
+    return object(std::move(g));
+}
+
+PointAudit RepairLoop::audit_point(const RouteBest& best, const Value& branch, const Array& passages) {
+    PointAudit checked;
+    checked.conflicts = contact_conflicts(checks_, fields(to_value(best.plan)), fields(to_value(best.candidate)));
+    if (!checked.conflicts.empty()) return checked;
+    const VerticalCheck& vertical = checked.vertical.emplace(vertical_check(branch, best.plan));
+    if (!vertical.feasible) {
+        checked.reason = "vertical_schedule_mismatch";
         return checked;
     }
     if (!passages.empty())
         throw Unsupported("the passage Y check is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const Value verdict = o_.candidate_filter ? o_.candidate_filter(plan_value, candidate_value, vertical)
-                                              : object({{"accepted", boolean(true)}});
-    put(checked, "verdict", verdict);
-    const Object& v = fields(verdict);
-    if (!is_truthy(at(v, "accepted"))) {
-        const Value* reason = get(v, "reason");
-        put(checked, "reason", reason ? *reason : text("candidate_filter"));
+    const FilterVerdict& verdict =
+        checked.verdict.emplace(o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
+                                                    : FilterVerdict{true});
+    if (!verdict.accepted) {
+        checked.reason = verdict.reason && verdict.reason->value ? *verdict.reason->value : "candidate_filter";
         return checked;
     }
     if (is_null(o_.geometry)) {
-        put(checked, "accepted", boolean(true));
+        checked.accepted = true;
         return checked;
     }
     const double remaining = deadline_ - monotonic();
     if (remaining <= 0) throw Timeout("Geometry validation exceeded the contact budget");
-    Value geometry_check;
-    if (is_null(o_.validation_scope)) {
-        geometry_check = check_geometry(o_.geometry, plan, candidate, fields(vertical), hooks_, remaining);
-    } else {
-        const Object& scope = fields(o_.validation_scope);
-        const Array& indices = items(at(scope, "solidIndices"));
-        Object selected = fields(o_.geometry);
-        Array solids;
-        for (const auto& i : indices) solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
-        put(selected, "solids", array(std::move(solids)));
-        const auto [p, c, vv] = validation_prefix(plan_value, candidate_value, vertical, as_int(at(scope, "through")));
-        Object g = fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(vv), hooks_, remaining));
-        if (const Value* index = get(g, "solidIndex")) put(g, "solidIndex", indices.at(as_int(*index)));
-        geometry_check = object(std::move(g));
-    }
-    put(checked, "geometryCheck", geometry_check);
-    put(checked, "accepted", boolean(is_truthy(at(fields(geometry_check), "feasible"))));
+    const Value& geometry_check = checked.geometry_check.emplace(scene_check(best.plan, best.candidate, vertical,
+                                                                             remaining));
+    checked.accepted = is_truthy(at(fields(geometry_check), "feasible"));
     return checked;
 }
 
-RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const Object& checked, const Value& branch,
+RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& checked, const Value& branch,
                                    const RepairBranch& b) {
     RouteBest best = best_in;
     const Array& passages = b.passages;
@@ -941,19 +956,19 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const Object& check
     best.ceiling_events = listed(fields(branch), "ceilingEvents");
     best.blockage_timeline = gate_timeline(described, items(codec::encode(best.plan.events)));
     best.blockage_usage = blockage_usage(described);
-    const Object& vertical = fields(at(checked, "vertical"));
-    best.vertical = at(vertical, "vertical");
+    const VerticalCheck& vertical = checked.vertical.value();
+    best.vertical = to_value(vertical.vertical);
     const Value selected = array(chosen ? *chosen : passages);
     best.selected_interactions = selected;
     Value alternatives = array({selected});
     for (const auto& [k, v] : choice_alternatives_)
         if (k == key) alternatives = array(v);
     best.selected_interaction_alternatives = alternatives;
-    best.candidate.y = codec::from_value<std::vector<Num>>(at(vertical, "y"), "vertical.y");
-    best.candidate.vy = codec::from_value<std::vector<Num>>(at(vertical, "vy"), "vertical.vy");
-    best.candidate.on_ground = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
-    if (o_.candidate_filter) best.corridor_check = at(checked, "verdict");
-    if (const Value* g = get(checked, "geometryCheck")) best.geometry_check = *g;
+    best.candidate.y = vertical.y;
+    best.candidate.vy = vertical.vy;
+    best.candidate.on_ground = vertical.on_ground;
+    if (o_.candidate_filter) best.corridor_check = checked.verdict;
+    if (checked.geometry_check) best.geometry_check = *checked.geometry_check;
     return best;
 }
 
@@ -1021,7 +1036,7 @@ Value RepairLoop::examine(std::size_t index) {
             }
         return text("rejected");
     }
-    Object checked;
+    PointAudit checked;
     try {
         checked = audit_point(*result.best.value, branch, saved.passages);
     } catch (const Unsupported&) {
@@ -1031,7 +1046,7 @@ Value RepairLoop::examine(std::size_t index) {
     } catch (const std::runtime_error&) {  // Timeout included
         return Value{nullptr};
     }
-    if (!is_truthy(at(checked, "accepted"))) return text("rejected");
+    if (!checked.accepted) return text("rejected");
     return to_value(enrich_point(*result.best.value, checked, branch, saved));
 }
 
@@ -1278,28 +1293,13 @@ SolveResult RepairLoop::run() {
     }
     if (best_result_) {
         const RouteBest& saved_best = *best_result_->best.value;
-        const Value saved_plan = to_value(saved_best.plan), saved_candidate = to_value(saved_best.candidate);
-        const Value valid = vertical_check(object(route_), saved_plan);
-        bool accepted = is_truthy(at(fields(valid), "feasible"));
+        const VerticalCheck valid = vertical_check(object(route_), saved_best.plan);
+        bool accepted = valid.feasible;
         if (accepted && o_.candidate_filter)
-            accepted = is_truthy(at(fields(o_.candidate_filter(saved_plan, saved_candidate, valid)), "accepted"));
-        if (accepted && !is_null(o_.geometry)) {
-            if (is_null(o_.validation_scope)) {
-                accepted = is_truthy(at(fields(check_geometry(o_.geometry, fields(saved_plan), fields(saved_candidate),
-                                                             fields(valid), hooks_, o_.seconds)), "feasible"));
-            } else {
-                const Object& scope = fields(o_.validation_scope);
-                Object selected = fields(o_.geometry);
-                Array solids;
-                for (const auto& i : items(at(scope, "solidIndices")))
-                    solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
-                put(selected, "solids", array(std::move(solids)));
-                const auto [p, c, v] =
-                    validation_prefix(saved_plan, saved_candidate, valid, as_int(at(scope, "through")));
-                accepted = is_truthy(at(fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(v), hooks_,
-                                                             o_.seconds)), "feasible"));
-            }
-        }
+            accepted = o_.candidate_filter(saved_best.plan, saved_best.candidate, valid).accepted;
+        if (accepted && !is_null(o_.geometry))
+            accepted = is_truthy(at(fields(scene_check(saved_best.plan, saved_best.candidate, valid, o_.seconds)),
+                                    "feasible"));
         if (!accepted) {
             best_result_.reset();
             best_branch_.reset();
@@ -1463,9 +1463,9 @@ SolveResult RepairLoop::run() {
             put(branch_fields, "maxTotalRunTicks",
                 integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), best_result_->best.value->cost)));
         const Value branch = object(std::move(branch_fields));
-        std::vector<std::pair<std::string, std::shared_ptr<Object>>> audit_cache;
+        std::vector<std::pair<std::string, std::shared_ptr<PointAudit>>> audit_cache;
         std::vector<std::string> audit_errors;
-        auto audit = [&](const RouteBest& best) -> std::shared_ptr<Object> {
+        auto audit = [&](const RouteBest& best) -> std::shared_ptr<PointAudit> {
             // Equal facings with different relaxed accelerations are different trajectories.
             const auto& controls = best.candidate.controls;
             const std::string k =
@@ -1475,7 +1475,7 @@ SolveResult RepairLoop::run() {
                       false, true);
             for (const auto& [cached_key, cached] : audit_cache)
                 if (cached_key == k) return cached;
-            auto checked = std::make_shared<Object>(audit_point(best, branch, passages));
+            auto checked = std::make_shared<PointAudit>(audit_point(best, branch, passages));
             audit_cache.emplace_back(k, checked);
             return checked;
         };
@@ -1484,7 +1484,7 @@ SolveResult RepairLoop::run() {
             if (best_result_ && !rank_less(candidate_rank(best, objective()),
                                            candidate_rank(*best_result_->best.value, objective())))
                 return;
-            std::shared_ptr<Object> checked;
+            std::shared_ptr<PointAudit> checked;
             try {
                 checked = audit(best);
             } catch (const Unsupported&) {
@@ -1496,14 +1496,14 @@ SolveResult RepairLoop::run() {
                 audit_errors.push_back(error.what());
                 return;
             }
-            if (!is_truthy(at(*checked, "accepted"))) return;
+            if (!checked->accepted) return;
             RouteBest accepted = enrich_point(best, *checked, branch, popped);
             const Value yaw = numbers(accepted.candidate.yaw);
             reference_yaw_ = yaw;
             best_branch_ = with_yaw(popped, yaw);
             if (hooks_.work_accepted) {
                 hooks_.work_accepted();
-                put(*checked, "reportedAcceptance", boolean(true));
+                checked->reported_acceptance = true;
             }
             best_result_ = SolveResult{};
             best_result_->status = "feasible";
@@ -1535,14 +1535,12 @@ SolveResult RepairLoop::run() {
         completed_.push_back(completion);
         auto update_completion = [&](const CompletedBranch& c) { completed_.back() = c; };
         if (has_best) proposal_yaw = numbers(result.best.value->candidate.yaw);
-        std::shared_ptr<Object> checked;
+        std::shared_ptr<PointAudit> checked;
         try {
             if (has_best) {
                 checked = audit(*result.best.value);
-                const Value& accepted_flag = get_or_null(*checked, "accepted");
-                const Value* reason = get(*checked, "reason");
                 completion.validation_status =
-                    is_truthy(accepted_flag) ? "accepted" : reason ? as_text(*reason) : "rejected";
+                    checked->accepted ? "accepted" : checked->reason ? *checked->reason : "rejected";
                 update_completion(completion);
             }
         } catch (const Timeout&) {
@@ -1558,7 +1556,7 @@ SolveResult RepairLoop::run() {
             if (best_result_) return finish_best("geometry_error", error.what());
             return finish_without_best("error", "geometry_check", error.what());
         }
-        const Array conflicts = checked ? items(at(*checked, "conflicts")) : Array{};
+        const Array conflicts = checked ? checked->conflicts : Array{};
         const Array* chosen = nullptr;
         for (const auto& [k, v] : choices_)
             if (k == key) chosen = &v;
@@ -1631,51 +1629,24 @@ SolveResult RepairLoop::run() {
             continue;
         }
         if (conflicts.empty()) {
-            if (get(*checked, "verdict") && o_.candidate_filter) {
-                const Object& verdict = fields(at(*checked, "verdict"));
-                Object filter;
-                for (const auto& field : verdict)
-                    if (field.first != "alternatives") filter.push_back(field);
-                if (const Value* corridor = get(verdict, "corridorAudit")) {
-                    Object audit = fields(*corridor);
-                    put(audit, "selectedPassages", array(chosen ? *chosen : passages));
-                    put(audit, "selectedHits", array(hits));
-                    put(audit, "extraRows", to_value(rows));
-                    Array requests;
-                    for (const RouteAttempt& t : tried) {
-                        Object request;
-                        if (t.problem_hash) request.emplace_back("problemHash", text(*t.problem_hash));
-                        request.emplace_back("status", text(t.status));
-                        request.emplace_back("allocation", codec::encode(t.allocation));
-                        request.emplace_back("stage", text(t.stage));
-                        request.emplace_back("leg", integer_value(t.leg));
-                        requests.push_back(object(std::move(request)));
-                    }
-                    put(audit, "numericalRequests", array(std::move(requests)));
-                    const bool configured = !is_null(o_.geometry);
-                    put(audit, "physicalReplay",
-                        object({{"status", text(configured ? "not_run" : "not_configured")},
-                                {"reason", text(configured ? "corridor_rejected_before_scene_validation" : "no_scene_configured")}}));
-                    put(filter, "corridorAudit", object(std::move(audit)));
-                }
-                attempts_.back().candidate_filter = object(std::move(filter));
+            if (checked->verdict && o_.candidate_filter) {
+                FilterVerdict logged = *checked->verdict;
+                logged.alternatives.reset();
+                attempts_.back().candidate_filter = std::move(logged);
             }
-            if (const Value* reason = get(*checked, "reason")) {
+            if (checked->reason) {
                 attempts_.back().status = "unknown";
-                attempts_.back().termination = as_text(*reason);
-                const Value* verdict = get(*checked, "verdict");
-                if (verdict)
-                    for (const auto& extra : listed(fields(*verdict), "alternatives"))
-                        offer(RepairBranch{value(add(any_num(score), whole(1))),
-                                           joined_rows(rows, constraint_rows_from_value(extra)), passages, hits,
-                                           proposal_yaw, meta_of(meta)},
+                attempts_.back().termination = *checked->reason;
+                if (checked->verdict && checked->verdict->alternatives)
+                    for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
+                        offer(RepairBranch{value(add(any_num(score), whole(1))), joined_rows(rows, extra), passages,
+                                           hits, proposal_yaw, meta_of(meta)},
                               nullptr);
                 continue;
             }
-            const std::shared_ptr<Object> audit_result = checked;
             RouteBest best = *result.best.value;
             if (!is_null(o_.geometry)) {
-                const Object geometry_check = fields(at(*audit_result, "geometryCheck"));
+                const Object geometry_check = fields(checked->geometry_check.value());
                 attempts_.back().geometry_check = object(geometry_check);
                 if (!is_truthy(at(geometry_check, "feasible"))) {
                     attempts_.back().status = "unknown";
@@ -1689,14 +1660,14 @@ SolveResult RepairLoop::run() {
                     }
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
-                    RepairSource record{branch, to_value(best.plan), at(*audit_result, "vertical"),
+                    RepairSource record{branch, to_value(best.plan), to_value(checked->vertical.value()),
                                         to_value(best.candidate), score, rows, passages, hits, meta};
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }
                 best.geometry_check = object(geometry_check);
             }
-            const RouteBest enriched = enrich_point(best, *audit_result, branch, popped);
+            const RouteBest enriched = enrich_point(best, *checked, branch, popped);
             result.best.value = enriched;
             const Value accepted_yaw = numbers(enriched.candidate.yaw);
             if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
@@ -1707,7 +1678,7 @@ SolveResult RepairLoop::run() {
             }
             const Value& yaw = accepted_yaw;
             if (is_null(reference_yaw_)) reference_yaw_ = yaw;
-            if (hooks_.work_accepted && !is_truthy(get_or_null(*audit_result, "reportedAcceptance")))
+            if (hooks_.work_accepted && !checked->reported_acceptance)
                 hooks_.work_accepted();
             result.attempts = inner_attempts_;
             result.contact_attempts = attempts_;

@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "pkc/scene/route.hpp"
+#include "pkc/spatial/event_routes.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/result.hpp"
@@ -41,6 +43,32 @@ struct SolveHooks {
     bool is_cancelled() const { return cancelled && cancelled(); }
 };
 
+// The anchor visits a candidate check audited: the anchor the route is at and those it left.
+struct VerdictVisits {
+    std::int64_t version = 1;
+    Nullable<std::string> current;
+    std::vector<std::string> departed;
+    bool valid = true;
+};
+
+// The candidate check's verdict on a solved point (search/anchors/adapter.hpp): whether it is accepted, why not, and
+// what the check observed. Each check fills its own fields; `alternatives` are further branch rows to try.
+struct FilterVerdict {
+    bool accepted = false;
+    std::optional<Nullable<std::string>> reason;
+    std::optional<VerdictVisits> visits;
+    std::optional<std::int64_t> reached;
+    std::optional<std::vector<std::int64_t>> ticks;
+    std::optional<bool> required_events_satisfied, task_satisfied;
+    std::optional<std::string> guide_classification, validation;
+    std::optional<std::vector<SupportEpisode>> observed_events;
+    std::optional<std::vector<std::vector<ConstraintRow>>> alternatives;
+};
+
+// A candidate check on a solved point's plan, candidate and vertical schedule, under a solve scope.
+using CandidateCheck = std::function<FilterVerdict(const Plan& plan, const Candidate& candidate,
+                                                   const VerticalCheck& vertical, const Value& scope)>;
+
 // A route search's witness: the cheapest allocation's candidate and the plan it solved. The repair loop adds the
 // branch it solved and the checks it passed (repair.cpp enrich_point), the node solve its validation scope.
 struct RouteBest {
@@ -55,7 +83,8 @@ struct RouteBest {
     std::optional<std::vector<ConstraintRow>> alternative_rows;
     std::optional<Value> alternative_branch_choices, alternative_branch_key, profiles;
     std::optional<Array> contact_checks, passages, hit_events, ceiling_events, blockage_timeline, blockage_usage;
-    std::optional<Value> vertical, selected_interactions, selected_interaction_alternatives, corridor_check;
+    std::optional<Value> vertical, selected_interactions, selected_interaction_alternatives;
+    std::optional<FilterVerdict> corridor_check;
     std::optional<Value> validation_scope;
 };
 
@@ -122,7 +151,8 @@ struct ContactAttempt {
     std::vector<std::string> incumbent_audit_errors;
     std::vector<ContactConflictLog> conflicts;
     std::string termination;
-    std::optional<Value> candidate_filter, geometry_check;
+    std::optional<FilterVerdict> candidate_filter;
+    std::optional<Value> geometry_check;
 };
 
 // Whether a repair loop resumed the saved state it was given, and how much of it.

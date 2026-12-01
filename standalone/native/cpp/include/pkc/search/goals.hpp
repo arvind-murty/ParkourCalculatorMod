@@ -6,6 +6,7 @@
 
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -21,8 +22,8 @@ Value goal_spec(const Scene& scene, const Value& spec);
 // The goal's key; `corridor` is the corridor's JSON, or null without one.
 std::string goal_key(const Scene& scene, const Value& spec, const Value& corridor);
 
-// landing_satisfied(scene, block_id, vertical).
-bool landing_satisfied(const Scene& scene, const std::string& block_id, const Value& vertical);
+// Whether the vertical schedule ends on the ground at the top of block `block_id`.
+bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical);
 
 // _landing_prefixes(scene, program, block_id, reuse_full=...): each prefix ending on the block's top.
 std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,

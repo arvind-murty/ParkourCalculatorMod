@@ -81,10 +81,11 @@ Value rows_x_ge(std::initializer_list<int> values) {
 
 // A candidate check that rejects with one alternative per row.
 Filter alternatives(const Value& rows) {
-    return [rows](const Value&, const Value&, const Value&) {
-        Array alternatives;
-        for (const Value& r : items(rows)) alternatives.push_back(array({r}));
-        return object({{"accepted", boolean(false)}, {"alternatives", array(alternatives)}});
+    return [rows](const Plan&, const Candidate&, const VerticalCheck&) {
+        FilterVerdict verdict{false};
+        verdict.alternatives.emplace();
+        for (const Value& r : items(rows)) verdict.alternatives->push_back(constraint_rows_from_value(array({r})));
+        return verdict;
     };
 }
 
@@ -157,7 +158,7 @@ struct Sourced {
     double seconds = 1;
     bool climb_families = false, confirm = false;
     Value geometry, resume_state;
-    Value vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
+    VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
     std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                         double seconds, const Value& contacts, const Object& contract)>
         check_scene;  // the patched check_geometry's answer
@@ -192,7 +193,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         work->before_solve();
         return test::solve_result(find(request, confirmation));
     };
-    r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Value&) { return vertical; };
+    r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Plan&) { return vertical; };
     return to_value(solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants));
 }
 
@@ -353,11 +354,16 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
 
 // vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
 // sneak over the plan's two ticks.
-Value checked_vertical() {
-    return object(with(fields(vertical()), "vertical",
-                       json(R"({"profile": "minecraft-1.8.9", "position": 0.0, "velocity": 0.0, "onGround": true,
-                                "previousHorizontalCollision": false, "threshold": 0.005, "jumpVelocity": [null, null],
-                                "sneak": [false, false], "contacts": []})")));
+VerticalCheck checked_vertical() {
+    VerticalCheck check = vertical();
+    VerticalSetup& setup = check.vertical;
+    setup.profile = "minecraft-1.8.9";
+    setup.position = flt(0.);
+    setup.velocity = flt(0.);
+    setup.threshold = flt(.005);
+    setup.jump_velocity = {{}, {}};
+    setup.sneak = {false, false};
+    return check;
 }
 
 // RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
@@ -959,12 +965,14 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
         return test::solve_result(object({{"status", text("feasible")}, {"termination", text("done")},
                                           {"attempts", json("[]")}, {"best", best(integer_value(3))}}));
     };
-    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
-        const bool accepted = !json_equal(key(candidate, "objective"), integer_value(2));
-        return object({{"accepted", boolean(accepted)},
-                       {"alternatives", repair ? json(R"([[{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
-                                               : json("[]")}});
+    o.vertical_check = [](const Value&, const Value&, const Plan&) { return vertical(); };
+    o.candidate_filter = [repair](const Plan&, const Candidate& candidate, const VerticalCheck&) {
+        FilterVerdict verdict{!json_equal(value(candidate.objective), integer_value(2))};
+        verdict.alternatives.emplace();
+        if (repair)
+            verdict.alternatives->push_back(
+                constraint_rows_from_value(json(R"([{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}])")));
+        return verdict;
     };
     const Value result = to_value(solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     if (valid_seed) {
@@ -998,7 +1006,7 @@ RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
         return test::solve_result(find(r, search));
     };
-    if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Plan&) { return vertical(); };
     return o;
 }
 

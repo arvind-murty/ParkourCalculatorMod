@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 #include "pkc/work.hpp"
 #include "value_ops.hpp"
@@ -28,10 +29,11 @@ namespace pkc::test::repair_resume {
 Value route();
 Value best(const Value& value);
 Value outcome(const Value& value = integer_value(1));
-Value vertical();
+VerticalCheck vertical();  // a feasible schedule on the ground at height 1 over the plan's two ticks
 
 using Find = std::function<Value(const Value& request, const RouteSearch& search)>;
-using Filter = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)>;
+using Filter =
+    std::function<FilterVerdict(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical)>;
 
 Filter accepts(bool accepted);
 

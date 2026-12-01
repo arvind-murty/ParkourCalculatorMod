@@ -209,14 +209,15 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;
-    repair.candidate_filter = [&](const Value& plan_in, const Value& candidate, const Value& full_vertical) {
+    repair.candidate_filter = [&](const Plan& plan_in, const Candidate& candidate, const VerticalCheck& full_vertical) {
         const auto [p, c, v] = validation_prefix(plan_in, candidate, full_vertical, through);
         // Anchor search always validates a partial corridor: its frames see only their own goal.
-        const Value verdict = hooks.candidate(p, c, v, scope_value);
-        if (is_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
-            !landing_satisfied(scene, as_text(options.required_landing), full_vertical))
-            return object(with(with(fields(verdict), "accepted", boolean(false)), "reason",
-                               text("spatial_goal_not_satisfied")));
+        FilterVerdict verdict = hooks.candidate(p, c, v, scope_value);
+        if (verdict.accepted && !is_null(options.required_landing) &&
+            !landing_satisfied(scene, as_text(options.required_landing), full_vertical)) {
+            verdict.accepted = false;
+            verdict.reason = Nullable<std::string>{"spatial_goal_not_satisfied"};
+        }
         return verdict;
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.

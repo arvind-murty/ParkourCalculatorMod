@@ -13,6 +13,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -30,14 +31,16 @@ struct RepairOptions {
     Value geometry, solid_blocks, repair_scope, validation_scope;  // each may be null
     std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk
-    std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)> candidate_filter;  // may be empty
+    // may be empty
+    std::function<FilterVerdict(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical)>
+        candidate_filter;
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
     std::function<SolveResult(const Value& request, const SolveHooks& hooks, const RouteSearch& search,
                              bool confirmation)>
         route_search;
-    std::function<Value(const Value& route, const Value& profiles, const Value& plan)> vertical_check;
+    std::function<VerticalCheck(const Value& route, const Value& profiles, const Plan& plan)> vertical_check;
 };
 
 // solve_contact_branches(route, profiles, checks, compiler, ...). `initial_variants` (may be null) is the caller's

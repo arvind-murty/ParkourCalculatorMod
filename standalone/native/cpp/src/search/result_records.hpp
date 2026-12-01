@@ -7,12 +7,38 @@
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"
+#include "../spatial/event_route_records.hpp"
 #include "../validation/candidate_records.hpp"
 #include "../work_records.hpp"
 
 namespace pkc::codec {
 
+PKC_RECORD(VerdictVisits);
+PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);
+
+template <class R, class V>
+void describe(R& s, V& v, VerdictVisits*) {
+    v.req("version", s.version);
+    v.req("current", s.current);
+    v.req("departed", s.departed);
+    v.req("valid", s.valid);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, FilterVerdict*) {
+    v.req("accepted", f.accepted);
+    v.opt("reason", f.reason);
+    v.opt("visits", f.visits);
+    v.opt("reached", f.reached);
+    v.opt("ticks", f.ticks);
+    v.opt("requiredEventsSatisfied", f.required_events_satisfied);
+    v.opt("taskSatisfied", f.task_satisfied);
+    v.opt("guideClassification", f.guide_classification);
+    v.opt("validation", f.validation);
+    v.opt("observedEvents", f.observed_events);
+    v.opt("alternatives", f.alternatives);
+}
 PKC_RECORD(NumericalCallOptions);
 PKC_RECORD(NumericalDiagnostic);
 PKC_RECORD(AttemptCertificate);

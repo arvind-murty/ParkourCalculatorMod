@@ -15,15 +15,23 @@
 namespace pkc {
 namespace {
 
-Value audit_value(const Audit& a) {  // the audit as JSON
-    Array departed, ticks;
-    for (const auto& d : a.visits.departed) departed.push_back(text(d));
-    for (std::int64_t t : a.ticks) ticks.push_back(integer_value(t));
-    return object({{"accepted", boolean(!a.reason)}, {"reason", a.reason ? text(*a.reason) : Value{nullptr}},
-                   {"visits", object({{"version", integer_value(1)},
-                                      {"current", a.visits.current ? text(*a.visits.current) : Value{nullptr}},
-                                      {"departed", array(std::move(departed))}, {"valid", boolean(a.visits.valid)}})},
-                   {"reached", integer_value(a.reached)}, {"ticks", array(std::move(ticks))}});
+FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
+    FilterVerdict verdict{!a.reason, Nullable<std::string>{a.reason}};
+    verdict.visits = VerdictVisits{1, Nullable<std::string>{a.visits.current}, a.visits.departed, a.visits.valid};
+    verdict.reached = a.reached;
+    verdict.ticks = a.ticks;
+    verdict.alternatives.emplace();
+    return verdict;
+}
+
+// An accepted verdict on the required events.
+FilterVerdict events_verdict(bool required, bool task, const char* validation) {
+    FilterVerdict verdict{true};
+    verdict.required_events_satisfied = required;
+    verdict.task_satisfied = task;
+    verdict.validation = validation;
+    verdict.alternatives.emplace();
+    return verdict;
 }
 
 Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one block
@@ -144,15 +152,10 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     const std::int64_t required =
         node_query ? cursor.anchor_index.value() : std::min(cursor.group_end.value() + 1, anchors);
     const Audit prior = scene_->audit(program, anchors_, required);
-    if (prior.reason) {
-        const Value verdict = object(with(fields(audit_value(prior)), "alternatives", array({})));
-        return [verdict](const Value&, const Value&, const Value&, const Value&) { return verdict; };
-    }
-    if (node_query) {
-        const Value verdict = object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(true)},
-                                      {"taskSatisfied", boolean(false)},
-                                      {"validation", text("exact_node_prior_anchors_only")}, {"alternatives", array({})}});
-        return [verdict](const Value&, const Value&, const Value&, const Value&) { return verdict; };
+    if (prior.reason || node_query) {
+        const FilterVerdict verdict =
+            prior.reason ? audit_verdict(prior) : events_verdict(true, false, "exact_node_prior_anchors_only");
+        return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&, const Value&) { return verdict; };
     }
     // EventGuideAdapter.candidate: the program's support episodes are the same for every candidate of the solve.
     const Object& goal = fields(request.goal);
@@ -165,12 +168,11 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         target_owners.push_back(b.source_block ? *b.source_block : b.id);
         solids.push_back(b.solid_index.value());
     }
-    const std::vector<SupportEpisode> episode_list = support_episodes(data_, program.profile, target_owners);
-    const Value episodes = codec::encode(episode_list);
+    const std::vector<SupportEpisode> episodes = support_episodes(data_, program.profile, target_owners);
     const std::int64_t after = request.after_tick;
     bool observed = false;
     std::vector<std::int64_t> states;  // the ticks a goal-surface check reads
-    for (const SupportEpisode& e : episode_list) {
+    for (const SupportEpisode& e : episodes) {
         const bool touched = std::any_of(e.solids.begin(), e.solids.end(), [&](std::int64_t s) {
             return std::find(solids.begin(), solids.end(), s) != solids.end();
         });
@@ -187,22 +189,22 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
             }
         if (!surface) throw std::runtime_error("The goal's surface is not in the domain");
     }
-    const Value terminal = boolean(request.terminal);
-    return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,
-                                                                 const Value& scope) {
-        if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary")))
-            return object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(false)},
-                           {"taskSatisfied", boolean(false)}, {"guideClassification", text("unknown")},
-                           {"validation", text("preliminary_required_event_omitted")}, {"alternatives", array({})}});
+    const bool terminal = request.terminal;
+    return [this, episodes, observed, states, surface, terminal](const Plan&, const pkc::Candidate& candidate,
+                                                                 const VerticalCheck&, const Value& scope) {
+        if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary"))) {
+            FilterVerdict verdict = events_verdict(false, false, "preliminary_required_event_omitted");
+            verdict.guide_classification = "unknown";
+            return verdict;
+        }
         ++event_audits_;
         bool required = observed;
         if (required && surface) {
             const double height = surface->height.value;
-            const Array& positions = items(at(fields(candidate), "positions"));
             required = false;
             for (std::int64_t t : states) {
-                const Array& p = items(positions[static_cast<std::size_t>(t)]);
-                const double point[3] = {num(p[0]).value, height, num(p[1]).value};
+                const std::array<Num, 2>& p = candidate.positions.at(static_cast<std::size_t>(t));
+                const double point[3] = {p[0].value, height, p[1].value};
                 for (const NumBox& box : surface->cover) {
                     bool in = true;
                     for (std::size_t a = 0; a < 3; ++a)
@@ -212,12 +214,14 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
             }
         }
         required_event_rejections_ += !required;
-        return object({{"accepted", boolean(required)},
-                       {"reason", required ? Value{nullptr} : text("required_event_not_observed")},
-                       {"requiredEventsSatisfied", boolean(required)},
-                       {"taskSatisfied", required ? terminal : boolean(false)},
-                       {"guideClassification", text("uncommitted")}, {"observedEvents", episodes},
-                       {"alternatives", array({})}});
+        FilterVerdict verdict{required, Nullable<std::string>{}};
+        if (!required) verdict.reason->value = "required_event_not_observed";
+        verdict.required_events_satisfied = required;
+        verdict.task_satisfied = required && terminal;
+        verdict.guide_classification = "uncommitted";
+        verdict.observed_events = episodes;
+        verdict.alternatives.emplace();
+        return verdict;
     };
 }
 

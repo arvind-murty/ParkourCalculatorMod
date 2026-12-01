@@ -5,7 +5,10 @@
 #include <string>
 #include <tuple>
 
+#include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/validation/numerical.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -18,7 +21,7 @@ std::string solve_identity(const Scene& scene, const Value& program, const Value
                            const Value& route, const Value& coefficients);
 
 // The plan, candidate and vertical schedule cut to their first `through` ticks.
-std::tuple<Value, Value, Value> validation_prefix(const Value& plan, const Value& candidate, const Value& vertical,
-                                                  std::int64_t through);
+std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidate candidate, VerticalCheck vertical,
+                                                             std::int64_t through);
 
 }  // namespace pkc

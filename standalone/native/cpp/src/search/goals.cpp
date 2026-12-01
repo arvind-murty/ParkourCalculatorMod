@@ -46,11 +46,9 @@ std::string goal_key(const Scene& scene, const Value& spec, const Value& corrido
     return dumps(object({{"goal", spec}, {"route", corridor}, {"initial", to_value(scene.initial)}}), true, false);
 }
 
-bool landing_satisfied(const Scene& scene, const std::string& block_id, const Value& vertical_value) {
+bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical) {
     const Support& block = support_named(scene, block_id);
-    const Object& vertical = fields(vertical_value);
-    return is_truthy(items(at(vertical, "onGround")).back()) &&
-           std::fabs(num(items(at(vertical, "y")).back()).value - block.top.value) <= 1e-7;
+    return vertical.on_ground.back() && std::fabs(vertical.y.back().value - block.top.value) <= 1e-7;
 }
 
 std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,

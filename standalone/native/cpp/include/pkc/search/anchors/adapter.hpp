@@ -11,6 +11,7 @@
 
 #include "pkc/program.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/value.hpp"
 
@@ -51,8 +52,7 @@ public:
     AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, Value guide_plan, Value policy_settings,
                   std::shared_ptr<AnchorScene> scene);
 
-    using Candidate = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical,
-                                          const Value& scope)>;
+    using Candidate = CandidateCheck;
 
     EventCursor initial_cursor(const std::vector<Program>& roots) const;
     std::int64_t group_end(std::int64_t index) const;
