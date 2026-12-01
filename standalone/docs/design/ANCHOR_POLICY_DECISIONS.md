@@ -212,7 +212,7 @@ A program's `decisionPoint` and `decisionVelocity` are the position and stored v
 | `validated_anchor` | a scored arrival (`DfsSearch::score`), a record's fallback variant (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
 
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
-filter (O10) and the launch-face fit (O11) read them. The velocity is the witness's by-product of a
+filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
 position-maximizing solve, not an optimized speed ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 The decision objective's aim does not use `decisionPoint`: it starts from `AnchorScene::decision_point`

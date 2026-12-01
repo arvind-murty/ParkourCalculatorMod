@@ -8,7 +8,8 @@
 - Every node solve maximizes **position** along one horizontal direction at the program's last tick. The objective is
   `{axis: "X", sense: "MAX", customYaw}` (`direction_objective`), its tick set to the program's ticks
   (`search/engine.cpp`, `numerics/disk.cpp`), its type `POSITION` by default (`numerics/model.cpp`). It does not
-  optimize speed: the witness's velocity is a by-product, not the program's position/velocity trade-off
+  optimize speed: the witness's velocity is the kept witness's, not the program's fastest speed or its position/velocity
+  trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
 - The direction depends on the node: a decision check aims from where the program ends toward the next required
   anchor's guide point, or past it when that point is inside the anchor's turnaround (`decision_objective`); an anchor
@@ -37,7 +38,8 @@ prefix bounded at the incumbent's ticks stays eligible for objective improvement
 
 ## Speed is not optimized
 
-No node solve optimizes velocity, and no comparison reads it. A second solve maximizing route-directed velocity while
+No node solve optimizes velocity; the one search decision that reads the witness's velocity is the launch-face fit
+([O11](ANCHOR_POLICY_DECISIONS.md#o11--jumps-back-onto-the-launch-face-must-fit-it)). A second solve maximizing route-directed velocity while
 bounding the position loss would expose a program's own position/velocity trade-off; it is not implemented, and
 position/velocity retention is deferred (S14 in the [deferred-work register](../DEFERRED_WORK.md)).
 

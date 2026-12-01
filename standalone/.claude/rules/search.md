@@ -7,7 +7,7 @@ Search code contracts. Read the linked section before changing or reasoning abou
 
 - Owning docs per directory: the code-to-doc table in `AGENTS.md`.
 - Every node and leg solve maximizes **position** along a guide direction at the program's last tick; no solve
-  optimizes speed, and a witness's velocity is a by-product: `docs/design/SEARCH_OBJECTIVE.md#contract`.
+  optimizes speed, and a witness's velocity is the kept witness's, not an optimized speed: `docs/design/SEARCH_OBJECTIVE.md#contract`.
 - Candidates are compared by ticks, then jump and run (air in a turnaround) counts, then the objective; there is no
   position, velocity or speed guard: `docs/design/TIME_PROGRESS_FRONTIER.md#contract`.
 - `decisionPoint`/`decisionVelocity` are a validated witness's state at `decisionPointTick`, not the decision
