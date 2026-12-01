@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "../spatial/event_route_records.hpp"
+#include "../work_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -537,7 +538,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     h.solve.work_check = [scoped] { scoped->check(); };
     h.solve.work_proposal = [scoped](const Problem&) { scoped->proposal(); };
     h.solve.work_before_solve = [scoped](const Problem&) { scoped->before_solve(); };
-    h.solve.work_accepted = [scoped](const Value&) { scoped->accepted(); };
+    h.solve.work_accepted = [scoped] { scoped->accepted(); };
     h.solve.cancelled = [&run] { return run.cancelled(); };
     if (numerical == "relaxed" || numerical == "relaxed_pipeline" || numerical == "full_strength") {
         RelaxedServices relaxed;
@@ -585,11 +586,11 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         scoped->check();
         if (deadline && seconds_now() >= *deadline) throw Timeout("constraint_generation_deadline");
     };
-    h.record_counts = [work, scoped](const Value& counts) {
+    h.record_counts = [work, scoped](const WorkCounts& counts) {
         work->update(counts);
         scoped->local.update(counts);
     };
-    h.accepted = [work](const Value&) { work->accepted(); };
+    h.accepted = [work] { work->accepted(); };
     h.work_summary = [scoped] { return scoped->local.summary(); };
     h.observe_variants = run.options.observe_variants;
     h.observe_repair = run.options.observe_repair;
@@ -771,7 +772,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.check = [work] { work->check(); };
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
-    h.accepted = [work](const Value&) { work->accepted(); };
+    h.accepted = [work] { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     h.transfer_bounds = [&s, &gate, work](const Value& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
@@ -859,7 +860,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                    {"movementGeneration", array(std::move(generations))},
                    {"expandedPrefixes", integer_value(expanded - initial_expanded)},
                    {"totalExpandedPrefixes", integer_value(expanded)},
-                   {"work", work->summary()},
+                   {"work", codec::encode(work->summary())},
                    {"compiler", run.counted.summary()},
                    {"elapsedSeconds", real(seconds_now() - s.started)},
                    {"threshold", real(0.)},
@@ -1250,7 +1251,7 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
                        {"routeGeneration", kNull},
                        {"expandedPrefixes", integer_value(0)},
                        {"movementGeneration", array({})},
-                       {"work", work.summary()},
+                       {"work", codec::encode(work.summary())},
                        {"compiler", Compiler(true).summary()},
                        {"elapsedSeconds", real(seconds_now() - started)},
                        {"threshold", real(0.)},

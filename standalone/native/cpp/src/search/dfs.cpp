@@ -152,7 +152,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         result.termination = "vertical_schedule";
         result.attempts.emplace();
         result.contact_attempts.emplace();
-        result.work = object({{"solverCalls", integer_value(0)}});
+        result.work.emplace().counts["solverCalls"] = 0;
         result.full_scene_validated = false;
     } else {
         Route route = prepared->route;
@@ -192,7 +192,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         query.status = "suspended";
     const std::string status = query.status;
-    hooks.observe(text(query.model), status, monotonic() - t, result.work.value_or(Value{nullptr}));
+    hooks.observe(text(query.model), status, monotonic() - t, result.work);
     std::vector<Program> alternatives;
     bool input_program = true;
     NodeHooks::Repair record_repair;

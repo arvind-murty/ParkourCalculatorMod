@@ -42,7 +42,9 @@ struct NodeHooks {
     std::function<void(const Repair& repair)> progress;  // the check's progress callback; empty without on_progress
     std::function<void(const Repair& repair)> settle;    // sets the program's and the node entry's repairState
     // records the check's observation (observability/turns.hpp)
-    std::function<void(const Value& model, const std::string& status, double elapsed, const Value& metrics)> observe;
+    std::function<void(const Value& model, const std::string& status, double elapsed,
+                       const std::optional<WorkSummary>& metrics)>
+        observe;
     // replay the validated positions into the program's ancestors' observations
     std::function<void(const Value& positions, const Value& model)> replay;
     // stores the frame's recovery failure (when not null), the node record and its node result, then publishes

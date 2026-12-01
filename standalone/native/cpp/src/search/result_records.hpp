@@ -8,6 +8,7 @@
 #include "../program_records.hpp"
 #include "../scene/records.hpp"
 #include "../validation/candidate_records.hpp"
+#include "../work_records.hpp"
 
 namespace pkc::codec {
 

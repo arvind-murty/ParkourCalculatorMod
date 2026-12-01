@@ -1502,7 +1502,7 @@ SolveResult RepairLoop::run() {
             reference_yaw_ = yaw;
             best_branch_ = with_yaw(popped, yaw);
             if (hooks_.work_accepted) {
-                hooks_.work_accepted(to_value(accepted));
+                hooks_.work_accepted();
                 put(*checked, "reportedAcceptance", boolean(true));
             }
             best_result_ = SolveResult{};
@@ -1698,7 +1698,6 @@ SolveResult RepairLoop::run() {
             }
             const RouteBest enriched = enrich_point(best, *audit_result, branch, popped);
             result.best.value = enriched;
-            const Value enriched_value = to_value(enriched);
             const Value accepted_yaw = numbers(enriched.candidate.yaw);
             if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
                              [&](const AcceptedVariant& v) { return v.branch == key; })) {
@@ -1709,7 +1708,7 @@ SolveResult RepairLoop::run() {
             const Value& yaw = accepted_yaw;
             if (is_null(reference_yaw_)) reference_yaw_ = yaw;
             if (hooks_.work_accepted && !is_truthy(get_or_null(*audit_result, "reportedAcceptance")))
-                hooks_.work_accepted(enriched_value);
+                hooks_.work_accepted();
             result.attempts = inner_attempts_;
             result.contact_attempts = attempts_;
             const Value rank = candidate_rank(enriched, objective());

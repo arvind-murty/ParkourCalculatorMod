@@ -2,6 +2,7 @@
 
 #include "pkc/search/repair.hpp"
 #include "search/result_records.hpp"
+#include "work_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -81,6 +82,7 @@ SolveResult solve_result(const Value& stub) {
         }
     if (const Value* repair = get(fixed, "repairState"); repair && !is_null(*repair))
         put(fixed, "repairState", repair_state_stub(*repair));
+    if (const Value* work = get(fixed, "work")) put(fixed, "work", merged(codec::encode(WorkSummary{}), *work));
     SolveResult out = solve_result_from_value(merged(to_value(SolveResult{}), object(std::move(fixed))));
     if (!is_null(best)) out.best.value = route_best(best);
     return out;
@@ -117,7 +119,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
     const std::shared_ptr<SearchWork> work = extra.work ? extra.work : std::make_shared<SearchWork>(1);
     SolveHooks hooks;
     hooks.work_check = [work] { work->check(); };
-    hooks.work_accepted = [work](const Value&) { work->accepted(); };
+    hooks.work_accepted = [work] { work->accepted(); };
     hooks.cancelled = extra.cancelled;
     RepairOptions o;
     o.seconds = 1;

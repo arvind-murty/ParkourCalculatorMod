@@ -32,9 +32,9 @@ struct EvaluateHooks {
     std::function<Value(const Value& plan, const Value& candidate, const Value& vertical, const Value& scope)> candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
-    std::function<void(const Value& counts)> record_counts;  // adds numerical_counts to the parent and scoped work
-    std::function<void(const Value& best)> accepted;  // the parent work's accepted
-    std::function<Value()> work_summary;               // the scoped work's local summary
+    std::function<void(const WorkCounts& counts)> record_counts;  // adds numerical_counts to the parent and scoped work
+    std::function<void()> accepted;  // the parent work's accepted
+    std::function<WorkSummary()> work_summary;  // the scoped work's local summary
     // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
     // Tests only, unset in production: sees each repair call's route, generator use, solve policy and result's best.
@@ -57,6 +57,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
                         const VerticalCheck& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.
-Value numerical_counts(const std::vector<RouteAttempt>& attempts);  // over every attempt's diagnostics
+WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts);  // over every attempt's diagnostics
 
 }  // namespace pkc

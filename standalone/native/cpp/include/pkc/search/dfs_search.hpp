@@ -51,7 +51,7 @@ struct DfsHooks {
     std::function<void()> check;
     std::function<std::int64_t()> solver_calls;
     std::function<void(const std::string& name, std::int64_t by)> count;
-    std::function<void(const Value& candidate)> accepted;
+    std::function<void()> accepted;
     std::function<Value()> termination;
     // An anchor-leg or finish solve, a node solve on the scene with `landing` as its goal block and the frame's stage
     // view, with `options` {landing, policy, firstWitness, guideObjective, seconds, finalRoute (or absent), progress,

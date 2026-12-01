@@ -119,7 +119,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         auto work = std::make_shared<SearchWork>(count);
         SolveHooks hooks;
         hooks.work_check = [work] { work->check(); };
-        hooks.work_accepted = [work](const Value&) { work->accepted(); };
+        hooks.work_accepted = [work] { work->accepted(); };
         RepairOptions o;
         o.seconds = 30;
         o.candidate_seconds = .1;

@@ -391,7 +391,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.check = [work] { work->check(); };
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
-    h.accepted = [work](const Value&) { work->accepted(); };
+    h.accepted = [work] { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     if (t.frame_source) {
         h.prepare = [](const Program&) { return faked_preparation(); };
@@ -861,7 +861,7 @@ struct NodeCheck {
         h.begin = [] {};
         h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
-        h.observe = [](const Value&, const std::string&, double, const Value&) {};
+        h.observe = [](const Value&, const std::string&, double, const std::optional<WorkSummary>&) {};
         h.replay = [](const Value&, const Value&) {};
         h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
                          const std::optional<pkc::Recovery>&) {

@@ -479,7 +479,7 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     Observations observations;  // enabled by default
     observations.enabled = true;
     for (int i = 0; i < 2; ++i)
-        observe(observations, g, p, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
+        observe(observations, g, p, 0, 0, text("m"), "feasible", flt(0.), "node", std::nullopt, QueryService{});
     EXPECT_EQ(1u, observations.decisions.items.size());
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
@@ -488,7 +488,7 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);
     Observations disabled;
-    observe(disabled, g, p, 0, 0, text("m"), "feasible", flt(0.), "node", kNull, QueryService{});
+    observe(disabled, g, p, 0, 0, text("m"), "feasible", flt(0.), "node", std::nullopt, QueryService{});
     EXPECT_TRUE(disabled.decisions.items.empty());
     EXPECT_NO_THROW(dumps(observations_value(observations), false, false));
 }

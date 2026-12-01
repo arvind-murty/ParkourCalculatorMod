@@ -9,7 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "pkc/value.hpp"
+#include "pkc/ordered_map.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
@@ -17,6 +18,18 @@ namespace pkc {
 // because the disk screens and their decided cache are; solve_case sets it for the run's duration. A change empties the disk's decided cache, which holds verdicts under the limits in force.
 bool work_only();
 void set_work_only(bool enabled);
+
+using WorkCounts = OrderedMap<std::int64_t>;  // work counters by name, in first-count order
+
+// A work budget's summary: its counters and when it first proposed and accepted.
+struct WorkSummary {
+    std::int64_t unique_complete_programs = 0;
+    OrderedMap<std::int64_t> units_by_type;
+    Nullable<Num> first_proposal_seconds, first_accepted_seconds;
+    Nullable<std::int64_t> max_solver_calls;
+    Nullable<std::string> termination;
+    WorkCounts counts;
+};
 
 class SearchWork {
 public:
@@ -28,9 +41,9 @@ public:
     void before_solve();
     void accepted();
     void count(const std::string& name, std::int64_t by = 1);  // counts[name] += by
-    void update(const Value& counts);                          // sets each given counter
+    void update(const WorkCounts& counts);                     // adds each given counter
     std::int64_t counts(const std::string& name) const;        // counts[name], 0 when absent
-    Value summary() const;
+    WorkSummary summary() const;
 
     std::optional<double> deadline;
     std::optional<std::string> termination;

@@ -23,7 +23,7 @@ bool listed(const std::vector<T>& rows, const T& item) {
 
 void observe(Observations& state, const Value& guides, const Program& program, std::int64_t span, std::int64_t start,
              const Value& model, const std::string& status, const Num& elapsed, const std::string& kind,
-             const Value& metrics, const QueryService& service) {
+             const std::optional<WorkSummary>& metrics, const QueryService& service) {
     if (!state.enabled) return;
     const SearchNotes& notes = program.notes;
     const std::optional<std::string> node =
@@ -68,7 +68,7 @@ void observe(Observations& state, const Value& guides, const Program& program, s
         state.decisions.items.emplace_back(ident, std::move(event));
     }
     ObservationDecision& event = *state.decisions.find(ident);
-    ObservationQuery query{model, status, elapsed, is_truthy(metrics) ? metrics : object({}), service};
+    ObservationQuery query{model, status, elapsed, metrics.value_or(WorkSummary{}), service};
     if (!listed(event.queries, query)) event.queries.push_back(std::move(query));
 }
 

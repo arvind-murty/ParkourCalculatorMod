@@ -35,7 +35,7 @@ struct InFlight {  // a frame's in-flight program
 
 struct Evaluation {  // a record's evaluation row
     std::int64_t session = 0;
-    Value work;
+    Nullable<WorkSummary> work;
 };
 
 struct Record {  // a frame's scored candidate (score, variant_record)
@@ -47,7 +47,8 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::string objective_mode;
     Nullable<std::int64_t> arrival;
     Nullable<Num> value;
-    Value work, goal, goal_key;
+    Nullable<WorkSummary> work;
+    Value goal, goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
     Value solve_scope, solve_identity;
@@ -159,7 +160,7 @@ struct ObservationQuery {
     Value model;
     std::string status;
     Num elapsed_seconds;
-    Value metrics;
+    WorkSummary metrics;
     QueryService service;
 };
 

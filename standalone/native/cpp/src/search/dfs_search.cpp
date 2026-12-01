@@ -745,7 +745,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
         unscheduled.termination = "vertical_schedule";
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
-        unscheduled.work = object({{"solverCalls", integer_value(0)}});
+        unscheduled.work.emplace().counts["solverCalls"] = 0;
         unscheduled.full_scene_validated = false;
         return unscheduled;
     }
@@ -819,9 +819,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     // A solve that never reached the node solve (an unscheduled route) is judged by its own status.
     const NodeFeasibility feasibility =
         result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, result.status, as_text(model)};
-    const Value work = result.work.value_or(Value{nullptr});
+    const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
-            result.timings ? sum_values(*result.timings) : whole(0), "anchor", work,
+            result.timings ? sum_values(*result.timings) : whole(0), "anchor", result.work,
             query_service(node_service(*program, span, f)));
     const std::optional<RouteBest>& best = result.best.value;
     if (best) replay_ancestors(*program, witness_positions(*best), model);
@@ -1277,7 +1277,8 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         entry.repair_state = Nullable<NodeHooks::Repair>{repair};
         nodes[identity] = entry;
     };
-    h.observe = [&](const Value& model, const std::string& status, double elapsed, const Value& metrics) {
+    h.observe = [&](const Value& model, const std::string& status, double elapsed,
+                    const std::optional<WorkSummary>& metrics) {
         pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
                      "node", metrics, query_service(node_service(program, span, f)));
     };
@@ -1346,8 +1347,8 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
             if (a.diagnostics)
                 for (const NumericalDiagnostic& d : *a.diagnostics)
                     if (d.frame_end) attempts.push_back(*d.frame_end);
-    const Value* launches = get(fields(result.work.value()), "workerLaunches");
-    const std::int64_t ipopt_calls = launches ? as_int(*launches) : 0;
+    const std::int64_t* launches = result.work.value().counts.find("workerLaunches");
+    const std::int64_t ipopt_calls = launches ? *launches : 0;
     hooks_.count("frameEnds", 1);
     hooks_.count("frameEndIpoptCalls", ipopt_calls);
     Object record{{"termination", text(result.termination)}, {"attempts", array(std::move(attempts))},
@@ -1429,7 +1430,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
         state_.best.value = candidate;
         if (!state_.first_full_solution_seconds)
             state_.first_full_solution_seconds = flt(hooks_.monotonic() - options_.started);
-        hooks_.accepted(to_value(candidate));
+        hooks_.accepted();
         Transition improved;
         improved.candidate = chosen.id;
         improved.objective = chosen.witness->candidate.objective;

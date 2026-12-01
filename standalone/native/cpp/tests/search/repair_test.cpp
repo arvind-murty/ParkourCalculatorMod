@@ -171,7 +171,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     const std::shared_ptr<SearchWork> work = o.work;
     SolveHooks hooks;
     hooks.work_check = o.work_check ? o.work_check : std::function<void()>([work] { work->check(); });
-    hooks.work_accepted = [work](const Value&) { work->accepted(); };
+    hooks.work_accepted = [work] { work->accepted(); };
     hooks.check_scene = o.check_scene;
     hooks.compile = o.compile;
     RepairOptions r;

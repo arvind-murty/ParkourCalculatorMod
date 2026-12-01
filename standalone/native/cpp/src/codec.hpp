@@ -223,6 +223,19 @@ public:
         if (const Value* value = find(key)) decode(*value, out, child(path_, key));
     }
 
+    // Every key the other fields leave, decoded as T: a record's open-ended entries (counters by name). It is the last
+    // field a describe names.
+    template <class T>
+    void extra(OrderedMap<T>& out) {
+        out.items.clear();
+        for (std::size_t i = 0; i < fields_.size(); ++i)
+            if (!used_[i]) {
+                used_[i] = true;
+                decode(fields_[i].second, out.items.emplace_back(fields_[i].first, T{}).second,
+                       child(path_, fields_[i].first.c_str()));
+            }
+    }
+
     // Keys no field claimed: an error, or a record's annotations.
     Object rest() const {
         Object rest;
@@ -335,6 +348,11 @@ public:
         count += value != nullptr;
     }
 
+    template <class T>
+    void extra(const OrderedMap<T>& map) {
+        count += map.items.size();
+    }
+
     std::size_t count = 0;
 };
 
@@ -355,6 +373,11 @@ public:
     template <class T>
     void opt(const char* key, const std::shared_ptr<const T>& value) {
         if (value) fields_->emplace_back(key, encode(*value));
+    }
+
+    template <class T>
+    void extra(const OrderedMap<T>& map) {
+        for (const auto& [key, value] : map.items) fields_->emplace_back(key, encode(value));
     }
 
     void extend(const Object& rest) { fields_->insert(fields_->end(), rest.begin(), rest.end()); }
@@ -385,6 +408,11 @@ public:
     void opt(const char*, const std::shared_ptr<const T>& value) {
         word(value != nullptr);
         if (value) add(value);
+    }
+
+    template <class T>
+    void extra(const OrderedMap<T>& map) {
+        add(map);
     }
 
     void add(bool value) { word(10 + value); }

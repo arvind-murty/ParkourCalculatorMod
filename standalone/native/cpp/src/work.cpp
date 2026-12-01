@@ -57,11 +57,8 @@ void SearchWork::count(const std::string& name, std::int64_t by) {
     counts_.emplace_back(name, by);
 }
 
-void SearchWork::update(const Value& counts) {
-    for (const auto& [name, value] : fields(counts)) {
-        const auto* flag = std::get_if<bool>(&value.data);
-        count(name, flag ? static_cast<std::int64_t>(*flag) : std::get<std::int64_t>(value.data));
-    }
+void SearchWork::update(const WorkCounts& counts) {
+    for (const auto& [name, value] : counts.items) count(name, value);
 }
 
 std::int64_t SearchWork::counts(const std::string& name) const {
@@ -70,18 +67,17 @@ std::int64_t SearchWork::counts(const std::string& name) const {
     return 0;
 }
 
-Value SearchWork::summary() const {
-    const auto seconds = [](const std::optional<double>& v) { return v ? real(*v) : kNull; };
-    Object out;
-    for (const auto& [key, value] : counts_) out.emplace_back(key, integer_value(value));
-    // The counts, then the summary fields: a counter named like a summary field takes the field's value in its place.
-    put(out, "uniqueCompletePrograms", integer_value(0));
-    put(out, "unitsByType", object({}));
-    put(out, "firstProposalSeconds", seconds(first_proposal_));
-    put(out, "firstAcceptedSeconds", seconds(first_accepted_));
-    put(out, "maxSolverCalls", max_solver_calls_ ? integer_value(*max_solver_calls_) : kNull);
-    put(out, "termination", termination ? text(*termination) : kNull);
-    return object(std::move(out));
+WorkSummary SearchWork::summary() const {
+    const auto seconds = [](const std::optional<double>& v) {
+        return v ? Nullable<Num>{flt(*v)} : Nullable<Num>{};
+    };
+    WorkSummary out;
+    out.first_proposal_seconds = seconds(first_proposal_);
+    out.first_accepted_seconds = seconds(first_accepted_);
+    out.max_solver_calls.value = max_solver_calls_;
+    out.termination.value = termination;
+    out.counts.items.assign(counts_.begin(), counts_.end());
+    return out;
 }
 
 ScopedWork::ScopedWork(std::shared_ptr<SearchWork> parent, std::optional<double> deadline)

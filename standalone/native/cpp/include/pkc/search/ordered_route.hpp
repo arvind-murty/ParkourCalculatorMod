@@ -14,6 +14,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/value.hpp"
+#include "pkc/work.hpp"
 
 namespace pkc {
 
@@ -33,9 +34,8 @@ struct SolveHooks {
                         double seconds, const Value& contacts, const Object& contract)>
         check_scene;
     NumericalSolve solve;  // the numerical solve (numerics/solver.hpp)
-    std::function<void()> work_check;
+    std::function<void()> work_check, work_accepted;  // work_accepted counts an accepted witness
     std::function<void(const Problem& problem)> work_proposal, work_before_solve;
-    std::function<void(const Value& best)> work_accepted;
     std::function<bool()> cancelled;
 
     bool is_cancelled() const { return cancelled && cancelled(); }
@@ -168,7 +168,9 @@ struct SolveResult {
     std::optional<Value> avoidance_metrics;
     std::optional<RepairResume> repair_resume;
     // The node solve's (engine.cpp evaluate_prepared).
-    std::optional<Value> timings, work, solve_scope;
+    std::optional<Value> timings;
+    std::optional<WorkSummary> work;
+    std::optional<Value> solve_scope;
     std::optional<std::string> solve_identity;
     std::optional<Value> solve_policy;
     std::optional<std::string> objective_mode;

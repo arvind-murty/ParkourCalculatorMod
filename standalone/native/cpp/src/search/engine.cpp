@@ -55,12 +55,9 @@ std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     return result;
 }
 
-Value numerical_counts(const std::vector<RouteAttempt>& attempts) {
-    Object counts;  // a Counter: a key exists once incremented, even by zero
-    auto bump = [&](const std::string& key, std::int64_t by) {
-        const Value* held = get(counts, key);
-        put(counts, key, integer_value((held ? as_int(*held) : 0) + by));
-    };
+WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
+    WorkCounts counts;  // a key exists once incremented, even by zero
+    auto bump = [&](const std::string& key, std::int64_t by) { counts[key] += by; };
     const std::vector<NumericalDiagnostic> none;
     for (const RouteAttempt& attempt : attempts)
         for (const NumericalDiagnostic& d : attempt.diagnostics ? *attempt.diagnostics : none) {
@@ -86,7 +83,7 @@ Value numerical_counts(const std::vector<RouteAttempt>& attempts) {
                 bump("relaxedFallback:" + *d.fallback, 1);
             }
         }
-    return object(std::move(counts));
+    return counts;
 }
 
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
@@ -238,7 +235,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.timings = object(std::move(timings));
     const bool has_best = result.best.value.has_value();
     const bool complete = as_text(at(scope, "purpose")) == "complete";
-    if (has_best && complete) hooks.accepted(to_value(*result.best.value));
+    if (has_best && complete) hooks.accepted();
     result.work = hooks.work_summary();
     NodeFeasibility feasibility = outcome(result, identity, policy);
     result.solve_scope = scope_value;
