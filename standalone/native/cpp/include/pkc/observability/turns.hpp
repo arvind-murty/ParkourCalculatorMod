@@ -11,7 +11,7 @@
 namespace pkc {
 
 // Records one decision check's observation; `metrics` may be null.
-void observe(Observations& state, const Value& guides, const Value& program, std::int64_t span, std::int64_t start,
+void observe(Observations& state, const Value& guides, const Program& program, std::int64_t span, std::int64_t start,
              const Value& model, const std::string& status, const Num& elapsed, const std::string& kind,
              const Value& metrics, const QueryService& service);
 

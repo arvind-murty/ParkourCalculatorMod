@@ -41,10 +41,10 @@ struct FrontierRun {
     AnchorScene anchors;
     std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)> choices;  // unset: generated
     std::function<Value(Program& program)> screen;
-    std::function<bool(Value& program)> eligible;
-    std::function<Value(Value& program, OrderedMap<Value>& nodes)> evaluate;
-    std::function<bool(const Value& program)> ordinary;
-    std::function<std::vector<Value>()> live;
+    std::function<bool(Program& program)> eligible;
+    std::function<NodeEvaluation(Program& program, OrderedMap<Value>& nodes)> evaluate;
+    std::function<bool(const Program& program)> ordinary;
+    std::function<std::vector<Program>()> live;
     Object caps;           // NodeFrame::request
     bool latched = false;  // a hard latch on the start→goal span
     Array guide_points;
@@ -54,8 +54,8 @@ struct FrontierRun {
     explicit FrontierRun(const Scene& s);
 
     NodeSearch node_search();
-    bool node_eligible(Value& program);  // NodeSearch::eligible on the frame, as the DFS wires FrontierHooks::eligible
-    Frontier frontier(Generation& generation, const Value& settings, std::vector<Value> initial);
+    bool node_eligible(Program& program);  // NodeSearch::eligible on the frame, as the DFS wires FrontierHooks::eligible
+    Frontier frontier(Generation& generation, const Value& settings, std::vector<Program> initial);
 };
 
 }  // namespace pkc::test

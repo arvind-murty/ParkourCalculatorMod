@@ -342,19 +342,19 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = {object(with(fields(pkc::empty_program(to_value(scene.initial), .005)), "terminalSupport",
-                                            text(scene.start_block)))};
+    options.initial_programs = {program_from_value(object(
+        with(fields(pkc::empty_program(to_value(scene.initial), .005)), "terminalSupport", text(scene.start_block))))};
     options.policy_context = kNull;
     options.threshold = .005;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
-    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
     };
-    hooks.eligible = [](Value&) { return true; };
-    hooks.live_programs = [] { return std::vector<Value>{}; };
-    hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
+    hooks.eligible = [](Program&) { return true; };
+    hooks.live_programs = [] { return std::vector<Program>{}; };
+    hooks.evaluate_node = [](Program&, OrderedMap<Value>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };
@@ -385,7 +385,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         return search;
     };
     hooks.apply = [](const NodeEffects&, const Value&) {};
-    hooks.ordinary = [](const Value&) { return false; };
+    hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
@@ -416,7 +416,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
     std::vector<std::int64_t> durations;
-    while (std::optional<Value> p = source.next()) durations.push_back(as_int(key(key(*p, "profile"), "duration")));
+    while (std::optional<Program> p = source.next()) durations.push_back(p->profile.duration);
     EXPECT_EQ((std::vector<std::int64_t>{1, 2}), durations);
     ASSERT_TRUE(report.report.has_value());
     EXPECT_TRUE(report.report->continuation.exhausted);
@@ -445,8 +445,8 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
         SCOPED_TRACE(expected);
         Generation report;
         Frontier source = persistent_programs(report, scene, movement_settings(scene), gate, anchors, budget);
-        std::vector<Value> emitted;
-        while (std::optional<Value> p = source.next()) emitted.push_back(*p);
+        std::vector<Program> emitted;
+        while (std::optional<Program> p = source.next()) emitted.push_back(*p);
         EXPECT_TRUE(emitted.empty());
         ASSERT_TRUE(report.report.has_value());
         EXPECT_EQ(expected, report.report->termination);

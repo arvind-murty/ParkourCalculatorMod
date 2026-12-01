@@ -277,22 +277,23 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
                              const AnchorScene& anchors,
                              const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices,
                              const std::function<Value(Program&)>& screen = {},
-                             const std::optional<std::vector<Value>>& initial = std::nullopt) {
+                             const std::optional<std::vector<Program>>& initial = std::nullopt) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = initial ? *initial : std::vector<Value>{empty_program(to_value(scene.initial), 0.)};
+    options.initial_programs =
+        initial ? *initial : std::vector<Program>{program_from_value(empty_program(to_value(scene.initial), 0.))};
     options.policy_context = kNull;
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = [] {};
-    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
     };
-    hooks.eligible = [](Value&) { return true; };
-    hooks.live_programs = [] { return std::vector<Value>{}; };
-    hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
+    hooks.eligible = [](Program&) { return true; };
+    hooks.live_programs = [] { return std::vector<Program>{}; };
+    hooks.evaluate_node = [](Program&, OrderedMap<Value>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };
@@ -316,7 +317,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         return search;
     };
     hooks.apply = [](const NodeEffects&, const Value&) {};
-    hooks.ordinary = [](const Value&) { return false; };
+    hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
@@ -328,17 +329,17 @@ Value with_settings(const Value& base, const char* overrides) {
     return object(std::move(out));
 }
 
-std::vector<Value> drain(Frontier& source) {
-    std::vector<Value> out;
-    while (std::optional<Value> p = source.next()) out.push_back(*p);
+std::vector<Program> drain(Frontier& source) {
+    std::vector<Program> out;
+    while (std::optional<Program> p = source.next()) out.push_back(*p);
     return out;
 }
 
 // A program's marker: the rhs of its one position constraint.
-Value marker(const Value& program) {
-    const Value rows = key(key(program, "profile"), "positionConstraints");
-    if (items(rows).size() != 1) throw std::invalid_argument("expected one marker row");
-    return key(items(rows).at(0), "rhs");
+Value marker(const Program& program) {
+    const std::vector<ConstraintRow>& rows = program.profile.position_constraints;
+    if (rows.size() != 1) throw std::invalid_argument("expected one marker row");
+    return value(rows.at(0).rhs);
 }
 
 TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfterReload) {
@@ -365,7 +366,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         return out;
     };
     Generation report;
-    std::optional<Value> first;
+    std::optional<Program> first;
     Continuation saved;
     {
         Frontier gen = persistent_programs(report, scene, cfg, gate, anchors, generated);
@@ -381,9 +382,9 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     Generation resumed;
     resumed.report.emplace().continuation = saved;
     Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
-    const std::vector<Value> rest = drain(again);
+    const std::vector<Program> rest = drain(again);
     Array markers{marker(*first)};
-    for (const Value& p : rest) markers.push_back(marker(p));
+    for (const Program& p : rest) markers.push_back(marker(p));
     std::set<double> found;
     for (const Value& m : markers) found.insert(num(m).value);
     std::set<double> expected;
@@ -414,7 +415,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     const AnchorScene anchors(scene);
     Object root = fields(empty_program(to_value(scene.initial), 0.));
     put(root, "terminalSupport", text(scene.start_block));
-    const std::vector<Value> initial{object(root)};
+    const std::vector<Program> initial{program_from_value(object(root))};
     const auto recording = [](std::vector<std::string>& screened) {
         return [&screened](Program& p) {
             screened.push_back(program_search_key(p));
@@ -424,7 +425,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     // An uninterrupted run of the same settings, for what the resumed run must reproduce.
     std::vector<std::string> reference_screened;
     Generation reference;
-    std::vector<Value> reference_values;
+    std::vector<Program> reference_values;
     {
         Frontier source = persistent_programs(reference, scene, cfg, gate, anchors, {}, recording(reference_screened), initial);
         reference_values = drain(source);
@@ -447,14 +448,14 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     // The batch commits nothing when its screen throws, so the root's expansion stays at its first type's cursor 0.
     ASSERT_TRUE(state.expansion.value.has_value());
     const ExpansionState& expansion = *state.expansion.value;
-    EXPECT_EQ(0, as_int(key(key(expansion.program, "profile"), "duration")));
+    EXPECT_EQ(0, expansion.program.profile.duration);
     EXPECT_EQ(0, expansion.kind);
     EXPECT_EQ(0, expansion.cursor);
     EXPECT_EQ(0, state.generated);
     std::vector<std::string> resumed_screened;
     Generation resumed;
     resumed.report.emplace().continuation = state;
-    std::vector<Value> values;
+    std::vector<Program> values;
     {
         Frontier source = persistent_programs(resumed, scene, cfg, gate, anchors, {}, recording(resumed_screened), initial);
         values = drain(source);
@@ -469,7 +470,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_TRUE(std::equal(reference_screened.begin(), reference_screened.end(), resumed_screened.begin()));
     ASSERT_LE(reference_values.size(), values.size());
     for (std::size_t i = 0; i < reference_values.size(); ++i)
-        EXPECT_EQ(program_search_key(program_from_value(reference_values[i])), program_search_key(program_from_value(values[i])));
+        EXPECT_EQ(program_search_key(reference_values[i]), program_search_key(values[i]));
 }
 
 std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n variants

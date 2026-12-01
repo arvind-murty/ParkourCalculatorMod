@@ -41,15 +41,19 @@ TEST(FeasibilityTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {
         std::vector<std::int64_t> solved;
         std::int64_t last = 0;
         for (std::int64_t depth : {1, 2, 3, 4}) {
-            const Value p = object({{"decisionDepth", integer_value(depth)}, {"lastSolvedDepth", integer_value(last)}});
-            if (solve_due(p, interval)) {
+            SearchNotes notes;
+            notes.decision_depth = depth;
+            notes.last_solved_depth = last;
+            if (solve_due(notes, interval)) {
                 solved.push_back(depth);
                 last = depth;
             }
         }
         EXPECT_EQ(expected, solved);
     }
-    EXPECT_FALSE(solve_due(json(R"({"decisionDepth": 1, "lastSolvedDepth": 1})"), 1));
+    SearchNotes solved_here;
+    solved_here.decision_depth = solved_here.last_solved_depth = 1;
+    EXPECT_FALSE(solve_due(solved_here, 1));
 }
 
 }  // namespace

@@ -834,7 +834,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
     for (const Program& node : test::nodes(roots, *core)) {
         const Value node_value = to_value(node);
         const std::shared_ptr<const Preparation> prepared =
-            node.profile.duration ? gate.prepare(node_value, scene, false) : nullptr;
+            node.profile.duration ? gate.prepare(node, scene, false) : nullptr;
         if (!prepared) continue;
         const Value& profile = prepared->profiles.at(0);
         const Plan& plan = prepared->plan;

@@ -173,12 +173,10 @@ public:
 
     // The preparation of the program on `scene` with the program's own warm yaw, or null when its vertical schedule
     // is infeasible.
-    std::shared_ptr<const Preparation> prepare(const Value& program_value, const Scene& scene, bool require_complete) {
-        const Object& program = fields(program_value);
-        if (is_truthy(get_or_null(program, "ladderEvents")))
+    std::shared_ptr<const Preparation> prepare(const Program& typed, const Scene& scene, bool require_complete) {
+        if (!typed.ladder_events.empty())
             throw Unsupported("a ladder program is not supported (deprecated; see "
                               "docs/design/ROUTE_EVENT_EVALUATION.md)");
-        const Program typed = program_from_value(program_value);
         const std::string key = digest(object({{"scene", scene_without_search(scene)},
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));

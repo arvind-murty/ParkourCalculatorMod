@@ -21,18 +21,19 @@ bool listed(const std::vector<T>& rows, const T& item) {
 
 }  // namespace
 
-void observe(Observations& state, const Value& guides, const Value& program_value, std::int64_t span,
-             std::int64_t start, const Value& model, const std::string& status, const Num& elapsed,
-             const std::string& kind, const Value& metrics, const QueryService& service) {
+void observe(Observations& state, const Value& guides, const Program& program, std::int64_t span, std::int64_t start,
+             const Value& model, const std::string& status, const Num& elapsed, const std::string& kind,
+             const Value& metrics, const QueryService& service) {
     if (!state.enabled) return;
-    const Object& program = fields(program_value);
-    const Value& node = get_or_null(program, "decisionNode");
-    const std::string ident =
-        is_truthy(node) ? as_text(node) : digest(array({model, integer_value(span), text(kind)}));
+    const SearchNotes& notes = program.notes;
+    const std::optional<std::string> node =
+        notes.decision_node && notes.decision_node->value && !notes.decision_node->value->empty()
+            ? notes.decision_node->value
+            : std::nullopt;
+    const std::string ident = node ? *node : digest(array({model, integer_value(span), text(kind)}));
     if (!state.decisions.contains(ident)) {
-        const Value& saved_point = get_or_null(program, "decisionPoint");
-        Value point = saved_point;
-        if (!is_truthy(saved_point)) {
+        Value point = notes.decision_point && !notes.decision_point->empty() ? numbers(*notes.decision_point) : kNull;
+        if (is_null(point)) {
             const Array& first = items(items(at(fields(guides), "points")).at(0));
             Array every_other;
             for (std::size_t i = 0; i < first.size(); i += 2) every_other.push_back(first[i]);
@@ -40,25 +41,20 @@ void observe(Observations& state, const Value& guides, const Value& program_valu
         }
         const Value label_value = classify(guides, span, point);
         const Object& label = fields(label_value);
-        const Value* turnaround = get(program, "priorityTurnaround");
-        const bool mode = is_truthy(turnaround ? *turnaround : at(label, "isTurnaround"));
-        const Value counts_value = comparison_label(program_from_value(program_value), start, std::nullopt, ident,
-                                                    mode ? "turnaround" : "ordinary", {}, {});
+        const bool mode = notes.priority_turnaround ? *notes.priority_turnaround
+                                                    : std::get<bool>(at(label, "isTurnaround").data);
+        const Value counts_value =
+            comparison_label(program, start, std::nullopt, ident, mode ? "turnaround" : "ordinary", {}, {});
         const Object& counts = fields(counts_value);
         Object kept;
         for (const char* key : {"T", "J", "R", "A", "start"}) kept.emplace_back(key, at(counts, key));
         ObservationDecision event;
         event.id = ident;
-        codec::decode(get_or_null(program, "decisionParent"), event.parent, codec::Path{nullptr, "decisionParent"});
-        const auto count = [&](const char* key) {
-            const Value* held = get(program, key);
-            return held ? as_int(*held) : 0;
-        };
-        event.depth = count("decisionDepth");
-        event.last_solved_depth = count("lastSolvedDepth");
-        event.point_tick = count("decisionPointTick");
-        const Value* source = get(program, "decisionPointSource");
-        event.point_source = source ? as_text(*source) : "original_initial";
+        event.parent = notes.decision_parent.value_or(Nullable<std::string>{});
+        event.depth = notes.decision_depth.value_or(0);
+        event.last_solved_depth = notes.last_solved_depth.value_or(0);
+        event.point_tick = notes.decision_point_tick.value_or(0);
+        event.point_source = notes.decision_point_source.value_or("original_initial");
         event.version = as_int(at(label, "version"));
         event.guide = at(label, "guide");
         event.span = as_int(at(label, "span"));

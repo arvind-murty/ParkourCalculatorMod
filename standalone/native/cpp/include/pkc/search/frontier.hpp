@@ -17,14 +17,24 @@
 
 namespace pkc {
 
+// A decision check's outcome (search/dfs.hpp): the program the search continues from and the branch choices that wait
+// behind it.
+struct NodeEvaluation {
+    std::string status;  // feasible, untested, oracle_rejected, exhausted, suspended or error
+    Program program;
+    std::vector<Program> alternatives;
+    std::optional<std::string> side_outcome;  // a forward side variant's: tight or slack
+    bool input_program = true;                // `program` is the checked program, with every assign applied
+};
+
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
     std::vector<Value> forwards;  // [decision node, side] of each forward side that waits for a node solve
-    std::vector<Value> held;      // the other sides' children
+    std::vector<Program> held;    // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
 
 struct ExpansionState {  // one decision's expansion, a movement type at a time
-    Value program;
+    Program program;
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
     // An ordinary decision's jump-now children for minimum_runs: advantageous key -> [[node, landed ticks]], and the
     // landings on other faces.
@@ -35,7 +45,7 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
 };
 
 struct HeldAlternative {  // a node's held alternative
-    std::vector<Value> programs;
+    std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
     std::optional<std::vector<Nullable<std::string>>> watch;  // the nodes whose branches must die first (else the key)
@@ -43,7 +53,7 @@ struct HeldAlternative {  // a node's held alternative
 };
 
 struct SideReserve {  // held sides waiting for their forwards' node solves
-    std::vector<Value> programs;
+    std::vector<Program> programs;
     std::vector<Value> forwards;  // [decision node, side]
     OrderedMap<Value> outcomes;   // forward node -> 'failed' | 'tight' | 'slack'
 };
@@ -51,7 +61,7 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
 struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
-    std::vector<Value> pending, ready;
+    std::vector<Program> pending, ready;
     Nullable<ExpansionState> expansion;
     std::vector<std::string> seen;
     std::int64_t generated = 0, expanded = 0, emitted = 0, screened = 0, policy_rejections = 0;
@@ -64,7 +74,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<Value>> minimum_run_candidates;
-    std::optional<Value> node_in_flight;
+    std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<Value>> side_variants;  // the solve report's record of each reserved side
 };
@@ -95,28 +105,28 @@ inline constexpr const char* kFrameStart = "frameStart";
 // restore_alternatives(state, extra_live, priority): queues each held decision-node alternative whose branch died;
 // whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
 // included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
-bool restore_alternatives(Continuation& state, const std::vector<Value>& extra_live,
-                          const std::function<Value(const Value& program, const std::string& identity)>& priority);
+bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
+                          const std::function<Value(const Program& program, const std::string& identity)>& priority);
 
 struct FrontierHooks {
     std::function<void()> budget;  // throws Timeout when cancelled, out of work or past the deadline
-    std::function<Value(const Value& program, const std::string& identity)> priority;  // priority_key
-    std::function<bool(Value& program)> eligible;                                      // program_filter
-    std::function<std::vector<Value>()> live_programs;
+    std::function<Value(const Program& program, const std::string& identity)> priority;  // priority_key
+    std::function<bool(Program& program)> eligible;                                      // program_filter
+    std::function<std::vector<Program>()> live_programs;
     // The decision check of the program in flight against the node table, which its hooks update in place.
-    std::function<Value(Value& program, OrderedMap<Value>& nodes)> evaluate_node;
+    std::function<NodeEvaluation(Program& program, OrderedMap<Value>& nodes)> evaluate_node;
     // The node search: the screen and eligibility on the frame's current state, with the
     // comparison context id its effects record; apply(effects, context_id) makes those DFS state changes.
     std::function<NodeSearch(Value& context_id)> node_search;
     std::function<void(const NodeEffects& effects, const Value& context_id)> apply;
-    std::function<bool(const Value& program)> ordinary;  // the run policy's ordinary test
+    std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<Value()> termination;                  // the work budget's termination
 };
 
 struct FrontierOptions {
     Scene scene;     // the target scene
     Value settings;  // movementSearch settings, maxPrefixes already reduced by the search's expansions
-    std::vector<Value> initial_programs;
+    std::vector<Program> initial_programs;
     std::optional<std::vector<std::string>> stop_supports;
     Value policy_context;
     double threshold = 0;
@@ -129,23 +139,23 @@ class Frontier {
 public:
     Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks);
 
-    std::optional<Value> next();
+    std::optional<Program> next();
     void close();
-    Value take(std::vector<Value>& items) const;  // take_first(items, priority); public for the C++ tests
+    Program take(std::vector<Program>& items) const;  // take_first(items, priority); public for the C++ tests
 
 private:
-    bool complete(const Value& program) const;
+    bool complete(const Program& program) const;
     bool restore();
     void commit(const Value& exclusions, std::int64_t screened, std::int64_t policy_rejections, const Value& node);
     void minimum_runs(ExpansionState& e);
     void hold_minimum_runs(ExpansionState& e, const Value& node, const Array& log, const Array& reserves);
     void hold_same_face(ExpansionState& e);
-    void queue_child(ExpansionState& e, const Program& parent, const std::optional<Value>& tag, Value child);
+    void queue_child(ExpansionState& e, const Program& parent, const std::optional<Value>& tag, Program child);
     void hold_sides(ExpansionState& e);
-    void settle_sides(const Value& node, const Value* result = nullptr);
+    void settle_sides(const Value& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);
     void update(const std::string& reason = "running");
-    std::optional<Value> run();
+    std::optional<Program> run();
 
     GenerationReport* report_;
     Continuation* state_;

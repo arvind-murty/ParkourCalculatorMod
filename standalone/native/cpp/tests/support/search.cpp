@@ -89,14 +89,13 @@ NodeSearch FrontierRun::node_search() {
     return search;
 }
 
-bool FrontierRun::node_eligible(Value& program) {
+bool FrontierRun::node_eligible(Program& program) {
     const NodeSearch search = node_search();
     NodeEffects effects;
-    Program p = program_from_value(program);
-    return search.eligible(p, effects);
+    return search.eligible(program, effects);
 }
 
-Frontier FrontierRun::frontier(Generation& generation, const Value& settings, std::vector<Value> initial) {
+Frontier FrontierRun::frontier(Generation& generation, const Value& settings, std::vector<Program> initial) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
@@ -109,15 +108,15 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     hooks.budget = [deadline] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
     };
-    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary", {}, {}));
     };
-    hooks.eligible = [this](Value& p) { return eligible ? eligible(p) : true; };
-    hooks.live_programs = [this] { return live ? live() : std::vector<Value>{}; };
+    hooks.eligible = [this](Program& p) { return eligible ? eligible(p) : true; };
+    hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](Value&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const Value&) {};
-    hooks.ordinary = [this](const Value& p) { return ordinary ? ordinary(p) : false; };
+    hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }

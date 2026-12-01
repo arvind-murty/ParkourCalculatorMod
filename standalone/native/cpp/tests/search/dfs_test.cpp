@@ -172,7 +172,7 @@ struct Leg {  // one logged evaluate_program call
     Value options, program;
     std::int64_t frame;
     Value policy() const { return is_null(options) ? json(R"({"purpose": "node"})") : key(options, "policy"); }
-    std::string candidate() const { return candidate_key(program); }
+    std::string candidate() const { return candidate_key(program_from_value(program)); }
 };
 
 struct TreeRun;
@@ -199,7 +199,7 @@ struct Tree {
         evaluate;
     std::function<Value(const Value& saved)> transfer;  // in place of the public transfer_bounds
     // a faked program source in place of the real frontier
-    std::function<DfsHooks::ProgramSource(const Scene& target_scene, const std::vector<Value>& parents,
+    std::function<DfsHooks::ProgramSource(const Scene& target_scene, const std::vector<Program>& parents,
                                           Generation& generation, const DfsHooks::NodeEvaluator& evaluate_node)>
         frame_source;
 };
@@ -347,7 +347,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     // A driven clock is the DFS deadline's only clock: the real SearchWork reads the real one.
     auto work = std::make_shared<SearchWork>(t.calls, clock ? std::nullopt : std::optional<double>(started + t.seconds));
     out.work = work;
-    const auto stub = [&t, &out, work, clock](std::int64_t frame, const Value& p, const Value& options, bool node) -> Value {
+    const auto stub = [&t, &out, work, clock](std::int64_t frame, const Program& typed, const Value& options,
+                                              bool node) -> Value {
+        const Value p = to_value(typed);
         if (t.evaluate) return t.evaluate(frame, p, options, node, *work, out);
         const std::int64_t n = duration_of(p);
         const double objective = t.objective ? t.objective(p, frame) : -static_cast<double>(sneaks(p));
@@ -389,18 +391,18 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.accepted = [work](const Value&) { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     if (t.frame_source) {
-        h.prepare = [](const Value&) { return faked_preparation(); };
-        h.prepare_leg = [](const Value&, const Value&) { return faked_preparation(); };
+        h.prepare = [](const Program&) { return faked_preparation(); };
+        h.prepare_leg = [](const Program&, const Value&) { return faked_preparation(); };
     } else {
         // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
         auto prepared = [](std::shared_ptr<const Preparation> p) {
             if (!p) ADD_FAILURE() << "real route preparation returned null";
             return p;
         };
-        h.prepare = [&preparation, scene, prepared](const Value& program) {
+        h.prepare = [&preparation, scene, prepared](const Program& program) {
             return prepared(preparation.prepare(program, scene, false));
         };
-        h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
+        h.prepare_leg = [&preparation, scene, prepared](const Program& program, const Value& landing) {
             Scene leg = scene;
             leg.goal_block = as_text(landing);
             return prepared(preparation.prepare(program, leg, true));
@@ -420,7 +422,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.anchor_policy = session.policy;
     o.policy_settings = settings;
     o.domain_id = key(session.data, "domainId");
-    for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(r);
+    for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_block = out.task_block;
     o.initial_jump_inputs = kNull;
     for (const char* name : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
@@ -528,7 +530,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
     auto first = std::make_shared<std::map<std::int64_t, std::string>>();
     return [first](const Value& p, std::int64_t frame) {
         if (support_of(p) != kFinish) return 0.;
-        const std::string key = candidate_key(p);
+        const std::string key = candidate_key(program_from_value(p));
         const auto [it, inserted] = first->emplace(frame, key);
         return inserted || it->second == key ? 0. : -1.;
     };
@@ -664,15 +666,22 @@ using test::flight;
 // The logged (terminalSupport, duration) of every evaluate_program call that is not a frame-end re-solve.
 using Calls = std::vector<std::pair<std::string, std::int64_t>>;
 
+std::vector<Value> values_of(const std::vector<Program>& programs) {
+    std::vector<Value> out;
+    for (const Program& p : programs) out.push_back(to_value(p));
+    return out;
+}
+
 // A frame source that yields `choices` from the cursor the frame's continuation keeps (`emitted`).
 DfsHooks::ProgramSource cursor_source(Generation& generation, std::vector<Value> choices) {
     if (!generation.report) {
         generation.report.emplace();
         generation.report->continuation.expanded = 1;
     }
-    return [&generation, choices = std::move(choices)]() -> std::optional<Value> {
+    return [&generation, choices = std::move(choices)]() -> std::optional<Program> {
         Continuation& saved = generation.report->continuation;
-        if (saved.emitted < static_cast<std::int64_t>(choices.size())) return choices[static_cast<std::size_t>(saved.emitted++)];
+        if (saved.emitted < static_cast<std::int64_t>(choices.size()))
+            return program_from_value(choices[static_cast<std::size_t>(saved.emitted++)]);
         saved.exhausted = true;
         return std::nullopt;
     };
@@ -700,8 +709,10 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     t.calls = 20;
     t.minimum_run_pruning = true;
     const Scene s = prepare_scene(t.request);
-    t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Value>& parents, Generation& generation,
+    t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Program>& typed_parents,
+                                    Generation& generation,
                                const DfsHooks::NodeEvaluator&) {
+        const std::vector<Value> parents = values_of(typed_parents);
         std::vector<Value> choices;
         if (target_scene.goal_block == kAnchor) {
             Scene base = s;
@@ -806,7 +817,7 @@ std::vector<Value> frames_from(const TreeRun& r, const std::string& support) {
 
 std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' candidate keys
     std::set<std::string> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(key(e, "program")));
+    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(program_from_value(key(e, "program"))));
     return out;
 }
 
@@ -819,6 +830,15 @@ Value anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
 }
 
+// A decision check's outcome as the JSON the frontier once read: {status, program, alternatives, sideOutcome?}.
+Value evaluation_value(const NodeEvaluation& e) {
+    Array alternatives;
+    for (const Program& a : e.alternatives) alternatives.push_back(to_value(a));
+    Object out{{"status", text(e.status)}, {"program", to_value(e.program)}, {"alternatives", array(alternatives)}};
+    if (e.side_outcome) out.emplace_back("sideOutcome", text(*e.side_outcome));
+    return object(out);
+}
+
 // The decision check with the faked node solve, on faked programs.
 struct NodeCheck {
     Value guide_plan = anchor_policy_guides();
@@ -828,18 +848,19 @@ struct NodeCheck {
     Value operator()(const Value& p) {
         Scene s = scene();
         s.goal_block = "mid";
-        Value program = p;
+        Program program = program_from_value(p);
         NodeHooks h;
-        h.prepare = [](const Value&) { return faked_preparation(); };
+        h.prepare = [](const Program&) { return faked_preparation(); };
         h.begin = [] {};
-        h.assign = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
-        h.settle = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
+        h.assign = [&program](const Value& repair) { program.repair_state = repair; };
+        h.settle = [&program](const Value& repair) { program.repair_state = repair; };
         h.observe = [](const Value&, const std::string&, double, const Value&) {};
         h.replay = [](const Value&, const Value&) {};
         h.store = [this](const std::string& identity, const Value& record, const Value&, const Value&) {
             nodes[identity] = record;
         };
-        h.solve_override = [this](const Value& q) {
+        h.solve_override = [this](const Program& typed) {
+            const Value q = to_value(typed);
             Value repair;
             const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, true, false, &repair);
             return stub_answer(best, duration_of(q), 1, repair);
@@ -852,8 +873,9 @@ struct NodeCheck {
         o.solve_interval = 1;
         o.numerical = "relaxed_pipeline";
         o.frame = integer_value(0);
-        const NodeEvaluation checked = evaluate_node(s, p, h, o);
-        return checked.input_program ? set_key(checked.result, "program", program) : checked.result;
+        NodeEvaluation checked = evaluate_node(s, program, h, o);
+        if (checked.input_program) checked.program = program;
+        return evaluation_value(checked);
     }
 };
 
@@ -1328,7 +1350,8 @@ TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedArrivalNotOtherQueuedRecords) {
     const LazyQueue r = check_lazy_queue_bound(false, false);
     const Scene s = prepare_scene(scene_f());
     ASSERT_EQ(1u, items(r.excluded).size());
-    EXPECT_EQ(candidate_key(extend(s, empty_history(s), kAnchor, r.q)), as_text(key(items(r.excluded)[0], "id")));
+    EXPECT_EQ(candidate_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
+              as_text(key(items(r.excluded)[0], "id")));
     EXPECT_EQ("candidate_exclusion", as_text(key(items(key(r.result.dfs(), "transitions")).back(), "kind")));
 }
 
@@ -1583,9 +1606,9 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     Scene mid = s;
     mid.goal_block = "mid";
-    const NodeEvaluation checked = evaluate_node(mid, object(q), NodeHooks{}, options);
-    EXPECT_TRUE(json_eq(json(R"(["untested", "tight"])"),
-                      array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
+    const NodeEvaluation checked = evaluate_node(mid, program_from_value(object(q)), NodeHooks{}, options);
+    EXPECT_EQ("untested", checked.status);
+    EXPECT_EQ(std::optional<std::string>("tight"), checked.side_outcome);
 }
 
 
@@ -1709,8 +1732,10 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     t.seconds = 3;
     const Scene s = scene();
     auto generated = std::make_shared<std::vector<std::vector<Value>>>();
-    t.frame_source = [s, generated](const Scene& target_scene, const std::vector<Value>& parents, Generation& generation,
+    t.frame_source = [s, generated](const Scene& target_scene, const std::vector<Program>& typed_parents,
+                                    Generation& generation,
                                     const DfsHooks::NodeEvaluator&) {
+        const std::vector<Value> parents = values_of(typed_parents);
         generated->push_back(parents);
         const Value& parent = parents.at(0);
         std::vector<Value> choices;
@@ -1827,7 +1852,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     Tree t;
     t.relaxed = true;
     t.final = [log, cancel = t.cancel](const Value& p, const Value&, const Value&) -> Value {
-        log->emplace_back(support_of(p), candidate_key(p));
+        log->emplace_back(support_of(p), candidate_key(program_from_value(p)));
         const auto finishes = std::count_if(log->begin(), log->end(), [](const auto& e) { return e.first == kFinish; });
         if (support_of(p) == kFinish && finishes == 1) {
             *cancel = true;
@@ -2022,14 +2047,14 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     SolveCaseOptions options;
     options.worker = worker();
     options.seconds = 60;
-    options.frame_source = [&](const Scene&, const std::vector<Value>& parents, Generation& generation,
+    options.frame_source = [&](const Scene&, const std::vector<Program>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
             for (int k : {3, 5}) {
-                Value program = forward(parents.at(0), k);
+                Program program = program_from_value(forward(to_value(parents.at(0)), k));
                 OrderedMap<Value> nodes;
-                const Value result = evaluate_node(program, nodes);
-                found[k] = array({get_or_null(fields(result), "status"), get_or_null(fields(result), "sideOutcome")});
+                const NodeEvaluation result = evaluate_node(program, nodes);
+                found[k] = array({text(result.status), result.side_outcome ? text(*result.side_outcome) : kNull});
             }
         return cursor_source(generation, {});
     };

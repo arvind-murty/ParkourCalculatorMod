@@ -385,7 +385,7 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         if (!choice) return with_reason("unknown_scalar_approach");
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
-        const std::shared_ptr<const Preparation> prepared = gate.prepare(to_value(*program), family_scene, false);
+        const std::shared_ptr<const Preparation> prepared = gate.prepare(*program, family_scene, false);
         if (!prepared) return with_reason("unknown_scalar_approach");
         const auto analysis = gate.analyze_open(*prepared, {{{num(cover[0]), num(cover[2])},
                                                              {num(cover[3]), num(cover[5])},
@@ -772,17 +772,17 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.transfer_bounds = [&s, &gate, work](const Value& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };
-    h.prepare = [&gate, scene_value](const Value& program) { return gate.prepare(program, scene_value, false); };
-    h.prepare_leg = [&gate, scene_value](const Value& program, const Value& landing) {
+    h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
+    h.prepare_leg = [&gate, scene_value](const Program& program, const Value& landing) {
         Scene leg = scene_value;
         leg.goal_block = as_text(landing);
         return gate.prepare(program, leg, true);
     };
-    h.begin_solve = [&run, &gate, &s, work](const Value&) {
+    h.begin_solve = [&run, &gate, &s, work](const Program&) {
         return solve_services(run, gate, work, s.numerical_backend,
                               std::max(.001, std::min(s.score_seconds, s.deadline - seconds_now())));
     };
-    h.begin_leg = [&run, &gate, work](const Value&, const std::string& numerical, double seconds, bool own_work) {
+    h.begin_leg = [&run, &gate, work](const Program&, const std::string& numerical, double seconds, bool own_work) {
         // A frame-end re-solve runs on its own work, outside the run's deadline and call budget.
         return solve_services(run, gate, own_work ? std::make_shared<SearchWork>() : work, numerical, seconds);
     };
@@ -795,7 +795,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.anchor_policy = s.anchor_policy;
     o.policy_settings = policy_settings;
     o.domain_id = at(fields(s.data), "domainId");
-    o.roots = std::vector<Value>(roots.begin(), roots.end());
+    for (const Value& p : roots) o.roots.push_back(program_from_value(p));
     o.task_block = as_text(at(fields(at(fields(s.data), "task")), "block"));
     o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;

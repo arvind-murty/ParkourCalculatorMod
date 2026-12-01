@@ -1,6 +1,7 @@
 #include "pkc/search/dfs_state.hpp"
 
 #include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc {

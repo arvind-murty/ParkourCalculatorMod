@@ -10,14 +10,16 @@
 
 #include "pkc/gate.hpp"
 #include "pkc/search/engine.hpp"
+#include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-std::string candidate_key(const Value& program);
+std::string candidate_key(const Program& program);
 
-// The program with `best` committed as its arrival; `source_program` may be null.
-Value commit_arrival(const Value& program, const Value& best, const Value& source_program, bool keep_region_choices);
+// The program with `best` committed as its arrival; `source_program` may be null (the program itself).
+Program commit_arrival(const Program& program, const Value& best, const Program* source_program,
+                       bool keep_region_choices);
 
 // The node solve's services, started once the check has begun.
 struct NodeSolve {
@@ -29,7 +31,7 @@ struct NodeSolve {
 
 struct NodeHooks {
     // The gate's preparation of the program (open prefixes allowed) for this scene, or null.
-    std::function<std::shared_ptr<const Preparation>(const Value& program)> prepare;
+    std::function<std::shared_ptr<const Preparation>(const Program& program)> prepare;
     std::function<void()> begin;  // records the node entry and starts the repair's progress
     std::function<NodeSolve()> begin_solve;
     std::function<void(const Value& repair)> assign;    // sets the program's repairState
@@ -43,7 +45,7 @@ struct NodeHooks {
     std::function<void(const std::string& identity, const Value& record, const Value& node_result, const Value& recovery)>
         store;
     // Tests only, unset in production: a prepared program's result in place of the node solve.
-    std::function<Value(const Value& program)> solve_override;
+    std::function<Value(const Program& program)> solve_override;
 };
 
 struct NodeOptions {
@@ -58,14 +60,8 @@ struct NodeOptions {
 // A forward side's keep-outside row within this of binding is tight.
 inline constexpr double kSideSlack = 1e-3;
 
-struct NodeEvaluation {
-    Value result;        // {status, program, alternatives, sideOutcome? (a forward side variant)}
-    bool input_program;  // `program` is the caller's program, with every assign applied
-};
-
 // The decision check of `program`. A prepared route with wall hits or ladder events throws Unsupported before
 // the check begins (only a saved repair state may have been assigned).
-NodeEvaluation evaluate_node(const Scene& scene, const Value& program, const NodeHooks& hooks,
-                             const NodeOptions& options);
+NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options);
 
 }  // namespace pkc

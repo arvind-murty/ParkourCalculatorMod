@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,49 +29,35 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
     return found ? *found : fallback;
 }
 
-Array zeros(std::size_t n) { return Array(n, integer_value(0)); }
+// The (mode, t1, t2, op, cmp, rhs) commit_arrival compares rows by; numbers by value.
+using RowKey = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
+                          std::optional<std::string>, std::string, double>;
+RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
 
-// The (mode, t1, t2, op, cmp, rhs) list commit_arrival compares rows by.
-Array row_key(const Object& row) {
-    Array key;
-    for (const char* k : {"mode", "t1", "t2", "op", "cmp", "rhs"}) key.push_back(get_or_null(row, k));
-    return key;
+Value nullable_value(const std::optional<Nullable<std::string>>& node) {
+    return node && node->value ? text(*node->value) : Value{nullptr};
 }
 
-bool holds(const std::vector<Array>& keys, const Array& key) {
-    return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return json_equal(k, key); });
-}
-
-// The program's prefix retained up to the best candidate. Rows are identified by their canonical JSON, which tells
-// integers from reals and keeps -0.0.
-Object retain_prefix(const Value& program, const Value& best_value) {
-    Object result = fields(program);
-    erase(result, "repairState");
-    erase(result, "prefixChain");
-    Object profile = fields(at(result, "profile"));
-    Array retained = items(at(profile, "positionConstraints"));
+// The program's prefix retained up to a best candidate with these plan walls and facings. Rows are identified by their
+// canonical JSON, which tells integers from reals and keeps -0.0.
+Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const Value& yaw) {
+    Program result = program;
+    result.repair_state.reset();
+    result.prefix_chain.reset();
+    std::vector<ConstraintRow>& retained = result.profile.position_constraints;
     std::vector<std::string> identities;
-    for (const auto& r : retained) identities.push_back(canonical_json(r));
-    const Object& best = fields(best_value);
-    for (const auto& row_value : items(at(fields(at(best, "plan")), "walls"))) {
-        const Object& row = fields(row_value);
-        if (json_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
-        const Value& name = get_or(row, "name", text(""));
-        if (as_text(name).rfind("checkpoint_probe:", 0) == 0) continue;
-        Object chosen;
-        for (const auto& [k, v] : row)
-            if (k == "mode" || k == "t1" || k == "t2" || k == "op" || k == "cmp" || k == "rhs" || k == "name")
-                chosen.emplace_back(k, v);
-        const Value chosen_value = object(std::move(chosen));
-        std::string identity = canonical_json(chosen_value);
+    for (const auto& r : retained) identities.push_back(canonical_json(to_value(r)));
+    for (const ConstraintRow& row : walls) {
+        if (row.mode == "F") fail("Checkpoint retention must not fix a facing");
+        if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
+        const ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
+        std::string identity = canonical_json(to_value(chosen));
         if (std::find(identities.begin(), identities.end(), identity) == identities.end()) {
-            retained.push_back(chosen_value);
+            retained.push_back(chosen);
             identities.push_back(std::move(identity));
         }
     }
-    put(profile, "positionConstraints", array(std::move(retained)));
-    put(result, "profile", object(std::move(profile)));
-    put(result, "guideSeedYaw", at(fields(at(best, "candidate")), "yaw"));
+    result.guide_seed_yaw = nums(yaw);
     return result;
 }
 
@@ -81,75 +69,60 @@ Num row_tick(const Object& event, const Object& row) {
 
 }  // namespace
 
-std::string candidate_key(const Value& program) {
-    Object physical = fields(program);
-    erase(physical, "repairState");
-    return digest(text(program_search_key(program_from_value(object(std::move(physical))))));
+std::string candidate_key(const Program& program) {
+    Program physical = program;
+    physical.repair_state.reset();
+    return digest(text(program_search_key(physical)));
 }
 
-Value commit_arrival(const Value& program_value, const Value& best_value, const Value& source_program,
-                     bool keep_region_choices) {
-    const Object& program = fields(program_value);
-    const Object& source = fields(is_null(source_program) ? program_value : source_program);
-    const std::int64_t n = as_int(at(fields(at(program, "profile")), "duration"));
-    const Object& source_profile = fields(at(source, "profile"));
-    const Array& source_rows = items(at(source_profile, "positionConstraints"));
-    const Value source_owners = get_or(source_profile, "constraintOwners", array(zeros(source_rows.size())));
-    const std::int64_t committed = as_int(get_or(source, "committedThrough", integer_value(0)));
-    std::vector<Array> dropped;
-    for (std::size_t i = 0; i < source_rows.size() && i < items(source_owners).size(); ++i) {
-        const std::int64_t owner = as_int(items(source_owners)[i]);
-        if (owner > n && committed < owner) dropped.push_back(row_key(fields(source_rows[i])));
-    }
-    Object best = fields(best_value);
-    Object plan = fields(at(best, "plan"));
-    Array walls;
-    for (const auto& r : items(at(plan, "walls"))) {
-        const Object& row = fields(r);
-        const Value& t2 = get_or_null(row, "t2");
-        if (as_int(at(row, "t1")) <= n && (is_null(t2) || as_int(t2) <= n) && !holds(dropped, row_key(row)))
-            walls.push_back(r);
-    }
-    put(plan, "walls", array(std::move(walls)));
-    put(best, "plan", object(std::move(plan)));
-    Object result = retain_prefix(program_value, object(std::move(best)));
-    Object profile = fields(at(result, "profile"));
-    const Object& old = fields(at(program, "profile"));
-    const std::size_t old_rows = items(at(old, "positionConstraints")).size();
-    Array owners = items(get_or(old, "constraintOwners", array(zeros(old_rows))));
-    const std::size_t added = items(at(profile, "positionConstraints")).size() - old_rows;
-    owners.insert(owners.end(), added, integer_value(0));
-    put(profile, "constraintOwners", array(std::move(owners)));
-    erase(result, "repairState");
-    const Array& yaw = items(at(result, "guideSeedYaw"));
-    put(result, "guideSeedYaw", array(Array(yaw.begin(), yaw.begin() + std::min<std::size_t>(n, yaw.size()))));
+Program commit_arrival(const Program& program, const Value& best_value, const Program* source_program,
+                       bool keep_region_choices) {
+    const Program& source = source_program ? *source_program : program;
+    const std::int64_t n = program.profile.duration;
+    const std::vector<ConstraintRow>& source_rows = source.profile.position_constraints;
+    const std::vector<std::int64_t> source_owners =
+        source.profile.constraint_owners.value_or(std::vector<std::int64_t>(source_rows.size(), 0));
+    const std::int64_t committed = source.committed_through.value_or(0);
+    std::vector<RowKey> dropped;
+    for (std::size_t i = 0; i < source_rows.size() && i < source_owners.size(); ++i)
+        if (source_owners[i] > n && committed < source_owners[i]) dropped.push_back(row_key(source_rows[i]));
+    const Object& best = fields(best_value);
+    std::vector<ConstraintRow> walls;
+    for (ConstraintRow& row : constraint_rows_from_value(at(fields(at(best, "plan")), "walls")))
+        if (*row.t1 <= n && (!row.t2 || *row.t2 <= n) &&
+            std::find(dropped.begin(), dropped.end(), row_key(row)) == dropped.end())
+            walls.push_back(std::move(row));
+    Program result = retain_prefix(program, walls, at(fields(at(best, "candidate")), "yaw"));
+    Profile& profile = result.profile;
+    const std::size_t old_rows = program.profile.position_constraints.size();
+    std::vector<std::int64_t> owners =
+        program.profile.constraint_owners.value_or(std::vector<std::int64_t>(old_rows, 0));
+    owners.insert(owners.end(), profile.position_constraints.size() - old_rows, 0);
+    profile.constraint_owners = std::move(owners);
+    std::vector<Num>& yaw = *result.guide_seed_yaw;
+    yaw.resize(std::min<std::size_t>(n, yaw.size()));
     if (!keep_region_choices) {
         // The solved rectangle's rows are in the plan's walls, now retained position constraints.
-        const Value choices = get_or(profile, "regionChoices", array({}));
-        erase(profile, "regionChoices");
-        Array open;
-        for (const auto& c : items(choices))
-            if (as_int(at(fields(c), "offset")) > n) open.push_back(c);
-        if (!open.empty()) put(profile, "regionChoices", array(std::move(open)));
+        std::vector<RegionChoice> open;
+        for (const RegionChoice& c : profile.region_choices.value_or(std::vector<RegionChoice>{}))
+            if (c.offset > n) open.push_back(c);
+        profile.region_choices.reset();
+        if (!open.empty()) profile.region_choices = std::move(open);
     }
-    put(result, "profile", object(std::move(profile)));
-    return object(std::move(result));
+    return result;
 }
 
-NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const NodeHooks& hooks,
-                             const NodeOptions& options) {
-    Object program = fields(program_in);
-    const std::string identity = as_text(at(program, "decisionNode"));
-    const Value depth = at(program, "decisionDepth");
+NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
+    const std::string identity = program.notes.decision_node.value().value.value();
+    const std::int64_t depth = program.notes.decision_depth.value();
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
-    const Value side_variant = get_or_null(program, "sideVariant");  // a copy: `program` is edited below
-    const bool forward = is_truthy(side_variant) && is_truthy(get_or_null(fields(side_variant), "forward"));
-    auto unchanged = [&](const char* status) {
-        return NodeEvaluation{object({{"status", text(status)}, {"program", object(program)}}), true};
-    };
-    if (!solve_due(program_in, options.solve_interval)) {
+    const std::optional<Value> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
+    const bool forward =
+        side_variant && is_truthy(*side_variant) && is_truthy(get_or_null(fields(*side_variant), "forward"));
+    auto unchanged = [&](const char* status) { return NodeEvaluation{status, program, {}, std::nullopt, true}; };
+    if (!solve_due(program.notes, options.solve_interval)) {
         NodeEvaluation untested = unchanged("untested");
-        if (forward) untested.result = object(with(fields(untested.result), "sideOutcome", text("tight")));
+        if (forward) untested.side_outcome = "tight";
         return untested;
     }
     if (is_truthy(options.saved)) {
@@ -157,14 +130,15 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
         const Value& status = get_or_null(saved, "status");
         if (json_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
         if (json_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
-            Object out{{"status", text("feasible")}, {"program", at(saved, "program")},
-                       {"alternatives", get_or(saved, "alternatives", array({}))}};
-            if (forward) out.emplace_back("sideOutcome", at(saved, "sideOutcome"));
-            return NodeEvaluation{object(std::move(out)), false};
+            NodeEvaluation out{"feasible", program_from_value(at(saved, "program")), {}, std::nullopt, false};
+            for (const Value& p : items(get_or(saved, "alternatives", array({}))))
+                out.alternatives.push_back(program_from_value(p));
+            if (forward) out.side_outcome = as_text(at(saved, "sideOutcome"));
+            return out;
         }
         const Value& repair = get_or_null(saved, "repairState");
         if (!is_null(repair)) {
-            put(program, "repairState", repair);
+            program.repair_state = repair;
             hooks.assign(repair);
         }
     }
@@ -174,18 +148,18 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
                                              {"numerical", text(options.numerical)}}),
                                      true);
     const double t = monotonic();
-    const std::shared_ptr<const Preparation> prepared = hooks.prepare(object(program));
+    const std::shared_ptr<const Preparation> prepared = hooks.prepare(program);
     const double prepared_at = monotonic();
     hooks.begin();
     std::function<void(const Value&)> on_progress;
     if (hooks.progress)
         on_progress = [&](const Value& repair) {
-            put(program, "repairState", repair);
+            program.repair_state = repair;
             hooks.progress(repair);
         };
     Value result_value;
     if (hooks.solve_override && prepared) {
-        result_value = hooks.solve_override(object(program));
+        result_value = hooks.solve_override(program);
     } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
         result_value = object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                                {"attempts", array({})}, {"contactAttempts", array({})},
@@ -207,14 +181,14 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
         eo.node_query = true;
         eo.climb_families = true;
         eo.timings = {{"programCompilation", real(prepared_at - t)}};
-        result_value = evaluate_prepared(scene, object(program), route, array(prepared->profiles), prepared->vertical,
+        result_value = evaluate_prepared(scene, to_value(program), route, array(prepared->profiles), prepared->vertical,
                                          evaluate, eo);
     }
     const Object& result = fields(result_value);
     const Value& result_repair = get_or_null(result, "repairState");
     if (!hooks.progress && !is_null(result_repair)) {
         // Nothing saves progress, so the repair published nothing: leave its final state where progress would.
-        put(program, "repairState", result_repair);
+        program.repair_state = result_repair;
         hooks.settle(result_repair);
     }
     const Value& best = get_or_null(result, "best");
@@ -233,24 +207,24 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
         put(query, "status", text("suspended"));
     const std::string status = as_text(at(query, "status"));
     hooks.observe(get_or_null(query, "model"), status, monotonic() - t, at(result, "work"));
-    Array alternatives;
+    std::vector<Program> alternatives;
     bool input_program = true;
-    Value record_repair, side_outcome;
+    Value record_repair;
+    std::optional<std::string> side_outcome;
     if (status == "feasible") {
         if (forward) {  // the side outcome: within kSideSlack of binding is tight
-            const Object& row = fields(at(fields(side_variant), "row"));
+            const Object& row = fields(at(fields(*side_variant), "row"));
             const Array& positions = items(at(fields(at(fields(at(result, "best")), "candidate")), "positions"));
             const double value = num(items(positions.at(as_int(at(row, "t1"))))
                                          .at(as_text(at(row, "mode")) == "X" ? 0 : 1)).value;
             const double rhs = num(at(row, "rhs")).value;
-            side_outcome = text((as_text(at(row, "cmp")) == "LE" ? rhs - value : value - rhs) <= kSideSlack ? "tight"
-                                                                                                         : "slack");
+            const double slack = as_text(at(row, "cmp")) == "LE" ? rhs - value : value - rhs;
+            side_outcome = slack <= kSideSlack ? "tight" : "slack";
         }
-        const Object& profile = fields(at(program, "profile"));
-        const std::int64_t duration = as_int(at(profile, "duration"));
-        const std::int64_t settled = std::max(settled_through(profile, duration),
-                                              as_int(get_or(program, "settledThrough", integer_value(0))));
-        const Value source = object(program);
+        const std::int64_t duration = program.profile.duration;
+        const std::int64_t settled = std::max(settled_through(fields(to_value(program.profile)), duration),
+                                              program.settled_through.value_or(0));
+        const Program source = program;
         auto branch_program = [&](const Value& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. A decision check makes an
             // intermediate choice for this branch: the exact rows of every stretch settled (closed) at the node stay,
@@ -258,7 +232,7 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
             Object witness = fields(chosen);
             Object plan = fields(at(witness, "plan"));
             const Array& events = items(at(plan, "events"));
-            std::vector<Array> unsettled;
+            std::vector<std::tuple<std::string, double, std::string, double>> unsettled;
             const Value alternative_rows = get_or(witness, "alternativeRows", array({}));  // held: a missing key's
             for (const auto& r : items(alternative_rows)) {                                 // fallback is a temporary
                 const Object& row = fields(r);
@@ -266,42 +240,47 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
                 const Num tick = row_tick(fields(events[leg]), row);
                 if (tick.value >= settled)
-                    unsettled.push_back({at(row, "mode"), value(tick), at(row, "cmp"), at(row, "rhs")});
+                    unsettled.emplace_back(as_text(at(row, "mode")), tick.value, as_text(at(row, "cmp")),
+                                           num(at(row, "rhs")).value);
             }
             Array walls;
             for (const auto& w : items(at(plan, "walls"))) {
                 const Object& wall = fields(w);
-                if (!holds(unsettled, {at(wall, "mode"), at(wall, "t1"), at(wall, "cmp"), at(wall, "rhs")}))
-                    walls.push_back(w);
+                const std::tuple<std::string, double, std::string, double> key{
+                    as_text(at(wall, "mode")), num(at(wall, "t1")).value, as_text(at(wall, "cmp")),
+                    num(at(wall, "rhs")).value};
+                if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(w);
             }
             put(plan, "walls", array(std::move(walls)));
             put(witness, "plan", object(std::move(plan)));
-            Object kept = fields(commit_arrival(source, object(std::move(witness)), kNull, true));
-            Object kept_profile = fields(at(kept, "profile"));
-            const Value choices = get_or(kept_profile, "regionChoices", array({}));
-            erase(kept_profile, "regionChoices");
-            Array regions;
-            for (const auto& c : items(choices))
-                if (as_int(at(fields(c), "offset")) >= settled) regions.push_back(c);
-            if (!regions.empty()) put(kept_profile, "regionChoices", array(std::move(regions)));
-            put(kept, "profile", object(std::move(kept_profile)));
-            put(kept, "settledThrough", integer_value(settled));
-            for (const char* k : {"decisionNode", "decisionParent", "decisionDepth", "priorityTurnaround", "restoredRun"})
-                if (const Value* v = get(program, k)) put(kept, k, *v);
-            put(kept, "lastSolvedDepth", depth);
+            Program kept = commit_arrival(source, object(std::move(witness)), nullptr, true);
+            if (kept.profile.region_choices) {
+                std::vector<RegionChoice> regions;
+                for (const RegionChoice& c : *kept.profile.region_choices)
+                    if (c.offset >= settled) regions.push_back(c);
+                kept.profile.region_choices.reset();
+                if (!regions.empty()) kept.profile.region_choices = std::move(regions);
+            }
+            kept.settled_through = settled;
+            kept.notes.decision_node = program.notes.decision_node;
+            kept.notes.decision_parent = program.notes.decision_parent;
+            kept.notes.decision_depth = program.notes.decision_depth;
+            kept.notes.priority_turnaround = program.notes.priority_turnaround;
+            kept.notes.restored_run = program.notes.restored_run;
+            kept.notes.last_solved_depth = depth;
             const Object& candidate = fields(at(fields(chosen), "candidate"));
             const Value& point = items(at(candidate, "positions")).back();
-            put(kept, "decisionPoint", point);
-            put(kept, "decisionVelocity", items(at(candidate, "velocity")).back());
-            put(kept, "decisionPointTick", integer_value(duration));
-            put(kept, "decisionPointSource", text("validated_node"));
-            put(kept, "decisionTurnaround",
+            kept.notes.decision_point = nums(point);
+            kept.notes.decision_velocity = nums(items(at(candidate, "velocity")).back());
+            kept.notes.decision_point_tick = duration;
+            kept.notes.decision_point_source = "validated_node";
+            kept.notes.decision_turnaround = is_truthy(
                 at(fields(classify(options.guide_plan, options.span, num(items(point).at(0)).value,
                                    num(items(point).at(1)).value)),
                    "isTurnaround"));
-            return object(std::move(kept));
+            return kept;
         };
-        const Value updated = branch_program(best);
+        const Program updated = branch_program(best);
         // Other branch choices and close switch timings wait, best first, until this branch dies.
         record_repair = get_or(result, "repairState", object({}));
         const Object& held_repair = fields(record_repair);
@@ -309,39 +288,46 @@ NodeEvaluation evaluate_node(const Scene& scene, const Value& program_in, const 
         const Value objective = at(fields(at(fields(best), "route")), "objective");
         for (const auto& variant : node_alternatives(items(get_or(held_repair, "acceptedVariants", array({}))),
                                                      get_or_null(held_repair, "incumbent"), objective)) {
-            Object held = fields(branch_program(at(fields(variant), "best")));
-            std::string key = candidate_key(object(held));
+            Program held = branch_program(at(fields(variant), "best"));
+            std::string key = candidate_key(held);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
-            put(held, "decisionNode", text(digest(array({text(identity), text("alternative"),
-                                                         integer_value(static_cast<std::int64_t>(alternatives.size()))}))));
-            put(held, "alternativeOf", text(identity));
-            alternatives.push_back(object(std::move(held)));
+            held.notes.decision_node = Nullable<std::string>{digest(array(
+                {text(identity), text("alternative"), integer_value(static_cast<std::int64_t>(alternatives.size()))}))};
+            held.notes.alternative_of = identity;
+            alternatives.push_back(std::move(held));
         }
         hooks.replay(at(fields(at(fields(best), "candidate")), "positions"), get_or_null(query, "model"));
-        program = fields(updated);
+        program = updated;
         input_program = false;
     } else if (!is_null(result_repair)) {
-        put(program, "repairState", result_repair);
+        program.repair_state = result_repair;
         hooks.assign(result_repair);
     }
     Value recovery{nullptr};
-    const Value& restored = get_or_null(program, "restoredRun");
-    if (is_truthy(restored) && json_equal(get_or_null(fields(restored), "frame"), options.frame) &&
+    const std::optional<Value>& restored = program.notes.restored_run;
+    if (restored && is_truthy(*restored) && json_equal(get_or_null(fields(*restored), "frame"), options.frame) &&
         (status == "oracle_rejected" || status == "exhausted"))
         recovery = object({{"reason", text("restored_internal_preparation_failed")}, {"candidate", text(identity)},
                            {"model", get_or_null(query, "model")}});
-    const Value parent = get_or_null(program, "decisionParent");
-    Object record{{"status", text(status)}, {"parent", parent}, {"query", object(query)}, {"depth", depth},
-                  {"lastSolvedDepth", get_or(program, "lastSolvedDepth", integer_value(0))}, {"program", object(program)}};
-    if (!alternatives.empty()) record.emplace_back("alternatives", array(alternatives));
+    const Value parent = nullable_value(program.notes.decision_parent);
+    Object record{{"status", text(status)},
+                  {"parent", parent},
+                  {"query", object(query)},
+                  {"depth", integer_value(depth)},
+                  {"lastSolvedDepth", integer_value(program.notes.last_solved_depth.value_or(0))},
+                  {"program", to_value(program)}};
+    if (!alternatives.empty()) {
+        Array listed;
+        for (const Program& a : alternatives) listed.push_back(to_value(a));
+        record.emplace_back("alternatives", array(std::move(listed)));
+    }
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
     if (status == "feasible") record.emplace_back("repairState", record_repair);
-    if (!is_null(side_outcome)) record.emplace_back("sideOutcome", side_outcome);
-    hooks.store(identity, object(std::move(record)), object(with(with(query, "parent", parent), "depth", depth)), recovery);
-    Object out{{"status", text(status)}, {"program", object(program)}, {"alternatives", array(std::move(alternatives))}};
-    if (!is_null(side_outcome)) out.emplace_back("sideOutcome", side_outcome);
-    return NodeEvaluation{object(std::move(out)), input_program};
+    if (side_outcome) record.emplace_back("sideOutcome", text(*side_outcome));
+    hooks.store(identity, object(std::move(record)),
+                object(with(with(query, "parent", parent), "depth", integer_value(depth))), recovery);
+    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
 }
 
 }  // namespace pkc

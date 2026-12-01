@@ -155,7 +155,8 @@ TEST(ProposalAnalysisTests, ACachedPreparationCarriesTheAskingProgramsWarmYaw) {
     for (const Value& program : programs) {
         GateCache fresh_cache;
         Gate fresh(std::make_shared<InteractionGate>(scene), fresh_cache, compiler, 1);
-        EXPECT_TRUE(json_eq(to_value(*fresh.prepare(program, scene, false)), to_value(*gate.prepare(program, scene, false))));
+        const Program typed = program_from_value(program);
+        EXPECT_TRUE(json_eq(to_value(*fresh.prepare(typed, scene, false)), to_value(*gate.prepare(typed, scene, false))));
     }
     EXPECT_EQ(1, metric(cache.metrics, "preparationMisses"));
 }
@@ -213,7 +214,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     Compiler compiler(false);
     GateCache cache;
     Gate gate(core, cache, compiler, 1);
-    Object route = fields(to_value(gate.prepare(p, scene, false)->route));
+    Object route = fields(to_value(gate.prepare(program_from_value(p), scene, false)->route));
     put(route, "objective", json(R"({"axis": "X", "sense": "MAX"})"));
     put(route, "guideObjective", objective);
     const SolveHooks hooks = test::route_compiler();

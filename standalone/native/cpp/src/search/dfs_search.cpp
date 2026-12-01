@@ -45,19 +45,11 @@ Value set_key(const Value& base, std::string_view key, Value value) {
     return object(std::move(out));
 }
 
-Value without(const Value& base, std::string_view key) {
-    Object out = fields(base);
-    erase(out, key);
-    return object(std::move(out));
+// The program without its repair state.
+Program without_repair(Program program) {
+    program.repair_state.reset();
+    return program;
 }
-
-// program[key] = value on a program more than one place holds.
-void annotate(const SharedValue& program, std::string_view key, Value value) {
-    *program = set_key(*program, key, std::move(value));
-}
-
-const Object& profile_of(const Value& program) { return fields(at(fields(program), "profile")); }
-std::int64_t duration_of(const Value& program) { return as_int(at(profile_of(program), "duration")); }
 
 // The goal's blocks, else its one block.
 std::vector<std::string> goal_blocks(const Value& goal) {
@@ -71,10 +63,22 @@ std::vector<std::string> goal_blocks(const Value& goal) {
     return out;
 }
 
-bool lands_in(const Value& program, const std::vector<std::string>& blocks) {
-    const Value& support = get_or_null(fields(program), "terminalSupport");
-    if (!std::holds_alternative<std::string>(support.data)) return false;
-    return std::find(blocks.begin(), blocks.end(), as_text(support)) != blocks.end();
+bool lands_in(const Program& program, const std::vector<std::string>& blocks) {
+    const std::optional<std::string>& support = program.terminal_support.value;
+    return support && std::find(blocks.begin(), blocks.end(), *support) != blocks.end();
+}
+
+// The program's decision node, null when it has none.
+Value node_of(const Program& program) {
+    const auto& node = program.notes.decision_node;
+    return node && node->value ? text(*node->value) : Value{nullptr};
+}
+
+// The JSON of each program, for the units (the anchor adapter) that read programs as JSON.
+Array programs_value(const std::vector<Program>& programs) {
+    Array out;
+    for (const Program& p : programs) out.push_back(to_value(p));
+    return out;
 }
 
 Value frame_parent(const Nullable<FrameParent>& parent) {
@@ -150,7 +154,7 @@ std::vector<Array> DfsSearch::frame_paths(const Frame& f) const {
 }
 
 // Every path at which a program sits, as SearchCheckpoint's identity search finds it.
-std::vector<Array> DfsSearch::program_paths(const SharedValue& program) const {
+std::vector<Array> DfsSearch::program_paths(const SharedProgram& program) const {
     std::vector<Array> out;
     const auto at_path = [&](Array base, std::initializer_list<Value> rest) {
         base.insert(base.end(), rest.begin(), rest.end());
@@ -209,7 +213,7 @@ void DfsSearch::publish() {
 }
 
 // `program` is the anchor-leg program the targets follow, or null for a decision check's node program.
-void DfsSearch::begin_repair(RepairTargets targets, const SharedValue& program) {
+void DfsSearch::begin_repair(RepairTargets targets, const SharedProgram& program) {
     state_.cumulative_calls = options_.prior_calls + hooks_.solver_calls();
     if (!hooks_.progress) return;
     targets.token = repair_.token + 1;
@@ -258,12 +262,11 @@ void DfsSearch::transition(const std::string& kind, const Frame& f, Object field
 
 // ---- frames and discovery
 
-DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Value>& parents,
+DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Program>& parents,
                                      const Nullable<FrameParent>& parent, const std::optional<Value>& cursor_in) {
-    Array roots(parents.begin(), parents.end());
-    const Value cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(roots);
+    const Value cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(programs_value(parents));
     Array keys;
-    for (const Value& p : parents) keys.push_back(text(candidate_key(p)));
+    for (const Program& p : parents) keys.push_back(text(candidate_key(p)));
     const std::string owner = digest(object({{"parents", array(std::move(keys))}, {"cursor", cursor},
                                              {"physics", options_.motion}, {"domain", options_.domain_id}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
@@ -285,7 +288,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Value
     return nullptr;
 }
 
-DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<Value>& parents,
+DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<Program>& parents,
                                           const Nullable<FrameParent>& parent, const Value& goal,
                                           const Value& goal_request, const Value& semantic_cursor,
                                           const std::string& owner) {
@@ -308,7 +311,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 void DfsSearch::expand_discovery(Discovery& discovery) {
     DiscoveryWork& used = *state_.discovery_work;
     const Value reply = adapter_->next_goals(
-        discovery.cursor, Array(discovery.parents.begin(), discovery.parents.end()), discovery.continuation,
+        discovery.cursor, programs_value(discovery.parents), discovery.continuation,
         hooks_.check);
     const Object& r = fields(reply);
     const Object& report = fields(at(r, "report"));
@@ -368,10 +371,10 @@ std::tuple<std::int64_t, std::int64_t, std::int64_t> DfsSearch::group_span(Frame
     return {as_int(at(cursor, "anchorIndex")), as_int(at(cursor, "groupEnd")), as_int(at(cursor, "spanStart"))};
 }
 
-Value DfsSearch::priority(const Value& program, Frame& f, const std::string& identity) {
-    const Value& turnaround = get_or_null(fields(program), "priorityTurnaround");
-    return priority_key(comparison_label(program_from_value(program), span_info(f).second, std::nullopt, identity,
-                                         is_truthy(turnaround) ? "turnaround" : "ordinary", {}, {}));
+Value DfsSearch::priority(const Program& program, Frame& f, const std::string& identity) {
+    const bool turnaround = program.notes.priority_turnaround.value_or(false);
+    return priority_key(comparison_label(program, span_info(f).second, std::nullopt, identity,
+                                         turnaround ? "turnaround" : "ordinary", {}, {}));
 }
 
 Value DfsSearch::record_priority(const Record& r, Frame& f) {
@@ -425,7 +428,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
         n.comparison_context_id = text(*f.comparison_context_id);
     } else {
         Array roots;
-        for (const Value& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         n.comparison_context_id = text(digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                       {"start", integer_value(start)}, {"goal", f.goal},
                                                       {"score", view.score_context}})));
@@ -446,7 +449,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.minimum_run_pruning = options_.minimum_run_pruning;
     n.frame_best = best_arrival(f);
     if (const Continuation* continuation = f.generation.continuation(); continuation && continuation->expansion.value)
-        n.expanding_node = get_or_null(fields(continuation->expansion.value->program), "decisionNode");
+        n.expanding_node = node_of(continuation->expansion.value->program);
     n.guide_plan = options_.guide_plan;
     n.motion = options_.motion;
     n.turnaround_margin = at(fields(at(fields(options_.anchor_policy), "turnaround")), "spatialMargin");
@@ -490,57 +493,51 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const Value& context
 
 // ---- bounds and eligibility
 
-Value DfsSearch::hard_bound(const Value& program, Frame& f) {
-    return node_search(f, nullptr).hard_bound(program_from_value(program));
-}
+Value DfsSearch::hard_bound(const Program& program, Frame& f) { return node_search(f, nullptr).hard_bound(program); }
 
-std::string DfsSearch::score_key(const Value& program, Frame& f) {
+std::string DfsSearch::score_key(const Program& program, Frame& f) {
     return digest(array({text(candidate_key(program)), stage(f).score_context}));
 }
 
-Value DfsSearch::time_bound(const Value& program, Frame& f) {
+Value DfsSearch::time_bound(const Program& program, Frame& f) {
     if (!state_.best.value) return Value{nullptr};
-    const Value decision = compare_candidates(object({{"T", integer_value(duration_of(program))}}), Value{nullptr},
+    const Value decision = compare_candidates(object({{"T", integer_value(program.profile.duration)}}), Value{nullptr},
                                               Object{}, to_value(*state_.best.value));
     if (as_text(at(fields(decision), "action")) != "exclude_bound") {
         // The remaining-finish bound reads the transfer bounds, filled on first use.
         state_.transfer_time_bounds = hooks_.transfer_bounds(
             state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({}));
     }
-    return node_search(f, nullptr).time_bound(program_from_value(program));
+    return node_search(f, nullptr).time_bound(program);
 }
 
-Value DfsSearch::tick_label(const Value& program, Frame& f, const std::string& identity, bool validated) {
+Value DfsSearch::tick_label(const Program& program, Frame& f, const std::string& identity, bool validated) {
     const auto [span, start] = span_info(f);
     if (!f.comparison_context_id) {
         Array roots;
-        for (const Value& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
         f.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", f.goal},
                                                  {"score", stage(f).score_context}}));
     }
-    const Program typed = program_from_value(program);
-    const bool complete = lands_in(program, goal_blocks(f.goal)) && typed.profile.grounded.back();
-    const Value& turnaround = get_or_null(fields(program), "priorityTurnaround");
+    const bool complete = lands_in(program, goal_blocks(f.goal)) && program.profile.grounded.back();
     return comparison_label(
-        typed, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
-        is_truthy(turnaround) ? "turnaround" : "ordinary",
+        program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
+        program.notes.priority_turnaround.value_or(false) ? "turnaround" : "ordinary",
         {{"comparisonContext", text(*f.comparison_context_id)},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
-         {"scope", get_or_null(fields(program), "solveScope")},
+         {"scope", program.solve_scope.value_or(Value{nullptr})},
          {"milestone", at(fields(f.goal), "block")},
-         {"landingPhase", text(typed.profile.landing_phase.empty() ? "pre" : typed.profile.landing_phase)}},
+         {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
         {{"validated", boolean(validated)}});
 }
 
-Value DfsSearch::run_bound(const SharedValue& program, Frame& f) {
+Value DfsSearch::run_bound(const SharedProgram& program, Frame& f) {
     if (!options_.minimum_run_pruning) return Value{nullptr};
     Value context_id;
     NodeSearch search = node_search(f, &context_id);
-    Program typed = program_from_value(*program);
     NodeEffects effects;
-    const Value proof = search.run_bound(typed, effects);
-    if (effects.comparison_context_used) *program = to_value(typed);  // its comparison cache token and decision
+    const Value proof = search.run_bound(*program, effects);  // keeps its comparison cache token and decision
     apply(effects, f, context_id);
     return proof;
 }
@@ -558,32 +555,31 @@ std::optional<std::int64_t> DfsSearch::best_arrival(const Frame& f) const {
     return best;
 }
 
-Value DfsSearch::reserve_slower(const SharedValue& program, Frame& f) {
+Value DfsSearch::reserve_slower(const SharedProgram& program, Frame& f) {
     Value context_id;
     NodeSearch search = node_search(f, &context_id);
-    Program typed = program_from_value(*program);
     NodeEffects effects;
-    const Value proof = search.reserve_slower(typed, effects);
+    const Value proof = search.reserve_slower(*program, effects);
     apply(effects, f, context_id);
     return proof;
 }
 
-Value DfsSearch::reject_time(const Value& program, Frame& f) {
+Value DfsSearch::reject_time(const Program& program, Frame& f) {
     const Value proof = time_bound(program, f);
     if (!is_null(proof)) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), proof});
     return proof;
 }
 
-bool DfsSearch::eligible(const SharedValue& program, Frame& f) {
+bool DfsSearch::eligible(const SharedProgram& program, Frame& f) {
     if (!is_null(reject_time(*program, f))) return false;
     if (is_truthy(hard_bound(*program, f)) || !is_null(reserve_slower(program, f)) || !is_null(run_bound(program, f)))
         return false;
-    return node_search(f, nullptr).admitted(program_from_value(*program));
+    return node_search(f, nullptr).admitted(*program);
 }
 
 bool DfsSearch::numerical_pending(const Record& r) const {
-    const Value& repair_value = get_or_null(fields(*r.program), "repairState");
-    if (!is_object(repair_value)) return false;
+    if (!r.program->repair_state || !is_object(*r.program->repair_state)) return false;
+    const Value& repair_value = *r.program->repair_state;
     const Object& repair = fields(repair_value);
     if (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight"))) return true;
     const Value& generation = get_or_null(repair, "constraintGeneration");
@@ -606,18 +602,16 @@ void DfsSearch::generate(Frame& f) {
                                                     (state_.expanded - options_.initial_expanded))));
     const std::int64_t span = span_info(f).first;
     const SceneInitial& initial = options_.scene.initial;
-    const auto every_other = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
-    for (Value& root : f.parents) {
-        Object r = fields(root);
-        const Value* saved = get(r, "decisionPoint");
-        const Value point = saved ? *saved : every_other(initial.position);
-        get_or_insert(r, "decisionPoint", point);
-        get_or_insert(r, "decisionVelocity", every_other(initial.velocity));
-        const std::int64_t n = as_int(at(fields(at(r, "profile")), "duration"));
-        get_or_insert(r, "decisionPointTick", integer_value(n));
-        get_or_insert(r, "decisionPointSource", text(n ? "validated_anchor" : "original_initial"));
-        put(r, "decisionTurnaround", at(fields(classify(options_.guide_plan, span, point)), "isTurnaround"));
-        root = object(std::move(r));
+    for (Program& root : f.parents) {
+        SearchNotes& notes = root.notes;
+        if (!notes.decision_point) notes.decision_point = std::vector<Num>{initial.position[0], initial.position[2]};
+        if (!notes.decision_velocity)
+            notes.decision_velocity = std::vector<Num>{initial.velocity[0], initial.velocity[2]};
+        const std::int64_t n = root.profile.duration;
+        if (!notes.decision_point_tick) notes.decision_point_tick = n;
+        if (!notes.decision_point_source) notes.decision_point_source = n ? "validated_anchor" : "original_initial";
+        notes.decision_turnaround =
+            is_truthy(at(fields(classify(options_.guide_plan, span, numbers(*notes.decision_point))), "isTurnaround"));
     }
     const Value policy_context = object({{"anchor", options_.policy_settings},
                                          {"span", integer_value(span)},
@@ -636,15 +630,15 @@ void DfsSearch::generate(Frame& f) {
         hooks_.check();
         if (hooks_.monotonic() >= options_.deadline) throw Timeout("deadline");
     };
-    h.priority = [this, &f](const Value& p, const std::string& identity) { return priority(p, f, identity); };
-    h.eligible = [this, &f](Value& p) {
-        auto shared = std::make_shared<Value>(p);
+    h.priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
+    h.eligible = [this, &f](Program& p) {
+        auto shared = std::make_shared<Program>(p);
         const bool ok = eligible(shared, f);
         p = *shared;  // run_bound's notes on the frontier's program
         return ok;
     };
     h.live_programs = [this, &f] { return live_programs(f); };
-    h.evaluate_node = [this, &f](Value& p, OrderedMap<Value>& nodes) { return evaluate_node(p, nodes, f); };
+    h.evaluate_node = [this, &f](Program& p, OrderedMap<Value>& nodes) { return evaluate_node(p, nodes, f); };
     h.node_search = [this, &f, &policy_context](Value& context_id) {
         if (state_.best.value)
             state_.transfer_time_bounds = hooks_.transfer_bounds(
@@ -652,14 +646,13 @@ void DfsSearch::generate(Frame& f) {
         return node_search(f, &context_id, policy_context);
     };
     h.apply = [this, &f](const NodeEffects& effects, const Value& context_id) { apply(effects, f, context_id); };
-    h.ordinary = [](const Value& p) {
-        return boundary_state(program_from_value(p)).on_ground &&
-               !is_truthy(get_or_null(fields(p), "decisionTurnaround"));
+    h.ordinary = [](const Program& p) {
+        return boundary_state(p).on_ground && !p.notes.decision_turnaround.value_or(false);
     };
     h.termination = [this] { return hooks_.termination(); };
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
-    for (const SharedValue& p : f.ready) seen.insert(candidate_key(*p));
+    for (const SharedProgram& p : f.ready) seen.insert(candidate_key(*p));
     std::optional<Frontier> frontier;
     DfsHooks::ProgramSource next;
     if (hooks_.frame_source) {
@@ -673,7 +666,7 @@ void DfsSearch::generate(Frame& f) {
     };
     try {
         while (static_cast<std::int64_t>(f.ready.size()) < options_.batch_size) {
-            const std::optional<Value> p = next();
+            const std::optional<Program> p = next();
             if (!p) {
                 const Continuation* continuation = f.generation.continuation();
                 f.source_exhausted = continuation && continuation->exhausted;
@@ -681,7 +674,7 @@ void DfsSearch::generate(Frame& f) {
             }
             const std::string identity = candidate_key(*p);
             if (!seen.count(identity)) {
-                f.ready.push_back(std::make_shared<Value>(*p));
+                f.ready.push_back(std::make_shared<Program>(*p));
                 seen.insert(identity);
                 // Score the iterator's first ready arrival immediately. Remaining proposals stay owned by its saved
                 // cursor.
@@ -695,8 +688,8 @@ void DfsSearch::generate(Frame& f) {
     }
     close();
     state_.expanded += expanded_of() - before;
-    std::vector<std::pair<Value, SharedValue>> keyed;
-    for (const SharedValue& p : f.ready) keyed.emplace_back(priority(*p, f), p);
+    std::vector<std::pair<Value, SharedProgram>> keyed;
+    for (const SharedProgram& p : f.ready) keyed.emplace_back(priority(*p, f), p);
     std::stable_sort(keyed.begin(), keyed.end(),
                      [](const auto& a, const auto& b) { return json_compare(a.first, b.first) < 0; });
     for (std::size_t i = 0; i < keyed.size(); ++i) f.ready[i] = keyed[i].second;
@@ -711,14 +704,14 @@ void DfsSearch::generate(Frame& f) {
 
 // ---- scoring
 
-Object DfsSearch::evaluation_args(Frame& f, const Value& program) {
+Object DfsSearch::evaluation_args(Frame& f, const Program& program) {
     stage(f);  // the solve's adapter
-    const Value& support = get_or_null(fields(program), "terminalSupport");
+    const std::optional<std::string>& support = program.terminal_support.value;
     const Value* listed = get(fields(f.goal), "blocks");
     bool in_blocks = false;
-    if (listed && std::holds_alternative<std::string>(support.data))
-        for (const Value& b : items(*listed)) in_blocks = in_blocks || as_text(b) == as_text(support);
-    const Value landing = in_blocks ? support : at(fields(f.goal), "block");
+    if (listed && support)
+        for (const Value& b : items(*listed)) in_blocks = in_blocks || as_text(b) == *support;
+    const Value landing = in_blocks ? text(*support) : at(fields(f.goal), "block");
     const bool final = final_frame(f);
     const Value policy = object({{"purpose", text(final ? "terminal" : "anchor")}, {"stopOnFeasible", boolean(false)},
                                  {"rankEqualCost", boolean(true)}, {"oracleRejection", boolean(true)},
@@ -727,9 +720,9 @@ Object DfsSearch::evaluation_args(Frame& f, const Value& program) {
             {"guideObjective", guide_objective(f)}};
 }
 
-Object DfsSearch::node_service(const Value& program, std::int64_t span, Frame& f) {
+Object DfsSearch::node_service(const Program& program, std::int64_t span, Frame& f) {
     const bool latched = group_latched(f);
-    const bool turnaround = is_truthy(get_or_null(fields(program), "priorityTurnaround"));
+    const bool turnaround = program.notes.priority_turnaround.value_or(false);
     return {{"latchRevision", integer_value(state_.latch_revision)},
             {"hardLatched", boolean(state_.hard_latches.contains(pair_key(span)))},
             {"runDeferralEnabled", boolean(options_.minimum_run_pruning && !turnaround && latched)},
@@ -747,7 +740,7 @@ QueryService query_service(const Object& s) {
 
 }  // namespace
 
-Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args) {
+Value DfsSearch::evaluate_leg(Frame& f, const Program& program, const Value& args) {
     const Object& a = fields(args);
     const Value& landing = at(a, "landing");
     const double started = hooks_.monotonic();
@@ -771,7 +764,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     NodeSolve solve = hooks_.begin_leg(program, as_text(at(fields(policy), "numerical")), seconds, own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
-    evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
+    evaluate.candidate = adapter_->candidate(to_value(program), f.goal_request, f.semantic_cursor, false);
     if (is_truthy(at(a, "progress"))) evaluate.on_progress = [this](const Value& repair) { score_progress(repair); };
     EvaluateOptions eo;
     eo.seconds = seconds;
@@ -783,24 +776,24 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(with_goal(options_.scene, landing), program, route, array(prepared->profiles),
+    return evaluate_prepared(with_goal(options_.scene, landing), to_value(program), route, array(prepared->profiles),
                              prepared->vertical, evaluate, eo);
 }
 
 void DfsSearch::score_progress(const Value& repair) {
     Frame& f = current();
-    annotate(f.in_flight.value->program, "repairState", repair);
+    f.in_flight.value->program->repair_state = repair;
     repair_progress();
 }
 
-DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, const RecordPtr& old) {
-    const Value source_program = *program;
+DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, const RecordPtr& old) {
+    const Program source_program = *program;
     const std::string identity =
         old ? old->id : f.in_flight.value ? f.in_flight.value->id : score_key(*program, f);
     hooks_.count(final_frame(f) ? "terminalEvaluations" : "spatialGoalEvaluations", 1);
     f.in_flight.value = InFlight{identity, program};
     transition("dispatch", f, {{"candidate", text(identity)}, {"goal", f.goal},
-                               {"inputs", integer_value(duration_of(*program))}});
+                               {"inputs", integer_value(program->profile.duration)}});
     const Stage& active = stage(f);
     begin_repair(RepairTargets{0, false, program_paths(f.in_flight.value->program), {}}, f.in_flight.value->program);
     Object args = evaluation_args(f, *program);
@@ -817,9 +810,8 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     scoring_ = nullptr;
     const Object& result = fields(result_value);
     const Value& repair_result = get_or_null(result, "repairState");
-    if (!hooks_.progress && !is_null(repair_result)) annotate(f.in_flight.value->program, "repairState", repair_result);
-    const Program typed = program_from_value(*program);
-    const std::int64_t span = pair_of(typed, f), start = span_info(f).second;
+    if (!hooks_.progress && !is_null(repair_result)) f.in_flight.value->program->repair_state = repair_result;
+    const std::int64_t span = pair_of(*program, f), start = span_info(f).second;
     const Value* solve_identity = get(result, "solveIdentity");
     const Value model = solve_identity ? *solve_identity : text(identity);
     const Value* feasibility_value = get(result, "nodeFeasibility");
@@ -831,32 +823,29 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
             "anchor", at(result, "work"), query_service(node_service(*program, span, f)));
     const Value& best = at(result, "best");
     if (!is_null(best)) replay_ancestors(*program, witness_positions(best), model);
-    const Object& program_fields = fields(*program);
-    const Value& decision_node = get_or_null(program_fields, "decisionNode");
+    const SearchNotes& notes = program->notes;
+    const Value decision_node = node_of(*program);
     const std::string node_id = is_truthy(decision_node) ? as_text(decision_node) : identity;
     {
         NodeResult node;
         for (const auto& [k, v] : feasibility)
             if (k != "parent" && k != "depth" && k != "kind") node.annotations.emplace_back(k, v);
-        node.parent.value.reset();
-        if (const Value* parent = get(program_fields, "decisionParent"); parent && !is_null(*parent))
-            node.parent.value = as_text(*parent);
-        const Value* depth = get(program_fields, "decisionDepth");
-        node.depth = depth ? as_int(*depth) : 0;
+        node.parent = notes.decision_parent.value_or(Nullable<std::string>{});
+        node.depth = notes.decision_depth.value_or(0);
         node.kind = final_frame(f) ? "terminal" : "anchor";
         state_.node_results[node_id] = std::move(node);
     }
     auto record = std::make_shared<Record>();
-    Value p = *program;
-    if (!is_null(repair_result)) p = set_key(p, "repairState", repair_result);
+    Program p = *program;
+    if (!is_null(repair_result)) p.repair_state = repair_result;
     record->id = identity;
-    record->program = std::make_shared<Value>(p);
+    record->program = std::make_shared<Program>(std::move(p));
     record->status = as_text(at(result, "status"));
     const Value& termination = at(result, "termination");
     if (!is_null(termination)) record->termination.value = as_text(termination);
     record->node_feasibility = feasibility_value ? *feasibility_value : Value{nullptr};
     record->objective_mode = "configured";
-    if (!is_null(best)) record->arrival.value = duration_of(*program);
+    if (!is_null(best)) record->arrival.value = program->profile.duration;
     if (!is_null(best)) record->value.value = num(at(fields(at(fields(best), "candidate")), "objective"));
     record->work = at(result, "work");
     record->goal = f.goal;
@@ -878,33 +867,29 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
         record->contact_attempts = contacts ? *contacts : fallback_contacts ? *fallback_contacts : array({});
     }
     record->candidate_key = candidate_key(*program);
-    if (const Value* restored = get(program_fields, "restoredRun");
+    if (const std::optional<Value>& restored = notes.restored_run;
         restored && is_object(*restored) && json_equal(get_or_null(fields(*restored), "frame"), integer_value(f.id)) &&
         is_object(record->node_feasibility) &&
         json_equal(get_or_null(fields(record->node_feasibility), "status"), text("oracle_rejected")))
         f.recovery_failure = object({{"reason", text("restored_preparation_oracle_rejected")}, {"candidate", text(identity)}});
     record->score_context_key = active.score_context;
     record->guide_id = at(fields(active.guide), "id");
-    record->ticks = duration_of(*program);
+    record->ticks = program->profile.duration;
     record->complete = final_frame(f);
     if (!is_null(best)) {
         record->witness = best;
         succeed(f, *program);
-        Value child = commit_arrival(*program, best, source_program, false);
-        Object c = fields(child);
-        put(c, "settledThrough", at(profile_of(child), "duration"));
-        put(c, "searchParent", text(identity));
-        for (const char* k : {"decisionNode", "decisionParent", "decisionDepth", "restoredRun"})
-            if (const Value* v = get(program_fields, k)) put(c, k, *v);
+        Program child = commit_arrival(*program, best, &source_program, false);
+        child.settled_through = child.profile.duration;
+        child.notes.search_parent = identity;
         const Object& candidate = fields(at(fields(best), "candidate"));
-        put(c, "decisionPoint", items(at(candidate, "positions")).back());
-        put(c, "decisionVelocity", items(at(candidate, "velocity")).back());
-        put(c, "decisionPointTick", integer_value(duration_of(*program)));
-        put(c, "decisionPointSource", text("validated_anchor"));
-        const Value* depth = get(program_fields, "decisionDepth");
-        put(c, "lastSolvedDepth", depth ? *depth : integer_value(0));
-        erase(c, "solveScope");
-        record->child = std::make_shared<Value>(object(std::move(c)));
+        child.notes.decision_point = nums(items(at(candidate, "positions")).back());
+        child.notes.decision_velocity = nums(items(at(candidate, "velocity")).back());
+        child.notes.decision_point_tick = program->profile.duration;
+        child.notes.decision_point_source = "validated_anchor";
+        child.notes.last_solved_depth = notes.decision_depth.value_or(0);
+        child.solve_scope.reset();
+        record->child = std::make_shared<Program>(std::move(child));
     } else if (old && old->witness) {
         record->witness = old->witness;
         record->child = old->child;
@@ -931,9 +916,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     }
     if (record->witness && final_validated) {
         const auto [first, last, group_start] = group_span(f);
-        const Audit arrivals = visited(typed);
+        const Audit arrivals = visited(*program);
         OrderedMap<Value> transfers;
-        for (std::int64_t k = first; k <= last; ++k) transfers[pair_key(k)] = pair_transfer(typed, f, k, arrivals, true);
+        for (std::int64_t k = first; k <= last; ++k) transfers[pair_key(k)] = pair_transfer(*program, f, k, arrivals, true);
         record->transfer_structure = *transfers.find(pair_key(last));
         if (last > first) {
             Object earlier;
@@ -946,7 +931,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
                 ++state_.latch_revision;
                 state_.hard_latches[key] =
                     HardLatch{as_int(at(fields(transfer), "version")), state_.latch_revision, identity, f.id,
-                              get_or_null(result, "solveIdentity"), duration_of(*program), transfer};
+                              get_or_null(result, "solveIdentity"), program->profile.duration, transfer};
                 transition("hard_jump_latched", f, {{"span", text(key)}, {"revision", integer_value(state_.latch_revision)}});
             }
         }
@@ -995,27 +980,25 @@ void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
 }
 
 DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const Value& variant) {
-    const Value source_program = without(*record.program, "repairState");
+    const Program source_program = without_repair(*record.program);
     Value best = at(fields(variant), "best");
     if (!is_null(record.solve_scope)) best = set_key(best, "validationScope", record.solve_scope);
-    const std::int64_t at_tick = duration_of(source_program);
-    Object c = fields(commit_arrival(source_program, best, source_program, false));
-    put(c, "settledThrough", integer_value(at_tick));
+    const std::int64_t at_tick = source_program.profile.duration;
+    Program child = commit_arrival(source_program, best, &source_program, false);
+    child.settled_through = at_tick;
     const Object& candidate = fields(at(fields(best), "candidate"));
-    put(c, "decisionPoint", items(at(candidate, "positions")).at(at_tick));
-    put(c, "decisionVelocity", items(at(candidate, "velocity")).at(at_tick));
-    put(c, "decisionPointTick", integer_value(at_tick));
-    put(c, "decisionPointSource", text("validated_anchor"));
-    const Value* depth = get(fields(source_program), "decisionDepth");
-    put(c, "lastSolvedDepth", depth ? *depth : integer_value(0));
-    const Value child = object(std::move(c));
+    child.notes.decision_point = nums(items(at(candidate, "positions")).at(at_tick));
+    child.notes.decision_velocity = nums(items(at(candidate, "velocity")).at(at_tick));
+    child.notes.decision_point_tick = at_tick;
+    child.notes.decision_point_source = "validated_anchor";
+    child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
     const std::string key = candidate_key(child);
     for (const RecordPtr& r : f.records)
-        if (r->child && is_truthy(**r->child) && candidate_key(**r->child) == key) return nullptr;
+        if (r->child && candidate_key(**r->child) == key) return nullptr;
     auto alternate = std::make_shared<Record>(record);
     alternate->id = digest(array({text(record.id), text(key)}));
-    alternate->program = std::make_shared<Value>(child);
-    alternate->child = std::make_shared<Value>(child);
+    alternate->program = std::make_shared<Program>(child);
+    alternate->child = std::make_shared<Program>(child);
     alternate->witness = best;
     alternate->tried = false;
     alternate->variant_of = record.id;
@@ -1041,7 +1024,8 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
     for (const auto& [_, i] : ordered) {
         MinimumRunExclusion& saved = state_.minimum_run_exclusions[i];
         const Value restored_run = object({{"frame", integer_value(f.id)}, {"candidate", text(saved.candidate)}});
-        const Value p = set_key(saved.program, "restoredRun", restored_run);
+        Program p = saved.program;
+        p.notes.restored_run = restored_run;
         Value excluded = time_bound(p, f);
         if (!is_truthy(excluded)) excluded = hard_bound(p, f);
         if (is_truthy(excluded)) {
@@ -1064,25 +1048,27 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
                 break;
             }
         if (prior) {
-            annotate(prior->program, "restoredRun", restored_run);
-            annotate(*prior->child, "restoredRun", restored_run);
+            prior->program->notes.restored_run = restored_run;
+            (*prior->child)->notes.restored_run = restored_run;
             prior->preparation_deferral.reset();
             prior->tried = false;
             cached = true;
         } else if (lands_in(p, goal_blocks(f.goal))) {
-            f.ready.push_back(std::make_shared<Value>(p));
+            f.ready.push_back(std::make_shared<Program>(p));
         } else {
             if (Continuation* continuation = f.generation.continuation()) {
-                Value linked = p;
-                if (!get(fields(p), "decisionNode")) {
+                Program linked = p;
+                if (!p.notes.decision_node) {
                     // Screened before it was linked: its subtree keeps the node that reserved it from being exhausted.
                     const std::string node =
                         digest(array({text("restoredRun"), integer_value(f.id), text(saved.candidate)}));
-                    linked = set_key(set_key(p, "decisionNode", text(node)), "decisionParent", saved.decision);
-                    (*continuation->decision_parents)[node] = Nullable<std::string>{
+                    const Nullable<std::string> parent{
                         is_null(saved.decision) ? std::nullopt : std::optional<std::string>(as_text(saved.decision))};
+                    linked.notes.decision_node = Nullable<std::string>{node};
+                    linked.notes.decision_parent = parent;
+                    (*continuation->decision_parents)[node] = parent;
                 }
-                continuation->pending.push_back(linked);
+                continuation->pending.push_back(std::move(linked));
                 continuation->exhausted = false;
                 f.source_exhausted = false;
             }
@@ -1101,7 +1087,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
 namespace {
 
 Array fallbacks_of(const Record& record) {
-    if (const Value* repair = get(fields(*record.program), "repairState"))
+    if (const std::optional<Value>& repair = record.program->repair_state; repair && is_object(*repair))
         if (const Value* held = get(fields(*repair), "fallbackVariants")) return items(*held);
     return {};
 }
@@ -1174,29 +1160,35 @@ void DfsSearch::close_frame(const FramePtr& f) {
     transition("backtrack", *f, {{"parent", frame_parent(f->parent)}});
 }
 
-std::vector<Value> DfsSearch::live_programs(Frame& f) {
+std::vector<Program> DfsSearch::live_programs(Frame& f) {
     // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves and fallbacks
     // not yet released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
-    std::vector<Value> out;
-    for (const SharedValue& p : f.ready) out.push_back(*p);
+    // A reserve or fallback stands in as an empty program at its node.
+    const auto at_node = [](const Value& node) {
+        Program marker;
+        marker.notes.decision_node = Nullable<std::string>{
+            is_null(node) ? std::nullopt : std::optional<std::string>(as_text(node))};
+        return marker;
+    };
+    std::vector<Program> out;
+    for (const SharedProgram& p : f.ready) out.push_back(*p);
     if (f.in_flight.value) out.push_back(*f.in_flight.value->program);
     for (const RecordPtr& r : f.records)
         if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
         if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
-            out.push_back(object({{"decisionNode", r.decision}}));
-    for (const RecordPtr& r : fallback_sources(f))
-        out.push_back(object({{"decisionNode", get_or_null(fields(r->child ? **r->child : *r->program), "decisionNode")}}));
+            out.push_back(at_node(r.decision));
+    for (const RecordPtr& r : fallback_sources(f)) out.push_back(at_node(node_of(r->child ? **r->child : *r->program)));
     return out;
 }
 
-void DfsSearch::succeed(Frame& f, const Value& program) {
+void DfsSearch::succeed(Frame& f, const Program& program) {
     // A validated group-end arrival: its decision node and every ancestor keep their held alternatives.
     Continuation* continuation = f.generation.continuation();
     if (!continuation || !continuation->succeeded_nodes) return;
     std::vector<std::string>& nodes = *continuation->succeeded_nodes;
     std::set<std::string> done(nodes.begin(), nodes.end());
-    const Value& first = get_or_null(fields(program), "decisionNode");
+    const Value first = node_of(program);
     std::optional<std::string> node;
     if (is_truthy(first)) node = as_text(first);
     while (node && !node->empty() && !done.count(*node)) {
@@ -1210,7 +1202,7 @@ void DfsSearch::succeed(Frame& f, const Value& program) {
 
 bool DfsSearch::restore_alternatives(Frame& f) {
     Continuation* continuation = f.generation.continuation();
-    const auto by_priority = [this, &f](const Value& p, const std::string& identity) { return priority(p, f, identity); };
+    const auto by_priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
     if (!continuation || !continuation->alternatives ||
         !pkc::restore_alternatives(*continuation, live_programs(f), by_priority))
         return false;
@@ -1221,18 +1213,19 @@ bool DfsSearch::restore_alternatives(Frame& f) {
 
 // ---- decision checks
 
-Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& f) {
+NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<Value>& nodes, Frame& f) {
     // The decision check (search/dfs.hpp), recording into the frame's continuation and this search's state.
     stage(f);  // the check's adapter
-    const std::int64_t span = pair_of(program_from_value(program), f), start = span_info(f).second;
-    const std::string identity = as_text(at(fields(program), "decisionNode"));
+    const std::int64_t span = pair_of(program, f), start = span_info(f).second;
+    const std::string identity = as_text(node_of(program));
     Object entry;
     NodeHooks h;
-    h.prepare = [&](const Value&) { return hooks_.prepare(program); };
+    h.prepare = [&](const Program&) { return hooks_.prepare(program); };
     h.begin = [&] {
+        const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
         entry = {{"status", text("suspended")},
-                 {"parent", get_or_null(fields(program), "decisionParent")},
-                 {"repairState", get_or_null(fields(program), "repairState")}};
+                 {"parent", parent.value ? text(*parent.value) : Value{nullptr}},
+                 {"repairState", program.repair_state.value_or(Value{nullptr})}};
         nodes[identity] = object(entry);
         RepairTargets targets;
         std::vector<Array> entries;
@@ -1252,21 +1245,21 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
     h.begin_solve = [&] {
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
-        solve.objective = anchors_->program_objective(program_from_value(program), options_.guide_plan, anchor_names_);
+        solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
         solve.adapter_identity = stage(f).corridor;
-        solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
+        solve.hooks.candidate = adapter_->candidate(to_value(program), f.goal_request, f.semantic_cursor, true);
         return solve;
     };
-    h.assign = [&](const Value& repair) { program = set_key(program, "repairState", repair); };
+    h.assign = [&](const Value& repair) { program.repair_state = repair; };
     if (hooks_.progress)
         h.progress = [&](const Value& repair) {
-            program = set_key(program, "repairState", repair);
+            program.repair_state = repair;
             put(entry, "repairState", repair);
             nodes[identity] = object(entry);
             repair_progress();
         };
     h.settle = [&](const Value& repair) {
-        program = set_key(program, "repairState", repair);
+        program.repair_state = repair;
         put(entry, "repairState", repair);
         nodes[identity] = object(entry);
     };
@@ -1294,7 +1287,7 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
         publish();
     };
     if (hooks_.solve_override)
-        h.solve_override = [&](const Value& p) { return hooks_.solve_override(f.id, p, kNull, true); };
+        h.solve_override = [&](const Program& p) { return hooks_.solve_override(f.id, p, kNull, true); };
     NodeOptions o;
     const Value* saved = nodes.find(identity);
     o.saved = saved ? *saved : Value{nullptr};
@@ -1304,12 +1297,14 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
     o.numerical = options_.numerical_backend;
     o.frame = integer_value(f.id);
     o.candidate_seconds = options_.candidate_seconds;
-    const NodeEvaluation evaluated = pkc::evaluate_node(options_.scene, program, h, o);
-    return evaluated.input_program ? set_key(evaluated.result, "program", program) : evaluated.result;
+    NodeEvaluation evaluated = pkc::evaluate_node(options_.scene, program, h, o);
+    if (evaluated.input_program) evaluated.program = program;  // the frontier's program, every assign applied
+    return evaluated;
 }
 
-void DfsSearch::replay_ancestors(const Value& program, const Value& positions, const Value& model) {
-    Value ancestor = get_or_null(fields(program), "decisionParent");
+void DfsSearch::replay_ancestors(const Program& program, const Value& positions, const Value& model) {
+    const Nullable<std::string> first = program.notes.decision_parent.value_or(Nullable<std::string>{});
+    Value ancestor = first.value ? text(*first.value) : Value{nullptr};
     while (is_truthy(ancestor)) {
         const ObservationDecision* event = state_.observations.decisions.find(as_text(ancestor));
         if (!event) break;
@@ -1327,7 +1322,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     // Re-solve a chosen relaxed witness at full strength before the search commits to it (user, 2026-11-23): true with
     // the record holding the answer, false on failure, when the frame takes its next option. Outside the run's deadline
     // and call budget: the solve runs on its own work, bounded only against a hung solve.
-    const Value program = without(*chosen.program, "repairState");
+    const Program program = without_repair(*chosen.program);
     Object args = evaluation_args(f, program);
     put(args, "policy", object(with(with(fields(at(args, "policy")), "rankEqualCost", boolean(false)), "numerical",
                                     text("full_strength"))));
@@ -1363,19 +1358,28 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         transition("frame_end_rejected", f, {{"candidate", text(chosen.id)}, {"termination", at(result, "termination")}});
         return false;
     }
-    Object child = fields(commit_arrival(program, best, program, false));
-    // The search fields score and variant_record set on the relaxed witness's child.
-    const Object& relaxed_child = fields(**chosen.child);
-    for (const char* k : {"settledThrough", "searchParent", "decisionNode", "decisionParent", "decisionDepth",
-                          "restoredRun", "decisionPointTick", "decisionPointSource", "lastSolvedDepth"})
-        if (const Value* v = get(relaxed_child, k)) put(child, k, *v);
-    erase(child, "solveScope");
-    const std::int64_t tick = as_int(at(child, "decisionPointTick"));
+    Program child = commit_arrival(program, best, &program, false);
+    // The search fields score and variant_record set on the relaxed witness's child, where it has them.
+    const Program& relaxed = **chosen.child;
+    const auto keep = [](auto& field, const auto& relaxed_field) {
+        if (relaxed_field) field = relaxed_field;
+    };
+    keep(child.settled_through, relaxed.settled_through);
+    keep(child.notes.search_parent, relaxed.notes.search_parent);
+    keep(child.notes.decision_node, relaxed.notes.decision_node);
+    keep(child.notes.decision_parent, relaxed.notes.decision_parent);
+    keep(child.notes.decision_depth, relaxed.notes.decision_depth);
+    keep(child.notes.restored_run, relaxed.notes.restored_run);
+    keep(child.notes.decision_point_tick, relaxed.notes.decision_point_tick);
+    keep(child.notes.decision_point_source, relaxed.notes.decision_point_source);
+    keep(child.notes.last_solved_depth, relaxed.notes.last_solved_depth);
+    child.solve_scope.reset();
+    const std::int64_t tick = child.notes.decision_point_tick.value();
     const Object& candidate = fields(at(fields(best), "candidate"));
-    put(child, "decisionPoint", items(at(candidate, "positions")).at(tick));
-    put(child, "decisionVelocity", items(at(candidate, "velocity")).at(tick));
+    child.notes.decision_point = nums(items(at(candidate, "positions")).at(tick));
+    child.notes.decision_velocity = nums(items(at(candidate, "velocity")).at(tick));
     chosen.witness = best;
-    chosen.child = std::make_shared<Value>(object(std::move(child)));
+    chosen.child = std::make_shared<Program>(std::move(child));
     chosen.value.value = num(at(candidate, "objective"));
     chosen.frame_end = object(with(record, "status", text("confirmed")));
     transition("frame_end_confirmed", f, {{"candidate", text(chosen.id)}, {"objective", at(candidate, "objective")}});
@@ -1397,7 +1401,7 @@ bool DfsSearch::improves(const Record& record) const {
 }
 
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
-    const Value& node = get_or_null(fields(*chosen.program), "decisionNode");
+    const Value node = node_of(*chosen.program);
     if (std::holds_alternative<std::string>(node.data))
         if (ObservationDecision* event = state_.observations.decisions.find(as_text(node)))
             event->selected = event->selected.value_or(0) + 1;
@@ -1518,7 +1522,7 @@ std::string DfsSearch::run() {
             if (f->phase == "generate") generate(*f);
             if (f->phase == "score") {
                 while (!f->ready.empty() || f->in_flight.value) {
-                    SharedValue program;
+                    SharedProgram program;
                     RecordPtr previous;
                     if (f->in_flight.value) {
                         hooks_.check();
@@ -1606,7 +1610,7 @@ std::string DfsSearch::run() {
                     commit_finish(*f, *chosen);
                     continue;
                 }
-                const Value& node = get_or_null(fields(*chosen->program), "decisionNode");
+                const Value node = node_of(*chosen->program);
                 if (std::holds_alternative<std::string>(node.data))
                     if (ObservationDecision* event = state_.observations.decisions.find(as_text(node)))
                         event->selected = event->selected.value_or(0) + 1;
@@ -1619,12 +1623,12 @@ std::string DfsSearch::run() {
                 window.frame = f->id;
                 for (const RecordPtr& r : f->records) {
                     Record copy = *r;
-                    copy.program = std::make_shared<Value>(*r->program);
-                    if (r->child) copy.child = std::make_shared<Value>(**r->child);
+                    copy.program = std::make_shared<Program>(*r->program);
+                    if (r->child) copy.child = std::make_shared<Program>(**r->child);
                     window.candidates.push_back(std::move(copy));
                 }
                 for (const RecordPtr& r : options) window.retained.push_back(r->id);
-                for (const SharedValue& p : f->ready) window.deferred.push_back(candidate_key(*p));
+                for (const SharedProgram& p : f->ready) window.deferred.push_back(candidate_key(*p));
                 window.scored = static_cast<std::int64_t>(options.size());
                 for (const RecordPtr& r : f->records) window.unknown += !r->witness;
                 window.heuristic_drops = 0;
@@ -1632,7 +1636,7 @@ std::string DfsSearch::run() {
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
                 const Value cursor =
-                    adapter_->advance(f->semantic_cursor, **chosen->child, *chosen->witness, f->goal_request);
+                    adapter_->advance(f->semantic_cursor, to_value(**chosen->child), *chosen->witness, f->goal_request);
                 frame(f->index + 1, {**chosen->child}, Nullable<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }
@@ -1658,7 +1662,7 @@ std::string DfsSearch::run() {
                     const MinimumRunExclusion& r = state_.minimum_run_exclusions[i];
                     if (r.frame != f->id || r.restored.value_or(false) || r.retired.value_or(false)) continue;
                     const bool frame_best = json_equal(get_or_null(fields(r.proof), "reason"), text("frame_best_reached"));
-                    if (!frame_best || !tick || duration_of(r.program) < *tick) deferred.push_back(i);
+                    if (!frame_best || !tick || r.program.profile.duration < *tick) deferred.push_back(i);
                 }
                 if (!deferred.empty() && restore_first(*f, deferred, recovery)) continue;
             }

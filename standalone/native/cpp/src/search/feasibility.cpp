@@ -47,11 +47,8 @@ Value policy_spec(const Value& value, bool first_witness) {
     return object(std::move(defaults));
 }
 
-bool solve_due(const Value& program_value, std::int64_t interval) {
-    const Object& program = fields(program_value);
-    const Value* depth = get(program, "decisionDepth");
-    const Value* solved = get(program, "lastSolvedDepth");
-    return (depth ? as_int(*depth) : 0) - (solved ? as_int(*solved) : 0) >= interval;
+bool solve_due(const SearchNotes& notes, std::int64_t interval) {
+    return notes.decision_depth.value_or(0) - notes.last_solved_depth.value_or(0) >= interval;
 }
 
 Value outcome(const Value& result_value, const std::string& model, const Value& policy) {

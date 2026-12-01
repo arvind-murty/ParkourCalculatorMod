@@ -1,5 +1,5 @@
-// The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (programs,
-// solver results and witnesses, adapter goals and cursors) stay Values. Some objects sit in two places (a closed frame
+// The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (solver results
+// and witnesses, adapter goals and cursors) stay Values. Some objects sit in two places (a closed frame
 // in `frames` and `suspended`, a final record in a frame's records and `finalAttempts`, a record's child in the
 // incumbent) and are mutated through either path; shared_ptr members keep that sharing within a session. Decoding,
 // like a JSON round trip, shares nothing.
@@ -18,7 +18,7 @@
 
 namespace pkc {
 
-using SharedValue = std::shared_ptr<Value>;  // a program more than one place holds
+using SharedProgram = std::shared_ptr<Program>;  // a program more than one place holds
 
 struct FrameParent {  // a frame's or discovery's parent
     std::int64_t frame = 0;
@@ -27,7 +27,7 @@ struct FrameParent {  // a frame's or discovery's parent
 
 struct InFlight {  // a frame's in-flight program
     std::string id;
-    SharedValue program;
+    SharedProgram program;
 };
 
 struct Evaluation {  // a record's evaluation row
@@ -37,7 +37,7 @@ struct Evaluation {  // a record's evaluation row
 
 struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
-    SharedValue program;
+    SharedProgram program;
     std::string status;
     Nullable<std::string> termination;
     Value node_feasibility;
@@ -53,7 +53,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::int64_t ticks = 0;
     bool complete = false;
     std::optional<Value> witness;
-    std::optional<SharedValue> child;
+    std::optional<SharedProgram> child;
     std::optional<Value> guidance_witness, transfer_structure, earlier_transfers;
     std::optional<Nullable<std::int64_t>> refinement_session;
     std::optional<Value> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
@@ -64,12 +64,12 @@ struct Record {  // a frame's scored candidate (score, variant_record)
 
 struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
-    std::vector<Value> parents;
+    std::vector<Program> parents;
     Nullable<FrameParent> parent;
     Value goal;
     std::string phase;
     Generation generation;
-    std::vector<SharedValue> ready;
+    std::vector<SharedProgram> ready;
     std::vector<std::shared_ptr<Record>> records;
     Nullable<InFlight> in_flight;
     bool source_exhausted = false;
@@ -179,7 +179,8 @@ struct TimeBoundExclusion {
 struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
     std::int64_t frame = 0;
     std::string candidate;
-    Value proof, program;
+    Value proof;
+    Program program;
     std::int64_t span = 0;
     Value decision;
     bool is_turnaround = false;
@@ -193,7 +194,7 @@ struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
 struct Discovery {  // the state's discovery of one owner
     std::string owner;
     std::int64_t index = 0;
-    std::vector<Value> parents;
+    std::vector<Program> parents;
     Nullable<FrameParent> parent;
     Value cursor, continuation;
     bool exhausted = false;
@@ -213,7 +214,7 @@ struct LocalSetupAlias {
 };
 
 struct Incumbent {  // a final record's witness copy holding the record's child as its movement program
-    SharedValue movement_program;
+    SharedProgram movement_program;
     Value block_ids;
     Object annotations;  // the witness's keys
 };
@@ -221,7 +222,7 @@ struct Incumbent {  // a final record's witness copy holding the record's child 
 struct DfsState {
     std::int64_t version = 0;
     std::string kind, context;
-    std::vector<Value> initial_roots;
+    std::vector<Program> initial_roots;
     std::vector<std::shared_ptr<Frame>> stack, suspended, frames;
     std::vector<Transition> transitions;
     std::vector<Window> windows;
