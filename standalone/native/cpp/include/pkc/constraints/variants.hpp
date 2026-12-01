@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "pkc/envelopes.hpp"
+#include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -29,12 +31,33 @@ using Obstacles = std::vector<std::array<std::int64_t, 2>>;  // [stretch begin, 
 struct VariantItem;
 struct VariantOption;
 
+// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its region
+// choices.
+struct VariantProfile {
+    std::vector<bool> grounded;
+    std::vector<ContactEvent> contact_events;
+    std::vector<CaseEvent> case_events;
+    std::optional<std::vector<RegionChoice>> region_choices;
+};
+
+// The generator's view of a program profile.
+VariantProfile variant_profile(const Profile& profile);
+// The generator's view of a compiled route profile: a program profile's fields beside its route labels.
+VariantProfile variant_profile(const Value& compiled);
+
 // The constructor's inputs.
 struct VariantInputs {
-    Value route, profile, geometry, scope;  // geometry: the collision scene
+    Route route;
+    VariantProfile profile;
+    std::vector<Box> solids;  // the collision scene's
+    std::int64_t through = 0;  // the modeled prefix of ticks and its solids
+    std::vector<std::int64_t> solid_indices;
     Envelopes envelopes;
-    Array checks, walk_offs;
-    Value reference, owners, objective;                       // each may be null
+    Array checks;
+    std::vector<WalkOff> walk_offs;
+    Nullable<std::vector<std::array<Num, 2>>> reference;  // the reference solve's horizontal positions
+    std::optional<std::vector<std::string>> owners;  // each solid's block, else "solid:<index>"
+    std::optional<Objective> objective;
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;  // sorted by begin
     std::int64_t settled = 0;
     // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
@@ -70,7 +93,7 @@ public:
     ConstraintRow face_row(const SideBound& face, std::int64_t t) const;
     std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
-    const Object& profile() const;
+    const VariantProfile& profile() const { return inputs_.profile; }
     State& mutable_state() { return *state_; }
     const Envelopes& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
@@ -93,6 +116,7 @@ private:
     std::string context_;
     std::shared_ptr<const SceneGeometry> geometry_;
     std::unique_ptr<State> state_;
+    std::optional<Value> objective_;  // the inputs' objective as the reachability analysis takes it
     std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
     // FIFO, 256; key: effective key + index
     std::vector<std::pair<std::string, std::shared_ptr<const VariantItem>>> preparation_cache_;
@@ -100,9 +124,12 @@ private:
     std::shared_ptr<const ConditionedEnvelopes> active_analysis_;
 };
 
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object& profile, std::int64_t through);
+// The landing stretches [begin, end) up to `through`: cut where the profile lands or steps.
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
+                                                                     std::int64_t through);
 
-std::int64_t settled_through(const Object& profile, std::int64_t through);
+// `through` when the prefix ends grounded, else the start of its last (airborne) stretch.
+std::int64_t settled_through(const VariantProfile& profile, std::int64_t through);
 
 // The key of an interaction context.
 std::string interaction_context_key(const Value& context);

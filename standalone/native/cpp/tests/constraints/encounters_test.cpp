@@ -53,13 +53,13 @@ struct Args {
     Point position{-1., 0.};
     Array walls;
     std::vector<Box6> boxes{{0., 0., -.2, 1., 3., .2}};
-    Object profile;
+    VariantProfile profile;
     double magnitude = 1., friction = .9;
     Value state = kNull;
     std::int64_t settled = 0;
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;
     std::optional<Obstacles> obstacles;
-    Array walk_offs;
+    std::vector<WalkOff> walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
     std::optional<Envelopes> envelopes;  // the owner's envelopes instead of the model's
@@ -89,19 +89,14 @@ Source source(const Args& a) {
                                 {"threshold", real(0.)}});
     Object model_fields = fields(model);
     for (const auto& [k, v] : a.model_extra) put(model_fields, k, v);
-    Object profile{{"position", reals(y)}};
-    for (const auto& [k, v] : a.profile) profile.emplace_back(k, v);
-    Array solids, indices;
-    for (std::size_t i = 0; i < a.boxes.size(); ++i) {
-        solids.push_back(box_value(a.boxes[i]));
-        indices.push_back(integer_value(static_cast<std::int64_t>(i)));
-    }
     VariantInputs inputs;
-    inputs.route = object({});
-    inputs.profile = object(profile);
-    inputs.geometry = object({{"solids", array(solids)}});
+    for (std::size_t i = 0; i < a.boxes.size(); ++i) {
+        inputs.solids.push_back(codec::from_value<Box>(box_value(a.boxes[i]), "box"));
+        inputs.solid_indices.push_back(static_cast<std::int64_t>(i));
+    }
+    inputs.profile = a.profile;
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
-    inputs.scope = object({{"through", integer_value(a.n)}, {"solidIndices", array(indices)}});
+    inputs.through = a.n;
     inputs.walk_offs = a.walk_offs;
     inputs.segment_solids = a.segment_solids;
     inputs.settled = a.settled;
@@ -204,7 +199,8 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
         Args a;
         a.obstacles = Obstacles{};
         a.settled = settled;
-        a.walk_offs = {object({{"offset", integer_value(1)}, {"solids", json("[0]")}, {"options", array(options)}})};
+        a.walk_offs = {codec::from_value<WalkOff>(
+            object({{"offset", integer_value(1)}, {"solids", json("[0]")}, {"options", array(options)}}), "walkOff")};
         Source s = source(a);
         Array out;
         for (const Value& v : drain(*s.owner)) {
@@ -240,7 +236,7 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     Args a = with_box(Args{}, box);
     a.n = 4;
     a.position = {.5, -2.};
-    a.profile = fields(landing_on(support));
+    a.profile = variant_profile(landing_on(support));
     a.magnitude = 2.;
     Source s = source(a);
     // prepare_item returns the prepared item.
@@ -289,7 +285,7 @@ TEST(EncounterTests, ConditionedClearBridgeDoesNotRemoveAnOppositeExitFace) {
 
 TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
     Args a;
-    a.profile = fields(landing_on({-2., 0., -2., 0., 1., 0.}));
+    a.profile = variant_profile(landing_on({-2., 0., -2., 0., 1., 0.}));
     a.magnitude = 2.;
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.back()));
@@ -330,14 +326,16 @@ TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
         {"axis": "Y", "direction": 1, "offset": 1, "role": "ceiling"},
         {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}]})");
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
-    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(fields(profile), 7));
-    EXPECT_EQ((Segments{{0, 3}}), landing_segments(fields(profile), 3));
+    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(variant_profile(profile), 7));
+    EXPECT_EQ((Segments{{0, 3}}), landing_segments(variant_profile(profile), 3));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     Args a;
     a.n = 2;
-    a.profile = fields(json(R"({"caseEvents": [{"input": 0, "case": "grind"}]})"));
+    CaseEvent grind;  // a grind case at input 0
+    grind.movement_case = "grind";
+    a.profile.case_events = {grind};
     a.y = std::vector<double>(3, 1.);
     // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only
     // for the context digest).
@@ -423,7 +421,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     Args a;
     a.friction = 0.;
     a.position = {0., 0.};
-    a.profile = {{"regionChoices", array({region})}};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(array({region}), "regionChoices");
     Source s = source(a);
     const std::vector<VariantItem> all = s.owner->mutable_state().items;
     std::optional<std::size_t> region_index, first_cluster;
@@ -454,8 +452,10 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
         options.push_back(array({object({{"leg", integer_value(0)}, {"offset", integer_value(2)}, {"mode", text("X")},
                                          {"cmp", text("LE")}, {"rhs", real(v)}, {"name", text("contact:region")}})}));
     Args a;
-    a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"surface", text("surface:test")},
-                                                  {"owner", text("c")}, {"options", array(options)}})})}};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
+        array({object({{"offset", integer_value(2)}, {"surface", text("surface:test")}, {"owner", text("c")},
+                       {"options", array(options)}})}),
+        "regionChoices");
     const std::vector<Value> expected = drain(*source(a).owner);
     EXPECT_FALSE(expected.empty());
     for (int stop = 1; stop < 60; ++stop) {
@@ -479,7 +479,8 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
 
 TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
     Args a;
-    a.profile = {{"regionChoices", json(R"([{"offset": 4, "surface": "surface:test", "owner": "c", "options": [[], []]}])")}};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
+        json(R"([{"offset": 4, "surface": "surface:test", "owner": "c", "options": [[], []]}])"), "regionChoices");
     bool found = false;
     for (const Value& i : owner_items(*source(a).owner))
         found = found || json_equal(get_or_null(fields(i), "role"), text("contact_region"));
@@ -675,8 +676,8 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
 
 TEST(EncounterTests, SettledStretchesGetNoItem) {
     const Value airborne = json(R"({"grounded": [false, false, true, false, false]})");
-    EXPECT_EQ(2, settled_through(fields(airborne), 4));
-    EXPECT_EQ(4, settled_through(fields(json(R"({"grounded": [false, false, false, false, true]})")), 4));
+    EXPECT_EQ(2, settled_through(variant_profile(airborne), 4));
+    EXPECT_EQ(4, settled_through(variant_profile(json(R"({"grounded": [false, false, false, false, true]})")), 4));
     using Stretches = std::set<std::pair<std::int64_t, std::int64_t>>;
     auto stretches_of = [](const ConstraintVariants& owner) {
         Stretches out;
@@ -688,7 +689,7 @@ TEST(EncounterTests, SettledStretchesGetNoItem) {
     auto stretches = [&](std::int64_t settled) {
         Args a;
         a.n = 4;
-        a.profile = fields(airborne);
+        a.profile = variant_profile(airborne);
         a.settled = settled;
         return stretches_of(*source(a).owner);
     };
@@ -697,7 +698,7 @@ TEST(EncounterTests, SettledStretchesGetNoItem) {
     // A conflict-driven obstacle a re-solve hit on a settled stretch gets its item there.
     Args hit;
     hit.n = 4;
-    hit.profile = fields(airborne);
+    hit.profile = variant_profile(airborne);
     hit.settled = 2;
     hit.obstacles = Obstacles{{0, 0}};
     EXPECT_EQ((Stretches{{0, 2}}), stretches_of(*source(hit).owner));
@@ -729,7 +730,7 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
 
 TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     // Landing at state 2: the movement from state 1 ends on the landing and is swept by the stretch before it.
-    const Object airborne = fields(json(R"({"grounded": [false, false, true, false, false]})"));
+    const VariantProfile airborne = variant_profile(json(R"({"grounded": [false, false, true, false, false]})"));
     Args a;
     a.n = 4;
     a.profile = airborne;
@@ -842,23 +843,21 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         const std::shared_ptr<const Preparation> prepared =
             node.profile.duration ? gate.prepare(node, scene, false) : nullptr;
         if (!prepared) continue;
-        const Value& profile = prepared->profiles.at(0);
+        const VariantProfile profile = variant_profile(prepared->profiles.at(0));
         const Plan& plan = prepared->plan;
         const auto analysis = core->analyze_model(prepared->route, plan, prepared->vertical, kNull);
         const Envelopes& envelopes = analysis->envelopes;
         const std::int64_t through = plan.ticks;
-        Array indices;
-        for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
-        const auto reachable =
-            segment_solids(scene, program_from_value(node_value), fields(profile), through, reachable_faces);
+        const auto reachable = segment_solids(scene, program_from_value(node_value), profile, through, reachable_faces);
         std::map<std::int64_t, std::set<std::int64_t>> reached;
         for (const auto& [begin, members] : reachable) reached[begin] = std::set<std::int64_t>(members.begin(), members.end());
         VariantInputs inputs;
-        inputs.route = to_value(prepared->route);
+        inputs.route = prepared->route;
         inputs.profile = profile;
-        inputs.geometry = collision;
+        inputs.solids = scene.collision_scene.value().solids;
         inputs.envelopes = envelopes;
-        inputs.scope = object({{"through", integer_value(through)}, {"solidIndices", array(indices)}});
+        inputs.through = through;
+        for (std::size_t i = 0; i < solids.size(); ++i) inputs.solid_indices.push_back(static_cast<std::int64_t>(i));
         inputs.segment_solids = reachable;
         ConstraintVariants kept(std::move(inputs), std::nullopt, kNull);
         for (const VariantItem& item : kept.mutable_state().items) {
@@ -867,7 +866,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
             if (found == reached.end()) continue;
             for (auto member : *item.members) EXPECT_TRUE(found->second.count(member));
         }
-        for (const auto& [begin, end] : landing_segments(fields(profile), through)) {
+        for (const auto& [begin, end] : landing_segments(profile, through)) {
             const auto found = reached.find(begin);
             if (found == reached.end()) continue;
             for (std::int64_t member = 0; member < static_cast<std::int64_t>(solids.size()); ++member) {

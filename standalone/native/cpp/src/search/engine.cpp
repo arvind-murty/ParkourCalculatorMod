@@ -38,7 +38,7 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 }  // namespace
 
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Scene& scene, const Program& program, const Object& profile, std::int64_t through,
+    const Scene& scene, const Program& program, const VariantProfile& profile, std::int64_t through,
     const std::function<const FaceTable&(const std::string&)>& reachable_faces) {
     std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
     const auto segments = landing_segments(profile, through);
@@ -103,8 +103,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const SolveScope scope = solve_scope(scene, program);
     const Value scope_value = codec::encode(scope);  // for the identity keys and the variant generator
     const std::int64_t through = scope.through;
-    Array owners;
-    for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
+    std::vector<std::string> owners;
+    for (const Support& b : scene.blocks) owners.push_back(b.source_block.value());
 
     Plan plan = schedule(route, {0});
     if (!vertical.feasible) {
@@ -140,11 +140,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Value reference_yaw = initial_guess(route, plan, nullptr);
     const Candidate reference_check =
         validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw);
-    Array reference_points;
-    for (const auto& p : reference_check.positions) reference_points.push_back(array({value(p[0]), value(p[1])}));
-    const Value reference = array(std::move(reference_points));
-    const Value walk_offs_value = get_or(fields(program_value), "walkOffs", array({}));
-    const Array& walk_offs = items(walk_offs_value);
+    const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
     const std::vector<std::int64_t>& solid_indices = scope.solid_indices;
@@ -155,8 +151,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         if (std::find(solid_indices.begin(), solid_indices.end(), as_int(solid)) == solid_indices.end() ||
             as_int(at(c, "offset")) >= through)
             continue;
-        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const Value& w) {
-            return json_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
+        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const WalkOff& w) {
+            return as_int(at(c, "offset")) == w.offset &&
+                   std::find(w.solids.begin(), w.solids.end(), as_int(solid)) != w.solids.end();
         });
         if (!replaced) checks.push_back(c_value);
     }
@@ -172,21 +169,20 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy_value);
     const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
 
-    const Value geometry = to_value(scene.collision_scene.value());
     VariantInputs inputs;
-    inputs.route = route_value;
-    inputs.profile = items(profiles).at(0);
-    inputs.geometry = geometry;
+    inputs.route = route;
+    inputs.profile = variant_profile(items(profiles).at(0));
+    inputs.solids = scene.collision_scene.value().solids;
+    inputs.through = through;
+    inputs.solid_indices = scope.solid_indices;
     inputs.envelopes = envelopes;
-    inputs.scope = scope_value;
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
-    inputs.reference = reference;
-    inputs.owners = array(owners);
-    inputs.objective = objective;
+    inputs.reference = {reference_check.positions};
+    inputs.owners = owners;
+    inputs.objective = route.guide_objective.value_or(route.objective);
     inputs.settled = program.settled_through.value_or(0);
-    inputs.segment_solids = segment_solids(scene, program, fields(inputs.profile), through,
-                                           hooks.reachable_faces);
+    inputs.segment_solids = segment_solids(scene, program, inputs.profile, through, hooks.reachable_faces);
     inputs.check = hooks.check_generation;
     // Conflict-driven: obstacles join the generator only once a solve hits them.
     const Value saved_generation =
@@ -205,8 +201,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.stop_on_feasible = policy.stop_on_feasible;
     repair.oracle_rejection = policy.oracle_rejection;
     repair.climb_families = options.climb_families;
-    repair.geometry = geometry;
-    repair.solid_blocks = array(owners);
+    repair.geometry = scene.collision_scene;
+    repair.solid_blocks = owners;
     repair.resume_state = program.repair_state;
     repair.repair_scope = object({{"solveIdentity", text(identity)},
                                   {"scope", scope_value},

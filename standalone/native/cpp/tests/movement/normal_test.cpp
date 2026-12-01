@@ -486,7 +486,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
-    options.geometry = to_value(scene.collision_scene.value());
+    options.geometry = scene.collision_scene;
     const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
     const Value result = to_value(

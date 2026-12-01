@@ -888,16 +888,14 @@ Value RepairLoop::build_branch(const RepairBranch& b, const Value& warm_yaw) con
 Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                               double seconds) const {
     if (!o_.validation_scope)
-        return check_geometry(o_.geometry, fields(to_value(plan)), fields(to_value(candidate)),
+        return check_geometry(to_value(*o_.geometry), fields(to_value(plan)), fields(to_value(candidate)),
                               fields(to_value(vertical)), hooks_, seconds);
     const std::vector<std::int64_t>& indices = o_.validation_scope->solid_indices;
-    Object selected = fields(o_.geometry);
-    Array solids;
-    const Array& all = items(at(fields(o_.geometry), "solids"));
-    for (std::int64_t i : indices) solids.push_back(all.at(static_cast<std::size_t>(i)));
-    put(selected, "solids", array(std::move(solids)));
+    CollisionScene selected = *o_.geometry;
+    selected.solids.clear();
+    for (std::int64_t i : indices) selected.solids.push_back(o_.geometry->solids.at(static_cast<std::size_t>(i)));
     const auto [p, c, v] = validation_prefix(plan, candidate, vertical, o_.validation_scope->through);
-    Object g = fields(check_geometry(object(std::move(selected)), fields(to_value(p)), fields(to_value(c)),
+    Object g = fields(check_geometry(to_value(selected), fields(to_value(p)), fields(to_value(c)),
                                      fields(to_value(v)), hooks_, seconds));
     if (const Value* index = get(g, "solidIndex"))
         put(g, "solidIndex", integer_value(indices.at(static_cast<std::size_t>(as_int(*index)))));
@@ -923,7 +921,7 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Value& branch, c
         checked.reason = verdict.reason && verdict.reason->value ? *verdict.reason->value : "candidate_filter";
         return checked;
     }
-    if (is_null(o_.geometry)) {
+    if (!o_.geometry) {
         checked.accepted = true;
         return checked;
     }
@@ -1157,48 +1155,58 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     put(model, "threshold", threshold ? *threshold : real(.005));
     put(model, "vertical", at(vertical, "vertical"));
     put(model, "ladderTicks", get(plan, "ladderTicks") ? at(plan, "ladderTicks") : array(Array(ticks + 1, boolean(false))));
-    Array contacts;
+    // The plan's scene contacts as the route's contact events: each keeps its fields, with a named axis.
+    Array route_contacts;
+    std::vector<ContactEvent> contacts;
     static const char* kAxes[] = {"X", "Y", "Z"};
     for (const auto& c_value : listed(plan, "sceneContacts")) {
         const Object& c = fields(c_value);
+        ContactEvent& e = contacts.emplace_back();
         const std::int64_t axis = as_int(at(c, "axis"));
-        Object contact = with(c, "axis", text(kAxes[axis]));
-        put(contact, "offset", integer_value(as_int(at(c, "state")) - 1));
+        e.axis = kAxes[axis];
+        e.direction = as_int(at(c, "direction"));
+        e.offset = as_int(at(c, "state")) - 1;
+        e.leg = 0;
+        e.role = axis == 1 && e.direction == -1 ? "landing" : "contact";
+        if (const Value* plane = get(c, "plane")) e.plane = num(*plane);
+        if (const Value* boxes = get(c, "boxes")) e.boxes = codec::from_value<std::vector<Box>>(*boxes, "boxes");
+        Object contact = with(c, "axis", text(e.axis));
+        put(contact, "offset", integer_value(e.offset));
         put(contact, "leg", integer_value(0));
-        put(contact, "role", text(axis == 1 && d(at(c, "direction")) == -1 ? "landing" : "contact"));
-        contacts.push_back(object(std::move(contact)));
+        put(contact, "role", text(*e.role));
+        route_contacts.push_back(object(std::move(contact)));
     }
-    Array cases;
+    VariantInputs inputs;
+    VariantProfile& profile = inputs.profile;
     const Array& profiles = items(profiles_);
     const Array& events = items(at(plan, "events"));
     for (std::size_t i = 0; i < std::min(profiles.size(), events.size()); ++i)
-        for (const auto& c : listed(fields(profiles[i]), "caseEvents"))
-            cases.push_back(object(with(fields(c), "input", integer_value(as_int(at(fields(c), "input")) +
-                                                                          as_int(at(fields(events[i]), "jump"))))));
-    VariantInputs inputs;
-    inputs.profile = object({{"position", at(vertical, "y")}, {"grounded", at(vertical, "onGround")},
-                             {"contactEvents", array(contacts)}, {"caseEvents", array(std::move(cases))}});
-    Object absolute = route;
-    put(absolute, "contactEvents", array(std::move(contacts)));
-    put(absolute, "hitEvents", array({}));
-    put(absolute, "ladderEvents", array({}));
-    inputs.route = object(std::move(absolute));
-    inputs.geometry = o_.geometry;
+        for (const auto& c : listed(fields(profiles[i]), "caseEvents")) {
+            CaseEvent& e = profile.case_events.emplace_back(codec::from_value<CaseEvent>(c, "caseEvent"));
+            e.input += as_int(at(fields(events[i]), "jump"));
+        }
+    profile.grounded = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
+    profile.contact_events = std::move(contacts);
+    inputs.route = route_from_value(record.route);
+    inputs.route.contact_events = std::move(route_contacts);
+    inputs.route.hit_events.clear();
+    inputs.route.ladder_events.clear();
+    inputs.solids = o_.geometry.value().solids;
     const Model analysed = model_from_value(object(std::move(model)));
     inputs.envelopes = reachable_envelopes(analysed, at(vertical, "y"), std::nullopt);
     inputs.envelopes.model = analysed;
     if (o_.validation_scope) {
-        inputs.scope = codec::encode(*o_.validation_scope);
+        inputs.through = o_.validation_scope->through;
+        inputs.solid_indices = o_.validation_scope->solid_indices;
     } else {
-        Array all;
-        for (std::size_t i = 0; i < items(at(fields(o_.geometry), "solids")).size(); ++i)
-            all.push_back(integer_value(static_cast<std::int64_t>(i)));
-        inputs.scope = object({{"through", at(plan, "ticks")}, {"solidIndices", array(std::move(all))}});
+        inputs.through = ticks;
+        for (std::size_t i = 0; i < inputs.solids.size(); ++i)
+            inputs.solid_indices.push_back(static_cast<std::int64_t>(i));
     }
-    inputs.reference = at(fields(record.candidate), "positions");
+    inputs.reference = {codec::from_value<std::vector<std::array<Num, 2>>>(at(fields(record.candidate), "positions"),
+                                                                           "candidate.positions")};
     inputs.owners = o_.solid_blocks;
-    const Value* guide = get(route, "guideObjective");
-    inputs.objective = guide ? *guide : at(route, "objective");
+    inputs.objective = inputs.route.guide_objective.value_or(inputs.route.objective);
     const double deadline = deadline_;
     const SolveHooks& hooks = hooks_;
     inputs.check = [&hooks, deadline] {
@@ -1217,7 +1225,7 @@ SolveResult RepairLoop::run() {
                                  {"optimizeGoal", boolean(o_.optimize_goal)},
                                  {"rankEqualCost", boolean(o_.rank_equal_cost)},
                                  {"oracleRejection", boolean(o_.oracle_rejection)}});
-    current_context_ = repair_context(route_, profiles_, o_.geometry,
+    current_context_ = repair_context(route_, profiles_, o_.geometry ? to_value(*o_.geometry) : kNull,
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
     const RepairState* resume = o_.resume_state.get();
@@ -1301,7 +1309,7 @@ SolveResult RepairLoop::run() {
         bool accepted = valid.feasible;
         if (accepted && o_.candidate_filter)
             accepted = o_.candidate_filter(saved_best.plan, saved_best.candidate, valid).accepted;
-        if (accepted && !is_null(o_.geometry))
+        if (accepted && o_.geometry)
             accepted = is_truthy(at(fields(scene_check(saved_best.plan, saved_best.candidate, valid, o_.seconds)),
                                     "feasible"));
         if (!accepted) {
@@ -1649,7 +1657,7 @@ SolveResult RepairLoop::run() {
                 continue;
             }
             RouteBest best = *result.best.value;
-            if (!is_null(o_.geometry)) {
+            if (o_.geometry) {
                 const Object geometry_check = fields(checked->geometry_check.value());
                 attempts_.back().geometry_check = object(geometry_check);
                 if (!is_truthy(at(geometry_check, "feasible"))) {

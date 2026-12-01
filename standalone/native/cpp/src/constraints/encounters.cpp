@@ -29,11 +29,6 @@ double d(const Value& v) {
     return out;
 }
 
-Num any_num(const Value& v) {  // a number of either kind, infinities included
-    if (auto* integer = std::get_if<std::int64_t>(&v.data)) return {static_cast<double>(*integer), true};
-    return {d(v), false};
-}
-
 std::int64_t i64(const Value& v) {
     auto* held = std::get_if<std::int64_t>(&v.data);
     if (!held) fail("expected an integer");
@@ -161,28 +156,21 @@ EncounterSide vertical_side(const Cluster& cluster, double y_lo) {
 
 // The finite contact region precedes that input's horizontal movement: entry/exit geometry, never a new position
 // pin at tick+1 (post-contact travel envelopes can extend beyond the support's footprint).
-SpaceBox support_region(const Object& profile, const Envelopes& envelopes, std::int64_t tick) {
-    if (const Value* events = get(profile, "contactEvents")) {
-        for (const auto& e_value : items(*events)) {
-            const Object& e = fields(e_value);
-            if (!json_equal(get_or_null(e, "axis"), text("Y")) || !json_equal(get_or_null(e, "direction"), integer_value(-1)) ||
-                i64(at(e, "offset")) + 1 != tick || !get(e, "regions"))
-                continue;
-            const Array& regions = items(at(e, "regions"));
-            Num x0 = any_num(items(regions[0])[0]), z0 = any_num(items(regions[0])[1]);
-            Num x1 = any_num(items(regions[0])[2]), z1 = any_num(items(regions[0])[3]);
-            for (const auto& r : regions) {
-                const Array& rect = items(r);
-                x0 = num_min(x0, any_num(rect[0]));
-                z0 = num_min(z0, any_num(rect[1]));
-                x1 = num_max(x1, any_num(rect[2]));
-                z1 = num_max(z1, any_num(rect[3]));
-            }
-            const Array& boxes = items(at(e, "boxes"));
-            Num top = any_num(items(boxes.at(0))[4]);
-            for (const auto& b : boxes) top = num_max(top, any_num(items(b)[4]));
-            return {{x0, x1}, {top, top}, {z0, z1}};
+SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelopes, std::int64_t tick) {
+    for (const ContactEvent& e : profile.contact_events) {
+        if (e.axis != "Y" || e.direction != -1 || e.offset + 1 != tick || !e.regions) continue;
+        const auto& regions = *e.regions;
+        Num x0 = regions[0][0], z0 = regions[0][1], x1 = regions[0][2], z1 = regions[0][3];
+        for (const auto& rect : regions) {
+            x0 = num_min(x0, rect[0]);
+            z0 = num_min(z0, rect[1]);
+            x1 = num_max(x1, rect[2]);
+            z1 = num_max(z1, rect[3]);
         }
+        const std::vector<Box>& boxes = e.boxes.value();
+        Num top = boxes.at(0)[4];
+        for (const Box& box : boxes) top = num_max(top, box[4]);
+        return {{x0, x1}, {top, top}, {z0, z1}};
     }
     return envelopes.states.at(tick);
 }
@@ -211,36 +199,45 @@ std::optional<std::vector<std::int64_t>> continuation(const VariantItem& item,
 
 }  // namespace
 
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object& profile, std::int64_t through) {
+VariantProfile variant_profile(const Profile& profile) {
+    return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices};
+}
+
+VariantProfile variant_profile(const Value& compiled) {
+    const Object& p = fields(compiled);
+    VariantProfile out;
+    if (const Value* v = get(p, "grounded"))
+        out.grounded = codec::from_value<std::vector<bool>>(*v, "profile.grounded");
+    if (const Value* v = get(p, "contactEvents"))
+        out.contact_events = codec::from_value<std::vector<ContactEvent>>(*v, "profile.contactEvents");
+    if (const Value* v = get(p, "caseEvents"))
+        out.case_events = codec::from_value<std::vector<CaseEvent>>(*v, "profile.caseEvents");
+    if (const Value* v = get(p, "regionChoices"))
+        out.region_choices = codec::from_value<std::vector<RegionChoice>>(*v, "profile.regionChoices");
+    return out;
+}
+
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
+                                                                     std::int64_t through) {
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
-    if (const Value* events = get(profile, "contactEvents")) {
-        for (const auto& e_value : items(*events)) {
-            const Object& e = fields(e_value);
-            const Value& role = get_or_null(e, "role");
-            if (!json_equal(get_or_null(e, "axis"), text("Y")) || !json_equal(get_or_null(e, "direction"), integer_value(-1)) ||
-                !(json_equal(role, text("landing")) || json_equal(role, text("step"))))
-                continue;
-            const std::int64_t cut = i64(at(e, "offset")) + 1;
-            if (0 < cut && cut < through) cuts.insert(cut);
-        }
+    for (const ContactEvent& e : profile.contact_events) {
+        if (e.axis != "Y" || e.direction != -1 || !(e.role == "landing" || e.role == "step")) continue;
+        const std::int64_t cut = e.offset + 1;
+        if (0 < cut && cut < through) cuts.insert(cut);
     }
-    if (const Value* ground_value = get(profile, "grounded")) {
-        const Array& ground = items(*ground_value);
-        const auto end = std::min<std::int64_t>(through, static_cast<std::int64_t>(ground.size()));
-        for (std::int64_t t = 1; t < end; ++t)
-            if (is_truthy(ground[t]) && !is_truthy(ground[t - 1])) cuts.insert(t);
-    }
+    const std::vector<bool>& ground = profile.grounded;
+    const auto end = std::min<std::int64_t>(through, static_cast<std::int64_t>(ground.size()));
+    for (std::int64_t t = 1; t < end; ++t)
+        if (ground[t] && !ground[t - 1]) cuts.insert(t);
     std::vector<std::int64_t> sorted(cuts.begin(), cuts.end());
     std::vector<std::pair<std::int64_t, std::int64_t>> out;
     for (std::size_t i = 0; i + 1 < sorted.size(); ++i) out.emplace_back(sorted[i], sorted[i + 1]);
     return out;
 }
 
-std::int64_t settled_through(const Object& profile, std::int64_t through) {
-    // `through` when the prefix ends grounded, else the start of its last (airborne) segment.
-    if (const Value* ground = get(profile, "grounded"))
-        if (through < static_cast<std::int64_t>(items(*ground).size()) && is_truthy(items(*ground)[through])) return through;
+std::int64_t settled_through(const VariantProfile& profile, std::int64_t through) {
+    if (through < static_cast<std::int64_t>(profile.grounded.size()) && profile.grounded[through]) return through;
     const auto segments = landing_segments(profile, through);
     return segments.empty() ? 0 : segments.back().first;
 }
@@ -300,7 +297,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     if (item.phases) return item;
     const SceneGeometry& geometry = owner.geometry();
     const Cluster cluster = cluster_of(geometry, *item.cluster_id, *item.basis);
-    const Object& profile = owner.profile();
+    const VariantProfile& profile = owner.profile();
     std::vector<EncounterSide> sides;
     std::vector<EncounterPhase> phases;
     std::vector<std::array<std::int64_t, 2>> vertical_clear, excluded_faces;
@@ -350,11 +347,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     const auto entry = boundary(*item.begin);
     const auto exit = boundary(*item.end);
     std::set<std::int64_t> uncertain;
-    if (const Value* cases = get(profile, "caseEvents"))
-        for (const auto& e : items(*cases)) {
-            const Value* input = get(fields(e), "input");
-            uncertain.insert(i64(input ? *input : at(fields(e), "offset")));
-        }
+    for (const CaseEvent& e : profile.case_events) uncertain.insert(e.input);
     if (envelopes.model && envelopes.model->vertical)
         for (const VerticalContact& c : envelopes.model->vertical->contacts)
             if (c.movement_case && !c.movement_case->empty()) uncertain.insert(c.state - 1);

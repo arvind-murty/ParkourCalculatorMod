@@ -152,13 +152,21 @@ std::string single_switch_family(const Twin& twin) {
 
 std::int64_t switch_tick(const Twin& twin, std::size_t i) { return as_int(items(key(twin.variants.at(i), "switches")).at(0)); }
 
+// A collision scene of `solids` alone.
+CollisionScene solids_scene(const char* solids) {
+    CollisionScene scene;
+    scene.solids = codec::from_value<std::vector<Box>>(json(solids), "solids");
+    return scene;
+}
+
 // RepairHarness.invoke with a variant source: its keyword arguments.
 struct Sourced {
     std::shared_ptr<SearchWork> work = std::make_shared<SearchWork>(1);
     std::function<void()> work_check;  // in place of work->check()
     double seconds = 1;
     bool climb_families = false, confirm = false;
-    Value geometry, resume_state;
+    std::optional<CollisionScene> geometry;
+    Value resume_state;
     VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
     std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                         double seconds, const Value& contacts, const Object& contract)>
@@ -285,8 +293,9 @@ Value objectives(const Value& variants) {  // each variant's best candidate obje
 std::unique_ptr<ConstraintVariants> two_walls(int n, std::optional<Obstacles> obstacles) {
     const std::unique_ptr<ConstraintVariants> base = test::option_source(n);
     VariantInputs inputs = base->inputs();
-    inputs.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
-    inputs.scope = object({{"through", integer_value(n)}, {"solidIndices", json("[0, 1]")}});
+    inputs.solids = solids_scene("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]").solids;
+    inputs.through = n;
+    inputs.solid_indices = {0, 1};
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), kNull);
 }
 
@@ -383,7 +392,7 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         return answer;
     };
     Sourced o;
-    o.geometry = json(R"({"solids": [[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]})");
+    o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
     o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
         return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
@@ -432,7 +441,7 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
     Sourced o;
     o.work = std::make_shared<SearchWork>(solves);
     o.seconds = 30;
-    o.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
+    o.geometry = solids_scene("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]");
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
     o.check_scene = [&requests, repeat_hit](const Value&, const Value&, const Value&, const Value&, double, const Value&,

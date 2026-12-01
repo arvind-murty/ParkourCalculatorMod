@@ -118,7 +118,7 @@ struct ConstraintVariants::State {
     std::vector<std::string> seen, partial_seen;
     std::int64_t emitted = 0;
     bool exhausted = false;
-    Value reference;
+    Nullable<std::vector<std::array<Num, 2>>> reference;
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     std::optional<Obstacles> obstacles;
     OrderedMap<std::int64_t> metrics;
@@ -146,6 +146,7 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
 namespace pkc::codec {
 
 PKC_RECORD(SideBound);
+PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterSide);
 PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
@@ -157,6 +158,14 @@ PKC_RECORD(VariantCursor);
 PKC_RECORD(VariantNode);
 PKC_RECORD(VariantTimings);
 PKC_RECORD(ConstraintVariants::State);
+
+template <class R, class V>
+void describe(R& p, V& v, VariantProfile*) {
+    v.req("grounded", p.grounded);
+    v.req("contactEvents", p.contact_events);
+    v.req("caseEvents", p.case_events);
+    v.opt("regionChoices", p.region_choices);
+}
 
 template <class R, class V>
 void describe(R& b, V& v, SideBound*) {

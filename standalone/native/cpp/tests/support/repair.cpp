@@ -93,8 +93,11 @@ SolveResult solve_result(const Value& stub) {
 namespace pkc::test::repair_resume {
 
 Value route() {
-    return json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
-                    "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
+    Route r;
+    r.initial.position = {flt(.5), whole(1), flt(.5)};
+    r.initial.velocity = {whole(0), whole(0), whole(0)};
+    r.objective = {"X", "MAX"};
+    return to_value(r);
 }
 
 Value best(const Value& value) {

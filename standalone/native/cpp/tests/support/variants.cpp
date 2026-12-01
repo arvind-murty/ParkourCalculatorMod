@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "pkc/envelopes.hpp"
+#include "codec.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -55,11 +56,10 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
     model.base.assign(n, flt(0.));
     const Value y = reals(std::vector<double>(n + 1, 1.));
     VariantInputs inputs;
-    inputs.route = object({});
-    inputs.profile = object({{"position", y}});
-    inputs.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]})");
+    inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]"), "solids");
     inputs.envelopes = envelopes(model, y);
-    inputs.scope = object({{"through", integer_value(n)}, {"solidIndices", json("[0]")}});
+    inputs.through = n;
+    inputs.solid_indices = {0};
     inputs.check = std::move(check);
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
 }

@@ -479,7 +479,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
-    options.geometry = to_value(scene.collision_scene.value());
+    options.geometry = scene.collision_scene;
     const Array checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       items(profiles), nullptr);
     return to_value(

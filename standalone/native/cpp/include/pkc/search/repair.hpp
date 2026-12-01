@@ -28,7 +28,9 @@ struct RepairOptions {
     bool improve = false, rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
-    Value geometry, solid_blocks, repair_scope;  // each may be null
+    std::optional<CollisionScene> geometry;
+    std::optional<std::vector<std::string>> solid_blocks;  // each solid's block
+    Value repair_scope;  // may be null
     std::optional<SolveScope> validation_scope;  // the solve's scope, when it models less than the whole scene
     std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk

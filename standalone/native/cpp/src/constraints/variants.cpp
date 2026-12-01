@@ -103,26 +103,28 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             obstacles = codec::from_value<Obstacles>(*saved, "variantState.obstacles");
     if (obstacles) std::sort(obstacles->begin(), obstacles->end());
     obstacles_ = obstacles;
-    const Object& route = fields(inputs_.route);
-    const Object& profile = fields(inputs_.profile);
-    const Object& scope = fields(inputs_.scope);
-    through_ = i64(at(scope, "through"));
-    Object routed;
-    for (const auto& [k, v] : route)
-        if (k != "warmYaw") routed.emplace_back(k, v);
+    const VariantProfile& profile = inputs_.profile;
+    through_ = inputs_.through;
+    Route routed = inputs_.route;
+    routed.warm_yaw.reset();  // a solve seed, not part of the route
     Value segment_solids{nullptr};
     if (inputs_.segment_solids) {
         Array pairs;
         for (const auto& [begin, solids] : *inputs_.segment_solids) pairs.push_back(array({integer_value(begin), ints(solids)}));
         segment_solids = array(std::move(pairs));
     }
-    // gates, signature and routeGuards no longer have producers; their constant entries keep saved states resumable.
-    Object context{{"version", integer_value(kGenerationPolicy)}, {"route", object(std::move(routed))},
-                   {"profile", inputs_.profile}, {"scope", inputs_.scope}, {"gates", array({})},
-                   {"signature", array({})}, {"checks", array(inputs_.checks)}, {"geometry", inputs_.geometry},
-                   {"envelope", text(interaction_context_key(to_value(inputs_.envelopes)))}, {"owners", inputs_.owners},
-                   {"segmentSolids", segment_solids}, {"routeGuards", Value{nullptr}},
-                   {"settled", integer_value(inputs_.settled)}, {"walkOffs", array(inputs_.walk_offs)}};
+    Object context{{"version", integer_value(kGenerationPolicy)},
+                   {"route", to_value(routed)},
+                   {"profile", codec::encode(profile)},
+                   {"through", integer_value(through_)},
+                   {"solidIndices", codec::encode(inputs_.solid_indices)},
+                   {"checks", array(inputs_.checks)},
+                   {"solids", codec::encode(inputs_.solids)},
+                   {"envelope", text(interaction_context_key(to_value(inputs_.envelopes)))},
+                   {"owners", codec::encode(Nullable<std::vector<std::string>>{inputs_.owners})},
+                   {"segmentSolids", segment_solids},
+                   {"settled", integer_value(inputs_.settled)},
+                   {"walkOffs", codec::encode(inputs_.walk_offs)}};
     if (obstacles_) context.emplace_back("obstacles", obstacles_value(*obstacles_));
     context_ = digest(object(std::move(context)));
     if (!is_null(state)) {
@@ -132,8 +134,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
-    geometry_ = std::make_shared<const SceneGeometry>(
-        codec::from_value<std::vector<Box>>(at(fields(inputs_.geometry), "solids"), "geometry.solids"));
+    geometry_ = std::make_shared<const SceneGeometry>(inputs_.solids);
+    if (inputs_.objective) objective_ = to_value(*inputs_.objective);
     if (!is_null(state)) {
         state_ = std::make_unique<State>(codec::from_value<State>(state, "variantState"));
         state_->obstacles = obstacles_;
@@ -142,8 +144,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     state_ = std::make_unique<State>();
     State& s = *state_;
     std::vector<VariantItem> items_out;
-    if (const Value* choices = get(profile, "regionChoices"))
-        for (RegionChoice& c : codec::from_value<std::vector<RegionChoice>>(*choices, "profile.regionChoices")) {
+    if (profile.region_choices)
+        for (RegionChoice c : *profile.region_choices) {
             if (c.offset > through_) continue;
             VariantItem item;
             item.rows = std::move(c.options);
@@ -154,8 +156,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             items_out.push_back(std::move(item));
         }
     // One option is a fixed row in effect; two (a diagonal tie) branch, without family climbs or conflict joins.
-    for (const auto& w_value : inputs_.walk_offs) {
-        WalkOff w = codec::from_value<WalkOff>(w_value, "walkOff");
+    for (WalkOff w : inputs_.walk_offs) {
         if (!(inputs_.settled <= w.offset && w.offset < through_)) continue;
         VariantItem item;
         item.rows.emplace();
@@ -166,9 +167,9 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
         items_out.push_back(std::move(item));
     }
     // Temporal order is a traversal preference: all items share the original model.
-    const auto scope_indices = int_list(at(scope, "solidIndices"));
+    const std::vector<std::int64_t>& scope_indices = inputs_.solid_indices;
     auto name = [&](std::int64_t i) {
-        return is_null(inputs_.owners) ? "solid:" + std::to_string(i) : as_text(items(inputs_.owners).at(i));
+        return inputs_.owners ? inputs_.owners->at(static_cast<std::size_t>(i)) : "solid:" + std::to_string(i);
     };
     for (const auto& segment : landing_segments(profile, through_)) {
         const std::int64_t begin = segment.first, end = segment.second;
@@ -237,8 +238,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
 
 ConstraintVariants::~ConstraintVariants() = default;
 
-const Object& ConstraintVariants::profile() const { return fields(inputs_.profile); }
-
 std::size_t ConstraintVariants::item_count() const { return state_->items.size(); }
 
 bool ConstraintVariants::exhausted() const { return state_->exhausted; }
@@ -264,18 +263,15 @@ void ConstraintVariants::metric(const std::string& name, std::int64_t count) {
 }
 
 Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const {
-    if (!is_null(state_->reference)) {
-        const Value& v = items(items(state_->reference).at(tick)).at(axis == "X" ? 0 : 1);
-        if (auto* integer = std::get_if<std::int64_t>(&v.data)) return whole(*integer);
-        return flt(d(v));
-    }
+    if (state_->reference.value)
+        return state_->reference.value->at(static_cast<std::size_t>(tick))[axis == "X" ? 0 : 1];
     const SpaceBox& state = envelopes.states.at(tick);
     const Interval& range = axis == "X" ? state.x : state.z;
     return flt((range[0].value + range[1].value) / 2);
 }
 
 ConstraintRow ConstraintVariants::face_row(const SideBound& face, std::int64_t t) const {
-    const Num margin = face_clearance(fields(inputs_.route), 0, t, face);
+    const Num margin = face_clearance(inputs_.route, 0, t, face);
     return ConstraintRow{face.direction > 0 ? "GE" : "LE", face.axis, "avoidance",
                          add(face.plane, mul(whole(face.direction), margin)), t, {}, {}, 0, t};
 }
@@ -305,8 +301,7 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const st
     Timed timed(state_->timings.analysis);
     metric("analysisMisses");
     auto result = std::make_shared<const ConditionedEnvelopes>(
-        condition_envelopes(inputs_.envelopes, rows, !obstacles_,
-                            is_null(inputs_.objective) ? nullptr : &inputs_.objective));
+        condition_envelopes(inputs_.envelopes, rows, !obstacles_, objective_ ? &*objective_ : nullptr));
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
     analysis_cache_.emplace_back(key, result);
@@ -341,10 +336,10 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
             rows.emplace_back();
         } else {
             double x, z;
-            if (!is_null(state_->reference)) {
-                const Array& point = items(items(state_->reference).at(t));
-                x = d(point[0]);
-                z = d(point[1]);
+            if (state_->reference.value) {
+                const std::array<Num, 2>& point = state_->reference.value->at(static_cast<std::size_t>(t));
+                x = point[0].value;
+                z = point[1].value;
             } else {
                 x = (d(r[0]) + d(r[2])) / 2;
                 z = (d(r[1]) + d(r[3])) / 2;
@@ -412,8 +407,8 @@ Value ConstraintVariants::branch_choice(const VariantItem& item, const VariantOp
     // The intermediate choice a decision check makes for this item: a closed obstacle segment's side family, or a
     // contact region's or contact check's exact rows. Open segments stay undecided.
     if (item.cluster_id) {
-        const Array ground = listed(profile(), "grounded");
-        const bool landed = through_ < static_cast<std::int64_t>(ground.size()) && is_truthy(ground[through_]);
+        const std::vector<bool>& ground = profile().grounded;
+        const bool landed = through_ < static_cast<std::int64_t>(ground.size()) && ground[through_];
         if (*item.end < through_ || landed) {
             const Value* sides = get(choice, "sides");
             return object({{"kind", text("cluster")}, {"clusterId", integer_value(*item.cluster_id)},

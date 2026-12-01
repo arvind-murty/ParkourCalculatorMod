@@ -161,11 +161,10 @@ Envelopes context_envelopes() {
 std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kNull, std::function<void()> check = {},
                                                          std::function<void(const Value&)> observe_option = {}) {
     VariantInputs inputs;
-    inputs.route = json(R"({"passageCaps": {"horizontal": 2, "vertical": 2, "total": 3}})");
-    inputs.profile = object({{"position", reals({1., 1., 1., 1.})}});
-    inputs.geometry = json(R"({"solids": [[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]})");
+    inputs.solids = codec::from_value<std::vector<Box>>(json("[[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]"), "solids");
     inputs.envelopes = context_envelopes();
-    inputs.scope = json(R"({"through": 3, "solidIndices": [0]})");
+    inputs.through = 3;
+    inputs.solid_indices = {0};
     inputs.check = std::move(check);
     if (observe_option)
         inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {

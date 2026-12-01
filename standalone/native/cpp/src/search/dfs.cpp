@@ -207,7 +207,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             side_outcome = slack <= kSideSlack ? "tight" : "slack";
         }
         const std::int64_t duration = program.profile.duration;
-        const std::int64_t settled = std::max(settled_through(fields(to_value(program.profile)), duration),
+        const std::int64_t settled = std::max(settled_through(variant_profile(program.profile), duration),
                                               program.settled_through.value_or(0));
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {

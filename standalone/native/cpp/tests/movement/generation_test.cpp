@@ -173,7 +173,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.seconds = 15;
     options.candidate_seconds = 1;
     options.retries = 0;
-    options.geometry = to_value(scene.collision_scene.value());
+    options.geometry = scene.collision_scene;
     const Value profiles = key(compiled, "profiles");
     const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
     const Value result = to_value(
