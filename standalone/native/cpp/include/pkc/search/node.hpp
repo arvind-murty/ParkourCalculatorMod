@@ -37,7 +37,8 @@ struct NodeFrame {
     Value hard_latches, transfers;
     std::int64_t latch_revision = 0;
     bool minimum_run_pruning = false;
-    Value guide_plan, motion, turnaround_margin;
+    GuidePlan guide_plan;
+    Value motion, turnaround_margin;
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_block;
     Object request;  // the declared caps and initialJumpInputs (search/domain.InitialJumpDomain; null: any)

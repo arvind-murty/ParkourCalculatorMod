@@ -11,6 +11,7 @@
 
 #include "../spatial/event_route_records.hpp"
 #include "../work_records.hpp"
+#include "anchors/guide_records.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
@@ -604,7 +605,8 @@ Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that o
 
 struct Session {
     Scene scene;
-    Value cfg, motion, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
+    Value cfg, motion, anchor_policy, checkpoint_identity, initial_jump_inputs;
+    GuidePlan guide_plan;
     RouteDomain data;
     EventGraph graph;
     Object caps;
@@ -696,7 +698,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         {"physics", s.motion},
         {"eventStagePolicy", integer_value(4)},
         {"anchorPolicy", policy_settings},
-        {"guidePlan", at(fields(s.guide_plan), "id")},
+        {"guidePlan", text(s.guide_plan.id)},
         {"minimumRunPolicy", s.minimum_run_pruning ? integer_value(kMinimumRunPolicy) : kNull},
         {"comparisonPolicy", integer_value(kComparisonPolicy)},
         {"numericalBackend", text(s.numerical_backend)},
@@ -772,7 +774,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.accepted = [work] { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     h.transfer_bounds = [&s, &gate, work](const Value& saved) {
-        return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
+        return transfer_bounds(s.scene, codec::encode(s.guide_plan), s.motion, gate, saved, [work] { work->check(); });
     };
     h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
     h.prepare_leg = [&gate, scene_value](const Program& program, const Value& landing) {
@@ -835,7 +837,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                            {"filtering", text("physical_constraints_and_required_events")},
                            {"coverage", codec::encode(s.data.coverage)},
                            {"anchorPolicy", s.anchor_policy},
-                           {"guidePlan", s.guide_plan},
+                           {"guidePlan", codec::encode(s.guide_plan)},
                            {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
     Array generations;
     const Value frames = frames_of(f);
@@ -999,15 +1001,13 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         put(state, "motion", motion);
     }
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
-    Object guide_plan = fields(build_guides(data, anchor_policy));
+    GuidePlan guide_plan = build_guides(data, anchor_policy);
     {
         const Scene& domain_scene = data.scene;
         InteractionGate tables(domain_scene);  // its face tables only
-        std::vector<std::string> names;
-        for (const Value& n : items(at(guide_plan, "anchors"))) names.push_back(as_text(n));
-        put(guide_plan, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+        guide_plan.groups = encounter_groups(domain_scene, guide_plan.anchors, tables, AnchorScene(domain_scene));
     }
-    const Value guide_plan_value = object(std::move(guide_plan));
+    const Value guide_plan_value = codec::encode(guide_plan);
     put(state, "anchorPolicy", anchor_policy);
     put(state, "guidePlan", guide_plan_value);
 
@@ -1017,7 +1017,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.data = data;
     s.graph = event_graph_from_value(at(state, "graph"));
     s.anchor_policy = anchor_policy;
-    s.guide_plan = guide_plan_value;
+    s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
     s.initial_jump_inputs = initial_jump_inputs;
     s.request = fields(request_value);

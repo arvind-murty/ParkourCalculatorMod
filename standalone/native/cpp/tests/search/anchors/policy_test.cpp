@@ -35,6 +35,7 @@
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "schema.hpp"
+#include "search/anchors/guide_records.hpp"
 #include "support/repair.hpp"
 #include "support/values.hpp"
 
@@ -270,7 +271,7 @@ RouteDomain landing_domain(const Scene& s) {
 // The anchor adapter's guide plan for `anchors` (with its encounter groups over the domain's scene, as the session
 // builds it) and the program objective over it.
 struct GuideView {
-    Value guide_plan;
+    GuidePlan guide_plan;
     std::vector<std::string> anchors;
     std::shared_ptr<AnchorScene> scene;
     Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
@@ -280,11 +281,11 @@ GuideView guide_view(const RouteDomain& data, const Scene& s, const std::vector<
     Array names;
     for (const auto& a : anchors) names.push_back(text(a));
     const Value policy = settings(object({{"anchors", array(names)}}), s);
-    Object plan = fields(build_guides(data, policy));
+    GuidePlan plan = build_guides(data, policy);
     const Scene& domain_scene = data.scene;
     InteractionGate tables(domain_scene);
-    put(plan, "groups", encounter_groups(domain_scene, strings(at(plan, "anchors")), tables, AnchorScene(domain_scene)));
-    return {object(std::move(plan)), anchors, std::make_shared<AnchorScene>(domain_scene)};
+    plan.groups = encounter_groups(domain_scene, plan.anchors, tables, AnchorScene(domain_scene));
+    return {std::move(plan), anchors, std::make_shared<AnchorScene>(domain_scene)};
 }
 
 // The anchor adapter over the landing domain, and its stage view for a goal request and cursor (a copy of the cursor):
@@ -390,13 +391,14 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     const Scene s = scene();
     const RouteDomain data = landing_domain(s);
     const Value policy = settings(json(R"({"anchors": ["mid"]})"), s);
-    const Value guides = build_guides(data, policy);
+    const GuidePlan plan = build_guides(data, policy);
+    const Value guides = codec::encode(plan);
     const Array& points = items(key(guides, "points"));
     EXPECT_TRUE(json_eq(json("[0.5, 3, 3]"), points.back()));
     EXPECT_TRUE(json_eq(key(to_value(s.initial), "position"), points.front()));
-    EXPECT_TRUE(json_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
-    EXPECT_TRUE(is_truthy(key(guides, "turns")));
-    const Value objective = onward_objective(guides, 0, to_value(s.objective));
+    EXPECT_TRUE(json_eq(codec::encode(nearest(*plan.covers.find("mid"), plan.points.back())), points.at(1)));
+    EXPECT_FALSE(plan.turns.empty());
+    const Value objective = onward_objective(plan, 0, to_value(s.objective));
     ASSERT_EQ(3u, points.size());
     const Array &e = items(points.at(1)), &n = items(points.at(2));
     const double expected = std::atan2(-(num(n[0]).value - num(e[0]).value), num(n[2]).value - num(e[2]).value) * (180.0 / M_PI);
@@ -408,7 +410,7 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     const Scene s = scene();
     const RouteDomain data = landing_domain(s);
     GuideView adapter = guide_view(data, s, {"mid"});
-    Array points = items(key(adapter.guide_plan, "points"));
+    Array points = items(codec::encode(adapter.guide_plan.points));
     // The start's guide point is the initial position.
     EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
     // Landing on the group's last anchor aims as the group end does.
@@ -420,47 +422,64 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     airborne.profile.grounded.back() = false;
     EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
     // Inside the next anchor's turnaround a program aims past it.
-    EXPECT_TRUE(is_truthy(key(classify(adapter.guide_plan, 0, json("[6.5, 0.5]")), "isTurnaround")));
+    EXPECT_TRUE(classify(adapter.guide_plan, 0, 6.5, 0.5).is_turnaround);
     EXPECT_TRUE(json_eq(aim(json("[6.5, 2, 0.5]"), points[2]), adapter.program_objective(history(s, {"start", "optional"}))));
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(to_value(s.objective), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
     // A block that is not an anchor aims from its top-face centre.
     adapter = guide_view(data, s, {"optional"});
-    points = items(key(adapter.guide_plan, "points"));
-    EXPECT_FALSE(is_truthy(key(classify(adapter.guide_plan, 0, json("[4.5, 0.5]")), "isTurnaround")));
+    points = items(codec::encode(adapter.guide_plan.points));
+    EXPECT_FALSE(classify(adapter.guide_plan, 0, 4.5, 0.5).is_turnaround);
     EXPECT_TRUE(json_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
     // Turnaround membership reads the end point's X and Z, never its height.
-    const Value g = json(R"({"id": "g", "points": [[0, 0, 0], [5, 0, 0], [10, 0, 0], [0, 0, 10]],
-        "turns": [{"id": "t", "index": 2, "spans": [1, 2], "normal": [0.0, 1.0], "offset": 0.0, "margin": 0.3}]})");
-    EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")), decision_objective(g, 1, json("[3, 5, -1]"), to_value(s.objective))));
-    EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")), decision_objective(g, 1, json("[3, -5, 1]"), to_value(s.objective))));
+    GuidePlan g;
+    g.id = "g";
+    g.points = {{whole(0), whole(0), whole(0)}, {whole(5), whole(0), whole(0)}, {whole(10), whole(0), whole(0)},
+                {whole(0), whole(0), whole(10)}};
+    GuideTurn t;
+    t.id = "t";
+    t.index = 2;
+    t.spans = {1, 2};
+    t.normal = {flt(0.), flt(1.)};
+    t.offset = flt(0.);
+    t.margin = flt(.3);
+    g.turns = {t};
+    EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")),
+                        decision_objective(g, 1, GuidePoint{whole(3), whole(5), whole(-1)}, to_value(s.objective))));
+    EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")),
+                        decision_objective(g, 1, GuidePoint{whole(3), whole(-5), whole(1)}, to_value(s.objective))));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
-    const Array boxes = items(json("[[0, 1, 0, 1, 1, 1], [3, 1, 0, 4, 1, 1]]"));
-    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), nearest(boxes, json("[2, 1, 0.5]"))));
-    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), nearest(Array(boxes.rbegin(), boxes.rend()), json("[2, 1, 0.5]"))));
+    const std::vector<NumBox> boxes{{whole(0), whole(1), whole(0), whole(1), whole(1), whole(1)},
+                                    {whole(3), whole(1), whole(0), whole(4), whole(1), whole(1)}};
+    const GuidePoint point{whole(2), whole(1), flt(.5)};
+    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest(boxes, point))));
+    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest({boxes.rbegin(), boxes.rend()}, point))));
 }
 
 TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
     for (const std::array<double, 2>& normal :
          {std::array<double, 2>{1., 0.}, std::array<double, 2>{std::pow(2., -.5), std::pow(2., -.5)},
           std::array<double, 2>{-1., 0.}}) {
-        const Value g = object({{"id", text("g")},
-                                {"turns", array({object({{"id", text("t")}, {"spans", json("[0, 1]")},
-                                                         {"normal", array({real(normal[0]), real(normal[1])})},
-                                                         {"offset", real(0.)}, {"margin", real(.3)}})})}});
+        GuidePlan g;
+        g.id = "g";
+        GuideTurn t;
+        t.id = "t";
+        t.spans = {0, 1};
+        t.normal = {flt(normal[0]), flt(normal[1])};
+        t.offset = flt(0.);
+        t.margin = flt(.3);
+        g.turns = {t};
         for (const auto& [distance, expected] :
              std::vector<std::pair<double, bool>>{{-.31, false}, {-.3, true}, {-.29, true}, {1., true}}) {
             std::array<double, 2> point{distance * normal[0], distance * normal[1]};
             // Diagonal roundoff should not obscure exact axis equality.
             if (distance == -.3 && normal[1] != 0.) point[0] += 1e-15;
-            const Value label = classify(g, 0, array({real(point[0]), real(point[1])}));
-            EXPECT_TRUE(json_eq(boolean(expected), key(label, "isTurnaround")));
-            EXPECT_TRUE(std::holds_alternative<bool>(key(label, "isTurnaround").data));
+            EXPECT_EQ(expected, classify(g, 0, point[0], point[1]).is_turnaround);
         }
-        EXPECT_TRUE(json_eq(boolean(false), key(classify(g, 2, json("[100.0, 100.0]")), "isTurnaround")));
-        EXPECT_TRUE(json_eq(json("[]"), key(classify(g, 2, json("[0.0, 0.0]")), "distances")));
+        EXPECT_FALSE(classify(g, 2, 100., 100.).is_turnaround);
+        EXPECT_TRUE(classify(g, 2, 0., 0.).distances.empty());
     }
 }
 
@@ -472,7 +491,15 @@ Value observations_value(const Observations& o) {
 }
 
 TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
-    const Value g = json(R"({"id": "g", "turns": [{"id": "t", "spans": [0, 1], "normal": [1.0, 0.0], "offset": 0.0, "margin": 0.3}]})");
+    GuidePlan g;
+    g.id = "g";
+    GuideTurn t;
+    t.id = "t";
+    t.spans = {0, 1};
+    t.normal = {flt(1.), flt(0.)};
+    t.offset = flt(0.);
+    t.margin = flt(.3);
+    g.turns = {t};
     const Scene s = scene();
     Program p = history(s, {"mid"});
     p.notes.decision_node = Nullable<std::string>{"n"};
@@ -484,7 +511,7 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     EXPECT_EQ(1u, observations.decisions.items.size());
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
-    replay(observations, g, "n", 0, json("[1.0, 0.0]"), text("later"));
+    replay(observations, g, "n", 0, {flt(1.), flt(0.)}, text("later"));
     EXPECT_TRUE(json_eq(json("1"), key(key(turns_summary(observations_value(observations)), "0"), "replayFlips")));
     EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);

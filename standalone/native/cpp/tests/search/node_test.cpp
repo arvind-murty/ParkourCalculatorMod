@@ -121,7 +121,7 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     std::vector<Program> live;
     bool keep_emitted = false;
     std::optional<std::vector<Program>> initial;
-    Array guide;  // a guide leg, which gives the same-face fit
+    std::vector<GuidePoint> guide;  // a guide leg, which gives the same-face fit
     std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
 };
 
@@ -414,7 +414,8 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
     const Scene s = step35();
     // A guide leg toward the goal gives the real fit.
-    const Array guide{json("[0.5, 1, 0.5]"), json("[4, 2, 0]")};
+    const std::vector<GuidePoint> guide{GuidePoint{flt(.5), whole(1), flt(.5)},
+                                        GuidePoint{whole(4), whole(2), whole(0)}};
     const char* search_key = R"(["same_face", "start"])";
     const auto hops = [](const std::vector<Program>& programs) {
         Array out;

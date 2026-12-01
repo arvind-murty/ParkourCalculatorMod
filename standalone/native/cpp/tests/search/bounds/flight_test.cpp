@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include "search/anchors/guide_records.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -52,7 +53,7 @@ Real11 real11() {
     const Value& x = data();
     Scene s = prepare_scene(key(x, "request"));
     s.movement_search = with_field(s.movement_search.value(), "types", json(R"(["normal", "ceiling", "stepping"])"));
-    const Value g = build_guides(route_domain_from_value(key(x, "domain")), key(x, "policy"));
+    const Value g = codec::encode(build_guides(route_domain_from_value(key(x, "domain")), key(x, "policy")));
     return {s, g, transfer_bounds(s, g, key(x, "motion"), kNull)};
 }
 

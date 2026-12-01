@@ -673,8 +673,8 @@ SideRun side_frontier(const SideOptions& o) {
     };
     const Array& leg = items(key(key(raw, "sideVariant"), "leg"));
     const double x = number(position.at(0)), y = number(position.at(1)), z = number(position.at(2));
-    run.guide_points = {array({real(x), real(y), real(z)}),
-                        array({real(x + number(leg.at(0))), real(y), real(z + number(leg.at(1)))})};
+    run.guide_points = {GuidePoint{flt(x), flt(y), flt(z)},
+                        GuidePoint{flt(x + number(leg.at(0))), flt(y), flt(z + number(leg.at(1)))}};
     run.policy_context = json(R"({"version": 1, "span": 0})");
     run.seconds = 20;
     Object cfg = fields(movement_settings(s));

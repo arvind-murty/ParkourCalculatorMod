@@ -100,7 +100,8 @@ struct DfsHooks {
 
 struct DfsOptions {
     Scene scene;
-    Value cfg, motion, guide_plan, anchor_policy;  // anchor_policy: the adapter's
+    Value cfg, motion, anchor_policy;  // anchor_policy: the adapter's
+    GuidePlan guide_plan;
     Value policy_settings;         // the anchor policy's semantic settings
     Value domain_id;               // the adapter domain's domainId
     std::vector<Program> roots;    // the first frame's parents
@@ -185,7 +186,8 @@ private:
     NodeSearch node_search(Frame& f, Value* context_id, const Value& policy_context = Value{nullptr});
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
     Object node_service(const Program& program, std::int64_t span, Frame& f);
-    void replay_ancestors(const Program& program, const Value& positions, const Value& model);
+    void replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
+                          const Value& model);
     void publish();
     void begin_repair(RepairTargets targets, const SharedProgram& program);
     void repair_progress();

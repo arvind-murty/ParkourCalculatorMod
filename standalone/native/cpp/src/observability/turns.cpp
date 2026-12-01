@@ -21,9 +21,9 @@ bool listed(const std::vector<T>& rows, const T& item) {
 
 }  // namespace
 
-void observe(Observations& state, const Value& guides, const Program& program, std::int64_t span, std::int64_t start,
-             const Value& model, const std::string& status, const Num& elapsed, const std::string& kind,
-             const std::optional<WorkSummary>& metrics, const QueryService& service) {
+void observe(Observations& state, const GuidePlan& guides, const Program& program, std::int64_t span,
+             std::int64_t start, const Value& model, const std::string& status, const Num& elapsed,
+             const std::string& kind, const std::optional<WorkSummary>& metrics, const QueryService& service) {
     if (!state.enabled) return;
     const SearchNotes& notes = program.notes;
     const std::optional<std::string> node =
@@ -32,17 +32,15 @@ void observe(Observations& state, const Value& guides, const Program& program, s
             : std::nullopt;
     const std::string ident = node ? *node : digest(array({model, integer_value(span), text(kind)}));
     if (!state.decisions.contains(ident)) {
-        Value point = notes.decision_point && !notes.decision_point->empty() ? numbers(*notes.decision_point) : kNull;
-        if (is_null(point)) {
-            const Array& first = items(items(at(fields(guides), "points")).at(0));
-            Array every_other;
-            for (std::size_t i = 0; i < first.size(); i += 2) every_other.push_back(first[i]);
-            point = array(std::move(every_other));
+        std::vector<Num> point;
+        if (notes.decision_point && !notes.decision_point->empty()) {
+            point = *notes.decision_point;
+        } else {  // the start's X and Z
+            const GuidePoint& start = guides.points.at(0);
+            point = {start[0], start[2]};
         }
-        const Value label_value = classify(guides, span, point);
-        const Object& label = fields(label_value);
-        const bool mode = notes.priority_turnaround ? *notes.priority_turnaround
-                                                    : std::get<bool>(at(label, "isTurnaround").data);
+        GuideClassification label = classify(guides, span, point);
+        const bool mode = notes.priority_turnaround ? *notes.priority_turnaround : label.is_turnaround;
         const Value counts_value =
             comparison_label(program, start, std::nullopt, ident, mode ? "turnaround" : "ordinary", {}, {});
         const Object& counts = fields(counts_value);
@@ -55,12 +53,12 @@ void observe(Observations& state, const Value& guides, const Program& program, s
         event.last_solved_depth = notes.last_solved_depth.value_or(0);
         event.point_tick = notes.decision_point_tick.value_or(0);
         event.point_source = notes.decision_point_source.value_or("original_initial");
-        event.version = as_int(at(label, "version"));
-        event.guide = at(label, "guide");
-        event.span = as_int(at(label, "span"));
-        event.point = at(label, "point");
-        event.is_turnaround = std::get<bool>(at(label, "isTurnaround").data);
-        event.distances = at(label, "distances");
+        event.version = label.version;
+        event.guide = label.guide;
+        event.span = label.span;
+        event.point = std::move(label.point);
+        event.is_turnaround = label.is_turnaround;
+        event.distances = std::move(label.distances);
         event.key = priority_key(counts_value);  // of the whole label, not the kept counts
         event.counts = object(std::move(kept));
         event.mode = mode ? "turnaround" : "ordinary";
@@ -72,15 +70,14 @@ void observe(Observations& state, const Value& guides, const Program& program, s
     if (!listed(event.queries, query)) event.queries.push_back(std::move(query));
 }
 
-void replay(Observations& state, const Value& guides, const std::string& ancestor, std::int64_t span,
-            const Value& point, const Value& model) {
+void replay(Observations& state, const GuidePlan& guides, const std::string& ancestor, std::int64_t span,
+            const std::vector<Num>& point, const Value& model) {
     if (!state.enabled) return;
     ObservationDecision* event = state.decisions.find(ancestor);
     if (!event) return;
-    const Value label_value = classify(guides, span, point);
-    const Object& label = fields(label_value);
-    ObservationReplay observation{model, point, at(label, "distances"),
-                                  std::get<bool>(at(label, "isTurnaround").data) != event->is_turnaround};
+    GuideClassification label = classify(guides, span, point);
+    ObservationReplay observation{model, point, std::move(label.distances),
+                                  label.is_turnaround != event->is_turnaround};
     if (!listed(event->replays, observation)) event->replays.push_back(std::move(observation));
 }
 

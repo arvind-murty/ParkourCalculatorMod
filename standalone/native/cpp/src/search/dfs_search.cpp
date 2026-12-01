@@ -76,12 +76,6 @@ Value frame_parent(const Nullable<FrameParent>& parent) {
     return object({{"frame", integer_value(parent.value->frame)}, {"candidate", text(parent.value->candidate)}});
 }
 
-Value witness_positions(const RouteBest& best) {
-    Array out;
-    for (const auto& p : best.candidate.positions) out.push_back(array({value(p[0]), value(p[1])}));
-    return array(std::move(out));
-}
-
 // The sum of the timings, an integer while every term is one.
 Num sum_values(const Value& timings) {
     std::vector<double> reals;
@@ -375,8 +369,8 @@ Value DfsSearch::record_priority(const Record& r, Frame& f) {
 }
 
 std::string DfsSearch::pair_key(std::int64_t k) const {
-    const Array& names = items(at(fields(options_.guide_plan), "anchors"));
-    return as_text(names.at(k)) + "→" + as_text(names.at(k + 1));
+    const std::vector<std::string>& names = options_.guide_plan.anchors;
+    return names.at(static_cast<std::size_t>(k)) + "→" + names.at(static_cast<std::size_t>(k + 1));
 }
 
 Audit DfsSearch::visited(const Program& program) const { return anchors_->audit(program, anchor_names_); }
@@ -394,9 +388,10 @@ bool DfsSearch::group_latched(Frame& f) {
 
 Value DfsSearch::pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals, bool complete) {
     const auto [first, last, start] = group_span(f);
-    const Array& names = items(at(fields(options_.guide_plan), "anchors"));
-    return anchors_->transfer_structure(program, k == first ? start : arrivals.ticks.at(k - 1), as_text(names.at(k)),
-                                        as_text(names.at(k + 1)), complete, k < last);
+    const std::vector<std::string>& names = options_.guide_plan.anchors;
+    return anchors_->transfer_structure(program, k == first ? start : arrivals.ticks.at(k - 1),
+                                        names.at(static_cast<std::size_t>(k)),
+                                        names.at(static_cast<std::size_t>(k + 1)), complete, k < last);
 }
 
 // The frame and state a native screen reads; `context_id` gets the frame's comparisonContextId, or the one
@@ -596,11 +591,11 @@ void DfsSearch::generate(Frame& f) {
         if (!notes.decision_point_tick) notes.decision_point_tick = n;
         if (!notes.decision_point_source) notes.decision_point_source = n ? "validated_anchor" : "original_initial";
         notes.decision_turnaround =
-            is_truthy(at(fields(classify(options_.guide_plan, span, numbers(*notes.decision_point))), "isTurnaround"));
+            classify(options_.guide_plan, span, *notes.decision_point).is_turnaround;
     }
     const Value policy_context = object({{"anchor", options_.policy_settings},
                                          {"span", integer_value(span)},
-                                         {"guide", at(fields(options_.guide_plan), "id")},
+                                         {"guide", text(options_.guide_plan.id)},
                                          {"score", stage(f).score_context}});
     FrontierOptions frontier_options;
     frontier_options.scene = target_scene;
@@ -815,7 +810,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
             result.timings ? sum_values(*result.timings) : whole(0), "anchor", result.work,
             query_service(node_service(*program, span, f)));
     const std::optional<RouteBest>& best = result.best.value;
-    if (best) replay_ancestors(*program, witness_positions(*best), model);
+    if (best) replay_ancestors(*program, best->candidate.positions, model);
     const SearchNotes& notes = program->notes;
     const Value decision_node = node_of(*program);
     const std::string node_id = is_truthy(decision_node) ? as_text(decision_node) : identity;
@@ -1273,7 +1268,9 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
                      "node", metrics, query_service(node_service(program, span, f)));
     };
-    h.replay = [&](const Value& positions, const Value& model) { replay_ancestors(program, positions, model); };
+    h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const Value& model) {
+        replay_ancestors(program, positions, model);
+    };
     h.store = [&](const std::string& key, const NodeEntry& record, const NodeResult& node,
                   const std::optional<Recovery>& recovery) {
         if (recovery) f.recovery_failure = recovery;
@@ -1296,14 +1293,16 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     return evaluated;
 }
 
-void DfsSearch::replay_ancestors(const Program& program, const Value& positions, const Value& model) {
+void DfsSearch::replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
+                                 const Value& model) {
     const Nullable<std::string> first = program.notes.decision_parent.value_or(Nullable<std::string>{});
     Value ancestor = first.value ? text(*first.value) : Value{nullptr};
     while (is_truthy(ancestor)) {
         const ObservationDecision* event = state_.observations.decisions.find(as_text(ancestor));
         if (!event) break;
         const std::int64_t span = event->span;
-        const Value point = items(positions).at(event->point_tick);
+        const std::array<Num, 2>& at_tick = positions.at(static_cast<std::size_t>(event->point_tick));
+        const std::vector<Num> point{at_tick[0], at_tick[1]};
         const Value parent = event->parent.value ? text(*event->parent.value) : Value{nullptr};
         pkc::replay(state_.observations, options_.guide_plan, as_text(ancestor), span, point, model);
         ancestor = parent;

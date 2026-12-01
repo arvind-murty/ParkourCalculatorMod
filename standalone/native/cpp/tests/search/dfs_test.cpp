@@ -41,6 +41,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "search/anchors/guide_records.hpp"
 #include "search/result_records.hpp"
 #include "support/repair.hpp"
 #include "support/movement.hpp"
@@ -277,7 +278,8 @@ struct Session {
     Scene scene;
     RouteDomain data;
     EventGraph graph;
-    Value policy, guide_plan;
+    Value policy;
+    GuidePlan guide_plan;
 };
 
 Session session_of(const Value& request, const Value& anchor_search, double seconds) {
@@ -294,13 +296,10 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     s.scene.movement_search = object(std::move(cfg));
     s.data = build_route_domain(s.scene, task, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
-    Object guides = fields(build_guides(s.data, s.policy));
+    s.guide_plan = build_guides(s.data, s.policy);
     const Scene& domain_scene = s.data.scene;
     InteractionGate tables(domain_scene);
-    std::vector<std::string> names;
-    for (const Value& n : items(at(guides, "anchors"))) names.push_back(as_text(n));
-    put(guides, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
-    s.guide_plan = object(std::move(guides));
+    s.guide_plan.groups = encounter_groups(domain_scene, s.guide_plan.anchors, tables, AnchorScene(domain_scene));
     return s;
 }
 
@@ -421,7 +420,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                                    : kNull;
         return test::solve_result(stub(frame, program, options, node));
     };
-    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
+    h.transfer_bounds = [&t, scene, guide_plan = codec::encode(session.guide_plan)](const Value& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
     h.frame_source = t.frame_source;
@@ -465,7 +464,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
          {"termination", text(termination)},
          {"best", best},
          {"searchState", object({{"dfs", dfs}})},
-         {"adapter", object({{"guidePlan", session.guide_plan}})},
+         {"adapter", object({{"guidePlan", codec::encode(session.guide_plan)}})},
          {"anchorSearch",
           object({{"runDeferrals", integer_value(static_cast<std::int64_t>(items(key(dfs, "minimumRunExclusions")).size()))},
                   {"runRestorations", integer_value(restorations)}})}});
@@ -840,7 +839,7 @@ bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
 }
 
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
-Value anchor_policy_guides() {
+GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
 }
 
@@ -855,7 +854,7 @@ Value evaluation_value(const NodeEvaluation& e) {
 
 // The decision check with the faked node solve, on faked programs.
 struct NodeCheck {
-    Value guide_plan = anchor_policy_guides();
+    GuidePlan guide_plan = anchor_policy_guides();
     std::function<Value(std::int64_t n)> node_best;
     OrderedMap<NodeEntry> nodes;
 
@@ -869,7 +868,7 @@ struct NodeCheck {
         h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.observe = [](const Value&, const std::string&, double, const std::optional<WorkSummary>&) {};
-        h.replay = [](const Value&, const Value&) {};
+        h.replay = [](const std::vector<std::array<Num, 2>>&, const Value&) {};
         h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
                          const std::optional<pkc::Recovery>&) {
             nodes[identity] = record;

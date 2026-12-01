@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/reachability/service.hpp"
@@ -39,6 +40,54 @@ struct Audit {
     std::vector<std::int64_t> ticks;
 };
 
+using GuidePoint = std::array<Num, 3>;  // x, y, z
+
+// A sharp turn of the guide at an anchor: a route through span S..E is inside the turn once
+// normal . (x, z) - offset + margin >= 0, and then heads on to N.
+struct GuideTurn {
+    std::int64_t version = 1, index = 0;
+    std::string anchor;
+    GuidePoint s, e, n;
+    Num angle_degrees;
+    std::array<Num, 2> normal;
+    Num offset, margin;
+    std::string units = "blocks";
+    std::vector<std::array<Num, 2>> footprint;
+    std::array<std::int64_t, 2> spans{};
+    std::string id;  // "turn:" and the digest of the other fields
+};
+
+// The guide over the start, the anchors and the task: each one's landing point, landing cover and footprint, and the
+// sharp turns between them.
+struct GuidePlan {
+    std::int64_t version = 2;
+    std::vector<std::string> anchors;
+    std::vector<GuidePoint> points;
+    OrderedMap<std::vector<NumBox>> covers;
+    std::string cover_phase = "pre_or_post";
+    OrderedMap<std::vector<Box>> physical_footprints;
+    std::vector<GuideTurn> turns;
+    std::string id;               // "guides:" and the digest of the fields above
+    std::optional<Value> groups;  // the anchors' encounter groups, once grouped
+};
+
+// A point's signed distance to one turn's boundary, before and after the turn's margin.
+struct TurnDistance {
+    std::string boundary;
+    Num raw_distance, shifted_distance;
+    bool inside = false;
+};
+
+// Where a decision point lies against the guide's turns of its span.
+struct GuideClassification {
+    std::int64_t version = 1;
+    std::string guide;
+    std::int64_t span = 0;
+    std::vector<Num> point;  // x, z
+    bool is_turnaround = false;
+    std::vector<TurnDistance> distances;
+};
+
 class AnchorScene {
 public:
     explicit AnchorScene(Scene scene);
@@ -61,10 +110,11 @@ public:
                              const std::string& target, bool complete, bool until_arrival) const;
     // within_caps(request, program): the request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
     bool within_caps(const Object& request, const Program& program) const;
-    // AnchorAdapter.decision_point(program) on the guide plan: [x, y, z].
-    Value decision_point(const Program& program, const Value& guides) const;
-    // AnchorAdapter.program_objective: decision_objective toward the next required anchor.
-    Value program_objective(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const;
+    // The program's decision point on the guide plan.
+    GuidePoint decision_point(const Program& program, const GuidePlan& guides) const;
+    // The objective toward the next required anchor (decision_objective).
+    Value program_objective(const Program& program, const GuidePlan& guides,
+                            const std::vector<std::string>& anchors) const;
     // advantageous_targets: (kind, name) keys; a slab boost or corner cancel on no face has no name.
     std::set<std::pair<std::string, std::optional<std::string>>> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
@@ -82,10 +132,11 @@ private:
 
 // The anchor guides' point classification and decision and onward objectives.
 // `point` keeps its numbers' kinds in the label.
-Value classify(const Value& guides, std::int64_t span, const Value& point);
-Value classify(const Value& guides, std::int64_t span, double x, double z);
-Value decision_objective(const Value& guides, std::int64_t reached, const Value& point, const Value& fallback);
-Value onward_objective(const Value& guides, std::int64_t span, const Value& fallback);
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<Num>& point);
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
+Value decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
+                         const Value& fallback);
+Value onward_objective(const GuidePlan& guides, std::int64_t span, const Value& fallback);
 
 // A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
 // its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its
@@ -99,7 +150,7 @@ struct LegClass {
 LegClass leg_class(double dx, double dz);
 
 // The guide plan over the start, the anchors and the task.
-Value build_guides(const RouteDomain& data, const Value& policy);
+GuidePlan build_guides(const RouteDomain& data, const Value& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
 Value anchor_settings(const Value& value, const Scene& scene);

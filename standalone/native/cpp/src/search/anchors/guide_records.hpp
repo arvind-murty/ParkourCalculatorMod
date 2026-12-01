@@ -1,0 +1,64 @@
+// The codec descriptions of the anchor guide plan and its point classifications.
+#pragma once
+
+#include "pkc/search/anchors/policy.hpp"
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(GuideTurn);
+PKC_RECORD(GuidePlan);
+PKC_RECORD(TurnDistance);
+PKC_RECORD(GuideClassification);
+
+template <class R, class V>
+void describe(R& t, V& v, GuideTurn*) {
+    v.req("version", t.version);
+    v.req("index", t.index);
+    v.req("anchor", t.anchor);
+    v.req("S", t.s);
+    v.req("E", t.e);
+    v.req("N", t.n);
+    v.req("angleDegrees", t.angle_degrees);
+    v.req("normal", t.normal);
+    v.req("offset", t.offset);
+    v.req("margin", t.margin);
+    v.req("units", t.units);
+    v.req("footprint", t.footprint);
+    v.req("spans", t.spans);
+    v.req("id", t.id);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, GuidePlan*) {
+    v.req("version", g.version);
+    v.req("anchors", g.anchors);
+    v.req("points", g.points);
+    v.req("covers", g.covers);
+    v.req("coverPhase", g.cover_phase);
+    v.req("physicalFootprints", g.physical_footprints);
+    v.req("turns", g.turns);
+    v.req("id", g.id);
+    v.opt("groups", g.groups);
+}
+
+template <class R, class V>
+void describe(R& d, V& v, TurnDistance*) {
+    v.req("boundary", d.boundary);
+    v.req("rawDistance", d.raw_distance);
+    v.req("shiftedDistance", d.shifted_distance);
+    v.req("inside", d.inside);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, GuideClassification*) {
+    v.req("version", c.version);
+    v.req("guide", c.guide);
+    v.req("span", c.span);
+    v.req("point", c.point);
+    v.req("isTurnaround", c.is_turnaround);
+    v.req("distances", c.distances);
+}
+
+}  // namespace pkc::codec

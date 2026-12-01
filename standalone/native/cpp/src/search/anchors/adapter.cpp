@@ -44,7 +44,7 @@ Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one bloc
 
 Value to_value(const GoalRequest& request) { return codec::encode(request); }
 
-AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, Value guide_plan,
+AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, GuidePlan guide_plan,
                              Value policy_settings,
                              std::shared_ptr<AnchorScene> scene)
     : data_(std::move(data)),
@@ -57,7 +57,7 @@ AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_po
 
 std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
     // The last pair of the encounter group holding pair `index`; a frame searches the whole group.
-    for (const auto& g : items(at(fields(guide_plan_), "groups"))) {
+    for (const auto& g : items(guide_plan_.groups.value())) {
         const Object& group = fields(g);
         if (as_int(at(group, "first")) <= index && index <= as_int(at(group, "last"))) return as_int(at(group, "last"));
     }
@@ -113,17 +113,17 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
 }
 
 StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& cursor) const {
-    const Object& plan = fields(guide_plan_);
     const std::int64_t span = cursor.anchor_index.value(), end = cursor.group_end.value();
-    const Array& points = items(at(plan, "points"));
+    const std::vector<GuidePoint>& points = guide_plan_.points;
     const auto size = static_cast<std::int64_t>(points.size());
     if (end + 1 >= size) throw std::out_of_range("The cursor's group ends past the guide points");
     const auto first = std::clamp<std::int64_t>(span, 0, size), last = std::clamp<std::int64_t>(end + 2, first, size);
-    const std::string id = as_text(at(plan, "id")) + ":" + std::to_string(span);
-    const Value guide = object({{"version", integer_value(1)}, {"id", text(id)},
-                                {"points", array(Array(points.begin() + first, points.begin() + last))},
-                                {"target", points[static_cast<std::size_t>(end + 1)]},
-                                {"hardConstraints", boolean(false)}});
+    const std::string id = guide_plan_.id + ":" + std::to_string(span);
+    const Value guide = object(
+        {{"version", integer_value(1)}, {"id", text(id)},
+         {"points", codec::encode(std::vector<GuidePoint>(points.begin() + first, points.begin() + last))},
+         {"target", codec::encode(points[static_cast<std::size_t>(end + 1)])},
+         {"hardConstraints", boolean(false)}});
     const Value objective = onward_objective(guide_plan_, end, to_value(data_.scene.objective));
     const Value score_context = text(digest(
         object({{"request", to_value(request)}, {"guide", guide}, {"objective", objective},

@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../program_records.hpp"
+#include "anchors/guide_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -40,8 +41,8 @@ bool supported_by(const Program& p, const std::vector<std::string>& names) {
 }
 
 std::string pair_key(const NodeFrame& f, std::int64_t k) {
-    const Array& names = items(at(fields(f.guide_plan), "anchors"));
-    return as_text(names.at(k)) + "→" + as_text(names.at(k + 1));
+    const std::vector<std::string>& names = f.guide_plan.anchors;
+    return names.at(static_cast<std::size_t>(k)) + "→" + names.at(static_cast<std::size_t>(k + 1));
 }
 
 bool latched(const NodeFrame& f, std::int64_t k) { return get(fields(f.hard_latches), pair_key(f, k)) != nullptr; }
@@ -99,7 +100,8 @@ Value NodeSearch::time_bound(const Program& program) const {
     Value decision = compare_candidates(object({{"T", integer_value(T)}}), Value{nullptr}, Object{}, f.incumbent);
     if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
-    const Value proof = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
+    const Value proof =
+        remaining_bound(codec::encode(f.guide_plan), span, program, f.motion, f.transfers, f.hard_latches);
     const Value* ids = get(fields(proof), "proofIds");
     const Value label = object({{"T", integer_value(T)},
                                 {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},
@@ -117,11 +119,12 @@ Value NodeSearch::hard_bound(const Program& program) const {
     if (!any) return Value{nullptr};
     const Audit arrivals = anchors->audit(program, f.anchors);
     const bool completed = supported_by(program, f.goal_blocks);
-    const Array& names = items(at(fields(f.guide_plan), "anchors"));
+    const std::vector<std::string>& names = f.guide_plan.anchors;
     for (std::int64_t k = first; k <= std::min(arrivals.reached, last); ++k) {
         if (!latched(f, k)) continue;
         const std::int64_t start = k == first ? f.span_start : arrivals.ticks.at(k - 1);
-        const Value transfer = anchors->transfer_structure(program, start, as_text(names[k]), as_text(names[k + 1]),
+        const Value transfer = anchors->transfer_structure(program, start, names[static_cast<std::size_t>(k)],
+                                                             names[static_cast<std::size_t>(k + 1)],
                                                            k == last ? completed : k < arrivals.reached, k < last);
         if (!is_truthy(at(fields(transfer), "valid")))
             return object({{"reason", text("global_single_jump_latch")}, {"span", text(pair_key(f, k))},
@@ -339,10 +342,10 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
     if (!decision.notes.decision_turnaround.value_or(false)) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
-        const Array& points = items(at(fields(f.guide_plan), "points"));
+        const std::vector<GuidePoint>& points = f.guide_plan.points;
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
-            const Array &a = items(points[k]), &b = items(points[k + 1]);
-            const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
+            const GuidePoint &a = points[static_cast<std::size_t>(k)], &b = points[static_cast<std::size_t>(k + 1)];
+            const double dx = b[0].value - a[0].value, dz = b[2].value - a[2].value;
             const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
                 const std::vector<Num>& point = decision.notes.decision_point.value();
@@ -590,11 +593,12 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     const Program& landing = landings[first].second;
                     // the same-face fit: null without a guide leg or a physics model.
                     const std::int64_t k = std::min(search.anchors->audit(*parent, f.anchors).reached, f.group_end);
-                    const Array& points = items(at(fields(f.guide_plan), "points"));
+                    const std::vector<GuidePoint>& points = f.guide_plan.points;
                     std::optional<std::array<double, 2>> leg;
                     if (k + 1 < static_cast<std::int64_t>(points.size())) {
-                        const Array &a = items(points[k]), &b = items(points[k + 1]);
-                        const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
+                        const GuidePoint &a = points[static_cast<std::size_t>(k)];
+                        const GuidePoint &b = points[static_cast<std::size_t>(k + 1)];
+                        const double dx = b[0].value - a[0].value, dz = b[2].value - a[2].value;
                         const double length = std::hypot(dx, dz);
                         if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
                     }

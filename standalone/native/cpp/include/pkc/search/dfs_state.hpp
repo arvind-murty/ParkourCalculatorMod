@@ -166,7 +166,9 @@ struct ObservationQuery {
 };
 
 struct ObservationReplay {
-    Value model, point, distances;
+    Value model;
+    std::vector<Num> point;
+    std::vector<TurnDistance> distances;
     bool would_flip = false;
 };
 
@@ -176,11 +178,11 @@ struct ObservationDecision {  // an observation's event
     std::int64_t depth = 0, last_solved_depth = 0, point_tick = 0;
     std::string point_source;
     std::int64_t version = 0;  // the classify label's fields
-    Value guide;
+    std::string guide;
     std::int64_t span = 0;
-    Value point;
+    std::vector<Num> point;
     bool is_turnaround = false;
-    Value distances;
+    std::vector<TurnDistance> distances;
     Value counts;
     std::string mode;
     Value key;

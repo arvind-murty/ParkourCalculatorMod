@@ -366,14 +366,13 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const Scene scene = prepare_scene(key(data, "request"));
     const RouteDomain domain = route_domain_from_value(key(data, "domain"));
     const Value& policy = key(data, "policy");
-    Object plan = fields(build_guides(domain, policy));
+    GuidePlan plan = build_guides(domain, policy);
     const Scene& domain_scene = domain.scene;
     InteractionGate tables(domain_scene);
-    std::vector<std::string> names;
-    for (const Value& n : items(at(plan, "anchors"))) names.push_back(as_text(n));
-    put(plan, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+    plan.groups = encounter_groups(domain_scene, plan.anchors, tables, AnchorScene(domain_scene));
     const auto anchor_scene = std::make_shared<AnchorScene>(domain_scene);
-    const AnchorAdapter adapter(domain, event_graph_from_value(key(data, "graph")), policy, object(plan), semantic_settings(policy), anchor_scene);
+    const AnchorAdapter adapter(domain, event_graph_from_value(key(data, "graph")), policy, plan,
+                                semantic_settings(policy), anchor_scene);
     GenerationContext context;
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);

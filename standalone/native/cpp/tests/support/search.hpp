@@ -47,7 +47,7 @@ struct FrontierRun {
     std::function<std::vector<Program>()> live;
     Object caps;           // NodeFrame::request
     bool latched = false;  // a hard latch on the start→goal span
-    Array guide_points;
+    std::vector<GuidePoint> guide_points;
     Value policy_context;
     double seconds = 2;
 

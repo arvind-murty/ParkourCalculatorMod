@@ -251,8 +251,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             kept.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
             kept.notes.decision_point_tick = duration;
             kept.notes.decision_point_source = "validated_node";
-            kept.notes.decision_turnaround = is_truthy(
-                at(fields(classify(options.guide_plan, options.span, point[0].value, point[1].value)), "isTurnaround"));
+            kept.notes.decision_turnaround =
+                classify(options.guide_plan, options.span, point[0].value, point[1].value).is_turnaround;
             return kept;
         };
         const Program updated = branch_program(*best);
@@ -271,9 +271,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             held.notes.alternative_of = identity;
             alternatives.push_back(std::move(held));
         }
-        Array positions;
-        for (const auto& p : best->candidate.positions) positions.push_back(array({value(p[0]), value(p[1])}));
-        hooks.replay(array(std::move(positions)), text(query.model));
+        hooks.replay(best->candidate.positions, text(query.model));
         program = updated;
         input_program = false;
     } else if (result_repair) {

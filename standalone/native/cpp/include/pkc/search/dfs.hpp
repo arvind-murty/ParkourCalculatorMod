@@ -46,7 +46,7 @@ struct NodeHooks {
                        const std::optional<WorkSummary>& metrics)>
         observe;
     // replay the validated positions into the program's ancestors' observations
-    std::function<void(const Value& positions, const Value& model)> replay;
+    std::function<void(const std::vector<std::array<Num, 2>>& positions, const Value& model)> replay;
     // stores the frame's recovery failure (when not null), the node record and its node result, then publishes
     std::function<void(const std::string& identity, const NodeEntry& record, const NodeResult& node_result,
                        const std::optional<Recovery>& recovery)>
@@ -57,7 +57,7 @@ struct NodeHooks {
 
 struct NodeOptions {
     std::optional<NodeEntry> saved;  // the node table's entry for this identity
-    Value guide_plan;  // the adapter's guide plan
+    GuidePlan guide_plan;  // the adapter's
     std::int64_t span = 0, solve_interval = 1;
     std::string numerical = "ipopt";
     Value frame;  // the frame's id
