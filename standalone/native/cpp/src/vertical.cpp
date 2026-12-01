@@ -16,9 +16,9 @@ bool same(const std::optional<Num>& a, const std::optional<Num>& b) {
     return a.has_value() == b.has_value() && (!a || a->value == b->value);
 }
 
-// The contacts merged on axis 1: one
-// contact per state, sorted by state; the first of equal contacts is kept.
-std::vector<VerticalContact> merge_vertical(const std::vector<VerticalContact>& contacts) {
+}  // namespace
+
+std::vector<VerticalContact> merge_vertical_contacts(const std::vector<VerticalContact>& contacts) {
     std::map<std::int64_t, const VerticalContact*> merged;
     for (const auto& contact : contacts) {
         auto [found, inserted] = merged.try_emplace(contact.state, &contact);
@@ -35,8 +35,6 @@ std::vector<VerticalContact> merge_vertical(const std::vector<VerticalContact>& 
     for (const auto& [state, contact] : merged) result.push_back(*contact);
     return result;
 }
-
-}  // namespace
 
 Num vertical_move(const Num& threshold, const Nullable<Num>& jump, bool sneak, const Num& velocity, bool on_ladder) {
     Num movement = std::fabs(velocity.value) < threshold.value ? flt(0.) : velocity;
@@ -171,7 +169,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
         if (contact.state < 1 || contact.state > n) fail("vertical contact state is out of range");
         if (contact.direction != -1 && contact.direction != 1) fail("Vertical contact direction must be -1 or 1");
     }
-    std::vector<VerticalContact> selected = merge_vertical(contacts);
+    std::vector<VerticalContact> selected = merge_vertical_contacts(contacts);
     if (threshold.value < 0) fail("Velocity threshold must be nonnegative");
     std::vector<std::optional<Num>> jumps;
     for (const Nullable<Num>& j : jump) jumps.push_back(j.value);

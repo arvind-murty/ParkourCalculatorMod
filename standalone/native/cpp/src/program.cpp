@@ -176,66 +176,80 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
     return std::pair{std::move(profile), std::move(trace)};
 }
 
-// _rebuild for appends with ladder events or ladder ticks, on JSON values: the
-// whole program is traced again, ladder events are shifted and re-checked
-// (_events), units are rebuilt around them and ceilings are owned again. The
-// pieces are decoded back for assemble_profile.
+// The tail's case events, rows and region choices after the old ones, shifted by `cut` (a row's t1 only; t2 keeps the
+// tail's value).
+struct ShiftedProfileParts {
+    std::vector<CaseEvent> cases;
+    std::vector<ConstraintRow> constraints;
+    std::vector<RegionChoice> region_choices;
+};
+
+ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::int64_t cut) {
+    ShiftedProfileParts out{old.case_events, old.position_constraints,
+                            old.region_choices.value_or(std::vector<RegionChoice>{})};
+    for (CaseEvent event : tail.case_events) {
+        event.input += cut;
+        for (auto& [key, t] : event.anchors) t += cut;
+        out.cases.push_back(std::move(event));
+    }
+    for (ConstraintRow row : tail.position_constraints) {
+        *row.t1 += cut;
+        out.constraints.push_back(std::move(row));
+    }
+    for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
+        entry.offset += cut;
+        for (auto& rows : entry.options)
+            for (auto& row : rows) *row.offset += cut;
+        out.region_choices.push_back(std::move(entry));
+    }
+    return out;
+}
+
+// _rebuild for appends with ladder events or ladder ticks: the whole program is traced again, ladder events are
+// shifted and re-checked (_events), units are rebuilt around them and ceilings are owned again.
 struct LadderBuilt {
     Profile profile;
     Trace trace;
     std::vector<LadderEvent> events;
 };
 
-std::optional<Value> shifted_events(const Array& events_value, const Value& trace_value) {  // _events
-    const Object& trace = fields(trace_value);
-    const std::int64_t n = as_int(at(trace, "ticks"));
-    const Array& positions = items(at(trace, "position"));
-    std::vector<Object> result;
-    for (const auto& e : events_value) result.push_back(fields(e));
-    for (std::size_t index = 0; index < result.size(); ++index) {
-        Object& event = result[index];
-        Object s = fields(at(event, "schedule"));
-        const Value& column_id = at(fields(at(event, "column")), "id");
+// _events: each event's schedule fitted to the whole trace, its constraints ending where the next event in its region
+// starts; false when an event leaves its region or its exit, or its units do not hold.
+bool fit_events(std::vector<LadderEvent>& events, const Trace& trace) {
+    const std::int64_t n = trace.ticks;
+    const std::vector<Num>& positions = trace.position;
+    for (std::size_t index = 0; index < events.size(); ++index) {
+        LadderEvent& event = events[index];
+        LadderSchedule& s = event.schedule;
         std::int64_t next_context = n + 1;
-        for (std::size_t other = index + 1; other < result.size(); ++other)
-            if (json_equal(at(fields(at(result[other], "column")), "id"), column_id)) {
-                next_context = as_int(at(fields(at(result[other], "schedule")), "constraintStart"));
+        for (std::size_t other = index + 1; other < events.size(); ++other)
+            if (events[other].column.id == event.column.id) {
+                next_context = events[other].schedule.constraint_start.value();
                 break;
             }
-        put(s, "constraintEnd", integer_value(next_context));
-        const std::int64_t entry = as_int(at(s, "entryState")), exit = as_int(at(s, "exitState"));
-        Array ladder, hit;
-        for (std::int64_t t = 0; t <= n; ++t) ladder.push_back(boolean(entry <= t && t < exit));
-        Array padded = items(at(s, "hit"));
-        for (std::int64_t t = 0; t < n; ++t) padded.push_back(boolean(false));
-        for (std::int64_t t = 0; t < n; ++t) hit.push_back(padded[t]);
-        put(s, "ticks", integer_value(n));
-        put(s, "ladderTicks", array(ladder));
-        put(s, "hit", array(std::move(hit)));
-        put(s, "sneak", at(trace, "sneak"));
-        put(s, "trace", trace_value);
-        put(s, "postExitTicks", integer_value(n - exit));
-        const Value& column = at(event, "column");
-        const Object& c = fields(column);
-        const LadderRegion region = codec::from_value<LadderRegion>(column, "column");
+        s.constraint_end = next_context;
+        const std::int64_t entry = s.entry_state, exit = s.exit_state;
+        std::vector<bool> ladder;
+        for (std::int64_t t = 0; t <= n; ++t) ladder.push_back(entry <= t && t < exit);
+        s.hit.resize(static_cast<std::size_t>(n), false);
+        s.ticks = n;
+        s.ladder_ticks = ladder;
+        s.sneak = trace.sneak;
+        s.trace = trace;
+        s.post_exit_ticks = n - exit;
+        const LadderRegion& region = event.column;
         for (std::size_t t = 0; t < std::min(ladder.size(), positions.size()); ++t)
-            if (is_truthy(ladder[t]) &&
-                !region_contains(region, {num(at(c, "x")), num(positions[t]), num(at(c, "z"))}))
-                return std::nullopt;
-        if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, static_cast<double>(region.min_y),
-                          static_cast<double>(region.max_y)))
-            return std::nullopt;
-        const LadderSchedule schedule = codec::from_value<LadderSchedule>(object(s), "schedule");
+            if (ladder[t] && !region_contains(region, {whole(region.x), positions[t], whole(region.z)})) return false;
+        if (!exit_matches(s.exit_kind, positions.at(static_cast<std::size_t>(exit)).value,
+                          static_cast<double>(region.min_y), static_cast<double>(region.max_y)))
+            return false;
         try {
-            ladder_units(schedule, region.id);
+            ladder_units(s, region.id);
         } catch (const std::invalid_argument&) {
-            return std::nullopt;
+            return false;
         }
-        put(event, "schedule", object(std::move(s)));
     }
-    Array out;
-    for (auto& e : result) out.push_back(object(std::move(e)));
-    return array(std::move(out));
+    return true;
 }
 
 LadderEvent shift_event(LadderEvent event, std::int64_t offset) {  // _shift_event
@@ -257,117 +271,61 @@ LadderEvent shift_event(LadderEvent event, std::int64_t offset) {  // _shift_eve
 }
 
 std::optional<LadderBuilt> ladder_rebuild(const Program& program, const MovementChoice& choice) {
-    const Object old = fields(encode(program.profile)), tail = fields(encode(choice.profile));
-    const std::int64_t cut = program.profile.duration, size = choice.profile.duration;
-    auto joined = [&](const char* key) {
-        Array out = items(at(old, key));
-        for (const auto& v : items(at(tail, key))) out.push_back(v);
-        return out;
+    const Profile &old = program.profile, &tail = choice.profile;
+    const std::int64_t cut = old.duration, size = tail.duration;
+    std::vector<bool> jump = old.jump, sneak = old.sneak;
+    append_all(jump, tail.jump);
+    append_all(sneak, tail.sneak);
+    std::vector<bool> ladder(old.ladder_ticks.begin(), old.ladder_ticks.end() - 1);
+    ladder.push_back(old.ladder_ticks.back() || tail.ladder_ticks.front());
+    append_all(ladder, tail.ladder_ticks, 1);
+    std::vector<VerticalContact> vertical = old.contacts;
+    for (VerticalContact c : tail.contacts) {
+        c.state += cut;
+        vertical.push_back(std::move(c));
+    }
+    vertical = merge_vertical_contacts(vertical);
+    std::vector<ContactEvent> contacts = old.contact_events;
+    for (ContactEvent e : tail.contact_events) {
+        e.offset += cut;
+        contacts.push_back(std::move(e));
+    }
+    contacts = merge_events(std::move(contacts));
+    std::vector<bool> hit(static_cast<std::size_t>(cut + size), false);
+    for (const ContactEvent& c : contacts)
+        if (c.axis != "Y" && 0 <= c.offset && c.offset < cut + size) hit[static_cast<std::size_t>(c.offset)] = true;
+    Trace trace = trace_ladder_schedule(program.initial, ladder, sneak, hit, jump_impulses(jump), vertical,
+                                        program.threshold.value_or(kDefaultThreshold));
+    if (trace.status == "invalid" || trace.ticks != cut + size) return std::nullopt;
+    const auto head = [](const auto& values, std::int64_t end) {
+        using Values = std::decay_t<decltype(values)>;
+        const auto stop = std::min<std::ptrdiff_t>(end, static_cast<std::ptrdiff_t>(values.size()));
+        return Values(values.begin(), values.begin() + stop);
     };
-    const Array jump = joined("jump"), sneak = joined("sneak");
-    const Array& old_ladder = items(at(old, "ladderTicks"));
-    const Array& tail_ladder = items(at(tail, "ladderTicks"));
-    Array ladder(old_ladder.begin(), old_ladder.end() - 1);
-    ladder.push_back(boolean(is_truthy(old_ladder.back()) || is_truthy(tail_ladder.front())));
-    for (std::size_t t = 1; t < tail_ladder.size(); ++t) ladder.push_back(tail_ladder[t]);
-    Array tagged;
-    for (const auto& c : items(at(old, "contacts"))) tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
-    for (const auto& c : items(at(tail, "contacts"))) {
-        Object shifted = with(fields(c), "state", integer_value(cut + as_int(at(fields(c), "state"))));
-        tagged.push_back(object(with(std::move(shifted), "axis", integer_value(1))));
-    }
-    Array vertical;
-    for (const auto& c : merge_contacts(tagged, false)) {
-        Object untagged = fields(c);
-        erase(untagged, "axis");
-        vertical.push_back(object(std::move(untagged)));
-    }
-    Array stated;  // _contacts: merged by (offset + 1, axis), then without the state key
-    for (const auto& e : items(at(old, "contactEvents")))
-        stated.push_back(object(with(fields(e), "state", integer_value(as_int(at(fields(e), "offset")) + 1))));
-    for (const auto& e : items(at(tail, "contactEvents"))) {
-        Object shifted = with(fields(e), "offset", integer_value(cut + as_int(at(fields(e), "offset"))));
-        stated.push_back(object(with(std::move(shifted), "state", integer_value(cut + as_int(at(fields(e), "offset")) + 1))));
-    }
-    Array contacts;
-    for (const auto& c : merge_contacts(stated, false)) {
-        Object without = fields(c);
-        erase(without, "state");
-        contacts.push_back(object(std::move(without)));
-    }
-    Array hit;
-    for (std::int64_t t = 0; t < cut + size; ++t)
-        hit.push_back(boolean(std::any_of(contacts.begin(), contacts.end(), [&](const Value& c) {
-            return !json_equal(at(fields(c), "axis"), text("Y")) && as_int(at(fields(c), "offset")) == t;
-        })));
-    const Value trace_value = codec::encode(trace_ladder_schedule(
-        program.initial, flag_list(array(ladder), "ladder"), flag_list(array(sneak), "Sneak"),
-        flag_list(array(hit), "hit"), jump_impulses(flag_list(array(jump), "jump")),
-        vertical_contacts_from_value(array(vertical)), program.threshold.value_or(kDefaultThreshold)));
-    const Object& trace = fields(trace_value);
-    if (as_text(at(trace, "status")) == "invalid" || as_int(at(trace, "ticks")) != cut + size) return std::nullopt;
-    auto slice = [](const Array& values, std::size_t first, std::size_t end) {
-        end = std::min(end, values.size());
-        first = std::min(first, end);
-        return array(Array(values.begin() + first, values.begin() + end));
+    const auto rest = [](const auto& values, std::int64_t first) {
+        using Values = std::decay_t<decltype(values)>;
+        return Values(values.begin() + std::min<std::ptrdiff_t>(first, static_cast<std::ptrdiff_t>(values.size())),
+                      values.end());
     };
-    const Array& positions = items(at(trace, "position"));
-    const Array& grounds = items(at(trace, "onGround"));
-    const Array& velocities = items(at(trace, "velocity"));
-    if (!json_equal(slice(positions, 0, cut + 1), at(old, "position")) || !json_equal(slice(grounds, 0, cut + 1), at(old, "grounded")))
+    if (!same_numbers(head(trace.position, cut + 1), old.position) || head(trace.on_ground, cut + 1) != old.grounded)
         pkc::fail("Appending a choice rewrote a prior position or ground state");
-    if (!json_equal(slice(velocities, 0, cut), slice(items(at(old, "velocity")), 0, cut)))
+    if (!same_numbers(head(trace.velocity, cut), head(old.velocity, cut)))
         pkc::fail("Appending a choice rewrote a prior velocity");
-    if (!json_equal(slice(positions, cut, positions.size()), at(tail, "position")) ||
-        !json_equal(slice(velocities, cut, velocities.size()), at(tail, "velocity")) ||
-        !json_equal(slice(grounds, cut, grounds.size()), at(tail, "grounded")))
+    if (!same_numbers(rest(trace.position, cut), tail.position) ||
+        !same_numbers(rest(trace.velocity, cut), tail.velocity) || rest(trace.on_ground, cut) != tail.grounded)
         return std::nullopt;
-    Array cases = items(at(old, "caseEvents"));
-    for (const auto& e : items(at(tail, "caseEvents"))) {
-        Object event = fields(e);
-        put(event, "input", integer_value(as_int(at(event, "input")) + cut));
-        Object anchors;
-        if (const Value* a = get(event, "anchors"))
-            for (const auto& [k, v] : fields(*a)) anchors.emplace_back(k, integer_value(as_int(v) + cut));
-        put(event, "anchors", object(std::move(anchors)));
-        cases.push_back(object(std::move(event)));
-    }
-    Array constraints = items(at(old, "positionConstraints"));
-    for (const auto& r : items(at(tail, "positionConstraints")))
-        constraints.push_back(object(with(fields(r), "t1", integer_value(cut + as_int(at(fields(r), "t1"))))));
-    const Value* old_choices = get(old, "regionChoices");
-    Array region_choices = old_choices ? items(*old_choices) : Array{};
-    if (const Value* tail_choices = get(tail, "regionChoices"))
-        for (const auto& entry_value : items(*tail_choices)) {
-            Object entry = fields(entry_value);
-            put(entry, "offset", integer_value(cut + as_int(at(entry, "offset"))));
-            Array options;
-            for (const auto& rows : items(at(entry, "options"))) {
-                Array shifted;
-                for (const auto& r : items(rows))
-                    shifted.push_back(object(with(fields(r), "offset", integer_value(cut + as_int(at(fields(r), "offset"))))));
-                options.push_back(array(std::move(shifted)));
-            }
-            put(entry, "options", array(std::move(options)));
-            region_choices.push_back(object(std::move(entry)));
-        }
-    std::vector<MovementUnit> unit_list = program.profile.generated_units;
-    for (const MovementUnit& u : choice.profile.generated_units) unit_list.push_back(shifted_unit(u, cut));
-    Array all_events;
-    for (const LadderEvent& e : program.ladder_events) all_events.push_back(codec::encode(e));
-    for (const LadderEvent& e : choice.ladder_events) all_events.push_back(codec::encode(shift_event(e, cut)));
-    const auto events_value = shifted_events(all_events, trace_value);
-    if (!events_value) return std::nullopt;
-    const Array& events = items(*events_value);
+    ShiftedProfileParts parts = shifted_parts(old, tail, cut);
+    std::vector<MovementUnit> unit_list = old.generated_units;
+    for (const MovementUnit& u : tail.generated_units) unit_list.push_back(shifted_unit(u, cut));
+    std::vector<LadderEvent> events = program.ladder_events;
+    for (const LadderEvent& e : choice.ladder_events) events.push_back(shift_event(e, cut));
+    if (!fit_events(events, trace)) return std::nullopt;
     if (!events.empty()) {
         const std::vector<MovementUnit> templates = unit_list;
         std::vector<MovementUnit> kept;
         for (const MovementUnit& u : templates)
             if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
-        unit_list = overlay_program(
-            movement_program(as_int(at(trace, "ticks")),
-                             codec::from_value<std::vector<LadderEvent>>(array(events), "ladderEvents")),
-            kept);
+        unit_list = overlay_program(movement_program(trace.ticks, events), kept);
         for (MovementUnit& unit : unit_list) {
             if (unit.type.rfind("ladder_", 0) == 0) {
                 std::vector<MovementUnit> effects;
@@ -379,9 +337,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
             }
             std::vector<std::int64_t> jumped, grounded, sneaked;
             for (std::int64_t t = unit.start; t < unit.end; ++t) {
-                if (is_truthy(jump.at(t))) jumped.push_back(t);
-                if (is_truthy(grounds.at(t))) grounded.push_back(t);
-                if (is_truthy(sneak.at(t))) sneaked.push_back(t);
+                const auto i = static_cast<std::size_t>(t);
+                if (jump.at(i)) jumped.push_back(t);
+                if (trace.on_ground.at(i)) grounded.push_back(t);
+                if (sneak.at(i)) sneaked.push_back(t);
             }
             unit.jump_inputs = std::move(jumped);
             unit.grounded_inputs = std::move(grounded);
@@ -390,50 +349,27 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     }
     std::vector<MovementUnit> units;
     try {
-        auto owned = pkc::own_ceiling_contacts(contact_events_from_value(array(contacts)), unit_list);
-        contacts = items(codec::encode(owned.first));
-        units = std::move(owned.second);
+        std::tie(contacts, units) = pkc::own_ceiling_contacts(std::move(contacts), std::move(unit_list));
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-    Array owned_events;
-    for (const auto& event_value : events) {
-        Object event = fields(event_value);
-        Object s = fields(at(event, "schedule"));
-        const std::int64_t entry = as_int(at(s, "entryState")), exit = as_int(at(s, "exitState"));
-        const Value& column_id = at(fields(at(event, "column")), "id");
-        Array ceilings;
-        for (const auto& c : contacts) {
-            const Object& contact = fields(c);
-            if (json_equal(get_or_null(contact, "effect"), text("ladder_ceiling")) &&
-                json_equal(get_or_null(contact, "ownerRegion"), column_id) &&
-                std::max<std::int64_t>(0, entry - 1) <= as_int(at(contact, "offset")) && as_int(at(contact, "offset")) < exit)
+    for (LadderEvent& event : events) {
+        LadderSchedule& s = event.schedule;
+        std::vector<ContactEvent> ceilings;
+        for (const ContactEvent& c : contacts)
+            if (c.effect == "ladder_ceiling" && c.owner_region == event.column.id &&
+                std::max<std::int64_t>(0, s.entry_state - 1) <= c.offset && c.offset < s.exit_state)
                 ceilings.push_back(c);
-        }
-        put(s, "ladderCeilingEvents", array(std::move(ceilings)));
-        put(event, "schedule", object(std::move(s)));
-        owned_events.push_back(object(std::move(event)));
+        s.ladder_ceiling_events = std::move(ceilings);
     }
     LadderBuilt built;
-    decode(trace_value, built.trace, Path{nullptr, "trace"});
-    std::vector<ContactEvent> typed_contacts;
-    std::vector<CaseEvent> typed_cases;
-    std::vector<ConstraintRow> typed_constraints;
-    std::vector<RegionChoice> typed_choices;
-    decode(array(contacts), typed_contacts, Path{nullptr, "contacts"});
-    decode(array(cases), typed_cases, Path{nullptr, "caseEvents"});
-    decode(array(constraints), typed_constraints, Path{nullptr, "positionConstraints"});
-    decode(array(region_choices), typed_choices, Path{nullptr, "regionChoices"});
-    built.profile = assemble_profile(built.trace, std::move(typed_contacts), std::move(typed_cases),
-                                     std::move(typed_constraints), std::move(units), choice.profile.landing_phase,
-                                     std::move(typed_choices));
+    built.profile = assemble_profile(trace, std::move(contacts), std::move(parts.cases), std::move(parts.constraints),
+                                     std::move(units), tail.landing_phase, std::move(parts.region_choices));
+    built.trace = std::move(trace);
     const UnitMasks masks = compile_units(built.profile.duration, built.profile.generated_units);
-    if (!owned_events.empty()) {
-        std::vector<bool> expected;
-        for (const auto& v : ladder) expected.push_back(is_truthy(v));
-        if (masks.ladder_ticks != expected) pkc::fail("Movement units disagree with composed ladder membership");
-    }
-    built.events = codec::from_value<std::vector<LadderEvent>>(array(std::move(owned_events)), "ladderEvents");
+    if (!events.empty() && masks.ladder_ticks != ladder)
+        pkc::fail("Movement units disagree with composed ladder membership");
+    built.events = std::move(events);
     return built;
 }
 
@@ -486,24 +422,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     append_all(trace.hit, piece.hit);
     trace.resume = piece.resume;
 
-    std::vector<CaseEvent> cases = old.case_events;
-    for (CaseEvent event : tail.case_events) {
-        event.input += cut;
-        for (auto& [key, t] : event.anchors) t += cut;
-        cases.push_back(std::move(event));
-    }
-    std::vector<ConstraintRow> constraints = old.position_constraints;
-    for (ConstraintRow row : tail.position_constraints) {
-        *row.t1 += cut;  // only t1 is shifted; t2 keeps the tail's value
-        constraints.push_back(std::move(row));
-    }
-    std::vector<RegionChoice> region_choices = old.region_choices.value_or(std::vector<RegionChoice>{});
-    for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
-        entry.offset += cut;
-        for (auto& rows : entry.options)
-            for (auto& row : rows) *row.offset += cut;
-        region_choices.push_back(std::move(entry));
-    }
+    ShiftedProfileParts parts = shifted_parts(old, tail, cut);
     std::vector<MovementUnit> units;
     units.reserve(tail.generated_units.size());
     for (const auto& unit : tail.generated_units) units.push_back(shifted_unit(unit, cut));
@@ -517,8 +436,9 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     append_all(all_units, units);
     std::vector<ContactEvent> all_contacts = old.contact_events;
     append_all(all_contacts, contacts);
-    Profile profile = assemble_profile(trace, std::move(all_contacts), std::move(cases), std::move(constraints),
-                                       std::move(all_units), tail.landing_phase, std::move(region_choices));
+    Profile profile = assemble_profile(trace, std::move(all_contacts), std::move(parts.cases),
+                                       std::move(parts.constraints), std::move(all_units), tail.landing_phase,
+                                       std::move(parts.region_choices));
     return std::pair{std::move(profile), std::move(trace)};
 }
 

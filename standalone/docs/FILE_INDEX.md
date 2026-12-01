@@ -200,7 +200,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/validation/numerical.hpp](../native/cpp/include/pkc/validation/numerical.hpp) | 3383 |
 | [native/cpp/include/pkc/validation/vertical.hpp](../native/cpp/include/pkc/validation/vertical.hpp) | 834 |
 | [native/cpp/include/pkc/value.hpp](../native/cpp/include/pkc/value.hpp) | 693 |
-| [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 3538 |
+| [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 3782 |
 | [native/cpp/include/pkc/work.hpp](../native/cpp/include/pkc/work.hpp) | 2613 |
 | [native/cpp/src/angles.hpp](../native/cpp/src/angles.hpp) | 254 |
 | [native/cpp/src/canonical.cpp](../native/cpp/src/canonical.cpp) | 15067 |
@@ -262,7 +262,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/worker_internal.hpp](../native/cpp/src/numerics/worker_internal.hpp) | 2819 |
 | [native/cpp/src/numerics/worker_main.cpp](../native/cpp/src/numerics/worker_main.cpp) | 492 |
 | [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 3717 |
-| [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 43615 |
+| [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 38334 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
 | [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 12763 |
 | [native/cpp/src/reachability/records.hpp](../native/cpp/src/reachability/records.hpp) | 1773 |
@@ -329,7 +329,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/validation/numerical_internal.hpp](../native/cpp/src/validation/numerical_internal.hpp) | 163 |
 | [native/cpp/src/validation/vertical.cpp](../native/cpp/src/validation/vertical.cpp) | 6451 |
 | [native/cpp/src/value_ops.hpp](../native/cpp/src/value_ops.hpp) | 7457 |
-| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 14251 |
+| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 14155 |
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3363 |
 | [native/cpp/src/work_records.hpp](../native/cpp/src/work_records.hpp) | 597 |
 | [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1827 |

@@ -50,6 +50,9 @@ Value vertical_move(const Object& config, std::int64_t tick, const Value& veloci
 
 Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal_collision);
 
+// The contacts merged by state, sorted by state: contacts on one state must agree (std::invalid_argument
+// otherwise), and the first is kept.
+std::vector<VerticalContact> merge_vertical_contacts(const std::vector<VerticalContact>& contacts);
 // Vertical contacts as vertical_step rows (a case is a nonempty `case`, else `step`); callers have checked them.
 std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>& contacts);
 
