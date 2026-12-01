@@ -311,9 +311,9 @@ struct AdapterView {
 
 const Value kPositions = json(R"({"positions": [[0.5, 0.5], [0.5, 0.5]]})");
 
-std::set<std::string> goal_blocks(const Value& requests) {
+std::set<std::string> goal_blocks(const std::vector<GoalRequest>& requests) {
     std::set<std::string> out;
-    for (const Value& r : items(requests)) out.insert(as_text(key(key(r, "goal"), "block")));
+    for (const GoalRequest& r : requests) out.insert(as_text(key(r.goal, "block")));
     return out;
 }
 
@@ -324,11 +324,11 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     const EventCursor cursor = view.adapter->initial_cursor({root});
     EXPECT_EQ(std::optional<std::int64_t>(0), cursor.anchor_index);
     EXPECT_EQ(std::optional<std::int64_t>(1), cursor.group_end);
-    const Value goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
-    const Value requests = key(goals, "requests");
+    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
+    const std::vector<GoalRequest>& requests = goals.requests;
     EXPECT_EQ((std::set<std::string>{"goal"}), goal_blocks(requests));
-    ASSERT_FALSE(items(requests).empty());  // requests[0]
-    const Value request = items(requests).at(0);
+    ASSERT_FALSE(requests.empty());  // requests[0]
+    const GoalRequest request = requests.at(0);
     const Program skipped = history(s, {"goal"}), visited = history(s, {"mid", "goal"});
     EXPECT_FALSE(view.program_allowed(cursor, skipped));
     EXPECT_TRUE(view.program_allowed(cursor, visited));
@@ -496,11 +496,11 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     AdapterView view(s, {"mid"});
     const Program root = history(s, {});
     const EventCursor cursor = view.adapter->initial_cursor({root});
-    const Value goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
-    const Value requests = key(goals, "requests");
+    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
+    const std::vector<GoalRequest>& requests = goals.requests;
     EXPECT_EQ((std::set<std::string>{"mid"}), goal_blocks(requests));
-    ASSERT_FALSE(items(requests).empty());  // requests[0]
-    const Value request = items(requests).at(0);
+    ASSERT_FALSE(requests.empty());  // requests[0]
+    const GoalRequest request = requests.at(0);
     const Program p = history(s, {"start"});
     const auto node = view.adapter->candidate(p, request, cursor, true);
     EXPECT_TRUE(is_truthy(key(node(json("{}"), kPositions, json("{}"), kNull), "accepted")));

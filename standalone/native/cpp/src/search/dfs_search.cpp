@@ -285,7 +285,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
 
 DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<Program>& parents,
                                           const Nullable<FrameParent>& parent, const Value& goal,
-                                          const Value& goal_request, const EventCursor& semantic_cursor,
+                                          const GoalRequest& goal_request, const EventCursor& semantic_cursor,
                                           const std::string& owner) {
     auto f = std::make_shared<Frame>();
     f->id = state_.next_frame;
@@ -305,26 +305,22 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 
 void DfsSearch::expand_discovery(Discovery& discovery) {
     DiscoveryWork& used = *state_.discovery_work;
-    const Value reply = adapter_->next_goals(
-        discovery.cursor, discovery.parents, discovery.continuation,
-        hooks_.check);
-    const Object& r = fields(reply);
-    const Object& report = fields(at(r, "report"));
-    used.expansions += as_int(at(report, "expansions"));
-    used.materializations += as_int(at(report, "materializations"));
-    discovery.continuation = at(r, "continuation");
+    const GoalBatch batch = adapter_->next_goals(discovery.cursor, discovery.parents, discovery.continuation,
+                                                 hooks_.check);
+    used.expansions += batch.expansions;
+    used.materializations += batch.materializations;
+    discovery.continuation = batch.continuation;
     discovery.exhausted = is_truthy(at(fields(discovery.continuation), "exhausted"));
-    for (const Value& request_value : items(at(r, "requests"))) {
-        const Object& request = fields(request_value);
-        if (const Value* alias = get(request, "localSetupAlias"); alias && is_truthy(*alias)) {
+    for (const GoalRequest& request : batch.requests) {
+        if (request.local_setup_alias.value_or(false)) {
             // Current-support hops/runs remain in the movement source for every next goal. They do not need an
             // extra comparison frame.
             if (!state_.local_setup_aliases) state_.local_setup_aliases.emplace();
-            state_.local_setup_aliases->push_back(LocalSetupAlias{discovery.owner, at(request, "id")});
+            state_.local_setup_aliases->push_back(LocalSetupAlias{discovery.owner, text(request.id)});
             continue;
         }
-        FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, at(request, "goal"),
-                                request_value, discovery.cursor, discovery.owner);
+        FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, request.goal, request,
+                                discovery.cursor, discovery.owner);
         state_.goal_owners[discovery.owner].push_back(f->id);
         state_.goal_queue.push_back(f);
     }
@@ -335,18 +331,14 @@ void DfsSearch::expand_discovery(Discovery& discovery) {
 const DfsSearch::Stage& DfsSearch::stage(Frame& f) {
     auto found = stages_.find(f.id);
     if (found == stages_.end()) {
-        const Value facts_value = adapter_->stage(f.goal_request, f.semantic_cursor);
-        const Object& facts = fields(facts_value);
-        Stage s{at(facts, "guide"), at(facts, "scoreContext"), at(facts, "cursor"), at(facts, "objective"),
-                at(facts, "corridor")};
-        found = stages_.emplace(f.id, std::move(s)).first;
+        found = stages_.emplace(f.id, adapter_->stage(f.goal_request, f.semantic_cursor)).first;
         f.guide = found->second.guide;
         f.score_context_key = found->second.score_context;
     }
     return found->second;
 }
 
-bool DfsSearch::final_frame(const Frame& f) const { return is_truthy(at(fields(f.goal_request), "terminal")); }
+bool DfsSearch::final_frame(const Frame& f) const { return f.goal_request.terminal; }
 
 Value DfsSearch::guide_objective(Frame& f) {
     // The stage's progress objective; a final frame keeps the scene objective (null).
@@ -355,15 +347,16 @@ Value DfsSearch::guide_objective(Frame& f) {
 }
 
 std::pair<std::int64_t, std::int64_t> DfsSearch::span_info(Frame& f) {
-    const Object& cursor = fields(stage(f).cursor);
-    return {as_int(at(cursor, "anchorIndex")), as_int(at(cursor, "spanStart"))};
+    stage(f);
+    return {f.semantic_cursor.anchor_index.value(), f.semantic_cursor.span_start.value()};
 }
 
 // A frame searches one encounter group (pairs first..last); per-pair rules use the program's own pair, capped at
 // the group's last pair.
 std::tuple<std::int64_t, std::int64_t, std::int64_t> DfsSearch::group_span(Frame& f) {
-    const Object& cursor = fields(stage(f).cursor);
-    return {as_int(at(cursor, "anchorIndex")), as_int(at(cursor, "groupEnd")), as_int(at(cursor, "spanStart"))};
+    stage(f);
+    const EventCursor& cursor = f.semantic_cursor;
+    return {cursor.anchor_index.value(), cursor.group_end.value(), cursor.span_start.value()};
 }
 
 Value DfsSearch::priority(const Program& program, Frame& f, const std::string& identity) {
@@ -415,10 +408,9 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.goal_kind = as_text(at(fields(f.goal), "kind"));
     n.goal_block = as_text(at(fields(f.goal), "block"));
     n.goal_blocks = goal_blocks(f.goal);
-    const Object& cursor = fields(view.cursor);
-    n.anchor_index = as_int(at(cursor, "anchorIndex"));
-    n.group_end = as_int(at(cursor, "groupEnd"));
-    n.span_start = as_int(at(cursor, "spanStart"));
+    n.anchor_index = f.semantic_cursor.anchor_index.value();
+    n.group_end = f.semantic_cursor.group_end.value();
+    n.span_start = f.semantic_cursor.span_start.value();
     if (f.comparison_context_id) {
         n.comparison_context_id = text(*f.comparison_context_id);
     } else {

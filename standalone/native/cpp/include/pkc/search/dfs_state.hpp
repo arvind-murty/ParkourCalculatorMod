@@ -13,6 +13,7 @@
 
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
+#include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/value.hpp"
@@ -75,7 +76,7 @@ struct Frame {  // make_frame
     Nullable<InFlight> in_flight;
     bool source_exhausted = false;
     std::int64_t batches = 0;
-    Value goal_request;
+    GoalRequest goal_request;
     EventCursor semantic_cursor;
     std::string owner;
     std::optional<Value> guide, score_context_key;

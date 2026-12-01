@@ -117,16 +117,14 @@ private:
     using FramePtr = std::shared_ptr<Frame>;
     using RecordPtr = std::shared_ptr<Record>;
 
-    struct Stage {
-        Value guide, score_context, cursor, objective, corridor;
-    };
+    using Stage = StageFacts;
 
     // search_goals' closures, in its order.
     void transition(const std::string& kind, const Frame& f, Object fields);
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
                    const std::optional<EventCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
-                        const Value& goal, const Value& goal_request, const EventCursor& semantic_cursor,
+                        const Value& goal, const GoalRequest& goal_request, const EventCursor& semantic_cursor,
                         const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);

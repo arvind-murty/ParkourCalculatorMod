@@ -151,9 +151,9 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
 // The cursor a frame's roots start from.
 EventCursor initial_cursor(const RouteDomain& data, const std::vector<Program>& roots);
 
-// The cursor after the request's event.
-EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, EventCursor cursor, const Value& request,
-                           ObservedRoute observed);
+// The cursor after an occurrence of the event `event_id`.
+EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, EventCursor cursor,
+                           const std::string& event_id, ObservedRoute observed);
 
 // A witness's physical evidence from tick `after` on.
 ObservedRoute observed_route(const RouteDomain& data, const Profile& profile, const Value& witness, std::int64_t after);

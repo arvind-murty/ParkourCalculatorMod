@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,35 @@
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+struct GoalConnector {
+    std::vector<std::string> entry, exit;  // the cursor's and the event's attachments
+};
+
+// A next goal: reach the event's goal after tick after_tick.
+struct GoalRequest {
+    std::int64_t schema = 1;
+    std::string id, event;
+    Value goal;
+    bool terminal = false;
+    Array commitments, semantic_prefix;
+    std::int64_t after_tick = 0;
+    GoalConnector connector;
+    std::optional<bool> local_setup_alias;  // a current-support hop the movement source already covers
+};
+
+struct GoalBatch {
+    std::vector<GoalRequest> requests;
+    Value continuation;
+    std::int64_t expansions = 0, materializations = 0;
+};
+
+// A goal's stage: its guide, score context, progress objective and the corridor that names its adapter.
+struct StageFacts {
+    Value guide, score_context, objective, corridor;
+};
+
+Value to_value(const GoalRequest& request);
 
 class AnchorAdapter {
 public:
@@ -26,17 +56,18 @@ public:
 
     EventCursor initial_cursor(const std::vector<Program>& roots) const;
     std::int64_t group_end(std::int64_t index) const;
-    // The next goals from `cursor`, as {requests, continuation, report}.
-    Value next_goals(const EventCursor& cursor, const std::vector<Program>& parents, const Value& continuation,
-                     const std::function<void()>& check) const;
-    // for_goal(request, cursor)'s facts: {guide, scoreContext, cursor, objective, corridor}.
-    Value stage(const Value& request, const EventCursor& cursor) const;
+    // The next goals from `cursor`.
+    GoalBatch next_goals(const EventCursor& cursor, const std::vector<Program>& parents, const Value& continuation,
+                         const std::function<void()>& check) const;
+    // for_goal(request, cursor)'s facts.
+    StageFacts stage(const GoalRequest& request, const EventCursor& cursor) const;
     // advance(cursor, child, observed_route(data, child's profile, witness, after=request's afterTick), request).
     EventCursor advance(const EventCursor& cursor, const Program& child, const Value& witness,
-                        const Value& request) const;
+                        const GoalRequest& request) const;
     // The stage view for (request, cursor), bound to `program` (for_node(program) when node_query), as its
     // partial candidate check scoped to each call's scope.
-    Candidate candidate(const Program& program, const Value& request, const EventCursor& cursor, bool node_query);
+    Candidate candidate(const Program& program, const GoalRequest& request, const EventCursor& cursor,
+                        bool node_query);
 
     // The counts the adapter's summary reports, from this adapter's candidate checks.
     std::int64_t event_audits() const { return event_audits_; }

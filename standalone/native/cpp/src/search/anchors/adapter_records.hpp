@@ -1,0 +1,32 @@
+// The codec descriptions of the anchor adapter's goal requests (the search state saves them).
+#pragma once
+
+#include "pkc/search/anchors/adapter.hpp"
+#include "../../codec.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(GoalConnector);
+PKC_RECORD(GoalRequest);
+
+template <class R, class V>
+void describe(R& c, V& v, GoalConnector*) {
+    v.req("entry", c.entry);
+    v.req("exit", c.exit);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, GoalRequest*) {
+    v.req("schema", r.schema);
+    v.req("id", r.id);
+    v.req("event", r.event);
+    v.req("goal", r.goal);
+    v.req("terminal", r.terminal);
+    v.req("commitments", r.commitments);
+    v.req("semanticPrefix", r.semantic_prefix);
+    v.req("afterTick", r.after_tick);
+    v.req("connector", r.connector);
+    v.opt("localSetupAlias", r.local_setup_alias);
+}
+
+}  // namespace pkc::codec

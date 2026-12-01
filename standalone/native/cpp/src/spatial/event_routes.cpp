@@ -298,11 +298,10 @@ EventCursor initial_cursor(const RouteDomain& data, const std::vector<Program>& 
     return cursor;
 }
 
-EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, EventCursor cursor, const Value& request,
-                           ObservedRoute observed) {
-    const std::string& requested = as_text(at(fields(request), "event"));
+EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, EventCursor cursor,
+                           const std::string& event_id, ObservedRoute observed) {
     const auto event = std::find_if(graph.events.begin(), graph.events.end(),
-                                    [&](const RouteEvent& e) { return e.id == requested; });
+                                    [&](const RouteEvent& e) { return e.id == event_id; });
     if (event == graph.events.end()) throw std::runtime_error("The request's event is not in the domain");
     cursor.occurrences.push_back(
         {event->id, static_cast<std::int64_t>(cursor.occurrences.size()), std::move(observed)});

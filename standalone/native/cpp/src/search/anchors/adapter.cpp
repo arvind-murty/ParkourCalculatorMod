@@ -7,6 +7,7 @@
 #include "../../schema.hpp"
 #include "../../value_ops.hpp"
 #include "../../spatial/event_route_records.hpp"
+#include "adapter_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/program.hpp"
 #include "pkc/spatial/event_routes.hpp"
@@ -32,6 +33,8 @@ Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one bloc
 }
 
 }  // namespace
+
+Value to_value(const GoalRequest& request) { return codec::encode(request); }
 
 AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, Value guide_plan,
                              Value policy_settings,
@@ -69,11 +72,9 @@ EventCursor AnchorAdapter::initial_cursor(const std::vector<Program>& roots) con
     return cursor;
 }
 
-Value AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector<Program>& parents,
-                                const Value& continuation, const std::function<void()>& check) const {
-    if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted")))
-        return object({{"requests", array({})}, {"continuation", continuation},
-                       {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(0)}})}});
+GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector<Program>& parents,
+                                    const Value& continuation, const std::function<void()>& check) const {
+    if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted"))) return {{}, continuation, 0, 0};
     check();
     const std::int64_t end = cursor.group_end.value();
     const bool terminal = end == static_cast<std::int64_t>(anchors_.size());
@@ -83,30 +84,27 @@ Value AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector<Pro
     std::int64_t after = parents.front().profile.duration;
     for (const Program& p : parents) after = std::min(after, p.profile.duration);
     const Value cursor_value = to_value(cursor);
-    Array requests;
+    GoalBatch batch;
     for (const RouteEvent& event : graph_.events) {
         if (event.terminal != terminal) continue;
         const Object& goal = fields(event.goal);
         if (as_text(at(goal, "kind")) != "landing" || !contains(items(goal_blocks(goal)), text(target))) continue;
-        requests.push_back(object(
-            {{"schema", integer_value(1)},
-             {"id", text("anchor-request:" + digest(array({cursor_value, text(event.id), text(target)})))},
-             {"event", text(event.id)},
-             {"goal", object(with(with(goal, "block", text(target)), "blocks", array({text(target)})))},
-             {"terminal", boolean(terminal)},
-             {"commitments", array({})},
-             {"semanticPrefix", array({})},
-             {"afterTick", integer_value(after)},
-             {"connector", object({{"entry", codec::encode(cursor.attachments)},
-                                   {"exit", codec::encode(event.attachments)}})}}));
+        GoalRequest request;
+        request.id = "anchor-request:" + digest(array({cursor_value, text(event.id), text(target)}));
+        request.event = event.id;
+        request.goal = object(with(with(goal, "block", text(target)), "blocks", array({text(target)})));
+        request.terminal = terminal;
+        request.after_tick = after;
+        request.connector = {cursor.attachments, event.attachments};
+        batch.requests.push_back(std::move(request));
     }
-    if (requests.empty()) throw std::invalid_argument("Required anchor has no exposed contact event: " + target);
-    const auto materialized = static_cast<std::int64_t>(requests.size());
-    return object({{"requests", array(std::move(requests))}, {"continuation", object({{"exhausted", boolean(true)}})},
-                   {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(materialized)}})}});
+    if (batch.requests.empty()) throw std::invalid_argument("Required anchor has no exposed contact event: " + target);
+    batch.continuation = object({{"exhausted", boolean(true)}});
+    batch.materializations = static_cast<std::int64_t>(batch.requests.size());
+    return batch;
 }
 
-Value AnchorAdapter::stage(const Value& request, const EventCursor& cursor) const {
+StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& cursor) const {
     const Object& plan = fields(guide_plan_);
     const std::int64_t span = cursor.anchor_index.value(), end = cursor.group_end.value();
     const Array& points = items(at(plan, "points"));
@@ -120,18 +118,17 @@ Value AnchorAdapter::stage(const Value& request, const EventCursor& cursor) cons
                                 {"hardConstraints", boolean(false)}});
     const Value objective = onward_objective(guide_plan_, end, to_value(data_.scene.objective));
     const Value score_context = text(digest(
-        object({{"request", request}, {"guide", guide}, {"objective", objective}, {"policy", policy_settings_}})));
+        object({{"request", to_value(request)}, {"guide", guide}, {"objective", objective}, {"policy", policy_settings_}})));
     const Value corridor = object({{"kind", text("event_guidance")}, {"schema", integer_value(1)},
-                                   {"domainId", text(data_.domain_id.value())}, {"request", at(fields(request), "id")},
+                                   {"domainId", text(data_.domain_id.value())}, {"request", text(request.id)},
                                    {"guide", text(id)}});
-    return object({{"guide", guide}, {"scoreContext", score_context}, {"cursor", to_value(cursor)},
-                   {"objective", objective}, {"corridor", corridor}});
+    return {guide, score_context, objective, corridor};
 }
 
 EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& child, const Value& witness,
-                                   const Value& request) const {
-    ObservedRoute observed = observed_route(data_, child.profile, witness, as_int(at(fields(request), "afterTick")));
-    EventCursor result = advance_cursor(data_, graph_, cursor, request, std::move(observed));
+                                   const GoalRequest& request) const {
+    ObservedRoute observed = observed_route(data_, child.profile, witness, request.after_tick);
+    EventCursor result = advance_cursor(data_, graph_, cursor, request.event, std::move(observed));
     const std::int64_t index = result.group_end.value() + 1;
     result.anchor_index = index;
     result.group_end = group_end(index);
@@ -139,7 +136,7 @@ EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& chi
     return result;
 }
 
-AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const Value& request_value,
+AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const GoalRequest& request,
                                                    const EventCursor& cursor, bool node_query) {
     const auto anchors = static_cast<std::int64_t>(anchors_.size());
     // A group-end arrival must have visited every anchor inside the group.
@@ -157,8 +154,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         return [verdict](const Value&, const Value&, const Value&, const Value&) { return verdict; };
     }
     // EventGuideAdapter.candidate: the program's support episodes are the same for every candidate of the solve.
-    const Object& request = fields(request_value);
-    const Object& goal = fields(at(request, "goal"));
+    const Object& goal = fields(request.goal);
     const Value blocks = goal_blocks(goal);
     const Array& names = items(blocks);
     std::vector<std::string> target_owners;
@@ -170,7 +166,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     }
     const std::vector<SupportEpisode> episode_list = support_episodes(data_, program.profile, target_owners);
     const Value episodes = codec::encode(episode_list);
-    const std::int64_t after = as_int(at(request, "afterTick"));
+    const std::int64_t after = request.after_tick;
     bool observed = false;
     std::vector<std::int64_t> states;  // the ticks a goal-surface check reads
     for (const SupportEpisode& e : episode_list) {
@@ -190,7 +186,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
             }
         if (!surface) throw std::runtime_error("The goal's surface is not in the domain");
     }
-    const Value terminal = at(request, "terminal");
+    const Value terminal = boolean(request.terminal);
     return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,
                                                                  const Value& scope) {
         if (is_truthy(scope) && json_equal(at(fields(scope), "purpose"), text("preliminary")))
