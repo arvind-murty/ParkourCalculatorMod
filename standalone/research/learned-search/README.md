@@ -10,6 +10,16 @@ budget come from the caller; every other field is Real11's, so generated maps so
 same policy. Numbers keep their int or float kind (`pkc::Num`), because request digests
 distinguish `1` from `1.0`.
 
+## Legacy
+
+Not in the current flow (generated maps, auto anchors, oracle reruns with records, `labels.py`, `moves_dataset.py`
+and `frame_facts moves`, `move_ranker.py`, `move_beam.py`). Frozen: kept for reference, never modified or reused.
+- The natural-jump chain: `guide_points.{hpp,cpp}`, `guide_points_main.cpp`, `guide_points_test.cpp`,
+  `chain_eval.py`, `plan_check.py` (section "Guide points (direction of progress)", `results/chain-validation-p2.md`).
+  The current guide-point code is the core's `pkc/frame/guide_points.hpp`, not this.
+- The hold model: `features.py`, `train.py`, `train_test.py` (`results/hold-model-baseline.md`).
+- The time profile: `time_profile.py`, `sample_profile.py` (`results/time-profile.md`).
+
 ## Infinite Parkour tier
 
 `ip_generate --seed N --out DIR --standalone DIR --python PATH` builds one full-block course.

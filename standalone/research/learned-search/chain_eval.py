@@ -1,3 +1,4 @@
+# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 """Checks the natural-jump chain's route ranking against the solver: for every span between automatic anchors on a
 solved map, where does the block sequence of the solver's best route rank among the enumerated routes?
 

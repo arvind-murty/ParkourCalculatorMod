@@ -1,3 +1,4 @@
+# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 """python research/learned-search/train_test.py (in the training environment, with LightGBM)"""
 import importlib.util
 import unittest

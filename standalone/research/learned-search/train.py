@@ -1,3 +1,4 @@
+# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 """Baseline hold model and its offline replay, on the dataset `features.py` writes.
 
 python research/learned-search/train.py LABEL_DIR [--without-graph]

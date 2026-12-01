@@ -1,3 +1,4 @@
+# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 """Baseline features for the training rows of `labels.py`, from recorded solver values only.
 
 python research/learned-search/features.py plans LABEL_DIR AUTO_ANCHORS_BINARY

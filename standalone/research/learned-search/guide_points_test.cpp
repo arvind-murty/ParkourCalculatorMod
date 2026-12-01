@@ -1,3 +1,4 @@
+// Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 // Guide points on small courses: the taut path bends at the obstacle corner it goes around, and routes follow the
 // graph.
 #include <cmath>

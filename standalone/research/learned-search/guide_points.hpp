@@ -1,3 +1,4 @@
+// Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 // Guide points for the direction of progress: the corners a route's path bends around. A route is an ordered list of
 // landing steps (graph nodes, or single blocks); its path is the shortest horizontal path that passes through each
 // step's block tops in order without entering an obstacle. The corners where that taut path bends are its guide

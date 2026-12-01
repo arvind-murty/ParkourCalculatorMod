@@ -1,3 +1,4 @@
+# Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 """Checks chain plans exactly in the horizontal plane: does a tick sequence like the chain's exist?
 
 python research/learned-search/plan_check.py CHAIN_EVAL_JSON OUT_JSON [--faster N]

@@ -1,3 +1,4 @@
+// Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 #include "guide_points.hpp"
 
 #include <algorithm>

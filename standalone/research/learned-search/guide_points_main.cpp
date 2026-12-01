@@ -1,3 +1,4 @@
+// Legacy: not in the current learned-search flow; frozen, do not modify (README "Legacy").
 // guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...] [--speed V] [--top N]: lists
 // the routes between two blocks in the automatic-anchor graph, ranked by their natural-jump chain from launch speed V
 // (default flat momentum), with taut path length and guide points (guide_points.hpp). With --route, only that route,
