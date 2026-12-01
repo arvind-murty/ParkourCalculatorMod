@@ -274,6 +274,12 @@ and the reason the search's screen rules it out, if it does. `moves_dataset.py
 summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
 choice.
 
+`move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]` (training environment) ranks each decision state's allowed moves
+(plan "Next steps" 3): positives are moves taken toward a useful arrival, negatives the other moves the search itself
+offered there (all other allowed moves when the dataset has no `offered` flag); it reports top-1, recall at 2 and 3
+and mean reciprocal rank for the generators' order, most progress first, and a LightGBM lambdarank model with one map
+family held out per fold. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
+
 `features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
 hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
 `train.py LABEL_DIR` (needs LightGBM and numpy, a separate environment from the solver's) trains a hold model with

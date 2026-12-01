@@ -32,6 +32,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/spatial/surfaces.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/application.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
@@ -102,6 +103,9 @@ int tight(const std::string& report_path, const std::string& out_path) {
     return failed == 0 ? 0 : 1;
 }
 
+// A move appended to `parent`: its child's signature with the rows it adds, so its variants differ.
+std::string move_key(const Program& parent, const Program& child);
+
 // The moves a program schedules up to `ticks`, as far as the generators decide them: its jump inputs, which ticks it
 // is grounded, its case events and its contact events (axis, direction, role and surface). Variants of one move that
 // agree on this (a step entering a face from its x- or its z+ side, a blip avoiding a wall on one side or the other)
@@ -125,14 +129,22 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
     return out;
 }
 
+std::string move_key(const Program& parent, const Program& child) {
+    std::string out = move_signature(child, child.profile.duration);
+    for (std::size_t r = parent.profile.position_constraints.size(); r < child.profile.position_constraints.size(); ++r)
+        out += "|row:" + row_text(child.profile.position_constraints[r]);
+    return out;
+}
+
 // frame_facts moves REPORT OUT: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
 // unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
 // arrival's is the one taken. One JSON line
 // per (frame, state): the state's tick, every move offered (described, with its generator and its facts against the
 // frame's anchor guide point, frame::choice_facts; the reason the search's screen rules it out, or null; whether a
-// program the search solved feasibly in the frame, a node or an arrival, contains it) and, per move taken, the
-// records that took it. States shared by several records are written once.
+// program the search solved feasibly in the frame, a node or an arrival, contains it; the reason of the search's saved
+// exclusion with the same physics key, or null; whether the search's own generation at an ordinary decision offers
+// it) and, per move taken, the records that took it. States shared by several records are written once.
 int moves(const std::string& report_path, const std::string& out_path) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
@@ -163,6 +175,10 @@ int moves(const std::string& report_path, const std::string& out_path) {
         // The frame's anchor guide point [x, y, z]: the next guide point the moves' facts are measured against.
         const Array& guide = items(at(fields(at(frame, "guide")), "target"));
         const std::array<double, 2> target{num(guide.at(0)).value, num(guide.at(2)).value};
+        // The frame's guide leg, from its first guide point to the target: what O10 reads at an ordinary decision.
+        const Array& first = items(items(at(fields(at(frame, "guide")), "points")).at(0));
+        const double leg_x = target[0] - num(first.at(0)).value, leg_z = target[1] - num(first.at(2)).value;
+        const double leg_length = std::hypot(leg_x, leg_z);
         const Value& parent = get_or_null(frame, "parent");
         const Value candidate = is_null(parent) ? kNull : get_or_null(fields(parent), "candidate");
         const auto start_found = is_null(candidate) ? record_programs.end() : record_programs.find(as_text(candidate));
@@ -188,6 +204,19 @@ int moves(const std::string& report_path, const std::string& out_path) {
                 if (const Value* program = get(fields(node), "program"); program && !is_null(*program)) add_solved(*program);
         for (const Value& record_value : items(at(frame, "records")))
             if (as_text(at(fields(record_value), "status")) == "feasible") add_solved(at(fields(record_value), "program"));
+        // The search's saved exclusions in this frame, by the id it gives them (the digest of the child's physics key):
+        // the screened and relaxed-infeasible candidates it checked, with the reason.
+        std::map<std::string, Value> excluded;
+        if (!is_null(continuation))
+            for (const Value& exclusion : items(get_or_null(fields(continuation), "exclusions")))
+                if (const Value* exclusion_id = get(fields(exclusion), "id"); exclusion_id && !is_null(*exclusion_id)) {
+                    const Value& proof = get_or_null(fields(exclusion), "proof");
+                    excluded.emplace(as_text(*exclusion_id), is_null(proof) ? kNull : get_or_null(fields(proof), "reason"));
+                }
+        auto saved_exclusion = [&](const Program& child) {
+            const auto found = excluded.find(digest(text(program_physics_key(child))));
+            return found == excluded.end() ? kNull : found->second;
+        };
         auto tried = [&](const Program& parent, const Program& child) {
             std::string jumps;
             for (bool j : child.profile.jump) jumps += j ? 'J' : '-';
@@ -225,6 +254,23 @@ int moves(const std::string& report_path, const std::string& out_path) {
                 State& state = entry->second;
                 std::vector<Program> children;
                 std::vector<std::int64_t> matches;
+                // What the search itself offers at an ordinary decision (no turnaround is flagged in these runs): the
+                // generators with O10's forward filter along the frame's guide leg from the departure face's centre
+                // and no run ticks (the minimum-run rule adds run ticks, run-offs and walking step-ups, O9, so every
+                // move that does not jump on its first input counts as offered).
+                std::set<std::string> offered;
+                if (fresh) {
+                    GenerationContext search_context = context;
+                    search_context.run_tick_choices = false;
+                    if (const auto face = frame::face_region(context, program); face && leg_length > 0.)
+                        search_context.forward = Forward{{((*face)[0] + (*face)[2]) / 2, ((*face)[1] + (*face)[3]) / 2},
+                                                         leg_class(leg_x / leg_length, leg_z / leg_length).allowed,
+                                                         Num{0.3, false}};
+                    for (const char* kind : {"normal", "stepping", "ceiling"})
+                        for (const MovementChoice& choice : generate_choices(kind, search_context))
+                            if (std::optional<Program> child = append_choice(program, choice))
+                                offered.insert(move_key(program, *child));
+                }
                 // The search's sound screen on the move: the reason it proves the program impossible, or null.
                 auto screened = [&](const Program& child) {
                     const Value proof = gate.check_program(std::make_shared<const Program>(child), kNull).first;
@@ -240,7 +286,10 @@ int moves(const std::string& report_path, const std::string& out_path) {
                                                           {"generator", text(kind)},
                                                           {"facts", frame::choice_facts(context, program, choice, *child, target)},
                                                           {"screen", screened(*child)},
-                                                          {"solved", boolean(tried(program, *child))}}));
+                                                          {"solved", boolean(tried(program, *child))},
+                                                          {"excluded", saved_exclusion(*child)},
+                                                          {"offered", boolean(offered.count(move_key(program, *child)) > 0 ||
+                                                                              !choice.profile.jump.front())}}));
                         // Taken: the same moves as the arrival so far, and every row the move adds is one of the arrival's.
                         bool same = child->profile.duration <= arrival.profile.duration &&
                                     move_signature(*child, child->profile.duration) ==

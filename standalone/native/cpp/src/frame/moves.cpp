@@ -71,26 +71,24 @@ double distance(const Rect& r, const std::array<double, 2>& p) {
     return std::hypot(dx, dz);
 }
 
-// The merged top face a grounded program stands on, as the search finds it (`program_faces`): the face named by its
-// terminal support at its feet's height, in player space.
-std::optional<Rect> face_region(const GenerationContext& context, const Program& program) {
+Value rect_value(const Rect& r) { return array({real(r[0]), real(r[1]), real(r[2]), real(r[3])}); }
+
+}  // namespace
+
+std::optional<std::array<double, 4>> face_region(const GenerationContext& context, const Program& program) {
     if (!program.terminal_support.value || program.profile.position.empty()) return std::nullopt;
     const double feet = program.profile.position.back().value;
-    std::optional<Rect> out;
+    std::optional<std::array<double, 4>> out;
     for (const FaceOption& face : context_top_faces(context)) {
         if (num(face.plane).value != feet || face_name(face, context_owners(context)) != *program.terminal_support.value)
             continue;
         const Rect r = bounding_value(face.regions);
-        out = out ? Rect{std::min((*out)[0], r[0]), std::min((*out)[1], r[1]), std::max((*out)[2], r[2]),
+        out = out ? std::array<double, 4>{std::min((*out)[0], r[0]), std::min((*out)[1], r[1]), std::max((*out)[2], r[2]),
                          std::max((*out)[3], r[3])}
                   : r;
     }
     return out;
 }
-
-Value rect_value(const Rect& r) { return array({real(r[0]), real(r[1]), real(r[2]), real(r[3])}); }
-
-}  // namespace
 
 Value choice_facts(const GenerationContext& context, const Program& parent, const MovementChoice& choice,
                    const Program& child, const std::array<double, 2>& target) {

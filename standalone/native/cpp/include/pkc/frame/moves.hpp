@@ -2,12 +2,17 @@
 #pragma once
 
 #include <array>
+#include <optional>
 
 #include "pkc/movement/generation.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc::frame {
+
+// The merged top face a grounded program stands on, as the search finds it (`program_faces`): the face named by its
+// terminal support at its feet's height, as its bounding region [x lo, z lo, x hi, z hi] in player space.
+std::optional<std::array<double, 4>> face_region(const GenerationContext& context, const Program& program);
 
 // The facts of `choice`, appended to `parent` as `child`, against the next guide point `target` [x, z]:
 // - kind (frame::move_of), ticks, jumps (on its first input), onto (the face it ends grounded on, null in the air);
