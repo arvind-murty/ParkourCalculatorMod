@@ -43,30 +43,6 @@ struct LadderRequest {
     std::vector<std::vector<ContactEvent>> contact_variants;
 };
 
-// A generated ladder schedule: its entry (face family and channel, state and delay), whether the primary climb is
-// allowed, the first climb hit's lower bound, its exit state and kind, its ticks and contact events, its climb (primary
-// hits, window and stops), its sneaks and ladder ticks, its vertical trace, the inputs around the ladder, its movement
-// units and whether it ends airborne or landed.
-struct LadderSchedule {
-    std::string entry_family, entry_channel;
-    std::int64_t entry_state = 0, entry_delay = 0;
-    bool allow_primary_climb = true;
-    std::int64_t first_hit_lower_bound = 0, exit_state = 0;
-    std::string exit_kind;
-    std::int64_t ticks = 0;
-    std::vector<ContactEvent> contact_events;
-    std::vector<bool> hit;
-    Nullable<ClimbWindow> climb_window;
-    std::vector<std::int64_t> stop_inputs;
-    bool beginning_stop = false, end_stop = false;
-    std::vector<bool> sneak, ladder_ticks;
-    Trace trace;
-    std::int64_t post_exit_ticks = 0, first_clamped_input = 0, exit_input = 0;
-    Nullable<std::int64_t> last_climb_eligible_input;
-    std::vector<MovementUnit> movement_units;
-    std::string terminal;  // airborne or landed
-};
-
 // The checked request with its defaults; an invalid request throws std::invalid_argument.
 LadderRequest prepare_ladder_request(const Value& request);
 

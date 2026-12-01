@@ -38,16 +38,25 @@ std::vector<VerticalContact> merge_vertical(const std::vector<VerticalContact>& 
 
 }  // namespace
 
-Value vertical_move(const Object& config, std::int64_t tick, const Value& velocity, bool on_ladder) {
-    const Num v = num(velocity);
-    Num movement = std::fabs(v.value) < num(at(config, "threshold")).value ? flt(0.) : v;
-    const Value& jump = items(at(config, "jumpVelocity")).at(tick);
-    if (!is_null(jump)) movement = num(jump);
+Num vertical_move(const Num& threshold, const Nullable<Num>& jump, bool sneak, const Num& velocity, bool on_ladder) {
+    Num movement = std::fabs(velocity.value) < threshold.value ? flt(0.) : velocity;
+    if (jump.value) movement = *jump.value;
     if (on_ladder) {
         movement = num_max(movement, flt(-0.15));
-        if (is_truthy(items(at(config, "sneak")).at(tick)) && movement.value < 0) movement = flt(0.);
+        if (sneak && movement.value < 0) movement = flt(0.);
     }
-    return value(movement);
+    return movement;
+}
+
+Num vertical_move(const VerticalTrace& config, std::int64_t tick, const Num& velocity, bool on_ladder) {
+    const auto t = static_cast<std::size_t>(tick);
+    return vertical_move(config.threshold, config.jump_velocity.at(t), config.sneak.at(t), velocity, on_ladder);
+}
+
+Value vertical_move(const Object& config, std::int64_t tick, const Value& velocity, bool on_ladder) {
+    const Value& jump = items(at(config, "jumpVelocity")).at(tick);
+    return value(vertical_move(num(at(config, "threshold")), is_null(jump) ? Nullable<Num>{} : Nullable<Num>{num(jump)},
+                               is_truthy(items(at(config, "sneak")).at(tick)), num(velocity), on_ladder));
 }
 
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,

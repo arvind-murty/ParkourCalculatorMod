@@ -13,6 +13,7 @@
 #include <tuple>
 #include <vector>
 
+#include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -172,6 +173,80 @@ struct Trace {  // trace_ladder_schedule output
     std::vector<VerticalFailure> failures;
     TraceResume resume;
     VerticalTrace vertical;
+};
+
+using ClimbWindow = std::array<std::int64_t, 2>;  // [first, end)
+
+// A ladder column (one cell wide) or region: its X/Z span [x, maxX) by [z, maxZ) (a column's maxX and maxZ are
+// absent: one cell) and its heights [minY, maxY); a region that is not one box lists its rectangular volumes. Ids are
+// tuple texts such as "(1, 2, 3)".
+struct LadderRegion {
+    std::string id;
+    std::int64_t x = 0, z = 0, min_y = 0, max_y = 0;
+    std::optional<std::int64_t> max_x, max_z;
+    std::optional<std::vector<LadderRegion>> volumes;
+};
+
+// A solid of a climb wall, by its index among the scene's solids.
+struct WallPart {
+    std::int64_t solid_index = 0;
+    Box box;
+};
+
+// A wall a climb presses against: the plane on `axis` faced from `direction`, and the solids in it. The fall-only
+// context (mode "fall_only") has no parts.
+struct ClimbWall {
+    std::optional<std::string> mode;
+    std::string axis;
+    std::int64_t direction = 0;
+    Num plane;
+    std::vector<WallPart> parts;
+};
+
+// A face of a ladder region a schedule enters through (with its family, front or side, and channel name) or leaves
+// through: the plane on `axis` crossed moving in `direction`.
+struct LadderFace {
+    std::optional<std::string> family, channel;
+    std::string axis;
+    std::int64_t direction = 0;
+    Num plane;
+};
+
+// A ladder schedule: its entry (face family and channel, state and delay), its exit state and kind, its ticks and
+// contact events, its climb hits, sneaks and ladder ticks, its vertical trace and the inputs around the ladder. A
+// generated schedule adds whether the primary climb was allowed, the first climb hit's lower bound, its climb window
+// (null when the hits set it), stops and stop flags, its movement units and whether it ends airborne or landed; an
+// episode's schedule may carry its window and generated units; one owning a ceiling lists its ladder ceiling events;
+// a program's event bounds its constraints to [constraintStart, constraintEnd) and may pick the ladder corridor per
+// state and the wall corridor per climb tick.
+struct LadderSchedule {
+    std::string entry_family, entry_channel;
+    std::int64_t entry_state = 0, entry_delay = 0, exit_state = 0;
+    std::string exit_kind;
+    std::int64_t ticks = 0;
+    std::vector<ContactEvent> contact_events;
+    std::vector<bool> hit, sneak, ladder_ticks;
+    Trace trace;
+    std::int64_t post_exit_ticks = 0, first_clamped_input = 0, exit_input = 0;
+    Nullable<std::int64_t> last_climb_eligible_input;
+    std::optional<bool> allow_primary_climb;
+    std::optional<std::int64_t> first_hit_lower_bound;
+    std::optional<Nullable<ClimbWindow>> climb_window;
+    std::optional<std::vector<std::int64_t>> stop_inputs;
+    std::optional<bool> beginning_stop, end_stop;
+    std::optional<std::vector<MovementUnit>> movement_units, generated_units;
+    std::optional<std::string> terminal;  // airborne or landed
+    std::optional<std::vector<ContactEvent>> ladder_ceiling_events;
+    std::optional<std::int64_t> constraint_start, constraint_end;
+    std::optional<OrderedMap<std::int64_t>> corridor_choices, face_corridor_choices;  // by decimal state / tick
+};
+
+// A ladder schedule on its region and wall, entered and left through the given faces.
+struct LadderEvent {
+    LadderSchedule schedule;
+    LadderRegion column;
+    ClimbWall wall;
+    LadderFace entry_face, exit_face;
 };
 
 // The reserve a frame restored: a restored run is never bounded again in its frame.

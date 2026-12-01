@@ -12,6 +12,7 @@
 #include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/ladder/ceiling.hpp"
 #include "pkc/movement/ladder/schedules.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/vertical.hpp"
 
@@ -152,13 +153,23 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
                        {"termination", text(cancelled_now ? "cancelled" : "deadline")}, {"complete", boolean(false)}});
     const std::vector<FaceOption> options = ceiling_options(solids);
     Array predictions;
-    for (const Value& s : schedules)
+    for (const Value& s : schedules) {
+        const Object& seed = fields(s);
+        const std::int64_t ticks = as_int(at(seed, "ticks"));
+        const Trace trace = codec::from_value<Trace>(at(seed, "trace"), "trace");
+        const std::vector<bool> ladder = codec::from_value<std::vector<bool>>(at(seed, "ladderTicks"), "ladderTicks");
+        const std::vector<MovementUnit> phases =
+            get(seed, "entryState") ? ladder_units(codec::from_value<LadderSchedule>(s, "schedule"), std::nullopt)
+                                    : std::vector<MovementUnit>{};
         for (const FaceOption& option : options) {
             if (stops.box_allowed && std::none_of(option.boxes.begin(), option.boxes.end(),
                                                   [&](const Box& box) { return stops.box_allowed(box); }))
                 continue;
-            for (const Value& p : predict_ceiling_sequences(fields(s), option, start, end)) predictions.push_back(p);
+            for (const std::vector<ContactEvent>& p :
+                 predict_ceiling_sequences(ticks, trace, ladder, phases, option, start, end))
+                predictions.push_back(codec::encode(p));
         }
+    }
     Array opportunities;
     for (const Value& e : contact_opportunities(solids, horizon, std::nullopt, false, true)) {
         const std::int64_t offset = as_int(at(fields(e), "offset"));

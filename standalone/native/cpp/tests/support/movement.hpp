@@ -27,6 +27,9 @@ Value stepping_fixture(const std::string& name);  // a stepping case fixture by 
 std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal = "goal",
                                       const std::optional<std::set<std::string>>& cases = std::nullopt);
 
+// A fixture's ladder schedule; the fields it leaves out take LadderSchedule's defaults.
+LadderSchedule schedule_of(const Value& schedule);
+
 // The unit functions (movement/units.hpp) on fixture JSON units and schedules, each result as JSON.
 Array ladder_units(const Object& schedule, const Value& region);
 Array movement_program(std::int64_t ticks, const Array& events);

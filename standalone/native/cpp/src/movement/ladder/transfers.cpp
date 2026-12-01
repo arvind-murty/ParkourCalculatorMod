@@ -8,7 +8,6 @@
 
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
-#include "../../scene/ladder_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/ladder/episodes.hpp"

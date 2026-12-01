@@ -19,7 +19,6 @@
 #include "codec.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
-#include "scene/ladder_records.hpp"
 #include "search/comparison_records.hpp"
 #include "search/result_records.hpp"
 #include "schema.hpp"
@@ -145,7 +144,7 @@ const MovementUnit* unit_at(const std::vector<MovementUnit>& units, std::int64_t
 // Ceiling contact ownership for units without ladder ticks:
 // no unit climbs, so it only strips ladder-ceiling effects and checks that no
 // contact claims one. A climbing owner would need the ladder rebuild.
-void own_ceiling_contacts(const std::vector<ContactEvent>& contacts, std::vector<MovementUnit>& units) {
+void own_ceilings_without_ladders(const std::vector<ContactEvent>& contacts, std::vector<MovementUnit>& units) {
     for (auto& unit : units) {
         if (!unit.effects) continue;
         auto& effects = *unit.effects;
@@ -214,7 +213,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
         return std::nullopt;
     std::vector<MovementUnit> units = tail.generated_units;
     try {
-        own_ceiling_contacts(contacts, units);
+        own_ceilings_without_ladders(contacts, units);
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -272,8 +271,9 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, static_cast<double>(region.min_y),
                           static_cast<double>(region.max_y)))
             return std::nullopt;
+        const LadderSchedule schedule = codec::from_value<LadderSchedule>(object(s), "schedule");
         try {
-            ladder_units(s, region.id);
+            ladder_units(schedule, region.id);
         } catch (const std::invalid_argument&) {
             return std::nullopt;
         }
@@ -441,9 +441,11 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
             unit.sneak_inputs = std::move(sneaked);
         }
     }
-    Array units = items(codec::encode(unit_list));
+    std::vector<MovementUnit> units;
     try {
-        std::tie(contacts, units) = pkc::own_ceiling_contacts(contacts, units);
+        auto owned = pkc::own_ceiling_contacts(contact_events_from_value(array(contacts)), unit_list);
+        contacts = items(codec::encode(owned.first));
+        units = std::move(owned.second);
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -470,15 +472,13 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     std::vector<ContactEvent> typed_contacts;
     std::vector<CaseEvent> typed_cases;
     std::vector<ConstraintRow> typed_constraints;
-    std::vector<MovementUnit> typed_units;
     std::vector<RegionChoice> typed_choices;
     decode(array(contacts), typed_contacts, Path{nullptr, "contacts"});
     decode(array(cases), typed_cases, Path{nullptr, "caseEvents"});
     decode(array(constraints), typed_constraints, Path{nullptr, "positionConstraints"});
-    decode(array(units), typed_units, Path{nullptr, "generatedUnits"});
     decode(array(region_choices), typed_choices, Path{nullptr, "regionChoices"});
     built.profile = assemble_profile(built.trace, std::move(typed_contacts), std::move(typed_cases),
-                                     std::move(typed_constraints), std::move(typed_units), choice.profile.landing_phase,
+                                     std::move(typed_constraints), std::move(units), choice.profile.landing_phase,
                                      std::move(typed_choices));
     const UnitMasks masks = compile_units(built.profile.duration, built.profile.generated_units);
     if (!owned_events.empty()) {
@@ -561,7 +561,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     units.reserve(tail.generated_units.size());
     for (const auto& unit : tail.generated_units) units.push_back(shifted_unit(unit, cut));
     try {
-        own_ceiling_contacts(contacts, units);
+        own_ceilings_without_ladders(contacts, units);
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }

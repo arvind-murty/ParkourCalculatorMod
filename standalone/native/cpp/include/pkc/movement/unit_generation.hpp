@@ -32,8 +32,6 @@ struct UnitOptions {
     bool contact_only = false;
 };
 
-using ClimbWindow = std::array<std::int64_t, 2>;  // [first, end)
-
 // A generated unit with the climb hits it was asked for; a climb also gives its window (null when the hits set it)
 // and whether it stops at its beginning or end.
 struct UnitChoice {

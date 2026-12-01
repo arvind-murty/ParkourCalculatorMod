@@ -33,7 +33,7 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks);
 // A leg's units around its ladder events (each with its column and schedule).
 std::vector<MovementUnit> movement_program(std::int64_t ticks, const Array& events);
 // The units of a ladder schedule, in `region` when given.
-std::vector<MovementUnit> ladder_units(const Object& schedule, const std::optional<std::string>& region);
+std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region);
 // Whether a ladder exit of `kind` (side, top or bottom) at height y leaves the region's heights [min_y, max_y).
 bool exit_matches(const std::string& kind, double y, double min_y, double max_y);
 UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units);

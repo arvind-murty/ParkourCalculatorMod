@@ -5,6 +5,8 @@
 #include <tuple>
 #include <vector>
 
+#include "pkc/movement/contact_profiles.hpp"
+#include "pkc/movement/ladder/ceiling.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -13,8 +15,8 @@
 #include "codec.hpp"
 #include "program_records.hpp"
 #include "numerics/records.hpp"
-#include "scene/ladder_records.hpp"
 #include "schema.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -116,6 +118,27 @@ Value schedule_constraints(const Value& schedule, const Value& region, const Val
         is_null(exit_face) ? std::nullopt : std::optional(codec::from_value<LadderFace>(exit_face, "exit face")),
         as_int(start));
     return array({to_value(built.rows), codec::encode(built.contacts), array(built.scene_contacts)});
+}
+
+std::pair<Array, Array> own_ceiling_contacts(const Array& contacts, const Array& units) {
+    const auto [owned_contacts, owned_units] =
+        pkc::own_ceiling_contacts(contact_events_from_value(array(contacts)),
+                                  codec::from_value<std::vector<MovementUnit>>(array(units), "units"));
+    return {items(codec::encode(owned_contacts)), items(codec::encode(owned_units))};
+}
+Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
+    return codec::encode(pkc::own_schedule_ceilings(
+        schedule_of(schedule), is_null(region_id) ? std::nullopt : std::optional(as_text(region_id))));
+}
+Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option, std::int64_t start,
+                                std::optional<std::int64_t> end) {
+    const LadderSchedule s = schedule_of(schedule);
+    return items(codec::encode(pkc::predict_ceiling_sequences(s.ticks, s.trace, s.ladder_ticks,
+                                                              pkc::ladder_units(s, std::nullopt), option, start, end)));
+}
+Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start) {
+    const LadderSchedule s = schedule_of(schedule);
+    return items(codec::encode(pkc::ceiling_sequence(s.ticks, s.trace, s.ladder_ticks, option, start)));
 }
 
 }  // namespace pkc::test

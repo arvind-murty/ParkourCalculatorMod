@@ -1,6 +1,11 @@
 // tests/support/ladder_composition's builders.
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <utility>
+
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc::test {
@@ -27,5 +32,12 @@ Value entry_channels(const Value& region, const Value& wall);
 Value exit_faces(const Value& region, const Value& target);
 Value schedule_constraints(const Value& schedule, const Value& region, const Value& wall, const Value& entry_face,
                            const Value& exit_face, const Value& start);
+
+// The ceiling functions (movement/ladder/ceiling.hpp, ceiling_sequence) on fixture JSON, each result as JSON.
+std::pair<Array, Array> own_ceiling_contacts(const Array& contacts, const Array& units);
+Value own_schedule_ceilings(const Value& schedule, const Value& region_id);
+Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option, std::int64_t start,
+                                std::optional<std::int64_t> end);
+Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start = 0);
 
 }  // namespace pkc::test

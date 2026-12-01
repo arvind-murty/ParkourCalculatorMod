@@ -127,7 +127,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Value walls = test::climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
     const Value wall = items(walls).at(0);
     const Value ceiling = json("[-2, 4.0, -2, 3, 5, 3]");
-    const Array contacts = ceiling_sequence(fields(s), ceiling_options({ceiling}).at(0));
+    const Array contacts = test::ceiling_sequence(s, ceiling_options({ceiling}).at(0));
     EXPECT_GT(contacts.size(), 1u);
     const Value changed = with_contacts(s, contacts, fields(col), fields(wall), integer_value(0), 40);
     ASSERT_FALSE(is_null(changed));  // the lines below index it

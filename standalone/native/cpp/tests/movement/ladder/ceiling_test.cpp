@@ -199,7 +199,15 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     Array stops;
     for (std::int64_t t = 0; t < 3; ++t)
         if (!hits[t]) stops.push_back(integer_value(t));
-    const Value schedule = object({{"ticks", integer_value(4)},
+    const Value channels = test::entry_channels(column, *wall);
+    const Value schedule = object({{"entryFamily", key(items(channels).at(0), "family")},
+                                   {"entryChannel", key(items(channels).at(0), "channel")},
+                                   {"entryDelay", integer_value(0)},
+                                   {"postExitTicks", integer_value(0)},
+                                   {"firstClampedInput", integer_value(0)},
+                                   {"exitInput", integer_value(3)},
+                                   {"lastClimbEligibleInput", integer_value(2)},
+                                   {"ticks", integer_value(4)},
                                    {"entryState", integer_value(0)},
                                    {"exitState", integer_value(4)},
                                    {"exitKind", text("side")},
@@ -212,7 +220,6 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
                                    {"stopInputs", array(stops)},
                                    {"trace", schedule_trace},
                                    {"contactEvents", array(finite)}});
-    const Value channels = test::entry_channels(column, *wall);
     const Value faces = test::exit_faces(column, json("[0.5, 2]"));
     std::optional<Value> exit_face;
     for (const Value& f : items(faces))
@@ -233,15 +240,15 @@ TEST(LadderCeilingTests, OwnershipIsIdempotentFiniteAndDoesNotRewriteControlsOrP
             SCOPED_TRACE(std::string("beginning=") + (beginning ? "1" : "0") + " ending=" + (ending ? "1" : "0"));
             const ClimbingCase c = climbing_case(beginning, ending);
             const Value original = key(c.event, "schedule");
-            const Value owned = own_schedule_ceilings(original, text("ladder"));
+            const Value owned = test::own_schedule_ceilings(original, text("ladder"));
             EXPECT_TRUE(json_eq(original, key(c.event, "schedule")));  // passes by construction: Values are immutable
-            EXPECT_TRUE(json_eq(owned, own_schedule_ceilings(owned, text("ladder"))));
+            EXPECT_TRUE(json_eq(owned, test::own_schedule_ceilings(owned, text("ladder"))));
             for (const char* name : {"trace", "hit", "sneak", "stopInputs", "climbWindow"})
                 EXPECT_TRUE(json_eq(key(owned, name), key(original, name))) << name;
             const Value profile = key(c.choice, "profile");
-            const auto [contacts, units] = own_ceiling_contacts(items(key(profile, "contactEvents")),
+            const auto [contacts, units] = test::own_ceiling_contacts(items(key(profile, "contactEvents")),
                                                                 items(key(c.choice, "units")));
-            const auto again = own_ceiling_contacts(contacts, units);
+            const auto again = test::own_ceiling_contacts(contacts, units);
             EXPECT_TRUE(json_eq(array({array(contacts), array(units)}), array({array(again.first), array(again.second)})));
             Array ceilings;
             for (const Value& contact : contacts)
@@ -271,16 +278,16 @@ TEST(LadderCeilingTests, OnlyClimbingSuccessorsAreAcceptedAndStopsStayInsideClim
         Array units{first};
         if (kind)
             units.push_back(object({{"type", text(*kind)}, {"start", integer_value(1)}, {"end", integer_value(2)}}));
-        EXPECT_THROW(own_ceiling_contacts({contact}, units), std::invalid_argument);
+        EXPECT_THROW(test::own_ceiling_contacts({contact}, units), std::invalid_argument);
     }
     Object longer = fields(first);
     put(longer, "end", integer_value(2));
     put(longer, "stopInputs", json("[0, 1]"));
-    const auto [contacts, units] = own_ceiling_contacts({contact}, {object(longer)});
+    const auto [contacts, units] = test::own_ceiling_contacts({contact}, {object(longer)});
     EXPECT_TRUE(json_eq(text("ladder_climb"), key(contacts.at(0), "successorType")));
     EXPECT_TRUE(json_eq(json("[]"), key(units.at(0), "hitInputs")));
     EXPECT_TRUE(json_eq(json("[0, 1]"), key(units.at(0), "stopInputs")));
-    EXPECT_THROW(own_ceiling_contacts(contacts, {json(R"({"type": "normal", "start": 0, "end": 2})")}),
+    EXPECT_THROW(test::own_ceiling_contacts(contacts, {json(R"({"type": "normal", "start": 0, "end": 2})")}),
                  std::invalid_argument);
 }
 
@@ -335,10 +342,11 @@ TEST(LadderCeilingTests, RepeatedPredictionIncludesPrefixesAndRejectsLastClimbIn
         }
         return array(out);
     };
-    const Array sequences = predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 0, std::nullopt);
+    const Array sequences =
+        test::predict_ceiling_sequences(schedule, pkc::ceiling_options({box}).at(0), 0, std::nullopt);
     EXPECT_TRUE(json_eq(json("[[0, 1, 2], [0], [0, 1]]"), offsets(sequences)));
     EXPECT_TRUE(json_eq(json("[[1, 2], [1]]"),
-                      offsets(predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 1, 3))));
+                      offsets(test::predict_ceiling_sequences(schedule, pkc::ceiling_options({box}).at(0), 1, 3))));
     bool before_last = true;
     for (const Value& s : sequences)
         for (const Value& c : items(s)) before_last = before_last && !json_equal(key(c, "offset"), integer_value(3));
@@ -365,7 +373,8 @@ TEST(LadderCeilingTests, NeutralCeilingProviderPreservesProvenanceAndExistingNor
     EXPECT_TRUE(json_eq(integer_value(-1), items(box).at(0)));  // passes by construction: Values are immutable
     const Value plain = old.at(0);
     EXPECT_TRUE(json_eq(array({plain}),
-                      array(own_ceiling_contacts({plain}, {json(R"({"type": "normal", "start": 0, "end": 2})")}).first)));
+                      array(test::own_ceiling_contacts({plain}, {json(R"({"type": "normal", "start": 0, "end": 2})")})
+                                .first)));
     (void)edited;
 }
 
@@ -404,7 +413,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
     Array events = items(key(schedule, "contactEvents"));
     events.push_back(ceiling_contact(pkc::ceiling_options({box}).at(0), 2));
     const Value changed = object(with(fields(schedule), "contactEvents", array(events)));
-    EXPECT_THROW(own_schedule_ceilings(changed, kNull), std::invalid_argument);
+    EXPECT_THROW(test::own_schedule_ceilings(changed, kNull), std::invalid_argument);
 }
 
 // movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
@@ -444,8 +453,11 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
         "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},
         "entryFace": {"family": "side", "channel": "side:Z:-1", "axis": "Z", "direction": -1, "plane": 0},
         "exitFace": {"axis": "Z", "direction": 1, "plane": 1}})"));
-    Object schedule = fields(json(R"({"ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
-                                      "sneak": [false], "ladderTicks": [true, false]})"));
+    Object schedule = fields(json(R"({"entryFamily": "side", "entryChannel": "side:Z:-1", "entryDelay": 0,
+                                      "ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
+                                      "sneak": [false], "ladderTicks": [true, false], "contactEvents": [],
+                                      "postExitTicks": 0, "firstClampedInput": 0, "exitInput": 0,
+                                      "lastClimbEligibleInput": null})"));
     put(schedule, "trace", traced);
     put(event, "schedule", object(schedule));
     const Value child = movement_choice_value(

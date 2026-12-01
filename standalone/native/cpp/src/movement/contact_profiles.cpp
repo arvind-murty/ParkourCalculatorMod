@@ -92,56 +92,36 @@ Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
     return out;
 }
 
-Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::int64_t start) {
-    const std::int64_t n = as_int(at(schedule, "ticks"));
-    const Object& trace = fields(at(schedule, "trace"));
-    Object config = fields(at(trace, "vertical"));
-    Array contacts;
-    for (const Value& c : items(at(config, "contacts"))) {
-        const Object& contact = fields(c);
-        if (num(at(contact, "direction")).value > 0 || is_truthy(get_or_null(contact, "step")) ||
-            is_truthy(get_or_null(contact, "case")))
+std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trace, const std::vector<bool>& ladder,
+                                           const FaceOption& option, std::int64_t start) {
+    const VerticalTrace& config = trace.vertical;
+    std::vector<VerticalContact> contacts;
+    for (const VerticalContact& c : config.contacts)
+        if (c.direction > 0 || c.step.value_or(false) || (c.movement_case && !c.movement_case->empty()))
             contacts.push_back(c);
-    }
-    put(config, "contacts", array(contacts));
     std::vector<std::optional<Num>> jumps;
-    for (const Value& j : items(at(config, "jumpVelocity"))) jumps.push_back(is_null(j) ? std::nullopt : std::optional<Num>(num(j)));
-    std::vector<bool> sneak;
-    for (const Value& s : items(at(config, "sneak"))) sneak.push_back(is_truthy(s));
-    const Num threshold = num(at(config, "threshold"));
-    const Array& ladder = items(at(schedule, "ladderTicks"));
-    const Array& hit = items(at(trace, "hit"));
-    Num y = num(items(at(trace, "position"))[0]), vy = num(items(at(trace, "velocity"))[0]);
-    bool ground = is_truthy(items(at(trace, "onGround"))[0]);
+    for (const Nullable<Num>& j : config.jump_velocity) jumps.push_back(j.value);
+    Num y = trace.position.at(0), vy = trace.velocity.at(0);
+    bool ground = trace.on_ground.at(0);
     const double plane = option.plane.value;
-    Array selected;
-    for (std::int64_t tick = 0; tick < n; ++tick) {
-        const bool on_ladder = is_truthy(ladder.at(static_cast<std::size_t>(tick)));
-        const double move = num(vertical_move(config, tick, value(vy), on_ladder)).value;
+    std::vector<ContactEvent> selected;
+    for (std::int64_t tick = 0; tick < ticks; ++tick) {
+        const auto t = static_cast<std::size_t>(tick);
+        const bool on_ladder = ladder.at(t);
+        const double move = vertical_move(config, tick, vy, on_ladder).value;
         if (tick >= start && move > 0 && y.value <= plane && plane < y.value + move) {
-            const Value* existing = nullptr;
-            for (const Value& c : contacts)
-                if (as_int(at(fields(c), "state")) == tick + 1) {
-                    existing = &c;
-                    break;
-                }
-            if (existing && (!json_equal(at(fields(*existing), "plane"), value(option.plane)) ||
-                             !json_equal(at(fields(*existing), "direction"), integer_value(1))))
-                return {};
-            if (!existing) {
-                contacts.push_back(object({{"state", integer_value(tick + 1)}, {"plane", value(option.plane)},
-                                           {"direction", integer_value(1)}}));
-                put(config, "contacts", array(contacts));
-            }
-            selected.push_back(codec::encode(contact_event(option, "Y", 1, tick, "ceiling")));
+            const auto existing = std::find_if(contacts.begin(), contacts.end(),
+                                               [&](const VerticalContact& c) { return c.state == tick + 1; });
+            if (existing != contacts.end() && (existing->plane.value != plane || existing->direction != 1)) return {};
+            if (existing == contacts.end()) contacts.push_back({tick + 1, 1, option.plane});
+            selected.push_back(contact_event(option, "Y", 1, tick, "ceiling"));
         }
-        const StepResult step = vertical_step(vertical_rows(vertical_contacts_from_value(array(contacts))), jumps, sneak, threshold, tick, y, vy, on_ladder,
-                                              ground, 0);
+        const StepResult step = vertical_step(vertical_rows(contacts), jumps, config.sneak, config.threshold, tick, y,
+                                              vy, on_ladder, ground, 0);
         if (step.failed) return {};
         y = step.proposed;
         ground = step.ground;
-        vy = vertical_carry(step.carry, is_truthy(ladder.at(static_cast<std::size_t>(tick + 1))),
-                            is_truthy(hit.at(static_cast<std::size_t>(tick))));
+        vy = vertical_carry(step.carry, ladder.at(t + 1), trace.hit.at(t));
     }
     return selected;
 }

@@ -450,6 +450,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
                         context.entry_state = state;
                         context.entry_delay = state - first;
                         context.allow_primary_climb = config.allow_primary_climb;
+                        context.first_hit_lower_bound = 0;
                         if (entry.first_hit_lower_bounds)
                             if (const std::int64_t* bound = entry.first_hit_lower_bounds->find(std::to_string(state)))
                                 context.first_hit_lower_bound = *bound;
@@ -514,7 +515,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
         }
         Value schedule;
         try {
-            schedule = own_schedule_ceilings(codec::encode(*item->schedule), kNull);
+            schedule = codec::encode(own_schedule_ceilings(*item->schedule, std::nullopt));
         } catch (const std::invalid_argument&) {
             stats.reject("ladder_ceiling_successor");
             continue;

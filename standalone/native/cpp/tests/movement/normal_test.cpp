@@ -292,8 +292,11 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
         "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},
         "entryFace": {"family": "side", "channel": "side:Z:-1", "axis": "Z", "direction": -1, "plane": 0},
         "exitFace": {"axis": "Z", "direction": 1, "plane": 1}})"));
-    Object schedule = fields(json(R"({"ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
-                                      "sneak": [false], "ladderTicks": [true, false]})"));
+    Object schedule = fields(json(R"({"entryFamily": "side", "entryChannel": "side:Z:-1", "entryDelay": 0,
+                                      "ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
+                                      "sneak": [false], "ladderTicks": [true, false], "contactEvents": [],
+                                      "postExitTicks": 0, "firstClampedInput": 0, "exitInput": 0,
+                                      "lastClimbEligibleInput": null})"));
     put(schedule, "trace", trace);
     put(event, "schedule", object(schedule));
     const Array units = items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])"));

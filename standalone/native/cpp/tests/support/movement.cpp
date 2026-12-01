@@ -98,12 +98,33 @@ Array listed(const std::vector<MovementUnit>& units) {
     return out;
 }
 
+Value merged(const Value& base, const Value& given) {
+    if (!is_object(base) || !is_object(given)) return given;
+    Object out = fields(base);
+    for (const auto& [name, v] : fields(given)) {
+        const Value* prior = get(out, name);
+        put(out, name, prior ? merged(*prior, v) : v);
+    }
+    return object(std::move(out));
+}
+
 }  // namespace
 
-Array ladder_units(const Object& schedule, const Value& region) {
-    return listed(pkc::ladder_units(schedule, is_null(region) ? std::nullopt : std::optional(as_text(region))));
+LadderSchedule schedule_of(const Value& schedule) {
+    return codec::from_value<LadderSchedule>(merged(codec::encode(LadderSchedule{}), schedule), "schedule");
 }
-Array movement_program(std::int64_t ticks, const Array& events) { return listed(pkc::movement_program(ticks, events)); }
+
+Array ladder_units(const Object& schedule, const Value& region) {
+    return listed(pkc::ladder_units(schedule_of(object(schedule)),
+                                    is_null(region) ? std::nullopt : std::optional(as_text(region))));
+}
+Array movement_program(std::int64_t ticks, const Array& events) {
+    Array completed;
+    for (const Value& event : events)
+        completed.push_back(
+            object(with(fields(event), "schedule", codec::encode(schedule_of(at(fields(event), "schedule"))))));
+    return listed(pkc::movement_program(ticks, completed));
+}
 UnitMasks compile_units(std::int64_t ticks, const Array& units) { return pkc::compile_units(ticks, units_of(units)); }
 Array overlay_program(const Array& units, const Array& templates) {
     return listed(pkc::overlay_program(units_of(units), units_of(templates)));

@@ -330,4 +330,90 @@ void describe(R& c, V& v, MovementChoice*) {
     v.opt("sideVariant", c.side_variant);
 }
 
+PKC_RECORD(LadderRegion);
+PKC_RECORD(WallPart);
+PKC_RECORD(ClimbWall);
+PKC_RECORD(LadderFace);
+PKC_RECORD(LadderSchedule);
+PKC_RECORD(LadderEvent);
+
+template <class R, class V>
+void describe(R& r, V& v, LadderRegion*) {
+    v.req("id", r.id);
+    v.req("x", r.x);
+    v.req("z", r.z);
+    v.req("minY", r.min_y);
+    v.req("maxY", r.max_y);
+    v.opt("maxX", r.max_x);
+    v.opt("maxZ", r.max_z);
+    v.opt("volumes", r.volumes);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, WallPart*) {
+    v.req("solidIndex", p.solid_index);
+    v.req("box", p.box);
+}
+
+template <class R, class V>
+void describe(R& w, V& v, ClimbWall*) {
+    v.opt("mode", w.mode);
+    v.req("axis", w.axis);
+    v.req("direction", w.direction);
+    v.req("plane", w.plane);
+    v.req("parts", w.parts);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, LadderFace*) {
+    v.opt("family", f.family);
+    v.opt("channel", f.channel);
+    v.req("axis", f.axis);
+    v.req("direction", f.direction);
+    v.req("plane", f.plane);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, LadderSchedule*) {
+    v.req("entryFamily", s.entry_family);
+    v.req("entryChannel", s.entry_channel);
+    v.req("entryState", s.entry_state);
+    v.req("entryDelay", s.entry_delay);
+    v.opt("allowPrimaryClimb", s.allow_primary_climb);
+    v.opt("firstHitLowerBound", s.first_hit_lower_bound);
+    v.req("exitState", s.exit_state);
+    v.req("exitKind", s.exit_kind);
+    v.req("ticks", s.ticks);
+    v.req("contactEvents", s.contact_events);
+    v.req("hit", s.hit);
+    v.opt("climbWindow", s.climb_window);
+    v.opt("stopInputs", s.stop_inputs);
+    v.opt("beginningStop", s.beginning_stop);
+    v.opt("endStop", s.end_stop);
+    v.req("sneak", s.sneak);
+    v.req("ladderTicks", s.ladder_ticks);
+    v.req("trace", s.trace);
+    v.req("postExitTicks", s.post_exit_ticks);
+    v.req("firstClampedInput", s.first_clamped_input);
+    v.req("exitInput", s.exit_input);
+    v.req("lastClimbEligibleInput", s.last_climb_eligible_input);
+    v.opt("movementUnits", s.movement_units);
+    v.opt("generatedUnits", s.generated_units);
+    v.opt("terminal", s.terminal);
+    v.opt("ladderCeilingEvents", s.ladder_ceiling_events);
+    v.opt("constraintStart", s.constraint_start);
+    v.opt("constraintEnd", s.constraint_end);
+    v.opt("corridorChoices", s.corridor_choices);
+    v.opt("faceCorridorChoices", s.face_corridor_choices);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, LadderEvent*) {
+    v.req("schedule", e.schedule);
+    v.req("column", e.column);
+    v.req("wall", e.wall);
+    v.req("entryFace", e.entry_face);
+    v.req("exitFace", e.exit_face);
+}
+
 }  // namespace pkc::codec

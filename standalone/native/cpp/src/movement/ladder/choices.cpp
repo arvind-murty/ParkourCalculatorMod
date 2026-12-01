@@ -6,7 +6,6 @@
 
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
-#include "../../scene/ladder_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -259,9 +258,10 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
     put(s, "terminal", text(is_null(target_top) ? "airborne" : "landed"));
     put(s, "contactEvents", array(without_state(kept)));
     try {
-        const Value region = at(column, "id");
-        put(s, "movementUnits", codec::encode(ladder_units(s, as_text(region))));
-        return own_schedule_ceilings(object(std::move(s)), region);
+        const std::string region = as_text(at(column, "id"));
+        LadderSchedule schedule = codec::from_value<LadderSchedule>(object(std::move(s)), "schedule");
+        schedule.movement_units = ladder_units(schedule, region);
+        return codec::encode(own_schedule_ceilings(std::move(schedule), region));
     } catch (const std::invalid_argument&) {
         return kNull;
     }
@@ -328,11 +328,12 @@ Value ladder_event_choice(const Value& event_value, std::int64_t start) {
         }
     put(local, "schedule", object(s));
     const Object profile = profile_from_trace(trace, finite, std::nullopt);
-    const Array program_units = items(codec::encode(
-        overlay_program(movement_program(n, Array{object(local)}), profile_program(profile_timeline(profile)))));
+    const std::vector<MovementUnit> program_units =
+        overlay_program(movement_program(n, Array{object(local)}), profile_program(profile_timeline(profile)));
     std::pair<Array, Array> owned;
     try {
-        owned = own_ceiling_contacts(finite, program_units);
+        auto [contacts, units] = own_ceiling_contacts(contact_events_from_value(array(finite)), program_units);
+        owned = {items(codec::encode(contacts)), items(codec::encode(units))};
     } catch (const std::invalid_argument&) {
         return kNull;
     }

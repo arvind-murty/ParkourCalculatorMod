@@ -54,18 +54,18 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks) {
     return {movement_unit("normal", 0, ticks)};  // generate_choices('normal', {}, start=0, ends=[ticks])
 }
 
-std::vector<MovementUnit> ladder_units(const Object& schedule, const std::optional<std::string>& region) {
-    const std::int64_t e = as_int(at(schedule, "entryState")), x = as_int(at(schedule, "exitState"));
+std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region) {
+    const std::int64_t e = schedule.entry_state, x = schedule.exit_state;
     const std::int64_t start = std::max<std::int64_t>(0, e - 1);
-    const Array& hit = items(at(schedule, "hit"));
-    const Value* trace = get(schedule, "trace");
-    const Value* refreshed = trace && is_object(*trace) ? get(fields(*trace), "climbRefreshed") : nullptr;
-    const Array& actual = refreshed ? items(*refreshed) : hit;
+    const std::vector<bool>& hit = schedule.hit;
+    const std::vector<bool>& refreshed = schedule.trace.climb_refreshed;
+    const std::vector<bool>& actual = refreshed.empty() ? hit : refreshed;
     std::vector<std::int64_t> hits;
     for (std::int64_t t = start; t < x - 1; ++t)
-        if (is_truthy(actual.at(t))) hits.push_back(t);
+        if (actual.at(static_cast<std::size_t>(t))) hits.push_back(t);
     for (std::int64_t t = 0; t < static_cast<std::int64_t>(hit.size()); ++t)
-        if ((t < start || t >= x - 1) && is_truthy(hit[t])) fail("Climb hits must end inside the ladder");
+        if ((t < start || t >= x - 1) && hit[static_cast<std::size_t>(t)])
+            fail("Climb hits must end inside the ladder");
     auto ladder = [&](const char* kind, std::int64_t from, std::int64_t to) {
         MovementUnit unit = movement_unit(kind, from, to);
         unit.region = Nullable<std::string>{region};
@@ -77,10 +77,9 @@ std::vector<MovementUnit> ladder_units(const Object& schedule, const std::option
             if (hits[i] != hits[0] + static_cast<std::int64_t>(i))
                 fail("A ladder interaction cannot resume climbing after falling");
         std::int64_t first = hits.front(), end = hits.back() + 1;
-        const Value& window = get_or_null(schedule, "climbWindow");
-        if (!is_null(window)) {
-            first = as_int(items(window)[0]);
-            end = as_int(items(window)[1]);
+        if (schedule.climb_window && schedule.climb_window->value) {
+            first = (*schedule.climb_window->value)[0];
+            end = (*schedule.climb_window->value)[1];
         }
         first = std::min(first, hits.front());
         end = std::max(end, hits.back() + 1);
@@ -88,7 +87,7 @@ std::vector<MovementUnit> ladder_units(const Object& schedule, const std::option
             fail("Invalid climbing window");
         std::vector<std::int64_t> stops;
         for (std::int64_t t = first; t < end; ++t)
-            if (!is_truthy(actual.at(t))) stops.push_back(t);
+            if (!actual.at(static_cast<std::size_t>(t))) stops.push_back(t);
         if (stops.size() > 2 ||
             std::any_of(stops.begin(), stops.end(), [&](std::int64_t t) { return t != first && t != end - 1; }))
             fail("Climbing only allows one-input endpoint stops");
@@ -103,15 +102,16 @@ std::vector<MovementUnit> ladder_units(const Object& schedule, const std::option
     } else {
         units.push_back(ladder("ladder_fall", start, x));
     }
-    if (as_text(at(schedule, "exitKind")) == "top" && units.back().type != "ladder_climb")
+    if (schedule.exit_kind == "top" && units.back().type != "ladder_climb")
         fail("A top exit must end with ladder_climb");
-    const Value* sneak = get(schedule, "sneak");
+    const std::vector<bool>& sneak = schedule.sneak;
     for (MovementUnit& unit : units) {
         unit.occupied_states = std::vector<std::int64_t>{std::max(e, unit.start), std::min(x, unit.end)};
         std::vector<std::int64_t> sneaks;
         for (std::int64_t t = unit.start; t < unit.end; ++t) {
-            if (!sneak && t >= x) fail("The profile has no sneak flag for tick " + std::to_string(t));
-            if (sneak && is_truthy(items(*sneak).at(t))) sneaks.push_back(t);
+            const auto i = static_cast<std::size_t>(t);
+            if (sneak.empty() && t >= x) fail("The profile has no sneak flag for tick " + std::to_string(t));
+            if (!sneak.empty() && sneak.at(i)) sneaks.push_back(t);
         }
         unit.sneak_inputs = std::move(sneaks);
     }
@@ -138,20 +138,20 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const Array& even
                         std::to_string(as_int(at(column, "minY"))) + ", " + std::to_string(as_int(at(column, "z"))) +
                         ", " + std::to_string(as_int(at(column, "maxY"))) + ")";
         }
-        const Object& s = fields(at(*event, "schedule"));
-        const Value* templates = get(s, "generatedUnits");
-        if (!templates) templates = get(s, "movementUnits");
+        const LadderSchedule s = codec::from_value<LadderSchedule>(at(*event, "schedule"), "schedule");
+        const std::optional<std::vector<MovementUnit>>& templates =
+            s.generated_units ? s.generated_units : s.movement_units;
         std::vector<MovementUnit> segment;
         if (templates) {
-            for (MovementUnit& u : codec::from_value<std::vector<MovementUnit>>(*templates, "movementUnits"))
-                if (is_ladder_type(u.type)) segment.push_back(std::move(u));
+            for (const MovementUnit& u : *templates)
+                if (is_ladder_type(u.type)) segment.push_back(u);
             bool bad = segment.empty() ||
                        std::count_if(segment.begin(), segment.end(),
                                      [](const MovementUnit& u) { return u.type == "ladder_climb"; }) > 1;
             for (const MovementUnit& u : segment) bad = bad || (u.type != "ladder_climb" && u.type != "ladder_fall");
             for (std::size_t i = 1; i < segment.size(); ++i) bad = bad || segment[i].type == segment[i - 1].type;
             if (bad) fail("Generated ladder units violate the phase grammar");
-            if (as_text(at(s, "exitKind")) == "top" && segment.back().type != "ladder_climb")
+            if (s.exit_kind == "top" && segment.back().type != "ladder_climb")
                 fail("A top exit must end with ladder_climb");
             const std::vector<MovementUnit> expected = ladder_units(s, region_id);
             const bool same = segment.size() == expected.size() &&
