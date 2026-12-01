@@ -504,10 +504,10 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
         ASSERT_TRUE(next.has_value());
         program = std::move(*next);
         ASSERT_FALSE(program.ladder_events.empty());
-        const Value global_events = key(key(program.ladder_events.back(), "schedule"), "ladderCeilingEvents");
         Array shifted, global;
         for (const Value& e : items(local_events)) shifted.push_back(integer_value(as_int(key(e, "offset")) + cut));
-        for (const Value& e : items(global_events)) global.push_back(key(e, "offset"));
+        for (const ContactEvent& e : program.ladder_events.back().schedule.ladder_ceiling_events.value())
+            global.push_back(integer_value(e.offset));
         EXPECT_TRUE(json_eq(array(shifted), array(global)));
         cut = program.profile.duration;
     }

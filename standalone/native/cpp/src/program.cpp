@@ -229,7 +229,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
 struct LadderBuilt {
     Profile profile;
     Trace trace;
-    std::vector<Value> events;
+    std::vector<LadderEvent> events;
 };
 
 std::optional<Value> shifted_events(const Array& events_value, const Value& trace_value) {  // _events
@@ -284,32 +284,22 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
     return array(std::move(out));
 }
 
-Value shift_event(const Value& event_value, std::int64_t offset) {  // _shift_event
-    Object event = fields(event_value);
-    Object s = fields(at(event, "schedule"));
-    put(s, "constraintStart", integer_value(offset));
-    put(s, "entryState", integer_value(as_int(at(s, "entryState")) + offset));
-    put(s, "exitState", integer_value(as_int(at(s, "exitState")) + offset));
-    Array hit(offset, boolean(false));
-    for (const auto& h : items(at(s, "hit"))) hit.push_back(h);
-    put(s, "hit", array(std::move(hit)));
-    for (const char* key : {"climbWindow", "stopInputs"})
-        if (const Value* v = get(s, key); v && !is_null(*v)) {
-            Array shifted;
-            for (const auto& t : items(*v)) shifted.push_back(integer_value(as_int(t) + offset));
-            put(s, key, array(std::move(shifted)));
-        }
-    for (const char* key : {"contactEvents", "ladderCeilingEvents"})
-        if (const Value* v = get(s, key)) {
-            Array shifted;
-            for (const auto& c : items(*v))
-                shifted.push_back(object(with(fields(c), "offset", integer_value(as_int(at(fields(c), "offset")) + offset))));
-            put(s, key, array(std::move(shifted)));
-        }
-    erase(s, "generatedUnits");
-    erase(s, "movementUnits");
-    put(event, "schedule", object(std::move(s)));
-    return object(std::move(event));
+LadderEvent shift_event(LadderEvent event, std::int64_t offset) {  // _shift_event
+    LadderSchedule& s = event.schedule;
+    s.constraint_start = offset;
+    s.entry_state += offset;
+    s.exit_state += offset;
+    s.hit.insert(s.hit.begin(), static_cast<std::size_t>(offset), false);
+    if (s.climb_window && s.climb_window->value)
+        for (std::int64_t& t : *s.climb_window->value) t += offset;
+    if (s.stop_inputs)
+        for (std::int64_t& t : *s.stop_inputs) t += offset;
+    for (ContactEvent& c : s.contact_events) c.offset += offset;
+    if (s.ladder_ceiling_events)
+        for (ContactEvent& c : *s.ladder_ceiling_events) c.offset += offset;
+    s.generated_units.reset();
+    s.movement_units.reset();
+    return event;
 }
 
 std::optional<LadderBuilt> ladder_rebuild(const Program& program, const MovementChoice& choice) {
@@ -410,8 +400,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     std::vector<MovementUnit> unit_list = program.profile.generated_units;
     for (const MovementUnit& u : choice.profile.generated_units) unit_list.push_back(shifted_unit(u, cut));
     Array all_events;
-    for (const auto& e : program.ladder_events) all_events.push_back(e);
-    for (const auto& e : choice.ladder_events) all_events.push_back(shift_event(e, cut));
+    for (const LadderEvent& e : program.ladder_events) all_events.push_back(codec::encode(e));
+    for (const LadderEvent& e : choice.ladder_events) all_events.push_back(codec::encode(shift_event(e, cut)));
     const auto events_value = shifted_events(all_events, trace_value);
     if (!events_value) return std::nullopt;
     const Array& events = items(*events_value);
@@ -486,7 +476,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         for (const auto& v : ladder) expected.push_back(is_truthy(v));
         if (masks.ladder_ticks != expected) pkc::fail("Movement units disagree with composed ladder membership");
     }
-    built.events.assign(owned_events.begin(), owned_events.end());
+    built.events = codec::from_value<std::vector<LadderEvent>>(array(std::move(owned_events)), "ladderEvents");
     return built;
 }
 
@@ -703,7 +693,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
         return std::find(flags.begin(), flags.end(), true) != flags.end();
     };
     std::optional<std::pair<Profile, Trace>> built;
-    std::vector<Value> ladder_events;
+    std::vector<LadderEvent> ladder_events;
     if (rebuild || !program.ladder_events.empty() || !choice.ladder_events.empty() || any_true(old.ladder_ticks) ||
         any_true(tail.ladder_ticks)) {
         auto rebuilt = ladder_rebuild(program, choice);

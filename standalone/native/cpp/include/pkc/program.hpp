@@ -241,8 +241,10 @@ struct LadderSchedule {
     std::optional<OrderedMap<std::int64_t>> corridor_choices, face_corridor_choices;  // by decimal state / tick
 };
 
-// A ladder schedule on its region and wall, entered and left through the given faces.
+// A ladder schedule on its region and wall, entered and left through the given faces, on its route leg when it has
+// one.
 struct LadderEvent {
+    std::optional<std::int64_t> leg;
     LadderSchedule schedule;
     LadderRegion column;
     ClimbWall wall;
@@ -334,7 +336,7 @@ struct Program {
     ScalarState initial;
     Profile profile;
     std::vector<MovementUnit> movement_units;
-    std::vector<Value> ladder_events;  // ladder schedules stay opaque until a unit computes on them
+    std::vector<LadderEvent> ladder_events;
     std::string terminal;
     Nullable<std::string> terminal_support;
     std::int64_t interactions = 0;
@@ -357,7 +359,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     std::vector<MovementUnit> units;
     ScalarState initial;
     Profile profile;
-    std::vector<Value> ladder_events;
+    std::vector<LadderEvent> ladder_events;
     Nullable<std::string> terminal_support;
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.

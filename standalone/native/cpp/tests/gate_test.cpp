@@ -56,9 +56,10 @@ TEST(GatePreparationTests, ALadderProgramIsRefused) {
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
     ASSERT_TRUE(gate_prepare(scene_from_value(key(entry, "scene")), program_from_value(prefix), false).has_value());
-    const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"leg": 0}])")));
+    Program ladder = program_from_value(prefix);
+    ladder.ladder_events.emplace_back();
     try {
-        gate_prepare(scene_from_value(key(entry, "scene")), program_from_value(ladder), false);
+        gate_prepare(scene_from_value(key(entry, "scene")), ladder, false);
         ADD_FAILURE() << "no Unsupported";
     } catch (const Unsupported& error) {
         EXPECT_NE(std::string(error.what()).find("deprecated"), std::string::npos) << error.what();

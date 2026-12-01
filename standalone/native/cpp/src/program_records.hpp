@@ -409,6 +409,7 @@ void describe(R& s, V& v, LadderSchedule*) {
 
 template <class R, class V>
 void describe(R& e, V& v, LadderEvent*) {
+    v.opt("leg", e.leg);
     v.req("schedule", e.schedule);
     v.req("column", e.column);
     v.req("wall", e.wall);
