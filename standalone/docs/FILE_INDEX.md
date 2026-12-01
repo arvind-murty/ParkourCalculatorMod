@@ -32,7 +32,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [README.md](../README.md) | 1957 |
+| [README.md](../README.md) | 1972 |
 
 ## cases
 
@@ -52,12 +52,12 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16310 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 7245 |
 | [docs/CODE_MAP.md](CODE_MAP.md) | 30382 |
-| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13514 |
-| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27081 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
+| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5512 |
+| [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25426 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 27789 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 28473 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313964 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313965 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
