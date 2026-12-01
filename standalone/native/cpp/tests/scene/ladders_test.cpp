@@ -28,6 +28,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
 #include "support/values.hpp"
@@ -143,7 +144,7 @@ TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
     bool no_hits = true, refreshed = true;
     for (const Value& c : choices) {
         no_hits = no_hits && !any_of(key(c, "hit"));
-        refreshed = refreshed && compile_units(8, items(key(c, "units"))).hit.at(2);
+        refreshed = refreshed && test::compile_units(8, items(key(c, "units"))).hit.at(2);
     }
     EXPECT_TRUE(no_hits);
     EXPECT_TRUE(refreshed);

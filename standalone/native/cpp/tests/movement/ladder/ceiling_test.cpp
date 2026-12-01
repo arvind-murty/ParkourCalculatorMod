@@ -42,6 +42,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/numerics/solver.hpp"
+#include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
 #include "tools/executable.hpp"
@@ -394,7 +395,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
     EXPECT_TRUE(json_eq(integer_value(1), key(items(key(schedule, "ladderCeilingEvents")).at(0), "offset")));
     EXPECT_TRUE(json_eq(text("ladder_climb"), key(items(key(schedule, "ladderCeilingEvents")).at(0), "successorType")));
     EXPECT_TRUE(json_eq(real(kClimbCarry), items(key(key(schedule, "trace"), "velocity")).at(2)));
-    const Array phases = ladder_units(fields(schedule), kNull);
+    const Array phases = test::ladder_units(fields(schedule), kNull);
     bool climbing = false;
     for (const Value& u : phases)
         climbing = climbing || (is(key(u, "type"), "ladder_climb") && as_int(key(u, "start")) <= 2 &&
@@ -514,7 +515,7 @@ TEST(LadderCeilingTests, SecondLadderContactEffectsAndScheduleOffsetsAgreeAfterR
     for (const Value& e : effects) starts.push_back(key(e, "start"));
     EXPECT_TRUE(json_eq(json("[20]"), array(starts)));
     EXPECT_TRUE(json_eq(key(owned.at(0), "ownerRegion"), key(effects.at(0), "region")));
-    const Value shifted = shifted_unit(effects.at(0), 7);
+    const Value shifted = test::shifted_unit(effects.at(0), 7);
     EXPECT_TRUE(json_eq(integer_value(27), key(shifted, "start")));
     EXPECT_TRUE(json_eq(json(R"({"hit": 28, "nextClimb": 28})"), key(shifted, "anchors")));
 }

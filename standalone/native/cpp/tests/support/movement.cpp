@@ -4,6 +4,9 @@
 #include <memory>
 
 #include "pkc/vertical.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
+#include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
 
@@ -82,6 +85,34 @@ std::vector<Program> landing_programs(const Scene& scene, const std::string& kin
         }
     }
     return result;
+}
+
+namespace {
+
+std::vector<MovementUnit> units_of(const Array& units) {
+    return codec::from_value<std::vector<MovementUnit>>(array(units), "units");
+}
+Array listed(const std::vector<MovementUnit>& units) {
+    Array out;
+    for (const MovementUnit& u : units) out.push_back(codec::encode(u));
+    return out;
+}
+
+}  // namespace
+
+Array ladder_units(const Object& schedule, const Value& region) {
+    return listed(pkc::ladder_units(schedule, is_null(region) ? std::nullopt : std::optional(as_text(region))));
+}
+Array movement_program(std::int64_t ticks, const Array& events) { return listed(pkc::movement_program(ticks, events)); }
+UnitMasks compile_units(std::int64_t ticks, const Array& units) { return pkc::compile_units(ticks, units_of(units)); }
+Array overlay_program(const Array& units, const Array& templates) {
+    return listed(pkc::overlay_program(units_of(units), units_of(templates)));
+}
+Value shifted_unit(const Value& unit, std::int64_t offset) {
+    return codec::encode(pkc::shifted_unit(codec::from_value<MovementUnit>(unit, "unit"), offset));
+}
+bool exit_matches(const std::string& kind, double y, const Object& region) {
+    return pkc::exit_matches(kind, y, num(at(region, "minY")).value, num(at(region, "maxY")).value);
 }
 
 }  // namespace pkc::test

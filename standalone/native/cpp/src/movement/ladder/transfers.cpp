@@ -100,7 +100,9 @@ Value episode_from_event(const Value& event_value, std::int64_t offset) {
         Array ladder_units_out;
         for (const Value& u : items(units))
             if (as_text(at(fields(u), "type")).rfind("ladder_", 0) == 0)
-                ladder_units_out.push_back(object(with(fields(shifted_unit(u, offset)), "region", region)));
+                ladder_units_out.push_back(object(with(
+                    fields(codec::encode(shifted_unit(codec::from_value<MovementUnit>(u, "unit"), offset))), "region",
+                    region)));
         put(episode, "generatedUnits", array(ladder_units_out));
     }
     return object(std::move(episode));

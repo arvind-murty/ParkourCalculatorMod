@@ -114,7 +114,7 @@ Object profile_from_trace(const Object& trace, const Array& contacts, const std:
                    {"positionConstraints", array({})},
                    {"landingPhase", text("post")},
                    {"composition", text("movement_program")}};
-    put(profile, "generatedUnits", array(units ? *units : profile_program(profile)));
+    put(profile, "generatedUnits", units ? array(*units) : codec::encode(profile_program(profile_timeline(profile))));
     if (num(at(vertical, "threshold")).value != .005) put(profile, "threshold", at(vertical, "threshold"));
     return profile;
 }
@@ -224,7 +224,8 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
     }
     const std::int64_t exit_state = as_int(at(s, "exitState"));
     if (exit_state > n ||
-        !exit_matches(as_text(at(s, "exitKind")), num(ys.at(static_cast<std::size_t>(exit_state))).value, column))
+        !exit_matches(as_text(at(s, "exitKind")), num(ys.at(static_cast<std::size_t>(exit_state))).value,
+                      num(at(column, "minY")).value, num(at(column, "maxY")).value))
         return kNull;
     Array actual;
     for (std::int64_t t = 0; t < n; ++t)
@@ -259,7 +260,7 @@ Value with_contacts(const Value& schedule_value, const Array& extra, const Objec
     put(s, "contactEvents", array(without_state(kept)));
     try {
         const Value region = at(column, "id");
-        put(s, "movementUnits", array(ladder_units(s, region)));
+        put(s, "movementUnits", codec::encode(ladder_units(s, as_text(region))));
         return own_schedule_ceilings(object(std::move(s)), region);
     } catch (const std::invalid_argument&) {
         return kNull;
@@ -327,7 +328,8 @@ Value ladder_event_choice(const Value& event_value, std::int64_t start) {
         }
     put(local, "schedule", object(s));
     const Object profile = profile_from_trace(trace, finite, std::nullopt);
-    const Array program_units = overlay_program(movement_program(n, Array{object(local)}), profile_program(profile));
+    const Array program_units = items(codec::encode(
+        overlay_program(movement_program(n, Array{object(local)}), profile_program(profile_timeline(profile)))));
     std::pair<Array, Array> owned;
     try {
         owned = own_ceiling_contacts(finite, program_units);

@@ -33,6 +33,7 @@
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
+#include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
 #include "tools/executable.hpp"
@@ -119,11 +120,11 @@ TEST(MovementCompositionTests, DirectTransferSeamPreservesBothRegionsAndEntryHit
                                 {"ticks", integer_value(8)}, {"hit", array(hit)}, {"sneak", array(Array(8, boolean(false)))}});
         events.push_back(object({{"schedule", s}, {"column", object({{"id", text(region)}})}}));
     }
-    const Array units = movement_program(8, events);
+    const Array units = test::movement_program(8, events);
     Array spans;
     for (const Value& u : units) spans.push_back(array({key(u, "start"), key(u, "end")}));
     EXPECT_TRUE(json_eq(json("[[0, 2], [2, 6], [6, 8]]"), array(spans)));
-    const UnitMasks masks = compile_units(8, units);
+    const UnitMasks masks = test::compile_units(8, units);
     EXPECT_EQ((std::vector<bool>{false, true, true, true, true, true, false, false, false}), masks.ladder_ticks);
     EXPECT_EQ((std::vector<bool>{true, true, true, true, true, false, false, false}), masks.hit);
 }
@@ -182,7 +183,7 @@ TEST(MovementCompositionTests, ActualExtraWallContactCannotRestartClimbing) {
         event = replaced(event, {"schedule", "hit", std::to_string(t)}, boolean(false));
         event = replaced(event, {"schedule", "trace", "climbRefreshed", std::to_string(t)}, boolean(false));
     }
-    EXPECT_THROW(movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
+    EXPECT_THROW(test::movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
 }
 
 // iter_chain_programs' result as chain_programs returns it: the report with the programs sorted by duration (stable).

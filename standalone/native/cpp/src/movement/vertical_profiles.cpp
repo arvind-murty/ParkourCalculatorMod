@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "../program_records.hpp"
 #include "../schema.hpp"
 
 namespace pkc {
@@ -43,6 +44,19 @@ std::vector<Nullable<Num>> impulse_list(const Value& jump, std::size_t ticks) {
     std::vector<Nullable<Num>> out;
     for (const auto& v : items(jump))
         out.push_back(is_null(v) ? Nullable<Num>{} : Nullable<Num>{number(v, "jump impulse")});
+    return out;
+}
+
+ProfileTimeline profile_timeline(const Object& profile) {
+    ProfileTimeline out;
+    out.duration = as_int(at(profile, "duration"));
+    if (const Value* cases = get(profile, "caseEvents")) out.case_events = case_events_from_value(*cases);
+    if (const Value* events = get(profile, "contactEvents")) out.contact_events = contact_events_from_value(*events);
+    if (const Value* event = get(profile, "ceilingEvent"); event && is_truthy(*event))
+        out.ceiling_event = as_int(at(fields(*event), "offset"));
+    out.jump = flag_list(at(profile, "jump"), "jump");
+    out.grounded = flag_list(at(profile, "grounded"), "grounded");
+    if (const Value* sneak = get(profile, "sneak")) out.sneak = flag_list(*sneak, "Sneak");
     return out;
 }
 

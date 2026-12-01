@@ -222,7 +222,8 @@ private:
                    }()) {
             reason = "inside_y";
         } else if (!exit_matches(as_text(at(fields(skeleton_value_), "exitKind")),
-                                 num(position.at(static_cast<std::size_t>(exit_))).value, fields(at(config_, "region")))) {
+                                 num(position.at(static_cast<std::size_t>(exit_))).value, static_cast<double>(min_y_),
+                                 static_cast<double>(max_y_))) {
             reason = as_text(at(fields(skeleton_value_), "exitKind")) + "_exit_y";
         } else if (!finish_ && status != "landed") {
             reason = "landing_horizon";

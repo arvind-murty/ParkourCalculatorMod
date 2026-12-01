@@ -5,6 +5,8 @@
 #include <set>
 #include <utility>
 
+#include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/movement/units.hpp"
@@ -22,7 +24,8 @@ Array range_values(std::int64_t start, std::int64_t end) {
 
 // _unit(kind, context, start, end, **parameters)
 Value unit_of(const std::string& kind, const Object& context, std::int64_t start, std::int64_t end, Object parameters = {}) {
-    Object unit = fields(movement_unit(kind, start, end, std::move(parameters)));
+    Object unit = fields(codec::encode(movement_unit(kind, start, end)));
+    for (auto& field : parameters) unit.push_back(std::move(field));
     if (is_ladder_type(kind)) {
         put(unit, "region", get_or_null(context, "regionId"));
         put(unit, "occupiedStates", array({integer_value(std::max(field(context, "entryState"), start)),

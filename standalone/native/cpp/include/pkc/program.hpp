@@ -105,7 +105,8 @@ struct MovementUnit {
     std::int64_t start = 0, end = 0;
     std::optional<std::vector<std::int64_t>> grounded_inputs, jump_inputs, sneak_inputs, hit_inputs, hit_window,
         occupied_states, stop_inputs, additional_occupied_states;
-    std::optional<std::string> movement_case, region, successor_type;  // movement_case: key "case"
+    std::optional<std::string> movement_case, successor_type;  // movement_case: key "case"
+    std::optional<Nullable<std::string>> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
     std::optional<Num> plane;
     std::optional<std::vector<Box>> boxes;

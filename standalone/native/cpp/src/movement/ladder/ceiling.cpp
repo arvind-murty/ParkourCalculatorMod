@@ -1,6 +1,8 @@
 // Ladder ceiling ownership: own ceiling contacts, schedule ceilings and predicted ceiling sequences.
 #include "pkc/movement/ladder/ceiling.hpp"
 
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/units.hpp"
@@ -103,7 +105,8 @@ Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
         }
     if (!ceilings) return schedule;
     Object result = original;
-    const Array phases = ladder_units(result, region_id);
+    const std::optional<std::string> region = is_null(region_id) ? std::nullopt : std::optional(as_text(region_id));
+    const Array phases = items(codec::encode(ladder_units(result, region)));
     const Array contacts = own_ceiling_contacts(items(at(result, "contactEvents")), phases).first;
     put(result, "contactEvents", array(contacts));
     Array owned;
@@ -125,7 +128,8 @@ Array predict_ceiling_sequences(const Object& schedule, const FaceOption& option
     const std::int64_t last = end ? *end : as_int(at(schedule, "ticks"));
     std::vector<Object> phases;
     if (get(schedule, "entryState"))
-        for (const Value& unit : ladder_units(schedule, kNull)) phases.push_back(fields(unit));
+        for (const MovementUnit& unit : ladder_units(schedule, std::nullopt))
+            phases.push_back(fields(codec::encode(unit)));
     Array selected;
     for (const Value& contact : sequence) {
         const std::int64_t tick = as_int(at(fields(contact), "offset"));

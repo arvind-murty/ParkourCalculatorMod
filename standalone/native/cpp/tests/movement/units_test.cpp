@@ -19,6 +19,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/movement.hpp"
 #include "support/ladder.hpp"
 #include "support/values.hpp"
 
@@ -90,9 +91,9 @@ TEST(MovementUnitTests, ExactlyFivePhaseSequencesAndTopRule) {
             SCOPED_TRACE(std::to_string(i) + " " + kind);
             const Object s = schedule(cases[i].first, cases[i].second, kind);
             if (std::string(kind) == "top" && !is(items(expected[i]).back(), "ladder_climb"))
-                EXPECT_THROW(ladder_units(s, kNull), std::invalid_argument);
+                EXPECT_THROW(test::ladder_units(s, kNull), std::invalid_argument);
             else
-                EXPECT_TRUE(json_eq(expected[i], array(types_of(ladder_units(s, kNull)))));
+                EXPECT_TRUE(json_eq(expected[i], array(types_of(test::ladder_units(s, kNull)))));
         }
 }
 
@@ -100,12 +101,12 @@ TEST(MovementUnitTests, AllEndpointVariantsRemainOwnedByClimbing) {
     for (const Value& variant : climb_variants(0, 7, 10)) {
         Object s = schedule(0, 7);
         for (const auto& [name, v] : fields(variant)) put(s, name, v);
-        const Array units = ladder_units(s, kNull);
+        const Array units = test::ladder_units(s, kNull);
         EXPECT_TRUE(json_eq(json(R"(["ladder_climb"])"), array(types_of(units))));
         EXPECT_TRUE(json_eq(key(variant, "stopInputs"), key(units.at(0), "stopInputs")));
         EXPECT_TRUE(json_eq(integer_value(8), key(units.at(0), "end")));
     }
-    EXPECT_THROW(ladder_units(schedule(0, 7, "side", {3}), kNull), std::invalid_argument);
+    EXPECT_THROW(test::ladder_units(schedule(0, 7, "side", {3}), kNull), std::invalid_argument);
 }
 
 TEST(MovementUnitTests, ExhaustiveHitMasksAllowOneContiguousClimbAndEndpointStops) {
@@ -127,10 +128,10 @@ TEST(MovementUnitTests, ExhaustiveHitMasksAllowOneContiguousClimbAndEndpointStop
         }
         if (valid) {
             std::size_t climbs = 0;
-            for (const Value& u : ladder_units(s, kNull)) climbs += is(key(u, "type"), "ladder_climb");
+            for (const Value& u : test::ladder_units(s, kNull)) climbs += is(key(u, "type"), "ladder_climb");
             EXPECT_LE(climbs, 1u) << bits;
         } else {
-            EXPECT_THROW(ladder_units(s, kNull), std::invalid_argument) << bits;
+            EXPECT_THROW(test::ladder_units(s, kNull), std::invalid_argument) << bits;
         }
     }
 }
@@ -150,9 +151,9 @@ TEST(MovementUnitTests, OpenBottomExitUsesRealFallCapAndNoLanding) {
         EXPECT_TRUE(json_eq(json(R"(["ladder_fall"])"), array(types_of(items(key(s, "movementUnits"))))));
     }
     const Object& region = fields(key(request, "region"));
-    EXPECT_FALSE(exit_matches("bottom", 0, region));
-    EXPECT_TRUE(exit_matches("side", 0, region));
-    EXPECT_THROW(exit_matches("unknown", 0, region), std::invalid_argument);
+    EXPECT_FALSE(test::exit_matches("bottom", 0, region));
+    EXPECT_TRUE(test::exit_matches("side", 0, region));
+    EXPECT_THROW(test::exit_matches("unknown", 0, region), std::invalid_argument);
 }
 
 TEST(MovementUnitTests, OpenPrefixDoesNotRequireAReachableProvisionalFloor) {
@@ -189,14 +190,14 @@ TEST(MovementUnitTests, UnitMaterializationMatchesFivePhaseOccupancyAndContacts)
     for (const auto& [first, end] : cases) {
         const Object s = schedule(first, end);
         const Value event = object({{"schedule", object(s)}, {"column", json(R"({"id": "a"})")}});
-        const Array units = movement_program(10, {event});
-        const UnitMasks compiled = compile_units(10, units);
+        const Array units = test::movement_program(10, {event});
+        const UnitMasks compiled = test::compile_units(10, units);
         EXPECT_EQ((std::vector<bool>{false, true, true, true, true, true, true, true, false, false, false}),
                   compiled.ladder_ticks);
         EXPECT_EQ(bools(at(s, "hit")), compiled.hit);
         Array broken = units;
         broken.at(0) = object(with(fields(broken.at(0)), "start", integer_value(1)));
-        EXPECT_THROW(compile_units(10, broken), std::invalid_argument);
+        EXPECT_THROW(test::compile_units(10, broken), std::invalid_argument);
     }
 }
 
@@ -204,7 +205,7 @@ TEST(MovementUnitTests, TwoEpisodeCompositionCarriesUnitsAndSharedMasks) {
     const Airborne c = airborne_case();
     const Array& units = items(key(c.program, "movementUnits"));
     EXPECT_TRUE(json_eq(json(R"(["ladder_climb", "normal", "ladder_climb", "normal"])"), array(types_of(units))));
-    const UnitMasks masks = compile_units(as_int(key(key(c.program, "profile"), "duration")), units);
+    const UnitMasks masks = test::compile_units(as_int(key(key(c.program, "profile"), "duration")), units);
     EXPECT_EQ(bools(key(key(c.program, "profile"), "ladderTicks")), masks.ladder_ticks);
     EXPECT_EQ(bools(key(key(c.program, "trace"), "hit")), masks.hit);
     EXPECT_FALSE(json_equal(real(kRestCarry), items(key(key(c.program, "trace"), "velocity")).at(11)));

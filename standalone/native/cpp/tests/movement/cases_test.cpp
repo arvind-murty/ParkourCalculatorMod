@@ -353,7 +353,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
         EXPECT_TRUE(json_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
         Array shifted;
-        for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(shifted_unit(u, 2));
+        for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(test::shifted_unit(u, 2));
         EXPECT_TRUE(json_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
         Array moved;
         for (const Value& c : items(key(a, "sceneContacts")))
@@ -438,15 +438,16 @@ TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
     const Array templates = items(json(R"([{"type": "ceiling", "start": 1, "end": 2, "case": "ceiling_hit"},
                                           {"type": "ceiling", "start": 3, "end": 4, "case": "ceiling_hit"},
                                           {"type": "ceiling", "start": 6, "end": 7, "case": "ceiling_hit"}])"));
-    const Array overlaid = overlay_program(units, templates);
+    const Array overlaid = test::overlay_program(units, templates);
     Array types;
     for (const Value& u : overlaid) types.push_back(key(u, "type"));
     EXPECT_TRUE(json_eq(json(R"(["normal", "ceiling", "ladder_climb", "normal", "ceiling", "normal"])"), array(types)));
-    EXPECT_EQ((std::vector<bool>{false, false, true, true, false, false, false, false}), compile_units(8, overlaid).hit);
+    const std::vector<bool> expected_hits{false, false, true, true, false, false, false, false};
+    EXPECT_EQ(expected_hits, test::compile_units(8, overlaid).hit);
     EXPECT_TRUE(json_eq(json("[0]"), key(overlaid.at(0), "jumpInputs")));
     Array doubled = templates;
     doubled.push_back(templates[0]);
-    EXPECT_THROW(overlay_program(units, doubled), std::invalid_argument);
+    EXPECT_THROW(test::overlay_program(units, doubled), std::invalid_argument);
 }
 
 TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {

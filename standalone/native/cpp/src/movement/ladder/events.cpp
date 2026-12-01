@@ -4,7 +4,10 @@
 #include <optional>
 #include <utility>
 
+#include "../../codec.hpp"
+#include "../../program_records.hpp"
 #include "../../schema.hpp"
+#include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
 
@@ -26,42 +29,41 @@ void validate_ladder_events(Object& route) {
         const Object& profile = leg < profiles.size() ? fields(profiles[leg]) : empty;
         const Value* templates_value = get(profile, "generatedUnits");
         if (!templates_value) templates_value = get(profile, "movementUnits");
-        std::optional<Array> templates;
-        if (templates_value) templates = items(*templates_value);
+        std::optional<std::vector<MovementUnit>> templates;
+        if (templates_value)
+            templates = codec::from_value<std::vector<MovementUnit>>(*templates_value, "movementUnits");
         if (!templates && (is_truthy(get_or_null(profile, "caseEvents")) || is_truthy(get_or_null(profile, "contactEvents"))))
-            templates = profile_program(profile);
-        Array units;
+            templates = profile_program(profile_timeline(profile));
+        std::vector<MovementUnit> units;
         if (json_equal(get_or_null(profile, "composition"), text("movement_program"))) {
             if (!templates) fail("A movement_program profile without units or events");
             units = *templates;
         } else {
-            units = movement_program(ticks, Array{});
+            units = movement_program(ticks);
             if (templates) {
                 compile_units(ticks, *templates);
-                Array kept;
-                for (const auto& u : *templates)
-                    if (as_text(at(fields(u), "type")).rfind("ladder_", 0) != 0) kept.push_back(u);
+                std::vector<MovementUnit> kept;
+                for (const MovementUnit& u : *templates)
+                    if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
                 units = overlay_program(units, kept);
             }
         }
         UnitMasks compiled = compile_units(ticks, units);
-        for (const auto& unit_value : units) {
-            const Object& unit = fields(unit_value);
-            const std::int64_t start = as_int(at(unit, "start")), end = as_int(at(unit, "end"));
-            for (auto [field, mask] : {std::pair{"jumpInputs", "jump"}, std::pair{"groundedInputs", "grounded"},
-                                       std::pair{"sneakInputs", "sneak"}}) {
-                const Value* listed = get(unit, field);
+        for (const MovementUnit& unit : units) {
+            for (const auto& [listed, mask] :
+                 {std::pair{&unit.jump_inputs, "jump"}, std::pair{&unit.grounded_inputs, "grounded"},
+                  std::pair{&unit.sneak_inputs, "sneak"}}) {
                 const Value* flags = get(profile, mask);
-                if (!listed || !flags) continue;
-                Array expected;
-                for (std::int64_t t = start; t < end; ++t)
-                    if (is_truthy(items(*flags).at(t))) expected.push_back(integer_value(t));
-                if (!json_equal(*listed, array(std::move(expected)))) fail("Movement unit controls disagree with scalar profile");
+                if (!*listed || !flags) continue;
+                std::vector<std::int64_t> expected;
+                for (std::int64_t t = unit.start; t < unit.end; ++t)
+                    if (is_truthy(items(*flags).at(t))) expected.push_back(t);
+                if (**listed != expected) fail("Movement unit controls disagree with scalar profile");
             }
         }
         for (std::int64_t t = 0; t <= ticks; ++t)
             if (compiled.ladder_ticks.at(t)) fail("Movement units disagree with ladder occupancy");
-        all_units.push_back(array(std::move(units)));
+        all_units.push_back(codec::encode(units));
     }
     put(route, "movementUnits", array(std::move(all_units)));
 }

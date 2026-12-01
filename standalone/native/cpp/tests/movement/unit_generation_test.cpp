@@ -12,6 +12,7 @@
 #include "pkc/movement/ladder/schedules.hpp"
 #include "pkc/movement/units.hpp"
 #include "schema.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -48,7 +49,7 @@ TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveG
     std::vector<bool> ladder_ticks(11, false);
     std::fill(ladder_ticks.begin() + 1, ladder_ticks.begin() + 8, true);
     for (const Value& c : choices) {
-        const UnitMasks masks = compile_units(10, items(key(c, "units")));
+        const UnitMasks masks = test::compile_units(10, items(key(c, "units")));
         EXPECT_EQ(ladder_ticks, masks.ladder_ticks);
         std::vector<bool> hit;
         for (const Value& h : items(key(c, "hit"))) hit.push_back(is_truthy(h));
@@ -67,7 +68,7 @@ TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
     EXPECT_TRUE(json_eq(text("ladder_climb"), key(first, "type")));
     EXPECT_TRUE(json_eq(integer_value(1), items(key(first, "occupiedStates")).at(0)));
     EXPECT_TRUE(is_truthy(items(key(c, "hit")).at(0)));
-    EXPECT_FALSE(compile_units(10, items(key(c, "units"))).ladder_ticks.at(0));
+    EXPECT_FALSE(test::compile_units(10, items(key(c, "units"))).ladder_ticks.at(0));
 }
 
 TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHit) {
@@ -113,7 +114,7 @@ TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt
     EXPECT_FALSE(choices.empty());
     for (const Value& c : choices) {
         std::vector<std::int64_t> hits;
-        const std::vector<bool> hit = compile_units(10, items(key(c, "units"))).hit;
+        const std::vector<bool> hit = test::compile_units(10, items(key(c, "units"))).hit;
         for (std::size_t t = 0; t < hit.size(); ++t)
             if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
         EXPECT_NE(hits.end(), std::find(hits.begin(), hits.end(), 2));
@@ -142,7 +143,7 @@ TEST(MovementGenerationTests, SneakDomainKeepsFallingAndEndpointStopAndFirstClam
     const Array materialized = materialize_generated_units(items(key(choice, "units")), 9, Array(9, boolean(true)));
     ASSERT_FALSE(materialized.empty());  // materialized[-1]
     EXPECT_TRUE(json_eq(integer_value(9), key(materialized.back(), "end")));
-    EXPECT_EQ(std::vector<bool>(9, true), compile_units(9, materialized).sneak);
+    EXPECT_EQ(std::vector<bool>(9, true), test::compile_units(9, materialized).sneak);
 }
 
 TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejected) {
@@ -157,10 +158,10 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     const Value& s = *found;
     const Value event = object({{"schedule", s}, {"column", json(R"({"id": "a"})")}});
     const std::int64_t ticks = as_int(key(s, "ticks"));
-    const Array units = movement_program(ticks, {event});
+    const Array units = test::movement_program(ticks, {event});
     std::vector<bool> expected;
     for (const Value& h : items(key(s, "hit"))) expected.push_back(is_truthy(h));
-    EXPECT_EQ(expected, compile_units(ticks, units).hit);
+    EXPECT_EQ(expected, test::compile_units(ticks, units).hit);
     Array schedule_units = items(key(s, "movementUnits"));
     bool edited = false;
     for (Value& u : schedule_units)
@@ -171,7 +172,7 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     if (!edited) throw std::runtime_error("not found");
     const Value broken = object(with(fields(event), "schedule", object(with(fields(s), "movementUnits", array(schedule_units)))));
     try {
-        movement_program(ticks, {broken});
+        test::movement_program(ticks, {broken});
         ADD_FAILURE() << "no std::invalid_argument thrown";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("disagree")) << error.what();

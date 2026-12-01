@@ -143,7 +143,9 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
         }
         const Value* kind_value = get(episode, "exitKind");
         const std::string kind = kind_value ? as_text(*kind_value) : "side";
-        if (!exit_matches(kind, num(position.at(static_cast<std::size_t>(x))).value, column)) return kNull;
+        if (!exit_matches(kind, num(position.at(static_cast<std::size_t>(x))).value, num(at(column, "minY")).value,
+                          num(at(column, "maxY")).value))
+            return kNull;
         const Object& entry_face = fields(at(episode, "entryFace"));
         Object s{{"ticks", integer_value(n)},
                  {"entryState", integer_value(e)},
@@ -177,7 +179,7 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     put(profile, "contactEvents", array(options.contacts));
     Array units;
     try {
-        units = movement_program(n, events);
+        units = items(codec::encode(movement_program(n, events)));
     } catch (const std::invalid_argument&) {
         return kNull;
     }

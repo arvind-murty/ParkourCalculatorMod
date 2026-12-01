@@ -136,50 +136,6 @@ std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     return result;
 }
 
-MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset) {
-    unit.start += offset;
-    unit.end += offset;
-    for (auto* field : {&unit.hit_window, &unit.occupied_states, &unit.stop_inputs, &unit.hit_inputs,
-                        &unit.sneak_inputs, &unit.additional_occupied_states, &unit.jump_inputs,
-                        &unit.grounded_inputs})
-        if (*field)
-            for (auto& t : **field) t += offset;
-    if (unit.anchors)
-        for (auto& [key, t] : *unit.anchors) t += offset;
-    if (unit.effects)
-        for (auto& effect : *unit.effects) effect = shifted_unit(std::move(effect), offset);
-    return unit;
-}
-
-// The movement units' checks over `ticks`.
-void compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units) {
-    static const std::map<std::string, bool> kTypes = {{"normal", false},     {"ladder_climb", true},
-                                                       {"ladder_fall", true}, {"ceiling", false},
-                                                       {"stepping", false}};
-    std::int64_t cursor = 0;
-    for (const auto& unit : units) {
-        if (!kTypes.count(unit.type) || unit.start != cursor || !(cursor < unit.end && unit.end <= ticks))
-            pkc::fail("Movement units must partition the complete input timeline");
-        for (const auto* values : {&unit.jump_inputs, &unit.grounded_inputs}) {
-            if (!*values) continue;
-            std::vector<std::int64_t> seen;
-            for (auto t : **values) {
-                if (t < unit.start || t >= unit.end || std::count(seen.begin(), seen.end(), t))
-                    pkc::fail("Invalid unit input control");
-                seen.push_back(t);
-            }
-        }
-        if (unit.hit_inputs)
-            for (auto t : *unit.hit_inputs)
-                if (unit.type != "ladder_climb" || t < unit.start || t >= unit.end) pkc::fail("Invalid unit climb input");
-        if (unit.sneak_inputs)
-            for (auto t : *unit.sneak_inputs)
-                if (t < unit.start || t >= unit.end) pkc::fail("Invalid unit Sneak input");
-        cursor = unit.end;
-    }
-    if (cursor != ticks) pkc::fail("Movement program is incomplete");
-}
-
 const MovementUnit* unit_at(const std::vector<MovementUnit>& units, std::int64_t tick) {
     for (const auto& unit : units)
         if (unit.start <= tick && tick < unit.end) return &unit;
@@ -313,9 +269,11 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
             if (is_truthy(ladder[t]) &&
                 !region_contains(region, {num(at(c, "x")), num(positions[t]), num(at(c, "z"))}))
                 return std::nullopt;
-        if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, c)) return std::nullopt;
+        if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, static_cast<double>(region.min_y),
+                          static_cast<double>(region.max_y)))
+            return std::nullopt;
         try {
-            ladder_units(s, column_id);
+            ladder_units(s, region.id);
         } catch (const std::invalid_argument&) {
             return std::nullopt;
         }
@@ -449,8 +407,8 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
             put(entry, "options", array(std::move(options)));
             region_choices.push_back(object(std::move(entry)));
         }
-    Array units = items(at(old, "generatedUnits"));
-    for (const auto& u : items(at(tail, "generatedUnits"))) units.push_back(shifted_unit(u, cut));
+    std::vector<MovementUnit> unit_list = program.profile.generated_units;
+    for (const MovementUnit& u : choice.profile.generated_units) unit_list.push_back(shifted_unit(u, cut));
     Array all_events;
     for (const auto& e : program.ladder_events) all_events.push_back(e);
     for (const auto& e : choice.ladder_events) all_events.push_back(shift_event(e, cut));
@@ -458,38 +416,32 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     if (!events_value) return std::nullopt;
     const Array& events = items(*events_value);
     if (!events.empty()) {
-        const Array templates = units;
-        Array kept;
-        for (const auto& u : templates)
-            if (as_text(at(fields(u), "type")).rfind("ladder_", 0) != 0) kept.push_back(u);
-        units = overlay_program(movement_program(as_int(at(trace, "ticks")), events), kept);
-        for (auto& unit_value : units) {
-            Object unit = fields(unit_value);
-            const std::int64_t start = as_int(at(unit, "start")), end = as_int(at(unit, "end"));
-            const std::string type = as_text(at(unit, "type"));
-            if (type.rfind("ladder_", 0) == 0) {
-                Array effects;
-                for (const auto& t : templates) {
-                    const Object& u = fields(t);
-                    const std::string kind = as_text(at(u, "type"));
-                    if (kind != "normal" && kind != "ladder_climb" && kind != "ladder_fall" && as_int(at(u, "start")) < end &&
-                        as_int(at(u, "end")) > start)
-                        effects.push_back(t);
-                }
-                if (!effects.empty()) put(unit, "effects", array(std::move(effects)));
+        const std::vector<MovementUnit> templates = unit_list;
+        std::vector<MovementUnit> kept;
+        for (const MovementUnit& u : templates)
+            if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
+        unit_list = overlay_program(movement_program(as_int(at(trace, "ticks")), events), kept);
+        for (MovementUnit& unit : unit_list) {
+            if (unit.type.rfind("ladder_", 0) == 0) {
+                std::vector<MovementUnit> effects;
+                for (const MovementUnit& u : templates)
+                    if (u.type != "normal" && u.type != "ladder_climb" && u.type != "ladder_fall" &&
+                        u.start < unit.end && u.end > unit.start)
+                        effects.push_back(u);
+                if (!effects.empty()) unit.effects = std::move(effects);
             }
-            Array jumped, grounded, sneaked;
-            for (std::int64_t t = start; t < end; ++t) {
-                if (is_truthy(jump.at(t))) jumped.push_back(integer_value(t));
-                if (is_truthy(grounds.at(t))) grounded.push_back(integer_value(t));
-                if (is_truthy(sneak.at(t))) sneaked.push_back(integer_value(t));
+            std::vector<std::int64_t> jumped, grounded, sneaked;
+            for (std::int64_t t = unit.start; t < unit.end; ++t) {
+                if (is_truthy(jump.at(t))) jumped.push_back(t);
+                if (is_truthy(grounds.at(t))) grounded.push_back(t);
+                if (is_truthy(sneak.at(t))) sneaked.push_back(t);
             }
-            put(unit, "jumpInputs", array(std::move(jumped)));
-            put(unit, "groundedInputs", array(std::move(grounded)));
-            put(unit, "sneakInputs", array(std::move(sneaked)));
-            unit_value = object(std::move(unit));
+            unit.jump_inputs = std::move(jumped);
+            unit.grounded_inputs = std::move(grounded);
+            unit.sneak_inputs = std::move(sneaked);
         }
     }
+    Array units = items(codec::encode(unit_list));
     try {
         std::tie(contacts, units) = pkc::own_ceiling_contacts(contacts, units);
     } catch (const std::invalid_argument&) {
@@ -528,7 +480,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     built.profile = assemble_profile(built.trace, std::move(typed_contacts), std::move(typed_cases),
                                      std::move(typed_constraints), std::move(typed_units), choice.profile.landing_phase,
                                      std::move(typed_choices));
-    const UnitMasks masks = compile_units(built.profile.duration, units);
+    const UnitMasks masks = compile_units(built.profile.duration, built.profile.generated_units);
     if (!owned_events.empty()) {
         std::vector<bool> expected;
         for (const auto& v : ladder) expected.push_back(is_truthy(v));
@@ -814,17 +766,10 @@ std::string program_physics_key(const Program& program) {
     return hex(sha256(h + canonical_json(tail)));
 }
 
-// profile_program on a typed profile: units.cpp owns the rule, on the keys it reads.
+// The unit program of a profile's own timeline.
 std::vector<MovementUnit> profile_units(const Profile& profile) {
-    Object fields_read{{"duration", integer_value(profile.duration)},
-                       {"caseEvents", encode(profile.case_events)},
-                       {"contactEvents", encode(profile.contact_events)},
-                       {"jump", encode(profile.jump)},
-                       {"grounded", encode(profile.grounded)},
-                       {"sneak", encode(profile.sneak)}};
-    std::vector<MovementUnit> units;
-    decode(array(profile_program(fields_read)), units, Path{nullptr, "generatedUnits"});
-    return units;
+    return profile_program({profile.duration, profile.case_events, profile.contact_events, std::nullopt, profile.jump,
+                            profile.grounded, profile.sneak});
 }
 
 std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,

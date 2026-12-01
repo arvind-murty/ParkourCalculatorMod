@@ -440,12 +440,11 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         for (const auto& c : compiled.vertical) vertical.push_back(object(with(fields(c), "axis", integer_value(1))));
         plan.vertical_contacts = merge_contacts(vertical, false);
     }
-    Array relative;
+    std::vector<std::vector<MovementUnit>> relative;
     if (const std::optional<Value>& units_value = route.movement_units; units_value && !is_null(*units_value)) {
-        relative = items(*units_value);
+        relative = codec::from_value<std::vector<std::vector<MovementUnit>>>(*units_value, "movementUnits");
     } else {
-        for (std::size_t leg = 0; leg < airtimes.size(); ++leg)
-            relative.push_back(array(movement_program(airtimes[leg], Array{})));
+        for (std::size_t leg = 0; leg < airtimes.size(); ++leg) relative.push_back(movement_program(airtimes[leg]));
     }
     Array units;
     for (const PlanEvent& event : events) {
@@ -454,7 +453,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
             units.push_back(object({{"type", text("normal")}, {"start", integer_value(landed)},
                                     {"end", integer_value(fire)}, {"grounded", boolean(true)}}));
         if (event.landing.value)
-            for (const auto& unit : items(relative.at(event.leg))) units.push_back(shifted_unit(unit, fire));
+            for (const MovementUnit& unit : relative.at(event.leg))
+                units.push_back(codec::encode(shifted_unit(unit, fire)));
     }
     plan.movement_units = std::move(units);
     if (std::any_of(profiles.begin(), profiles.end(), [](const Value& p) {

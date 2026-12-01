@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
@@ -25,5 +26,13 @@ Value stepping_fixture(const std::string& name);  // a stepping case fixture by 
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
 std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal = "goal",
                                       const std::optional<std::set<std::string>>& cases = std::nullopt);
+
+// The unit functions (movement/units.hpp) on fixture JSON units and schedules, each result as JSON.
+Array ladder_units(const Object& schedule, const Value& region);
+Array movement_program(std::int64_t ticks, const Array& events);
+UnitMasks compile_units(std::int64_t ticks, const Array& units);
+Array overlay_program(const Array& units, const Array& templates);
+Value shifted_unit(const Value& unit, std::int64_t offset);
+bool exit_matches(const std::string& kind, double y, const Object& region);
 
 }  // namespace pkc::test
