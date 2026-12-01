@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 33168 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 327201 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326201 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5584 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1335,8 +1335,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-final/witness-bound-controls.json](../research/layout-validation/layout-final/witness-bound-controls.json) | 20340 |
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
-| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 3067 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 26839 |
+| [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2766 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 21415 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |
@@ -1351,16 +1351,11 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight6-open.json](../research/learned-search/calibration/straight6-open.json) | 2973 |
 | [research/learned-search/calibration/straight8-anchored.json](../research/learned-search/calibration/straight8-anchored.json) | 3410 |
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
-| [research/learned-search/chain_eval.py](../research/learned-search/chain_eval.py) | 8985 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9996 |
 | [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 31411 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
-| [research/learned-search/guide_points.cpp](../research/learned-search/guide_points.cpp) | 32165 |
-| [research/learned-search/guide_points.hpp](../research/learned-search/guide_points.hpp) | 5533 |
-| [research/learned-search/guide_points_main.cpp](../research/learned-search/guide_points_main.cpp) | 8675 |
-| [research/learned-search/guide_points_test.cpp](../research/learned-search/guide_points_test.cpp) | 4908 |
 | [research/learned-search/ip_batch.sh](../research/learned-search/ip_batch.sh) | 1074 |
 | [research/learned-search/ip_generate.cpp](../research/learned-search/ip_generate.cpp) | 4865 |
 | [research/learned-search/ip_generator.cpp](../research/learned-search/ip_generator.cpp) | 5390 |
@@ -1380,9 +1375,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/make_case_test.cpp](../research/learned-search/make_case_test.cpp) | 4129 |
 | [research/learned-search/moves_dataset.py](../research/learned-search/moves_dataset.py) | 4492 |
 | [research/learned-search/oracle_rerun.py](../research/learned-search/oracle_rerun.py) | 3506 |
-| [research/learned-search/plan_check.py](../research/learned-search/plan_check.py) | 4944 |
 | [research/learned-search/reach_check.py](../research/learned-search/reach_check.py) | 3811 |
-| [research/learned-search/results/chain-validation-p2.md](../research/learned-search/results/chain-validation-p2.md) | 7715 |
+| [research/learned-search/results/chain-validation-p2.md](../research/learned-search/results/chain-validation-p2.md) | 7833 |
 | [research/learned-search/results/hold-model-baseline.md](../research/learned-search/results/hold-model-baseline.md) | 5714 |
 | [research/learned-search/results/ip-seeds-1-50-auto-anchors.md](../research/learned-search/results/ip-seeds-1-50-auto-anchors.md) | 4138 |
 | [research/learned-search/results/ip-seeds-1-50.md](../research/learned-search/results/ip-seeds-1-50.md) | 4740 |

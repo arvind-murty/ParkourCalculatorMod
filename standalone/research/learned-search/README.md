@@ -14,9 +14,6 @@ distinguish `1` from `1.0`.
 
 Not in the current flow (generated maps, auto anchors, oracle reruns with records, `labels.py`, `moves_dataset.py`
 and `frame_facts moves`). Frozen: kept for reference, never modified or reused.
-- The natural-jump chain: `guide_points.{hpp,cpp}`, `guide_points_main.cpp`, `guide_points_test.cpp`,
-  `chain_eval.py`, `plan_check.py` (section "Guide points (direction of progress)", `results/chain-validation-p2.md`).
-  The current guide-point code is the core's `pkc/frame/guide_points.hpp`, not this.
 - The hold model: `features.py`, `train.py`, `train_test.py` (`results/hold-model-baseline.md`).
 
 Unverified but potentially useful: not in the current flow and not audited, kept for profiling the search again.
@@ -172,63 +169,6 @@ witness's ticks, 14 with fewer, 1 with more (seed 34, 83 against 80); the six op
 Three maps take 1 to 3 more ticks than the open oracle (seeds 27, 34, 40), whose routes land on every
 automatic anchor too.
 
-## Guide points (direction of progress)
-
-`guide_points --input CASE --from BLOCK --to BLOCK [--max-nodes 10] [--route B1,B2,...]` lists routes between two
-blocks in the automatic-anchor graph with their guide points. A route is a list of landing steps; its path is the
-shortest horizontal path through each step's block tops in order that enters no obstacle. A box is an obstacle
-for a move when it is too high to jump over from the higher top and starts below head height at the lower one. The
-corners where the path bends are the guide points, which is how the user picks them by hand: edges and corners of
-landing blocks and obstacles. `--route` names single blocks, so blocks the solver merges into one face (Real11's
-b13b and b18) can be separate steps.
-
-First test (2026-11-24), Real11 `extended-anchors.json`, route b5 b7 b11 b12 b13a b13b b18 b19 b20, against the
-user's three guide points for the b7 to b20 span:
-- **Corner of b6 (x-, z+):** found exactly, at (730, -1094). It needs the route to start before b7; from b7 itself
-  the path starts at that corner.
-- **Corner of b13b (x+, z+), (731, -1090):** the path runs up b13b's x+ edge and turns along z = -1090, so the turn
-  is split over (731, -1091), (731, -1090.5) and (732, -1090). Touching a block's edge counts as landing on it,
-  so the path hugs edges. With b13b and b18 as one merged step, the turn shifts to the b12 / b13a corner.
-- **b19's z+ edge near b20's x- edge:** not found. It is a momentum setup point for the hard b20 to b22 jump (a
-  forward strat needing about 1.6 blocks of backward momentum), not a geometric one.
-
-The direct route b5 b7 b20 is shorter (6.243 against 6.780); the user prefers the curve for its extra jumps, so
-ranking routes needs the natural-jump chain, not path length.
-
-**Natural-jump chain** (`natural_chain`, `--speed V`, routes ranked by it; the full model is in `guide_points.hpp`):
-- Inputs are always sprint 45 and sprint jump, so a jump of t ticks launched at velocity u lands within a disc
-  centred at p + c(t) u, radius R(t), from the annotator's closed forms. Nearer landings shed launch speed.
-- Progress is the distance left along the route's guide path.
-- A jump's score is progress over its full natural distance; a chain is ranked by fewest ticks, then least lost
-  distance (natural distance minus progress), then end speed.
-- Landing points are searched over a grid on each top. On a top the player may hop in any direction, and run up to
-  8 ticks before a jump or hop, with Minecraft's tick order.
-- Landing speed comes from splitting the jump into its boost and its air sprint: a shortened jump keeps less speed,
-  and a hop back can land moving forward.
-- A ceiling cuts a jump only on the ticks the head is under it. A jump lands on the first move that brings the feet
-  down to the target top (0.5 up: the 10th move).
-
-Checks on Real11 (2026-11-25):
-- **b1 to b7 from rest:** the solver's route (b1 b2 b3 b4 b5 b7) is reached in 53 ticks; the solver's own takes 52
-  after its opening hop. A route takes about 5 s, so ranking all routes between these anchors takes minutes.
-- **b20 to b22, the turnaround after the user's b7 to b20 curve:** from b20's x- edge (x 732.7, z -1090.3) with a
-  landing move of at least 0.332 toward b22 (0.342 at x 732.8) the chain lands it in 9 ticks, passing beside b21, but
-  it cannot build that speed on b20 under the b15, b16 and b17 ceilings, nor on routes that revisit b19.
-
-**Against the oracle on P2 maps** ([results/chain-validation-p2.md](results/chain-validation-p2.md)):
-`guide_points ... --rank B1,B2,...` prints one JSON line with that route's rank among the enumerated routes, its chain
-and landings (step, x, z, tick, run ticks before, the landing tick's move); `--start-at X,Z --start-velocity VX,VZ` starts every chain there.
-`python research/learned-search/chain_eval.py [--forced] GUIDE_POINTS OUT.json ROOT...` runs it on every span between
-automatic anchors of each solved map, starting each span at the solver's own landing state with `--forced` (needs
-the solver's Python environment to read the report); `chain_eval.py --summarize OUT.json` prints the rates. Forced,
-on 294 spans of 68 maps: the solver's sequence is reached on 276, ranks first on 22 of the 25 spans with several
-routes, takes the solver's exact ticks on 175, and lands within 0.25 of the solver's landing along its last jump
-on 229. 269 of the 277 chain plans exist in the exact replay below.
-`python research/learned-search/plan_check.py FORCED.json OUT.json [--faster N]` replays each chain plan (its run
-ticks and flights per jump, from the landings) exactly in the horizontal plane with every tick's direction free
-and reports the best support slack: positive means the plan exists, walls and vertical motion aside. On seed 1's
-opening it gives 0.026; without the run tick, or with the last flight a tick shorter, -0.126 and -0.115.
-
 ## Guide points from solves
 
 `frame_facts tight REPORT OUT` (C++, links `pkc_core`) writes one JSON line per feasible record of a saved solve.
@@ -318,7 +258,7 @@ files field for field (provenance excluded). `ip_generator_test` checks hop plac
 collision check and seed repeatability. `auto_anchors_test` checks the reach bound against the wiki's
 airtime and longest-jump tables, the hop period under a ceiling, a head-hitter runway reaching past flat momentum, the edges' shortest airtimes (flat, slab boost, grind) and the dominator chain on small courses. `launchpad_generator_test` checks the
 templates' geometry in every heading, the turnaround angle over its dial and the collision rules. `genome_test` rebuilds a generated map from its genome block for block and places each kind of
-distractor. `guide_points_test` checks the bend at a pillar corner, route enumeration, and the natural-jump chain against four spans of the oracle's own solves (a run-up, a hop under a ceiling, a jump 0.5 up, and a hop back from rest).
+distractor.
 
 ## Calibration cases
 
