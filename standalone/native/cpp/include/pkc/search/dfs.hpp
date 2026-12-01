@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/search/dfs_state.hpp"
 #include "pkc/search/engine.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
@@ -44,14 +46,15 @@ struct NodeHooks {
     // replay the validated positions into the program's ancestors' observations
     std::function<void(const Value& positions, const Value& model)> replay;
     // stores the frame's recovery failure (when not null), the node record and its node result, then publishes
-    std::function<void(const std::string& identity, const Value& record, const Value& node_result, const Value& recovery)>
+    std::function<void(const std::string& identity, const NodeEntry& record, const NodeResult& node_result,
+                       const Value& recovery)>
         store;
     // Tests only, unset in production: a prepared program's result in place of the node solve.
     std::function<SolveResult(const Program& program)> solve_override;
 };
 
 struct NodeOptions {
-    Value saved;       // the node table's entry for this identity, or null
+    std::optional<NodeEntry> saved;  // the node table's entry for this identity
     Value guide_plan;  // the adapter's guide plan
     std::int64_t span = 0, solve_interval = 1;
     std::string numerical = "ipopt";

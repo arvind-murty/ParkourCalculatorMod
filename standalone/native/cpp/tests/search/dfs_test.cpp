@@ -850,7 +850,7 @@ Value evaluation_value(const NodeEvaluation& e) {
 struct NodeCheck {
     Value guide_plan = anchor_policy_guides();
     std::function<Value(std::int64_t n)> node_best;
-    OrderedMap<Value> nodes;
+    OrderedMap<NodeEntry> nodes;
 
     Value operator()(const Value& p) {
         Scene s = scene();
@@ -863,7 +863,7 @@ struct NodeCheck {
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.observe = [](const Value&, const std::string&, double, const Value&) {};
         h.replay = [](const Value&, const Value&) {};
-        h.store = [this](const std::string& identity, const Value& record, const Value&, const Value&) {
+        h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&, const Value&) {
             nodes[identity] = record;
         };
         h.solve_override = [this](const Program& typed) {
@@ -873,8 +873,7 @@ struct NodeCheck {
             return test::solve_result(stub_answer(best, duration_of(q), 1, repair));
         };
         NodeOptions o;
-        const Value* saved = nodes.find(as_text(key(p, "decisionNode")));
-        o.saved = saved ? *saved : kNull;
+        if (const NodeEntry* saved = nodes.find(as_text(key(p, "decisionNode")))) o.saved = *saved;
         o.guide_plan = guide_plan;
         o.span = 0;
         o.solve_interval = 1;
@@ -1601,9 +1600,9 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     const Value held = check(variant("node:held", false, 4, "LE", 1.));
     EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
                       object(outcomes)));
-    const Value* saved = check.nodes.find("node:4GE");
+    const NodeEntry* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
-    EXPECT_EQ("tight", as_text(key(*saved, "sideOutcome")));
+    EXPECT_EQ("tight", saved->side_outcome.value_or(""));
     EXPECT_EQ("feasible", as_text(key(held, "status")));
     EXPECT_EQ(nullptr, get(fields(held), "sideOutcome"));
 }
@@ -2065,7 +2064,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         if (found.empty())
             for (int k : {3, 5}) {
                 Program program = program_from_value(forward(to_value(parents.at(0)), k));
-                OrderedMap<Value> nodes;
+                OrderedMap<NodeEntry> nodes;
                 const NodeEvaluation result = evaluate_node(program, nodes);
                 found[k] = array({text(result.status), result.side_outcome ? text(*result.side_outcome) : kNull});
             }

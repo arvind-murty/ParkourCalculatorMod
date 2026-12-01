@@ -25,19 +25,10 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-const Value& get_or(const Object& object, const char* key, const Value& fallback) {
-    const Value* found = get(object, key);
-    return found ? *found : fallback;
-}
-
 // The (mode, t1, t2, op, cmp, rhs) commit_arrival compares rows by; numbers by value.
 using RowKey = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
                           std::optional<std::string>, std::string, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
-
-Value nullable_value(const std::optional<Nullable<std::string>>& node) {
-    return node && node->value ? text(*node->value) : Value{nullptr};
-}
 
 // The program's prefix retained up to a best candidate with these plan walls and facings. Rows are identified by their
 // canonical JSON, which tells integers from reals and keeps -0.0.
@@ -125,19 +116,16 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         if (forward) untested.side_outcome = "tight";
         return untested;
     }
-    if (is_truthy(options.saved)) {
-        const Object& saved = fields(options.saved);
-        const Value& status = get_or_null(saved, "status");
-        if (json_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
-        if (json_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
-            NodeEvaluation out{"feasible", program_from_value(at(saved, "program")), {}, std::nullopt, false};
-            if (const Value* alternatives = get(saved, "alternatives"))
-                for (const Value& p : items(*alternatives)) out.alternatives.push_back(program_from_value(p));
-            if (forward) out.side_outcome = as_text(at(saved, "sideOutcome"));
+    if (const std::optional<NodeEntry>& saved = options.saved) {
+        if (saved->status == "oracle_rejected") return unchanged("oracle_rejected");
+        if (saved->status == "feasible") {  // the saved program carries physical rows and a free-yaw seed
+            NodeEvaluation out{"feasible", saved->program.value(), saved->alternatives.value_or(std::vector<Program>{}),
+                               std::nullopt, false};
+            if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
-        if (const Value* saved_repair = get(saved, "repairState"); saved_repair && !is_null(*saved_repair)) {
-            program.repair_state = codec::from_value<NodeHooks::Repair>(*saved_repair, "repairState");
+        if (saved->repair_state && saved->repair_state->value) {
+            program.repair_state = *saved->repair_state->value;
             hooks.assign(program.repair_state);
         }
     }
@@ -192,20 +180,19 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         hooks.settle(result_repair);
     }
     const std::optional<RouteBest>& best = result.best.value;
-    Object query = result.node_feasibility
-                       ? fields(*result.node_feasibility)
-                       : Object{{"status", text(best ? "feasible" : "suspended")}, {"model", text(identity)}};
+    NodeFeasibility query = result.node_feasibility ? *result.node_feasibility
+                                                    : NodeFeasibility{{}, best ? "feasible" : "suspended", identity};
     const RepairState no_repair;
     const RepairState& repair = result_repair ? *result_repair : no_repair;
     const Value& generation = repair.constraint_generation;
     const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
-    if (json_equal(at(query, "status"), text("feasible")) &&
+    if (query.status == "feasible" &&
         (!repair.pending.empty() || repair.in_flight.value || !repair.repair_sources.empty() ||
          (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
-        put(query, "status", text("suspended"));
-    const std::string status = as_text(at(query, "status"));
-    hooks.observe(get_or_null(query, "model"), status, monotonic() - t, result.work.value_or(Value{nullptr}));
+        query.status = "suspended";
+    const std::string status = query.status;
+    hooks.observe(text(query.model), status, monotonic() - t, result.work.value_or(Value{nullptr}));
     std::vector<Program> alternatives;
     bool input_program = true;
     NodeHooks::Repair record_repair;
@@ -286,7 +273,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         }
         Array positions;
         for (const auto& p : best->candidate.positions) positions.push_back(array({value(p[0]), value(p[1])}));
-        hooks.replay(array(std::move(positions)), get_or_null(query, "model"));
+        hooks.replay(array(std::move(positions)), text(query.model));
         program = updated;
         input_program = false;
     } else if (result_repair) {
@@ -298,24 +285,14 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (restored && is_truthy(*restored) && json_equal(get_or_null(fields(*restored), "frame"), options.frame) &&
         (status == "oracle_rejected" || status == "exhausted"))
         recovery = object({{"reason", text("restored_internal_preparation_failed")}, {"candidate", text(identity)},
-                           {"model", get_or_null(query, "model")}});
-    const Value parent = nullable_value(program.notes.decision_parent);
-    Object record{{"status", text(status)},
-                  {"parent", parent},
-                  {"query", object(query)},
-                  {"depth", integer_value(depth)},
-                  {"lastSolvedDepth", integer_value(program.notes.last_solved_depth.value_or(0))},
-                  {"program", to_value(program)}};
-    if (!alternatives.empty()) {
-        Array listed;
-        for (const Program& a : alternatives) listed.push_back(to_value(a));
-        record.emplace_back("alternatives", array(std::move(listed)));
-    }
+                           {"model", text(query.model)}});
+    const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
+    NodeEntry record{status, parent, std::nullopt, query, depth, program.notes.last_solved_depth.value_or(0), program,
+                     std::nullopt, side_outcome};
+    if (!alternatives.empty()) record.alternatives = alternatives;
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
-    if (status == "feasible") record.emplace_back("repairState", record_repair ? to_value(*record_repair) : object({}));
-    if (side_outcome) record.emplace_back("sideOutcome", text(*side_outcome));
-    hooks.store(identity, object(std::move(record)),
-                object(with(with(query, "parent", parent), "depth", integer_value(depth))), recovery);
+    if (status == "feasible" && record_repair) record.repair_state = Nullable<NodeHooks::Repair>{record_repair};
+    hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
     return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
 }
 

@@ -42,7 +42,7 @@ struct FrontierRun {
     std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)> choices;  // unset: generated
     std::function<Value(Program& program)> screen;
     std::function<bool(Program& program)> eligible;
-    std::function<NodeEvaluation(Program& program, OrderedMap<Value>& nodes)> evaluate;
+    std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate;
     std::function<bool(const Program& program)> ordinary;
     std::function<std::vector<Program>()> live;
     Object caps;           // NodeFrame::request

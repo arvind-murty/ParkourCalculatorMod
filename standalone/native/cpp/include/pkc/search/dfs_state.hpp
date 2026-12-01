@@ -43,7 +43,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     SharedProgram program;
     std::string status;
     Nullable<std::string> termination;
-    Value node_feasibility;
+    Nullable<NodeFeasibility> node_feasibility;
     std::string objective_mode;
     Nullable<std::int64_t> arrival;
     Nullable<Num> value;
@@ -127,11 +127,11 @@ struct HardLatch {  // the state's hard latch of one pair
     Value transfer_structure;
 };
 
-struct NodeResult {  // the node solve's query keys with parent, depth and kind
+struct NodeResult {  // a decision node's verdict with its parent, depth and kind
     Nullable<std::string> parent;
     std::int64_t depth = 0;
     std::optional<std::string> kind;
-    Object annotations;
+    NodeFeasibility verdict;
 };
 
 struct QueryService {  // an observation's service (observability/turns.hpp)

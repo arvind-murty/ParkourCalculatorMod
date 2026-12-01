@@ -133,6 +133,16 @@ struct RepairResume {
 
 struct RepairState;  // search/repair.hpp
 
+// A node solve's verdict on its node (search/feasibility.hpp outcome). One the node check makes without a solve has
+// only its status and model.
+struct NodeFeasibility {
+    std::optional<std::int64_t> version;
+    std::string status, model;
+    std::optional<Value> policy;
+    std::optional<std::string> termination;
+    std::optional<std::vector<std::string>> rejected_alternatives;
+};
+
 // A node solve's result: the route search's (its search fields), which the repair loop (its logs, saved state and
 // metrics) and the node solve extend. A result the repair loop makes itself has only status, best, termination and
 // the attempt logs.
@@ -162,7 +172,7 @@ struct SolveResult {
     std::optional<std::string> solve_identity;
     std::optional<Value> solve_policy;
     std::optional<std::string> objective_mode;
-    std::optional<Value> node_feasibility;
+    std::optional<NodeFeasibility> node_feasibility;
     std::optional<bool> full_scene_validated;
     std::optional<Value> reachability;
 };

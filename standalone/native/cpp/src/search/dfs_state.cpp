@@ -19,6 +19,7 @@ PKC_RECORD(SideMove);
 PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
 PKC_RECORD(SideReserve);
+PKC_RECORD(NodeEntry);
 PKC_RECORD(Continuation);
 PKC_RECORD(GenerationReport);
 PKC_RECORD(FrameParent);
@@ -80,6 +81,19 @@ void describe(R& r, V& v, SideReserve*) {
     v.req("programs", r.programs);
     v.req("forwards", r.forwards);
     v.req("outcomes", r.outcomes);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, NodeEntry*) {
+    v.req("status", e.status);
+    v.req("parent", e.parent);
+    v.opt("repairState", e.repair_state);
+    v.opt("query", e.query);
+    v.opt("depth", e.depth);
+    v.opt("lastSolvedDepth", e.last_solved_depth);
+    v.opt("program", e.program);
+    v.opt("alternatives", e.alternatives);
+    v.opt("sideOutcome", e.side_outcome);
 }
 
 template <class R, class V>
@@ -263,6 +277,7 @@ void describe(R& n, V& v, NodeResult*) {
     v.req("parent", n.parent);
     v.req("depth", n.depth);
     v.opt("kind", n.kind);
+    describe(n.verdict, v, static_cast<NodeFeasibility*>(nullptr));
 }
 
 template <class R, class V>

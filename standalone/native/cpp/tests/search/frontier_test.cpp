@@ -283,7 +283,7 @@ struct AnchorFrontier {
     Generation generation;
     std::optional<Frontier> source;
 
-    AnchorFrontier(std::function<NodeEvaluation(Program&, OrderedMap<Value>&)> evaluate,
+    AnchorFrontier(std::function<NodeEvaluation(Program&, OrderedMap<NodeEntry>&)> evaluate,
                    const std::optional<Continuation>& continuation = std::nullopt, std::int64_t limit = 15,
                    bool latched = false)
         : run(flat_scene()) {
@@ -324,7 +324,7 @@ Value parent_of(const Program& p) {
 TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
     std::vector<Value> calls;
     AnchorFrontier source(
-        [&calls](Program& p, OrderedMap<Value>&) {
+        [&calls](Program& p, OrderedMap<NodeEntry>&) {
             calls.push_back(parent_of(p));
             if (calls.size() == 1) {
                 Program held = p;
@@ -354,7 +354,7 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
 TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
     std::vector<Program> calls;
     AnchorFrontier source(
-        [&calls](Program& p, OrderedMap<Value>&) {
+        [&calls](Program& p, OrderedMap<NodeEntry>&) {
             calls.push_back(p);
             return feasible(p);
         },
@@ -373,7 +373,7 @@ TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
 TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     std::set<std::string> expanded{dumps(kNull, false, true)};
     AnchorFrontier source(
-        [&expanded](Program& p, OrderedMap<Value>&) {
+        [&expanded](Program& p, OrderedMap<NodeEntry>&) {
             expanded.insert(dumps(items(programs({p})).at(0), false, true));
             return feasible(p);
         },
@@ -392,7 +392,7 @@ TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
 TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {
     std::vector<Value> queried;
     AnchorFrontier source(
-        [&queried](Program& p, OrderedMap<Value>&) {
+        [&queried](Program& p, OrderedMap<NodeEntry>&) {
             queried.push_back(array({items(programs({p})).at(0), parent_of(p)}));
             return evaluation("oracle_rejected", p);
         },
@@ -404,7 +404,7 @@ TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {
 
 TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     std::vector<Program> calls;
-    const auto evaluate = [&calls](Program& p, OrderedMap<Value>&) {
+    const auto evaluate = [&calls](Program& p, OrderedMap<NodeEntry>&) {
         calls.push_back(p);
         return feasible(p);
     };
@@ -434,7 +434,7 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
 
 TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     std::vector<Value> calls;
-    AnchorFrontier source([&calls](Program& p, OrderedMap<Value>&) {
+    AnchorFrontier source([&calls](Program& p, OrderedMap<NodeEntry>&) {
         calls.push_back(items(programs({p})).at(0));
         auto marked = std::make_shared<RepairState>();
         marked->context = text("unfinished");
@@ -448,7 +448,7 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
-        [&calls, &resumed_calls](Program& p, OrderedMap<Value>&) {
+        [&calls, &resumed_calls](Program& p, OrderedMap<NodeEntry>&) {
             ++resumed_calls;
             EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
             EXPECT_TRUE(json_eq(text("unfinished"), p.repair_state->context));
@@ -495,7 +495,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
         generated = true;
         return std::vector<MovementChoice>{*choice};
     };
-    run.evaluate = [](Program&, OrderedMap<Value>&) -> NodeEvaluation {
+    run.evaluate = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "Arrival should use mandatory anchor solve";
         throw std::runtime_error("Arrival should use mandatory anchor solve");
     };
@@ -630,7 +630,7 @@ SideRun side_frontier(const SideOptions& o) {
         return keep(p) ? Value{nullptr} : object({{"reason", text("search_policy")}});
     };
     run.eligible = [&keep](Program& p) { return keep(p); };
-    run.evaluate = [&](Program& p, OrderedMap<Value>&) {
+    run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
         const Value tag = p.notes.side_variant.value_or(json("{}"));
         const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
         const Value tag_side = get_or_null(fields(tag), "side");

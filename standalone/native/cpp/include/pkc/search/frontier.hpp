@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -13,6 +14,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/node.hpp"
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -58,6 +60,19 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
     OrderedMap<Value> outcomes;   // forward node -> 'failed' | 'tight' | 'slack'
 };
 
+// A decision node's entry in the node table: a running check's state (its program's repair state, null before one is
+// saved), replaced by the check's record (its verdict, program and held alternatives) once it decides.
+struct NodeEntry {
+    std::string status;
+    Nullable<std::string> parent;
+    std::optional<Nullable<std::shared_ptr<const RepairState>>> repair_state;
+    std::optional<NodeFeasibility> query;
+    std::optional<std::int64_t> depth, last_solved_depth;
+    std::optional<Program> program;
+    std::optional<std::vector<Program>> alternatives;
+    std::optional<std::string> side_outcome;
+};
+
 struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
@@ -69,7 +84,7 @@ struct Continuation {  // persistent_programs' state
     std::vector<Value> exclusions;
     // Decision checks (a node evaluator): node solve records by decision node, deferred unknown checks, the decision
     // tree, held alternatives, nodes below a validated group-end arrival.
-    std::optional<OrderedMap<Value>> nodes;
+    std::optional<OrderedMap<NodeEntry>> nodes;
     std::optional<OrderedMap<Nullable<std::string>>> decision_parents;
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
@@ -114,7 +129,7 @@ struct FrontierHooks {
     std::function<bool(Program& program)> eligible;                                      // program_filter
     std::function<std::vector<Program>()> live_programs;
     // The decision check of the program in flight against the node table, which its hooks update in place.
-    std::function<NodeEvaluation(Program& program, OrderedMap<Value>& nodes)> evaluate_node;
+    std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate_node;
     // The node search: the screen and eligibility on the frame's current state, with the
     // comparison context id its effects record; apply(effects, context_id) makes those DFS state changes.
     std::function<NodeSearch(Value& context_id)> node_search;

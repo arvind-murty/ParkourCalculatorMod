@@ -51,7 +51,7 @@ bool solve_due(const SearchNotes& notes, std::int64_t interval) {
     return notes.decision_depth.value_or(0) - notes.last_solved_depth.value_or(0) >= interval;
 }
 
-Value outcome(const SolveResult& result, const std::string& model, const Value& policy) {
+NodeFeasibility outcome(const SolveResult& result, const std::string& model, const Value& policy) {
     const RepairState empty;
     const RepairState& repair = result.repair_state ? *result.repair_state : empty;
     const std::vector<CompletedBranch>& complete = repair.completed;
@@ -84,12 +84,10 @@ Value outcome(const SolveResult& result, const std::string& model, const Value& 
     } else {
         status = "suspended";
     }
-    Array alternatives;
+    std::vector<std::string> alternatives;
     for (const CompletedBranch& c : complete)
-        if (rejected(c)) alternatives.push_back(text(c.branch));
-    return object({{"version", integer_value(1)}, {"status", text(status)}, {"model", text(model)}, {"policy", policy},
-                   {"termination", text(result.termination)},
-                   {"rejectedAlternatives", array(std::move(alternatives))}});
+        if (rejected(c)) alternatives.push_back(c.branch);
+    return {1, status, model, policy, result.termination, std::move(alternatives)};
 }
 
 }  // namespace pkc

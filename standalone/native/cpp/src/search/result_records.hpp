@@ -28,6 +28,17 @@ PKC_RECORD(RepairFamily);
 PKC_RECORD(RepairSource);
 PKC_RECORD(CompletedBranch);
 PKC_RECORD(RepairState);
+PKC_RECORD(NodeFeasibility);
+
+template <class R, class V>
+void describe(R& f, V& v, NodeFeasibility*) {
+    v.opt("version", f.version);
+    v.req("status", f.status);
+    v.req("model", f.model);
+    v.opt("policy", f.policy);
+    v.opt("termination", f.termination);
+    v.opt("rejectedAlternatives", f.rejected_alternatives);
+}
 
 template <class R, class V>
 void describe(R& f, V& v, SupportFailure*) {

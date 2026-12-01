@@ -35,26 +35,10 @@ double d(const Value& v) {
     return out;
 }
 
-Num any_num(const Value& v) {
-    if (auto* integer = std::get_if<std::int64_t>(&v.data)) return whole(*integer);
-    return flt(d(v));
-}
-
-Array listed(const Object& object, const char* key) {
-    const Value* value = get(object, key);
-    return value ? items(*value) : Array{};
-}
-
 std::int64_t sum(const std::vector<std::int64_t>& values, std::size_t from = 0) {
     std::int64_t total = 0;
     for (std::size_t i = from; i < values.size(); ++i) total += values[i];
     return total;
-}
-
-Value ints(const std::vector<std::int64_t>& values) {
-    Array out;
-    for (auto v : values) out.push_back(integer_value(v));
-    return array(std::move(out));
 }
 
 std::int64_t step_kinds(const Route& route) {

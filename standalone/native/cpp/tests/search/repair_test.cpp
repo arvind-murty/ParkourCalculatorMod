@@ -390,9 +390,7 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     const Value saved = round_trip(key(first, "repairState"));
     EXPECT_EQ(1u, length(key(saved, "repairSources")));
     EXPECT_EQ(1u, length(key(saved, "completed")));
-    EXPECT_TRUE(json_eq(text("suspended"),
-                        key(outcome(test::solve_result(first), "model", json(R"({"oracleRejection": true})")),
-                            "status")));
+    EXPECT_EQ("suspended", outcome(test::solve_result(first), "model", json(R"({"oracleRejection": true})")).status);
     Sourced resumed = o;
     resumed.work = std::make_shared<SearchWork>(1);
     resumed.resume_state = saved;
@@ -900,7 +898,7 @@ TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
     const Value policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
                                              "oracleRejection": true, "numerical": "relaxed"})"),
                                      false);
-    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(outcome(test::solve_result(w.result), "node", policy), "status")));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"), text(outcome(test::solve_result(w.result), "node", policy).status)));
 }
 
 // The budget is the loop request count L of the uninterrupted run (roles and unknown variants), so the walk's first
@@ -1086,7 +1084,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     EXPECT_TRUE(json_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
     const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
     EXPECT_TRUE(json_eq(text("oracle_rejected"),
-                        key(pkc::outcome(test::solve_result(proven), "model", policy), "status")));
+                        text(pkc::outcome(test::solve_result(proven), "model", policy).status)));
     const Value interrupted = key(invoke_with("deadline"), "repairState");
     EXPECT_FALSE(is_truthy(key(first_of(key(interrupted, "completed")), "proven")));
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));

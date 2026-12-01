@@ -79,7 +79,7 @@ struct DfsHooks {
     // sets generation.continuation's exhausted itself (that is how the frame ends), and the generation and evaluator
     // references are valid only during that batch.
     using ProgramSource = std::function<std::optional<Program>()>;
-    using NodeEvaluator = std::function<NodeEvaluation(Program& program, OrderedMap<Value>& nodes)>;
+    using NodeEvaluator = std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)>;
     std::function<ProgramSource(const Scene& target_scene, const std::vector<Program>& parents, Generation& generation,
                                 const NodeEvaluator& evaluate_node)>
         frame_source;
@@ -170,7 +170,7 @@ private:
     void succeed(Frame& f, const Program& program);
     bool restore_alternatives(Frame& f);
     NodeSearch node_search(Frame& f, Value* context_id, const Value& policy_context = Value{nullptr});
-    NodeEvaluation evaluate_node(Program& program, OrderedMap<Value>& nodes, Frame& f);
+    NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
     Object node_service(const Program& program, std::int64_t span, Frame& f);
     void replay_ancestors(const Program& program, const Value& positions, const Value& model);
     void publish();

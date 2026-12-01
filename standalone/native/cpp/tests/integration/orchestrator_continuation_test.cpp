@@ -293,7 +293,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
     };
     hooks.eligible = [](Program&) { return true; };
     hooks.live_programs = [] { return std::vector<Program>{}; };
-    hooks.evaluate_node = [](Program&, OrderedMap<Value>&) -> NodeEvaluation {
+    hooks.evaluate_node = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };

@@ -27,7 +27,7 @@ TEST(FeasibilityTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
         {"pending", json("[]")},
         {"constraintGeneration", json(R"({"exhausted": true})")}};
     const auto status = [&](const Object& r) {
-        return key(outcome(test::solve_result(object({{"repairState", object(r)}})), "m", policy), "status");
+        return text(outcome(test::solve_result(object({{"repairState", object(r)}})), "m", policy).status);
     };
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(repair)));
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(with(repair, "completed", json("[]")))));

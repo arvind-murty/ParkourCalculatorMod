@@ -240,12 +240,12 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const bool complete = as_text(at(scope, "purpose")) == "complete";
     if (has_best && complete) hooks.accepted(to_value(*result.best.value));
     result.work = hooks.work_summary();
-    const Value feasibility = outcome(result, identity, policy);
+    NodeFeasibility feasibility = outcome(result, identity, policy);
     result.solve_scope = scope_value;
     result.solve_identity = identity;
     result.solve_policy = policy;
     result.objective_mode = "configured";
-    result.node_feasibility = feasibility;
+    result.node_feasibility = std::move(feasibility);
     result.full_scene_validated = has_best && complete;
     result.reachability = object({{"excludedSolids", at(generation, "exclusions")},
                                   {"interactionGroups", integer_value(static_cast<std::int64_t>(

@@ -12,7 +12,7 @@ namespace pkc {
 
 std::string node_identity(const Program& program, const Value& context);  // without its repairState
 bool meaningful_choice(const MovementChoice& choice);
-Value outcome(const SolveResult& result, const std::string& model, const Value& policy);
+NodeFeasibility outcome(const SolveResult& result, const std::string& model, const Value& policy);
 // The solve policy `value` names (null: the default). An invalid policy throws std::invalid_argument.
 Value policy_spec(const Value& value, bool first_witness);
 // Whether a program with these notes is `interval` decision levels past its last solved one.

@@ -148,7 +148,9 @@ Program annotated(Program program, const Scene& scene, bool turnaround) {
 Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
-    run.evaluate = [](Program& p, OrderedMap<Value>&) { return NodeEvaluation{"feasible", p, {}, std::nullopt, true}; };
+    run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
+        return NodeEvaluation{"feasible", p, {}, std::nullopt, true};
+    };
     run.policy_context = json(R"({"version": 1, "span": 0})");
     run.seconds = 20;
     run.guide_points = o.guide;
