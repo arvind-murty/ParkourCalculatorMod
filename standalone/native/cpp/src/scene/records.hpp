@@ -79,6 +79,8 @@ void describe(R& i, V& v, SceneInitial*) {
     v.req("position", i.position);
     v.req("velocity", i.velocity);
     v.req("yaw", i.yaw);
+    v.opt("onGround", i.on_ground);
+    v.opt("previousHorizontalCollision", i.previous_horizontal_collision);
 }
 
 template <class R, class V>

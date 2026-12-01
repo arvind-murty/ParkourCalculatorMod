@@ -119,7 +119,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
 
 TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
     Scene s = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
-    put(s.initial.annotations, "onGround", boolean(false));
+    s.initial.on_ground = false;
     const Decomposition d = decomposed(s);
     const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), {});
     std::map<std::string, std::string> kinds;

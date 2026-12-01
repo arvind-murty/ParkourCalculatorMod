@@ -262,8 +262,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             start_owner = b.source_block.value_or(b.id);
             break;
         }
-    const Value* on_ground = get(scene.initial.annotations, "onGround");
-    const bool grounded = !on_ground || is_truthy(*on_ground);
+    const bool grounded = scene.initial.on_ground.value_or(true);
     for (const SupportComponent& s : supports) {
         if (!grounded || s.owner != start_owner) continue;
         if (std::any_of(s.cover.begin(), s.cover.end(), [&](const NumBox& b) { return contains(b, start); }))

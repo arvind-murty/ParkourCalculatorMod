@@ -37,7 +37,7 @@ struct CollisionScene {
 struct SceneInitial {
     std::array<Num, 3> position, velocity;
     Num yaw;
-    Object annotations;  // resume fields a support_planes scene may carry
+    std::optional<bool> on_ground, previous_horizontal_collision;  // a support_planes scene's resume state
 };
 
 struct InputPolicy {
