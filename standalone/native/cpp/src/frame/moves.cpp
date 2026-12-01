@@ -149,4 +149,33 @@ Value choice_facts(const GenerationContext& context, const Program& parent, cons
     return object(std::move(out));
 }
 
+Value state_facts(const GenerationContext& context, const Program& program, const std::array<double, 2>& target) {
+    // One flag per tick boundary: ticks between grounded boundaries are run ticks; an airborne stretch of n
+    // boundaries is an airtime of n + 1 (the jump tick and the air ticks).
+    const std::vector<bool>& grounded = program.profile.grounded;
+    std::size_t i = grounded.size();
+    while (i > 0 && grounded[i - 1]) --i;
+    const std::size_t ground = grounded.size() - i;
+    std::size_t air_start = i;
+    while (air_start > 0 && !grounded[air_start - 1]) --air_start;
+    const std::size_t air = i - air_start;
+    Object out{{"ticks", integer_value(program.profile.duration)},
+               {"groundTicks", integer_value(static_cast<std::int64_t>(ground > 0 ? ground - 1 : 0))},
+               {"airTicks", integer_value(static_cast<std::int64_t>(ground > 0 && air > 0 ? air + 1 : 0))}};
+    const std::optional<Rect> face = face_region(context, program);
+    if (!face) {
+        out.emplace_back("depth", kNull);
+        out.emplace_back("gap", kNull);
+        return object(std::move(out));
+    }
+    const double dx = target[0] - ((*face)[0] + (*face)[2]) / 2, dz = target[1] - ((*face)[1] + (*face)[3]) / 2;
+    const double length = std::hypot(dx, dz);
+    const double depth = length > 0.
+        ? (((*face)[2] - (*face)[0]) * std::abs(dx) + ((*face)[3] - (*face)[1]) * std::abs(dz)) / (2 * length)
+        : 0.;
+    out.emplace_back("depth", real(depth));
+    out.emplace_back("gap", real(distance(*face, target)));
+    return object(std::move(out));
+}
+
 }  // namespace pkc::frame

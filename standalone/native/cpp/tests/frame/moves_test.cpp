@@ -77,6 +77,24 @@ TEST(ChoiceFactTests, ASlabBoostTowardTheTargetEntersForwardFromBehindItsSideAnd
     }
     EXPECT_TRUE(boosted);
     EXPECT_TRUE(stood);
+    // The state after the run tick: it has stood the whole time, on the start face (player space x [-2.3, 0.7], cut
+    // where the slab-high block begins: half 1.5 deep toward a target straight down x, 7.8 short of it).
+    const Value state = frame::state_facts(context, program, {8.5, 0.});
+    EXPECT_EQ(1, as_int(key(state, "ticks")));
+    EXPECT_EQ(1, as_int(key(state, "groundTicks"))) << dumps(state, false, true);
+    EXPECT_EQ(0, as_int(key(state, "airTicks")));
+    EXPECT_NEAR(1.5, number(key(state, "depth")), 1e-3) << dumps(state, false, true);
+    EXPECT_NEAR(7.8, number(key(state, "gap")), 1e-3) << dumps(state, false, true);
+    // After a flat jump back onto the start face: 0 run ticks since, landed from the jump's airtime.
+    bool landed = false;
+    for (const MovementChoice& choice : from(program)) {
+        if (frame::describe(choice) != "jump 12t onto start") continue;
+        const Value after = frame::state_facts(context, *append_choice(program, choice), {8.5, 0.});
+        EXPECT_EQ(0, as_int(key(after, "groundTicks"))) << dumps(after, false, true);
+        EXPECT_EQ(12, as_int(key(after, "airTicks"))) << dumps(after, false, true);
+        landed = true;
+    }
+    EXPECT_TRUE(landed);
 }
 
 }  // namespace

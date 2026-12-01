@@ -28,4 +28,11 @@ std::optional<std::array<double, 4>> face_region(const GenerationContext& contex
 Value choice_facts(const GenerationContext& context, const Program& parent, const MovementChoice& choice,
                    const Program& child, const std::array<double, 2>& target);
 
+// The facts of the decision state `program` itself, shared by its moves, against the next guide point `target`:
+// - ticks: its duration; groundTicks: its trailing grounded ticks (how long it has run on its face); airTicks: the
+//   airborne ticks before those (how it landed), 0 when it never left the ground;
+// - depth: how far its departure face reaches from its centre along the direction to `target`; gap: the face's
+//   nearest distance to `target` (both null where it stands on no face).
+Value state_facts(const GenerationContext& context, const Program& program, const std::array<double, 2>& target);
+
 }  // namespace pkc::frame

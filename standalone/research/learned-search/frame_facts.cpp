@@ -133,7 +133,7 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
 // unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
 // arrival's is the one taken. One JSON line
-// per (frame, state): the state's tick, every move offered (described, with its generator and its facts against the
+// per (frame, state): the state's tick, its own facts (frame::state_facts), every move offered (described, with its generator and its facts against the
 // frame's anchor guide point, frame::choice_facts; the reason the search's screen rules it out, or null; whether a
 // program the search solved feasibly in the frame, a node or an arrival, contains it; the reason of the search's saved
 // exclusion with the same physics key, or null; whether the search's own generation at an ordinary decision offers
@@ -224,6 +224,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
     const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
     struct State {
         std::int64_t frame = 0, tick = 0;
+        Value facts;
         Array moves;
         std::map<std::int64_t, std::set<std::string>> taken;  // move index -> the records that took it
     };
@@ -367,6 +368,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (fresh) {
                     state.frame = frame_id;
                     state.tick = program.profile.duration;
+                    state.facts = frame::state_facts(context, program, target);
                     order.push_back(key);
                 }
                 if (matches.empty()) {
@@ -425,7 +427,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
             taken.push_back(object({{"move", integer_value(index)}, {"records", array(std::move(ids))}}));
         }
         out << dumps(object({{"frame", integer_value(state.frame)}, {"tick", integer_value(state.tick)},
-                             {"taken", array(std::move(taken))}, {"moves", array(std::move(state.moves))}}),
+                             {"facts", state.facts}, {"taken", array(std::move(taken))}, {"moves", array(std::move(state.moves))}}),
                      false, true)
             << '\n';
     }
