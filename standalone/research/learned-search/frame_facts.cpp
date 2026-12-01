@@ -102,9 +102,6 @@ int tight(const std::string& report_path, const std::string& out_path) {
     return failed == 0 ? 0 : 1;
 }
 
-// A move appended to `parent`: its child's signature with the rows it adds, so its variants differ.
-std::string move_key(const Program& parent, const Program& child);
-
 // The moves a program schedules up to `ticks`, as far as the generators decide them: its jump inputs, which ticks it
 // is grounded, its case events and its contact events (axis, direction, role and surface). Variants of one move that
 // agree on this (a step entering a face from its x- or its z+ side, a blip avoiding a wall on one side or the other)

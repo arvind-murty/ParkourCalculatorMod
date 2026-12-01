@@ -57,10 +57,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/CODE_MAP.md](CODE_MAP.md) | 31003 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5733 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
-| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
+| [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 34998 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 32928 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 326216 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321915 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5584 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -72,7 +72,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/TESTING.md](TESTING.md) | 12622 |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42741 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 22108 |
-| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8254 |
+| [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8255 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 7941 |
 | [docs/design/MULTI_JUMP_TRANSFERS_PLAN.md](design/MULTI_JUMP_TRANSFERS_PLAN.md) | 6133 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 17917 |
@@ -223,7 +223,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/worker_main.cpp](../native/cpp/src/numerics/worker_main.cpp) | 492 |
 | [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 4385 |
 | [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 55133 |
-| [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
+| [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 549 |
 | [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 3485 |
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 32866 |
 | [native/cpp/src/reachability/viability.cpp](../native/cpp/src/reachability/viability.cpp) | 4943 |
@@ -310,7 +310,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/numerics/post_alarm_test.cpp](../native/cpp/tests/numerics/post_alarm_test.cpp) | 9252 |
 | [native/cpp/tests/numerics/solver_test.cpp](../native/cpp/tests/numerics/solver_test.cpp) | 20074 |
 | [native/cpp/tests/numerics/worker_test.cpp](../native/cpp/tests/numerics/worker_test.cpp) | 6225 |
-| [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 10101 |
+| [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 11967 |
 | [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 18181 |
 | [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 20519 |
 | [native/cpp/tests/scene/ladders_test.cpp](../native/cpp/tests/scene/ladders_test.cpp) | 10621 |
@@ -1352,7 +1352,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight8-anchored.json](../research/learned-search/calibration/straight8-anchored.json) | 3410 |
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9996 |
-| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 31411 |
+| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 31242 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
