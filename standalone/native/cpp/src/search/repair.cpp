@@ -1185,7 +1185,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();
     inputs.solids = o_.geometry.value().solids;
-    inputs.envelopes = reachable_envelopes(analysed, at(vertical, "y"), std::nullopt);
+    inputs.envelopes = reachable_envelopes(analysed, nums(at(vertical, "y")), std::nullopt);
     inputs.envelopes.model = analysed;
     if (o_.validation_scope) {
         inputs.through = o_.validation_scope->through;

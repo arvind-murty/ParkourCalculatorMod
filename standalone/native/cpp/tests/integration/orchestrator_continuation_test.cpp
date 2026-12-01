@@ -49,7 +49,7 @@ using test::json_eq;
 
 using test::envelopes;
 
-bool ruled_out(const Value& result) { return is_truthy(key(result, "ruledOut")); }
+bool ruled_out(const ReachVerdict& result) { return result.ruled_out; }
 
 using test::reals;
 
@@ -61,8 +61,8 @@ TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFals
                                              {"velocity", json("[0.0, 0.0]")}, {"magnitude", json("[1.0]")},
                                              {"friction", json("[0.9]")},
                                              {"walls", array({wall("X", 1, "GE", .9), wall("Z", 1, "GE", .9)})}}));
-    const Value& contradiction = envelope.contradiction;
-    EXPECT_TRUE(json_eq(json(R"("norm_reach_contradiction")"), key(contradiction, "reason")));
+    ASSERT_TRUE(envelope.contradiction.value);
+    EXPECT_EQ("norm_reach_contradiction", envelope.contradiction.value->reason);
 }
 
 TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemainInTheEnvelope) {
@@ -95,7 +95,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
         }
         put(model, "walls", array(walls));
         const Envelopes envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
-        EXPECT_TRUE(is_null(envelope.contradiction));
+        EXPECT_FALSE(envelope.contradiction.value);
         EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{}, true)));
         const Array& states = items(positions);
         const Value phases = key(to_value(envelope), "phases");
@@ -142,8 +142,7 @@ TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCouplin
                  {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
     const Envelopes envelope = envelopes(object(model));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{})));
-    EXPECT_TRUE(json_eq(json(R"("disk_control_relaxation_infeasible")"),
-                      key(interaction_reachability(envelope, Interaction{}, true), "reason")));
+    EXPECT_EQ("disk_control_relaxation_infeasible", interaction_reachability(envelope, Interaction{}, true).reason);
     put(model, "walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 2.1)}));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), Interaction{}, true)));
 }

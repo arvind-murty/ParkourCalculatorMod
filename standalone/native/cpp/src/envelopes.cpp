@@ -16,44 +16,10 @@
 #include <vector>
 
 #include "codec.hpp"
-#include "numerics/records.hpp"
+#include "envelope_records.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/vertical.hpp"
 #include "value_ops.hpp"
-
-namespace pkc::codec {
-
-PKC_RECORD(SpaceBox);
-PKC_RECORD(PhaseBoxes);
-PKC_RECORD(Envelopes);
-
-template <class R, class V>
-void describe(R& b, V& v, SpaceBox*) {
-    v.req("X", b.x);
-    v.req("Y", b.y);
-    v.req("Z", b.z);
-}
-
-template <class R, class V>
-void describe(R& p, V& v, PhaseBoxes*) {
-    v.req("Y", p.y);
-    v.req("X", p.x);
-    v.req("Z", p.z);
-}
-
-template <class R, class V>
-void describe(R& e, V& v, Envelopes*) {
-    v.req("states", e.states);
-    v.req("phases", e.phases);
-    v.req("velocities", e.velocities);
-    v.req("contradiction", e.contradiction);
-    v.req("radii", e.radii);
-    v.req("origin", e.origin);
-    v.opt("model", e.model);
-    v.opt("modelKey", e.model_key);
-}
-
-}  // namespace pkc::codec
 
 namespace pkc {
 
@@ -91,8 +57,8 @@ const SpaceBox& phase_of(const PhaseBoxes& boxes, const std::string& phase) {
     return phase == "Y" ? boxes.y : phase == "X" ? boxes.x : boxes.z;
 }
 
-Value reason(std::int64_t state, int axis, const char* why) {
-    return object({{"state", integer_value(state)}, {"axis", integer_value(axis)}, {"reason", text(why)}});
+ReachContradiction reason(std::int64_t state, int axis, const char* why) {
+    return {state, axis, std::nullopt, why};
 }
 
 }  // namespace
@@ -109,7 +75,8 @@ std::vector<double> travel_radii(double speed, const std::vector<Num>& magnitude
     return radii;
 }
 
-Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::optional<std::int64_t> parent_ticks) {
+Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<Num>>& y,
+                              std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
     for (const ConstraintRow& row : model.walls) {
         const std::string& mode = row.mode;
@@ -134,11 +101,10 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
     const std::int64_t ticks = model.ticks;
     const std::vector<bool> ladder = model.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     const std::vector<Num> &magnitudes = model.magnitude, &frictions = model.friction;
-    const bool has_y = !is_null(y_value);
     std::vector<StateBox> states;
     std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // [v_lo, v_hi]
     std::vector<std::array<Interval, 2>> movements;
-    Value contradiction = kNull;
+    std::optional<ReachContradiction> contradiction;
     for (std::int64_t tick = 0; tick <= ticks; ++tick) {
         for (int axis = 0; axis < 2; ++axis) {
             auto found = bounds.find({tick, axis});
@@ -149,10 +115,10 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
                 contradiction = reason(tick, axis, "interval_reach_contradiction");
         }
         Interval height = {flt(-kInf), flt(kInf)};
-        if (has_y) height = {num(items(y_value).at(tick)), num(items(y_value).at(tick))};
+        if (y) height = {y->at(tick), y->at(tick)};
         states.push_back({Interval{p_lo[0], p_hi[0]}, Interval{p_lo[1], p_hi[1]}, height});
         velocities.push_back({v_lo, v_hi});
-        if (!is_null(contradiction) || tick == ticks) break;
+        if (contradiction || tick == ticks) break;
         Num magnitude = magnitudes.at(tick), friction = frictions.at(tick);
         std::array<Interval, 2> move;
         for (int axis = 0; axis < 2; ++axis) {
@@ -185,7 +151,7 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
         movements.push_back(move);
     }
     const std::size_t count = states.size();
-    if (is_null(contradiction)) {
+    if (!contradiction) {
         for (int pass = 0; pass < 2; ++pass) {
             for (std::size_t t = count - 1; t-- > 0;)
                 for (int i = 0; i < 2; ++i) {
@@ -246,11 +212,11 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
     std::int64_t constrained = 0;
     for (const auto& [key, range] : bounds) constrained = std::max(constrained, key.first);
     for (const auto& [key, contact] : contacts) constrained = std::max(constrained, key.first);
-    if (is_null(contradiction)) {
+    if (!contradiction) {
         std::int64_t start = parent_ticks ? *parent_ticks + 1 : 1;
         std::int64_t earliest = parent_ticks ? std::max<std::int64_t>(0, *parent_ticks + 1 - kParentWindow) : 0;
         std::int64_t last = std::min<std::int64_t>(constrained, static_cast<std::int64_t>(count) - 1);
-        for (std::int64_t j = start; j <= last && is_null(contradiction); ++j) {
+        for (std::int64_t j = start; j <= last && !contradiction; ++j) {
             for (std::int64_t i = earliest; i < j; ++i) {
                 double gaps[2];
                 for (int axis = 0; axis < 2; ++axis)
@@ -258,11 +224,8 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
                                            states[i][axis][0].value - states[j][axis][1].value});
                 double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > radii[j] - radii[i] + 1e-7) {
-                    contradiction = object({{"state", integer_value(j)},
-                                            {"previousState", integer_value(i)},
-                                            {"reason", text("norm_reach_contradiction")},
-                                            {"gap", real(gap)},
-                                            {"travelUpperBound", real(radii[j] - radii[i])}});
+                    contradiction = ReachContradiction{j, std::nullopt, i, "norm_reach_contradiction", flt(gap),
+                                                       flt(radii[j] - radii[i])};
                     break;
                 }
             }
@@ -272,29 +235,29 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
     for (const StateBox& s : states) out.states.push_back(space(s));
     for (const auto& phase : phases) out.phases.push_back({space(phase[0]), space(phase[1]), space(phase[2])});
     for (const auto& [lo, hi] : velocities) out.velocities.push_back({lo, hi});
-    out.contradiction = contradiction;
+    out.contradiction.value = contradiction;
     for (double radius : radii) out.radii.push_back(flt(radius));
     if (!model.initial_intervals) out.origin.value = model.position;
     return out;
 }
 
-Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
-                               const Objective* objective) {
-    auto ruled_out = [](Object fields_after) {
-        Object out{{"ruledOut", boolean(true)}};
-        for (auto& field : fields_after) out.push_back(std::move(field));
-        return object(std::move(out));
+ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
+                                      const Objective* objective) {
+    const auto ruled_out = [](std::string reason) {
+        ReachVerdict out{true, std::move(reason)};
+        return out;
     };
-    const Value not_ruled_out = object({{"ruledOut", boolean(false)}, {"reason", text("not_ruled_out")}});
-    if (is_truthy(envelopes.contradiction)) return ruled_out(fields(envelopes.contradiction));
+    const ReachVerdict not_ruled_out{false, "not_ruled_out"};
+    if (envelopes.contradiction.value) return contradiction_verdict(*envelopes.contradiction.value);
     if (!interaction.alternatives.empty()) {
-        Array results;
+        std::vector<ReachVerdict> results;
         for (const Interaction& item : interaction.alternatives)
             results.push_back(interaction_reachability(envelopes, item, refine, objective));
-        const bool all = std::all_of(results.begin(), results.end(),
-                                     [](const Value& r) { return is_truthy(at(fields(r), "ruledOut")); });
-        if (all)
-            return ruled_out({{"reason", text("all_interaction_alternatives_excluded")}, {"alternatives", array(results)}});
+        if (std::all_of(results.begin(), results.end(), [](const ReachVerdict& r) { return r.ruled_out; })) {
+            ReachVerdict out = ruled_out("all_interaction_alternatives_excluded");
+            out.alternatives = std::move(results);
+            return out;
+        }
         return not_ruled_out;
     }
     const std::vector<SpaceBox>& states = envelopes.states;
@@ -326,11 +289,15 @@ Value interaction_reachability(const Envelopes& envelopes, const Interaction& in
         const Num& rhs = row.rhs;
         const std::string& cmp = row.cmp;
         const bool lower = cmp == "GE" || cmp == "EQ", upper = cmp == "LE" || cmp == "EQ";
-        if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7))
-            return ruled_out({{"reason", text("interaction_row_unreachable")}, {"tick", integer_value(t)},
-                              {"phase", text("state")}, {"axis", text(axis)},
-                              {"reachable", array({value(lo), value(hi)})},
-                              {"required", object({{"cmp", text(cmp)}, {"rhs", value(rhs)}})}});
+        if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7)) {
+            ReachVerdict out = ruled_out("interaction_row_unreachable");
+            out.tick = t;
+            out.phase = "state";
+            out.axis = axis;
+            out.reachable = std::array<Num, 2>{lo, hi};
+            out.required = RowRequirement{cmp, rhs};
+            return out;
+        }
         if (!row.t2)
             tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
                                     upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
@@ -352,9 +319,14 @@ Value interaction_reachability(const Envelopes& envelopes, const Interaction& in
                 gaps[k] = num_max(num_max(sub(box[i], c), flt(0.)), sub(c, box[i + 3])).value;
             }
             const double gap = std::hypot(gaps[0], gaps[1]);
-            if (gap > radius.value + 1e-7)
-                return ruled_out({{"reason", text("interaction_distance_unreachable")}, {"tick", integer_value(t)},
-                                  {"phase", text(phase)}, {"gap", real(gap)}, {"travelUpperBound", value(radius)}});
+            if (gap > radius.value + 1e-7) {
+                ReachVerdict out = ruled_out("interaction_distance_unreachable");
+                out.tick = t;
+                out.phase = phase;
+                out.gap = flt(gap);
+                out.travel_upper_bound = radius;
+                return out;
+            }
         }
         const bool inside = region.interior;
         for (int i = 0; i < 3; ++i) {
@@ -363,25 +335,43 @@ Value interaction_reachability(const Envelopes& envelopes, const Interaction& in
             const double lo = range[0].value, hi = range[1].value;
             const double low = box[i].value, high = box[i + 3].value;
             const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
-            if (excluded)
-                return ruled_out({{"reason", text("interaction_region_unreachable")}, {"tick", integer_value(t)},
-                                  {"phase", text(phase)}, {"axis", text(axis)},
-                                  {"reachable", array({value(range[0]), value(range[1])})},
-                                  {"required", array({value(box[i]), value(box[i + 3])})}});
+            if (excluded) {
+                ReachVerdict out = ruled_out("interaction_region_unreachable");
+                out.tick = t;
+                out.phase = phase;
+                out.axis = std::string(axis);
+                out.reachable = range;
+                out.required = std::array<Num, 2>{box[i], box[i + 3]};
+                return out;
+            }
         }
     }
     if (refine && envelopes.model) {
-        const Value checked = disk_screen(*envelopes.model, interaction.rows, objective, DiskLimits{});
-        if (!is_null(checked)) {
-            const Object& c = fields(checked);
-            if (as_text(at(c, "outcome")) == "infeasible") return ruled_out(fields(at(c, "proof")));
+        const std::optional<DiskScreen> checked =
+            disk_screen(*envelopes.model, interaction.rows, objective, DiskLimits{});
+        if (checked && checked->proof) {
+            ReachVerdict out = ruled_out(checked->proof->reason);
+            out.relaxation = checked->proof->relaxation;
+            out.status = checked->proof->status;
+            return out;
         }
     }
     return not_ruled_out;
 }
 
-Array interaction_reachability_many(const Envelopes& envelopes, const std::vector<Interaction>& interactions) {
-    Array out;
+ReachVerdict contradiction_verdict(const ReachContradiction& contradiction) {
+    ReachVerdict out{true, contradiction.reason};
+    out.state = contradiction.state;
+    out.previous_state = contradiction.previous_state;
+    if (contradiction.axis) out.axis = *contradiction.axis;
+    out.gap = contradiction.gap;
+    out.travel_upper_bound = contradiction.travel_upper_bound;
+    return out;
+}
+
+std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,
+                                                        const std::vector<Interaction>& interactions) {
+    std::vector<ReachVerdict> out;
     for (const Interaction& query : interactions) out.push_back(interaction_reachability(envelopes, query));
     return out;
 }

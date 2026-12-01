@@ -139,12 +139,25 @@ using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
 DiskStats disk_stats();
 void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
 
-// screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}. A problem screens
-// against its own objective, as disk_spec.
-Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
-                  const DiskLimits& limits);
-Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
-                  const DiskLimits& limits);
+// The proof that no control inside the acceleration disks meets the rows.
+struct DiskRelaxationProof {
+    std::string reason = "disk_control_relaxation_infeasible";
+    std::string relaxation = "acceleration_disk";
+    std::string status;  // the screen solve's
+};
+
+// A disk screen: the screen solve's outcome and status, with the proof when infeasible.
+struct DiskScreen {
+    std::string outcome, status;
+    std::optional<DiskRelaxationProof> proof;
+};
+
+// The disk screen of a model with extra rows, nullopt outside the disk class or with nothing to screen. A problem
+// screens against its own objective, as disk_spec.
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits);
+std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits);
 
 // Each tick's relative shortfall of its control below the disk, the peak, and the first tick at the peak (nullopt
 // without ticks).

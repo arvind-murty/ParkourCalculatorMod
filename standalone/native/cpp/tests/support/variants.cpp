@@ -5,6 +5,7 @@
 
 #include "pkc/envelopes.hpp"
 #include "constraints/variant_records.hpp"
+#include "schema.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -39,7 +40,7 @@ Model model_of(const Value& partial) {
 }
 
 Envelopes envelopes(const Model& model, const Value& y) {
-    Envelopes e = reachable_envelopes(model, y, std::nullopt);
+    Envelopes e = reachable_envelopes(model, is_null(y) ? std::nullopt : std::optional(nums(y)), std::nullopt);
     e.model = model;
     return e;
 }

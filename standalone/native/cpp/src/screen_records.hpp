@@ -1,0 +1,44 @@
+// The field lists of the interaction queries and their proofs, shared by their JSON conversions.
+#pragma once
+
+#include "codec.hpp"
+#include "envelope_records.hpp"
+#include "pkc/screen.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(InteractionWindow);
+PKC_RECORD(InteractionQuery);
+PKC_RECORD(InteractionProof);
+
+template <class R, class V>
+void describe(R& w, V& v, InteractionWindow*) {
+    v.req("tick", w.tick);
+    v.req("phase", w.phase);
+}
+
+template <class R, class V>
+void describe(R& q, V& v, InteractionQuery*) {
+    v.req("box", q.box);
+    v.req("role", q.role);
+    v.opt("interior", q.interior);
+    v.opt("owner", q.owner);
+    v.req("windows", q.windows);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, InteractionProof*) {
+    v.req("policy", p.policy);
+    v.req("id", p.id);
+    v.req("context", p.context);
+    v.req("role", p.role);
+    v.req("ruledOut", p.ruled_out);
+    v.req("status", p.status);
+    v.req("reason", p.reason);
+    v.req("phases", p.phases);
+    v.req("owner", p.owner);
+    v.req("interior", p.interior);
+    v.req("invalidation", p.invalidation);
+}
+
+}  // namespace pkc::codec

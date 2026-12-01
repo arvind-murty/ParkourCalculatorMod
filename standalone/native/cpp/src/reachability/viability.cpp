@@ -6,6 +6,7 @@
 #include <limits>
 #include <set>
 
+#include "../envelope_records.hpp"
 #include "../schema.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/movement/normal.hpp"
@@ -57,11 +58,12 @@ Value prefix_viability(const Scene& scene, const Program& program, const std::ve
         const Box top_face{b[0], block.top, b[2], b[1], block.top, b[3]};
         Value first{nullptr};
         for (std::int64_t t = 0; t < remaining; ++t) {
-            const Value checked = interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
-            if (!is_truthy(at(fields(checked), "ruledOut")))
+            const ReachVerdict checked =
+                interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
+            if (!checked.ruled_out)
                 return object({{"dead", boolean(false)}, {"reason", text("possible_first_floor_contact")},
                                {"block", text(block.id)}, {"input", integer_value(t)}});
-            if (t == 0) first = checked;
+            if (t == 0) first = codec::encode(checked);
         }
         excluded.push_back(object({{"block", text(block.id)}, {"top", top}, {"checkedInputs", integer_value(remaining)},
                                    {"maxFeetY", value(highest)}, {"firstExclusion", first}}));

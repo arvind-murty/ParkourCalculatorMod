@@ -175,8 +175,6 @@ SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelope
     return envelopes.states.at(tick);
 }
 
-bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
-
 Passage describe(const VariantItem& item, const std::vector<std::array<std::int64_t, 3>>& spans);
 
 // One encounter follows a simple side walk, with its entry allowed as exit.
@@ -373,10 +371,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             // Members the envelope rules out at this phase cannot be touched then; the sides are built around the rest.
             std::vector<Interaction> queries;
             for (auto k : members) queries.push_back(phase_alternatives(tick, cluster.boxes[k], {phase}, true));
-            const Array checks = interaction_reachability_many(envelopes, queries);
+            const std::vector<ReachVerdict> checks = interaction_reachability_many(envelopes, queries);
             std::vector<std::int64_t> reachable;
             for (std::size_t n = 0; n < members.size(); ++n)
-                if (!ruled_out(checks[n])) reachable.push_back(members[n]);
+                if (!checks[n].ruled_out) reachable.push_back(members[n]);
             if (reachable.empty()) {
                 std::vector<std::int64_t> certain;
                 for (auto i : sides_of(members))
@@ -403,11 +401,11 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             std::vector<Interaction> face_queries;
             for (const auto& [_, rows] : faces)
                 face_queries.push_back({rows, {}, {}});
-            const Array face_checks = interaction_reachability_many(envelopes, face_queries);
+            const std::vector<ReachVerdict> face_checks = interaction_reachability_many(envelopes, face_queries);
             EncounterPhase phase_options{at_phase, {}, {}};
             for (std::size_t n = 0; n < faces.size(); ++n) {
                 const auto& [i, rows] = faces[n];
-                if (ruled_out(face_checks[n])) {
+                if (face_checks[n].ruled_out) {
                     owner.metric("excludedFaces");
                     excluded_faces.push_back({at_phase, i});
                     continue;
@@ -640,7 +638,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
                 std::vector<ConstraintRow> joined = rows;
                 joined.insert(joined.end(), face_rows->begin(), face_rows->end());
                 rows = canonical_rows(joined);
-                if (ruled_out(interaction_reachability(envelopes, {rows, {}, {}}))) break;
+                if (interaction_reachability(envelopes, {rows, {}, {}}).ruled_out) break;
                 paid += phase.costs.find(face_string)->value;
                 std::vector<std::array<std::int64_t, 3>> spans = node.spans;
                 spans.push_back({phase_at_value, phase.at, face});

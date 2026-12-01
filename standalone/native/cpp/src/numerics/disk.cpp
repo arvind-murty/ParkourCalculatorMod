@@ -495,27 +495,26 @@ DiskStats disk_stats() { return decided().stats; }
 
 namespace {
 
-Value screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
-    if (!content || (content->rows.empty() && content->contacts.empty())) return Value{nullptr};
+std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
+    if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
     const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
-    Object checked{{"outcome", text(result.outcome)}, {"status", text(result.status)}};
+    DiskScreen checked{result.outcome, result.status};
     if (result.outcome == "infeasible") {
-        checked.emplace_back("proof", object({{"reason", text("disk_control_relaxation_infeasible")},
-                                              {"relaxation", text("acceleration_disk")},
-                                              {"status", text(result.status)}}));
+        checked.proof.emplace();
+        checked.proof->status = result.status;
     }
-    return object(std::move(checked));
+    return checked;
 }
 
 }  // namespace
 
-Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
-                  const DiskLimits& limits) {
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits) {
     return screen(disk_spec(model, extra_rows, objective, false), limits);
 }
 
-Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
-                  const DiskLimits& limits) {
+std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits) {
     return screen(disk_spec(problem, extra_rows, objective, false), limits);
 }
 

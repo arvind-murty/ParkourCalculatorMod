@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -69,9 +70,10 @@ public:
                                                       const VerticalCheck& vertical, const Value& scope);
     // The approach envelopes at `tick`, or null when unknown.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
-    // One proof (or null) per box of `bounds` at `tick`.
-    Array query_many(const GenerationContext& context, const std::vector<Array>& bounds, std::int64_t tick,
-                     const Object& label, bool jumping, const std::vector<std::string>& phases);
+    // One verdict per box of `bounds` at `tick`.
+    std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Array>& bounds,
+                                         std::int64_t tick, const Object& label, bool jumping,
+                                         const std::vector<std::string>& phases);
 
     // A rejection proof of the choice's shared named outcome, or null.
     Value sequence(const GenerationContext& context, const MovementChoice& choice);
@@ -79,9 +81,9 @@ public:
     // program's walkOffs. A null objective is the scene's.
     std::pair<Value, Value> check_program(const std::shared_ptr<const Program>& program,
                                           const std::optional<Objective>& objective);
-    // The disk screen's verdict (numerics/disk.hpp), or null outside its class.
-    Value relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                     const Objective& objective, const std::vector<ConstraintRow>& rows);
+    // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
+    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
+                                         const Objective& objective, const std::vector<ConstraintRow>& rows);
 
     // Whether a no-jump run-off can leave its launch support.
     bool walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label);
@@ -98,9 +100,9 @@ public:
     // calls event_choice.
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
-    // Test seam: given a query_many or walk_off call's label and jumping flag, a proof answers every box of it in place
-    // of the real check; empty, or nullopt, runs the real check.
-    std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
+    // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
+    // place of the real check; empty, or nullopt, runs the real check.
+    std::function<std::optional<ReachVerdict>(const Object& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
     // compile_coefficients.
     std::function<Coefficients(const CoefficientRequest& request)> coefficient_compiler;

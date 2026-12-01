@@ -21,6 +21,7 @@ PKC_RECORD(Confirmation);
 PKC_RECORD(FrameEndRecord);
 PKC_RECORD(WallReduction);
 PKC_RECORD(WorkerPhase);
+PKC_RECORD(DiskRelaxationProof);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -197,6 +198,13 @@ void describe(R& p, V& v, WorkerPhase*) {
     v.req("wallReduction", p.wall_reduction);
     v.req("objectiveMode", p.objective_mode);
     v.req("stopOnFeasible", p.stop_on_feasible);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, DiskRelaxationProof*) {
+    v.req("reason", p.reason);
+    v.req("relaxation", p.relaxation);
+    v.req("status", p.status);
 }
 
 }  // namespace pkc::codec

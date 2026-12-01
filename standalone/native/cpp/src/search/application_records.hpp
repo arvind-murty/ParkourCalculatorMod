@@ -10,6 +10,8 @@
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/spatial/event_routes.hpp"
+#include "../envelope_records.hpp"
+#include "../screen_records.hpp"
 #include "../reachability/records.hpp"
 #include "application_internal.hpp"
 #include "dfs_state_records.hpp"
@@ -47,9 +49,6 @@ namespace codec {
 PKC_RECORD(CheckpointIdentity);
 PKC_RECORD(CompilerSummary);
 PKC_RECORD(GateSummary);
-PKC_RECORD(InteractionProof);
-PKC_RECORD(InteractionQuery);
-PKC_RECORD(InteractionWindow);
 PKC_RECORD(RouteAllocation);
 PKC_RECORD(SpanTurns);
 PKC_RECORD(WitnessReplay);
@@ -74,36 +73,6 @@ void describe(R& g, V& v, GateSummary*) {
     v.req("exclusions", g.exclusions);
     v.req("metrics", g.metrics);
     v.req("relaxation", g.relaxation);
-}
-
-template <class R, class V>
-void describe(R& w, V& v, InteractionWindow*) {
-    v.req("tick", w.tick);
-    v.req("phase", w.phase);
-}
-
-template <class R, class V>
-void describe(R& q, V& v, InteractionQuery*) {
-    v.req("box", q.box);
-    v.req("role", q.role);
-    v.opt("interior", q.interior);
-    v.opt("owner", q.owner);
-    v.req("windows", q.windows);
-}
-
-template <class R, class V>
-void describe(R& p, V& v, InteractionProof*) {
-    v.req("policy", p.policy);
-    v.req("id", p.id);
-    v.req("context", p.context);
-    v.req("role", p.role);
-    v.req("ruledOut", p.ruled_out);
-    v.req("status", p.status);
-    v.req("reason", p.reason);
-    v.req("phases", p.phases);
-    v.req("owner", p.owner);
-    v.req("interior", p.interior);
-    v.req("invalidation", p.invalidation);
 }
 
 template <class R, class V>

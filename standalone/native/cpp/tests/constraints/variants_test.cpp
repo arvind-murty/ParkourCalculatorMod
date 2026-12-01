@@ -181,6 +181,11 @@ Envelopes widened(Envelopes envelope) {
     return envelope;
 }
 
+// query_interaction in the envelopes' own context, as the transfer bound asks it.
+InteractionProof query(const InteractionQuery& request, const Envelopes& envelopes) {
+    return query_interaction(request, envelopes, interaction_context_key(object({{"envelopes", to_value(envelopes)}})));
+}
+
 Value ruled_out_flags(const Value& proofs) {
     Array out;
     for (const Value& p : items(proofs)) out.push_back(key(p, "ruledOut"));
@@ -265,9 +270,9 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
         json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
                  "windows": [{"tick": 0, "phase": "Y"}]})"),
         "request");
-    EXPECT_EQ("absent", query_interaction(request, context).status);
+    EXPECT_EQ("absent", query(request, context).status);
     request.role = "required_contact";
-    EXPECT_EQ("not_ruled_out", query_interaction(request, context).status);
+    EXPECT_EQ("not_ruled_out", query(request, context).status);
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
@@ -279,16 +284,16 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
         {}};
     const Value before = to_value(envelope);
     auto singly = [&](const Envelopes& e) {
-        Array out;
+        std::vector<ReachVerdict> out;
         for (const Interaction& q : queries) out.push_back(interaction_reachability(e, q));
-        return array(out);
+        return codec::encode(out);
     };
-    const Value first = array(interaction_reachability_many(envelope, queries));
+    const Value first = codec::encode(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), first));
     EXPECT_TRUE(json_eq(json("[true, true, false]"), ruled_out_flags(first)));
     EXPECT_TRUE(json_eq(before, to_value(envelope)));
     envelope = widened(envelope);
-    const Value second = array(interaction_reachability_many(envelope, queries));
+    const Value second = codec::encode(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), second));
     EXPECT_TRUE(json_eq(json("[false, true, false]"), ruled_out_flags(second)));
     EXPECT_TRUE(interaction_reachability_many(envelope, {}).empty());
@@ -300,8 +305,8 @@ TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) 
         json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
                  "windows": [{"tick": 0, "phase": "X"}]})"),
         "request");
-    const InteractionProof a = query_interaction(request, context_envelopes());
-    const InteractionProof b = query_interaction(request, widened(context_envelopes()));
+    const InteractionProof a = query(request, context_envelopes());
+    const InteractionProof b = query(request, widened(context_envelopes()));
     EXPECT_NE(a.context, b.context);
     EXPECT_EQ("not_ruled_out", b.status);
 }

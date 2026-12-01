@@ -185,9 +185,9 @@ public:
             });
         Model model = analysis_model(prepared, coefficients, true);
         model.initial_intervals = intervals;
-        const Value y = numbers(prepared.vertical.y);
+        const std::vector<Num>& y = prepared.vertical.y;
         const std::string key = interaction_context_key(
-            object({{"model", to_value(model)}, {"y", y}, {"scope", kNull}, {"parentTicks", kNull}}));
+            object({{"model", to_value(model)}, {"y", numbers(y)}, {"scope", kNull}, {"parentTicks", kNull}}));
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes
@@ -286,32 +286,6 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a profile {duration, landingPhase, position, velocity, grounded,
 // contacts, jump}, or null.
 Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
-// A window of an interaction query: a tick and its Y, X or Z phase.
-struct InteractionWindow {
-    std::int64_t tick = 0;
-    std::string phase;
-};
-// Whether the context's motion can touch `box` in the windows, asked in a role.
-struct InteractionQuery {
-    Box box;
-    std::string role;  // required_contact, unwanted_contact or approach_prerequisite
-    std::optional<bool> interior;  // default: true for an unwanted contact only
-    std::optional<std::int64_t> owner;  // the solid's index
-    std::vector<InteractionWindow> windows;
-};
-// The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
-struct InteractionProof {
-    std::int64_t policy = 0;
-    std::string id, context, role;
-    bool ruled_out = false;
-    std::string status, reason;
-    Array phases;  // each window's reachability verdict
-    Nullable<std::int64_t> owner;
-    bool interior = false;
-    std::string invalidation = "exact_context_only";
-};
-// One interaction query without a session or budget; its context is {envelopes}.
-InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,

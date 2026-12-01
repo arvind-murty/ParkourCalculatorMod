@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
@@ -26,11 +27,40 @@ struct GateAnalysis {
     // A prepared program's carry the model key; a route's (InteractionGate::analyze_model) the model.
     Envelopes envelopes;
     Coefficients coefficients;
-    Value y;
+    std::vector<Num> y;
 };
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key);
+
+// A window of an interaction query: a tick and its Y, X or Z phase.
+struct InteractionWindow {
+    std::int64_t tick = 0;
+    std::string phase;
+};
+// Whether the context's motion can touch `box` in the windows, asked in a role.
+struct InteractionQuery {
+    Box box;
+    std::string role;  // required_contact, unwanted_contact or approach_prerequisite
+    std::optional<bool> interior;  // default: true for an unwanted contact only
+    std::optional<std::int64_t> owner;  // the solid's index
+    std::vector<InteractionWindow> windows;
+};
+// The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
+struct InteractionProof {
+    std::int64_t policy = 0;
+    std::string id, context, role;
+    bool ruled_out = false;
+    std::string status, reason;
+    std::vector<ReachVerdict> phases;  // each window's, at its tick and phase
+    Nullable<std::int64_t> owner;
+    bool interior = false;
+    std::string invalidation = "exact_context_only";
+};
+// One interaction query against `envelopes`; `context` is the key of the envelopes' context, which the proof is valid
+// in.
+InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
+                                   const std::string& context);
 
 // The rejection proof of the contacts the analysed program still requires, or null.
 Value required_proof(const GateAnalysis& analysis, const Program& program);

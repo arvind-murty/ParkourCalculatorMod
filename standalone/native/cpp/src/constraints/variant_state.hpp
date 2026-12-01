@@ -13,6 +13,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 #include "../codec.hpp"
+#include "../envelope_records.hpp"
 #include "../program_records.hpp"
 #include "contact_records.hpp"
 #include "../spatial/passage_records.hpp"
@@ -112,11 +113,22 @@ struct VariantTimings {
     Num preparation, generation, analysis;
 };
 
+// A variant the reachability screen excluded: its rows' hash and the verdict, with the item and option that produced it
+// when one did.
+struct ScreenExclusion {
+    std::string rows_hash;
+    ReachVerdict proof;
+    std::optional<std::int64_t> item;
+    std::optional<std::vector<ConstraintRow>> option_rows;
+    std::optional<Nullable<Passage>> passage;
+};
+
 struct ConstraintVariants::State {
     std::int64_t version = kVariantStateVersion;
     std::string context;
     std::vector<VariantItem> items;
-    Array exclusions, screen_exclusions;
+    Array exclusions;
+    std::vector<ScreenExclusion> screen_exclusions;
     std::vector<VariantNode> pending;
     std::vector<std::string> seen, partial_seen;
     std::int64_t emitted = 0;
@@ -159,6 +171,7 @@ PKC_RECORD(EncounterWalk);
 PKC_RECORD(VariantCursor);
 PKC_RECORD(VariantNode);
 PKC_RECORD(VariantTimings);
+PKC_RECORD(ScreenExclusion);
 PKC_RECORD(ConstraintVariants::State);
 
 template <class R, class V>
@@ -267,6 +280,15 @@ void describe(R& t, V& v, VariantTimings*) {
     v.req("preparationSeconds", t.preparation);
     v.req("variantGenerationSeconds", t.generation);
     v.req("conditionalAnalysisSeconds", t.analysis);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, ScreenExclusion*) {
+    v.req("rowsHash", e.rows_hash);
+    v.req("proof", e.proof);
+    v.opt("item", e.item);
+    v.opt("optionRows", e.option_rows);
+    v.opt("passage", e.passage);
 }
 
 template <class R, class V>

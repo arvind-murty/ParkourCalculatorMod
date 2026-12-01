@@ -11,7 +11,7 @@ namespace pkc {
 
 struct ConditionedEnvelopes {
     Envelopes envelopes;
-    Value proof;  // {ruledOut, reason, ...}
+    ReachVerdict proof;
 };
 
 // `envelopes` conditioned on `extra_rows`; `objective` may be null. Envelopes with a model are rebuilt over it with the

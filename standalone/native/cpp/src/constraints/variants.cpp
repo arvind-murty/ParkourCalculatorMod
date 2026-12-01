@@ -55,8 +55,6 @@ Array listed(const Object& object, const char* key) {
     return value ? items(*value) : Array{};
 }
 
-bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
-
 // Adds the elapsed seconds to a timing on scope exit, also when the scope throws.
 class Timed {
 public:
@@ -306,15 +304,15 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const st
     return result;
 }
 
-void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const Value& proof,
+void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof,
                                   const std::int64_t* item, const VariantOption* option) {
-    Object entry{{"rowsHash", text(digest(to_value(rows)))}, {"proof", proof}};
+    ScreenExclusion entry{digest(to_value(rows)), proof};
     if (option) {
-        entry.emplace_back("item", integer_value(*item));
-        entry.emplace_back("optionRows", to_value(option->rows));
-        entry.emplace_back("passage", option->passage ? codec::encode(*option->passage) : Value{nullptr});
+        entry.item = *item;
+        entry.option_rows = option->rows;
+        entry.passage = Nullable<Passage>{option->passage};
     }
-    state_->screen_exclusions.push_back(object(std::move(entry)));
+    state_->screen_exclusions.push_back(std::move(entry));
     metric("screenExclusions");
 }
 
@@ -329,7 +327,7 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
         const Box bounds{region[0], flt(-kInf), region[1], region[2], flt(kInf), region[3]};
         const Interaction contact{{}, {{t, "state", bounds, true}}, {}};
         std::vector<std::vector<ConstraintRow>> rows;
-        if (ruled_out(interaction_reachability(envelopes, contact))) {
+        if (interaction_reachability(envelopes, contact).ruled_out) {
             rows.emplace_back();
         } else {
             double x, z;
@@ -342,7 +340,7 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
                 z = (region[1].value + region[3].value) / 2;
             }
             for (const auto& row : avoid_contact_rows(c.leg, t, c.reason, c.block.id, region, x, z))
-                if (!ruled_out(interaction_reachability(envelopes, {{row}, {}, {}}))) rows.push_back({row});
+                if (!interaction_reachability(envelopes, {{row}, {}, {}}).ruled_out) rows.push_back({row});
         }
         item.rows = std::move(rows);
         item.contact_check.reset();
@@ -447,7 +445,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
     while (!s.pending.empty()) {
         check();
         const std::shared_ptr<const ConditionedEnvelopes> analyzed = analyze(s.pending.back().rows);
-        if (ruled_out(analyzed->proof)) {
+        if (analyzed->proof.ruled_out) {
             excluded(s.pending.back().rows, analyzed->proof);
             s.pending.pop_back();
             continue;
@@ -537,7 +535,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
         const std::vector<ConstraintRow> rows = canonical_rows(joined);
         const std::shared_ptr<const ConditionedEnvelopes> child_analysis = analyze(rows);
         VariantNode& current = s.pending.back();
-        if (ruled_out(child_analysis->proof)) {
+        if (child_analysis->proof.ruled_out) {
             excluded(rows, child_analysis->proof, &*current.chosen_item, &option);
             current.selected.reset();
             continue;

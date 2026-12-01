@@ -414,13 +414,13 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const Object label = fields(json(R"({"owner": "far", "role": "test"})"));
     const std::vector<std::string> phases{"Y", "X", "Z"};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
-    EXPECT_TRUE(is_truthy(key(gate.query_many(ctx, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(gate.query_many(ctx, {far}, 3, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(nullptr, gate.metrics().counts.find("approachFallbacks"));
     const std::int64_t* built = gate.metrics().counts.find("approachBuilds");
     ASSERT_NE(nullptr, built);
     const std::int64_t builds = *built;
     const GenerationContext other = program_context(root, &gate, scene, horizon);
-    EXPECT_TRUE(is_truthy(key(gate.query_many(other, {far}, 5, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(gate.query_many(other, {far}, 5, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(builds, *gate.metrics().counts.find("approachBuilds"));
     // The gate's approach-choice seam refuses long approaches.
     InteractionGate fresh_gate(scene);
@@ -428,7 +428,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
         return inputs == 4 ? event_choice(context, "normal", context.state, inputs, jumping, {}) : std::nullopt;
     };
     const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
-    EXPECT_TRUE(is_truthy(key(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0), "ruledOut")));
+    EXPECT_TRUE(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0).ruled_out);
     const std::int64_t* fallbacks = fresh_gate.metrics().counts.find("approachFallbacks");
     ASSERT_NE(nullptr, fallbacks);
     EXPECT_EQ(1, *fallbacks);
@@ -730,8 +730,8 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     const auto analysis = gate.analysis(shared);
     ASSERT_TRUE(analysis);
     for (const ConstraintRow& row : runoff.walk_offs->at(0).options) {
-        const Value verdict = gate.relaxation(shared, *analysis, scene.objective, {row});
-        EXPECT_FALSE(json_equal(key(verdict, "outcome"), text("infeasible")));
+        const std::optional<DiskScreen> verdict = gate.relaxation(shared, *analysis, scene.objective, {row});
+        EXPECT_FALSE(verdict && verdict->outcome == "infeasible");
     }
 }
 

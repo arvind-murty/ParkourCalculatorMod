@@ -122,7 +122,7 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     bool keep_emitted = false;
     std::optional<std::vector<Program>> initial;
     std::vector<GuidePoint> guide;  // a guide leg, which gives the same-face fit
-    std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
+    std::function<std::optional<ReachVerdict>(const Object& label, bool jumping)> answer_query;
 };
 
 struct Outcome {
@@ -591,9 +591,9 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     // A block no jump-now reaches is not run off onto either. The gate's query hook rules out the jumping queries on
     // low.
     Options o;
-    o.answer_query = [](const Object& label, bool jumping) -> std::optional<Value> {
+    o.answer_query = [](const Object& label, bool jumping) -> std::optional<ReachVerdict> {
         const Value* owner = get(label, "owner");
-        if (jumping && owner && test::is(*owner, "low")) return json(R"({"ruledOut": true})");
+        if (jumping && owner && test::is(*owner, "low")) return ReachVerdict{true};
         return std::nullopt;
     };
     r = frontier(s, o);

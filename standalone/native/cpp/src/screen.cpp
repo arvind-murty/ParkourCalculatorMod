@@ -2,9 +2,9 @@
 // alternatives it asks. Proofs keep integer and real kinds (canonical digests tell 1 from 1.0), which reach their digests.
 #include "pkc/screen.hpp"
 
-
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,7 +13,9 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "envelope_records.hpp"
 #include "numerics/records.hpp"
+#include "screen_records.hpp"
 #include "value_ops.hpp"
 
 namespace pkc {
@@ -23,45 +25,6 @@ Value box_value(const Box& box) {
     Array out;
     for (const Num& n : box) out.push_back(value(n));
     return array(std::move(out));
-}
-
-// The check of one non-interior region, as query_interaction asks it.
-Value region_check(const Envelopes& envelopes, const std::array<Num, 6>& box, std::int64_t tick, const char* phase) {
-    return interaction_reachability(envelopes, phase_alternatives(tick, box, {phase}, false));
-}
-
-// query_interaction for a required_contact request on one box at one tick.
-Value required_contact(const Envelopes& envelopes, const std::string& context_key, const Box& box, std::int64_t tick) {
-    const char* phases[3] = {"Y", "X", "Z"};
-    Array windows;
-    for (const char* p : phases) windows.push_back(object({{"tick", integer_value(tick)}, {"phase", text(p)}}));
-    Value request = object({{"box", box_value(box)}, {"role", text("required_contact")},
-                            {"windows", array(windows)}, {"interior", boolean(false)}});
-    std::string id = digest(object({{"policy", integer_value(kProofPolicy)}, {"context", text(context_key)},
-                                    {"request", request}}));
-    std::size_t count = envelopes.phases.size();
-    auto expanded = expanded_box(box);
-    Array checked_phases;
-    bool absent = true;
-    for (int k = 0; k < 3; ++k) {
-        Object entry;
-        if (tick >= static_cast<std::int64_t>(count)) {
-            entry = {{"tick", integer_value(tick)}, {"phase", text(phases[k])}, {"ruledOut", boolean(false)},
-                     {"reason", text("window_outside_context")}};
-        } else {
-            entry = fields(region_check(envelopes, expanded, tick, phases[k]));  // the check extended by the window
-            put(entry, "tick", integer_value(tick));
-            put(entry, "phase", text(phases[k]));
-        }
-        absent = absent && std::get<bool>(at(entry, "ruledOut").data);
-        checked_phases.push_back(object(std::move(entry)));
-    }
-    return object({{"policy", integer_value(kProofPolicy)}, {"id", text(id)}, {"context", text(context_key)},
-                   {"role", text("required_contact")}, {"ruledOut", boolean(absent)},
-                   {"status", text(absent ? "absent" : "not_ruled_out")},
-                   {"reason", text(absent ? "all_scoped_phases_excluded" : "interaction_retained")},
-                   {"phases", array(std::move(checked_phases))}, {"owner", kNull}, {"interior", boolean(false)},
-                   {"invalidation", text("exact_context_only")}});
 }
 
 }  // namespace
@@ -83,32 +46,69 @@ Model analysis_model(const Preparation& prepared, const Coefficients& coefficien
 GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
     GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients, open_terminal), {}, coefficients,
-                          numbers(prepared.vertical.y)};
+                          prepared.vertical.y};
     analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
     analysis.envelopes.model_key = digest(codec::encode(coefficients));
     return analysis;
 }
 
-Value required_proof(const GateAnalysis& analysis, const Program& program) {
-    const Value& contradiction = analysis.envelopes.contradiction;
-    if (is_truthy(contradiction)) {
-        Object proof = {{"ruledOut", boolean(true)}};
-        for (const auto& field : fields(contradiction)) proof.push_back(field);
-        return object({{"reason", text("required_interaction_unreachable")},
-                       {"input", get_or_null(fields(contradiction), "state")},
-                       {"proof", object(std::move(proof))}});
+InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
+                                   const std::string& context) {
+    if (query.role != "required_contact" && query.role != "unwanted_contact" && query.role != "approach_prerequisite")
+        throw std::invalid_argument("Unknown interaction role");
+    for (const InteractionWindow& w : query.windows)
+        if (w.tick < 0 || (w.phase != "Y" && w.phase != "X" && w.phase != "Z"))
+            throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
+    InteractionProof proof;
+    proof.policy = kProofPolicy;
+    proof.context = context;
+    proof.id = digest(object({{"policy", integer_value(kProofPolicy)},
+                              {"context", text(proof.context)},
+                              {"request", codec::encode(query)}}));
+    proof.role = query.role;
+    proof.interior = query.interior.value_or(query.role == "unwanted_contact");
+    proof.owner = {query.owner};
+    std::string status = "unknown", reason = "unknown_motion_family";
+    if (!query.windows.empty()) {
+        const Box expanded = expanded_box(query.box);
+        bool all = true;
+        for (const InteractionWindow& w : query.windows) {
+            ReachVerdict checked{false, "window_outside_context"};
+            if (w.tick < static_cast<std::int64_t>(envelopes.phases.size()))
+                checked = interaction_reachability(envelopes,
+                                                   phase_alternatives(w.tick, expanded, {w.phase}, proof.interior));
+            checked.tick = w.tick;
+            checked.phase = w.phase;
+            all = all && checked.ruled_out;
+            proof.phases.push_back(std::move(checked));
+        }
+        status = all ? "absent" : "not_ruled_out";
+        reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
     }
+    proof.ruled_out = status == "absent";
+    proof.status = status;
+    proof.reason = reason;
+    return proof;
+}
+
+Value required_proof(const GateAnalysis& analysis, const Program& program) {
+    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value)
+        return object({{"reason", text("required_interaction_unreachable")},
+                       {"input", integer_value(contradiction->state)},
+                       {"proof", codec::encode(contradiction_verdict(*contradiction))}});
     auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> Value {
-        Value first = kNull;
+        std::optional<InteractionProof> first;
         for (const Box& box : boxes) {
-            Value proof = required_contact(analysis.envelopes, analysis.key, box, tick);
-            if (is_null(first)) first = proof;
-            if (std::get<std::string>(at(fields(proof), "status").data) != "absent") return kNull;
+            const InteractionQuery query{box, "required_contact", false, std::nullopt,
+                                         {{tick, "Y"}, {tick, "X"}, {tick, "Z"}}};
+            InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
+            if (proof.status != "absent") return kNull;
+            if (!first) first = std::move(proof);
         }
         Array listed;
         for (const Box& box : boxes) listed.push_back(box_value(box));
         return object({{"reason", text("required_interaction_unreachable")}, {"input", integer_value(tick)},
-                       {"boxes", array(std::move(listed))}, {"proof", first}});
+                       {"boxes", array(std::move(listed))}, {"proof", first ? codec::encode(*first) : kNull}});
     };
     for (const auto& event : program.profile.contact_events) {
         if (!event.boxes) continue;

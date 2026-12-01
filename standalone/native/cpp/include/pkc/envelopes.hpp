@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "pkc/numerics/model.hpp"
@@ -25,13 +26,23 @@ struct PhaseBoxes {
     SpaceBox y, x, z;
 };
 
+// Why no path reaches a state: its interval empties on an axis (interval_reach_contradiction), a contact plane is out
+// of reach on an axis (contact_reach_contradiction), or its gap from an earlier state exceeds the travel bound between
+// them (norm_reach_contradiction).
+struct ReachContradiction {
+    std::int64_t state = 0;
+    std::optional<std::int64_t> axis, previous_state;
+    std::string reason;
+    std::optional<Num> gap, travel_upper_bound;
+};
+
 // The reachable states of a movement model. `contradiction` is null, or the proof that no path exists; `origin` is the
 // exact start position, null for an interval start.
 struct Envelopes {
     std::vector<SpaceBox> states;
     std::vector<PhaseBoxes> phases;
     std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // per state: (X, Z) lows, then (X, Z) highs
-    Value contradiction;
+    Nullable<ReachContradiction> contradiction;
     std::vector<Num> radii;  // the travel radius after each tick
     Nullable<std::array<Num, 2>> origin;
     std::optional<Model> model;            // a refined screen runs the disk screen over it
@@ -60,15 +71,45 @@ Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::
 Value to_value(const Envelopes& envelopes);
 Envelopes envelopes_from_value(const Value& value);  // strict, as program_from_value
 
-// The envelopes of `model`, without its model or model key (callers that need them attach them).
-Envelopes reachable_envelopes(const Model& model, const Value& y, std::optional<std::int64_t> parent_ticks);
+// The envelopes of `model`, without its model or model key (callers that need them attach them); `y` is each state's
+// height when known.
+Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<Num>>& y,
+                              std::optional<std::int64_t> parent_ticks);
+
+// A row requirement a reach failed: the comparison and its right-hand side.
+struct RowRequirement {
+    std::string cmp;
+    Num rhs;
+};
+
+// Whether an interaction is reachable, and why. Not ruled out: not_ruled_out (or why the question was not asked).
+// Ruled out: the envelopes' contradiction (its fields), every alternative excluded (all_interaction_alternatives_
+// excluded with their verdicts), a row or region outside the reachable range at a tick and phase on an axis
+// (interaction_row_unreachable, interaction_region_unreachable), a region farther than the travel radius
+// (interaction_distance_unreachable), or the disk relaxation infeasible (disk_control_relaxation_infeasible).
+struct ReachVerdict {
+    bool ruled_out = false;
+    std::string reason;
+    std::optional<std::int64_t> state, previous_state, tick;
+    std::optional<std::string> phase;
+    std::optional<std::variant<std::int64_t, std::string>> axis;  // a contradiction's index, a reach's name
+    std::optional<std::array<Num, 2>> reachable;
+    std::optional<std::variant<RowRequirement, std::array<Num, 2>>> required;  // a row's, or a region's range
+    std::optional<Num> gap, travel_upper_bound;
+    std::optional<std::string> relaxation, status;
+    std::optional<std::vector<ReachVerdict>> alternatives;
+};
+
+// The verdict of a contradiction: ruled out with its fields.
+ReachVerdict contradiction_verdict(const ReachContradiction& contradiction);
 
 // Whether `interaction` is reachable within `envelopes`; `objective` may be null. A refined screen of envelopes with a
 // model runs the disk screen.
-Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine = false,
-                               const Objective* objective = nullptr);
+ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine = false,
+                                      const Objective* objective = nullptr);
 
-// One interaction_reachability proof per interaction.
-Array interaction_reachability_many(const Envelopes& envelopes, const std::vector<Interaction>& interactions);
+// One interaction_reachability verdict per interaction.
+std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,
+                                                        const std::vector<Interaction>& interactions);
 
 }  // namespace pkc

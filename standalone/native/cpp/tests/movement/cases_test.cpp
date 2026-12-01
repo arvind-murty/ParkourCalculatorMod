@@ -786,9 +786,9 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         const Program program = empty_program(to_value(scene.initial));
         InteractionGate gate(scene);
         std::vector<std::string> owners;
-        gate.answer_query = [&owners](const Object& label, bool) -> std::optional<Value> {
+        gate.answer_query = [&owners](const Object& label, bool) -> std::optional<ReachVerdict> {
             owners.push_back(as_text(at(label, "owner")));
-            return object({{"ruledOut", boolean(false)}});
+            return ReachVerdict{false};
         };
         GenerationContext c = context(program, gate);
         c.max_inputs = 20;

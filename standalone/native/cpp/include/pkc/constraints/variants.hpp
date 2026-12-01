@@ -130,7 +130,7 @@ public:
     std::optional<VariantOption> option(const VariantItem& item, VariantCursor& cursor);
 
 private:
-    void excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const std::int64_t* item = nullptr,
+    void excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof, const std::int64_t* item = nullptr,
                   const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
     std::optional<BranchChoice> branch_choice(const VariantItem& item, const VariantOption& option,

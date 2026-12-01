@@ -402,9 +402,8 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
     for (std::size_t i = 0; i < rows.size(); ++i)
         for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(is_truthy(
-                key(s.owner->analyze(constraint_rows_from_value(array({rows[i], rows[j]})))->proof, "ruledOut")));
-    EXPECT_TRUE(is_truthy(key(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof, "ruledOut")));
+            EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({rows[i], rows[j]})))->proof.ruled_out);
+    EXPECT_TRUE(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof.ruled_out);
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
     s.owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(array(replaced), "items");
@@ -431,8 +430,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     }
     ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
-    EXPECT_FALSE(is_truthy(
-        key(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof, "ruledOut")));
+    EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof.ruled_out);
     std::vector<VariantItem> replaced{all[*region_index]};
     for (std::size_t i = 1; i < rows.size(); ++i)
         replaced.push_back(codec::from_value<VariantItem>(object({{"rows", array({array({rows[i]})})}}), "item"));
@@ -881,7 +879,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
                                                                          : at_tick.z).y;
                         if (boxes[member][1].value < y[1].value && y[0].value < boxes[member][4].value) {
                             const Interaction interaction = phase_alternatives(tick, bounds, {phase}, true);
-                            EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes, interaction), "ruledOut")))
+                            EXPECT_TRUE(interaction_reachability(envelopes, interaction).ruled_out)
                                 << member << " " << begin << " " << tick << " " << phase;
                         }
                     }

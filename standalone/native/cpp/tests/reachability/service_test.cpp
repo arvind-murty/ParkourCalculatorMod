@@ -45,7 +45,7 @@ Value analysis_value(const GateAnalysis& analysis) {
     const Value model = to_value(analysis.model);
     const Object envelopes = with(fields(to_value(analysis.envelopes)), "model", model);
     return object({{"key", text(analysis.key)}, {"model", model}, {"envelopes", object(envelopes)},
-                   {"coefficient", codec::encode(analysis.coefficients)}, {"y", analysis.y}});
+                   {"coefficient", codec::encode(analysis.coefficients)}, {"y", numbers(analysis.y)}});
 }
 
 // A gate preparation as JSON: the key beside the build.
@@ -293,7 +293,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto first = gate.analysis(p);
     ASSERT_TRUE(first);
     EXPECT_EQ(first, gate.analysis(p));
-    EXPECT_TRUE(is_null(first->envelopes.contradiction));
+    EXPECT_FALSE(first->envelopes.contradiction.value);
     EXPECT_EQ(1, *compiler.calls);
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);

@@ -19,6 +19,7 @@
 #include "support/random.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
+#include "envelope_records.hpp"
 #include "numerics/records.hpp"
 
 namespace pkc {
@@ -34,8 +35,8 @@ using test::with_field;
 
 // The envelope screen's proof for a fixed problem, or null.
 Value ruled_out(const Value& problem) {
-    const Value proof = condition_envelopes(envelopes(problem), {}, true, nullptr).proof;
-    return is_truthy(key(proof, "ruledOut")) ? proof : kNull;
+    const ReachVerdict proof = condition_envelopes(envelopes(problem), {}, true, nullptr).proof;
+    return proof.ruled_out ? codec::encode(proof) : kNull;
 }
 
 double d(const Value& v) {
@@ -149,8 +150,8 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
         const Value p = random_travel_problem(rng, 1, 4);
         const std::int64_t n = std::get<std::int64_t>(key(p, "ticks").data);
         const std::int64_t parent = rng.randint(0, n - 1);
-        const Value full = to_value(reachable_envelopes(model_of(p), kNull, std::nullopt));
-        const Value envelope = to_value(reachable_envelopes(model_of(p), kNull, parent));
+        const Value full = to_value(reachable_envelopes(model_of(p), std::nullopt, std::nullopt));
+        const Value envelope = to_value(reachable_envelopes(model_of(p), std::nullopt, parent));
         EXPECT_TRUE(json_eq(without_contradiction(full), without_contradiction(envelope)));
         if (!norm_or_null(key(full, "contradiction"))) {
             EXPECT_TRUE(json_eq(key(full, "contradiction"), key(envelope, "contradiction")));
@@ -279,13 +280,13 @@ Value disk_model(double rhs) {
 TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
     const Envelopes e = envelopes(disk_model(1.75));
     const Interaction empty;
-    EXPECT_FALSE(is_truthy(key(interaction_reachability(e, empty), "ruledOut")));
-    const Value proof = interaction_reachability(e, empty, true);
+    EXPECT_FALSE(interaction_reachability(e, empty).ruled_out);
+    const Value proof = codec::encode(interaction_reachability(e, empty, true));
     EXPECT_TRUE(json_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
                       array({key(proof, "reason"), key(proof, "relaxation")})));
     EXPECT_TRUE(contains(items(json(R"(["PrimalInfeasible", "AlmostPrimalInfeasible"])")), key(proof, "status")))
         << dumps(key(proof, "status"), false, false);
-    EXPECT_FALSE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
+    EXPECT_FALSE(interaction_reachability(envelopes(disk_model(1.85)), empty, true).ruled_out);
 }
 
 // disk_stats' counter of `kind`, zero when not counted yet.
@@ -306,22 +307,23 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     limited.retry_max_iter = 1;
     const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
                        hits = disk_count("screen", "cacheHits");
-    const Value limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
-    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
-                      array({key(limit, "outcome"), key(limit, "status"), key(key(limit, "proof"), "reason")})));
+    const std::optional<DiskScreen> limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
+    ASSERT_TRUE(limit && limit->proof);
+    const std::vector<std::string> limit_verdict{limit->outcome, limit->status, limit->proof->reason};
+    const std::vector<std::string> expected_limit{"infeasible", "MaxIterations", "disk_control_relaxation_infeasible"};
+    EXPECT_EQ(expected_limit, limit_verdict);
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
     for (int i = 0; i < 2; ++i) {
-        const Value checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
-        EXPECT_TRUE(json_eq(json(R"([true, "disk_control_relaxation_infeasible"])"),
-                          array({key(checked, "ruledOut"), key(checked, "reason")})));
+        const ReachVerdict checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
+        EXPECT_TRUE(checked.ruled_out);
+        EXPECT_EQ("disk_control_relaxation_infeasible", checked.reason);
     }
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
-    EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
+    EXPECT_TRUE(interaction_reachability(envelopes(disk_model(1.7)), empty, true).ruled_out);
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_TRUE(json_eq(json(R"("infeasible")"),
-                      key(disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}), "outcome")));
+    EXPECT_EQ("infeasible", disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}).value().outcome);
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
@@ -349,14 +351,14 @@ TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     model.walls.push_back(ConstraintRow{"EQ", "F", std::nullopt, Num{90., false}, 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
-    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
+    EXPECT_EQ("infeasible", disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);
     Model open = model;
     open.walls.clear();
     open.contacts.clear();
-    EXPECT_TRUE(is_null(disk_screen(open, none, nullptr, DiskLimits{})));
+    EXPECT_FALSE(disk_screen(open, none, nullptr, DiskLimits{}));
     Model inertial = model;
     inertial.threshold = flt(.005);
-    EXPECT_TRUE(is_null(disk_screen(inertial, none, nullptr, DiskLimits{})));
+    EXPECT_FALSE(disk_screen(inertial, none, nullptr, DiskLimits{}));
 }
 
 }  // namespace

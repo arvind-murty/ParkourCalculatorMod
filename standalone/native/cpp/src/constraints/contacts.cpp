@@ -30,7 +30,7 @@ Box box_of(const Value& value) {
 bool ruled_out(const Envelopes& envelopes, const Value& solid, std::int64_t tick,
                const std::vector<std::string>& phases) {
     const Interaction interaction = phase_alternatives(tick, expanded_box(box_of(solid)), phases, false);
-    return is_truthy(at(fields(interaction_reachability(envelopes, interaction)), "ruledOut"));
+    return interaction_reachability(envelopes, interaction).ruled_out;
 }
 
 double n(const Value& v) { return num(v).value; }
@@ -338,7 +338,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     }
     std::vector<ConstraintRow> options;
     for (const auto& f : chosen)
-        if (!is_truthy(at(fields(interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}})), "ruledOut")))
+        if (!interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}}).ruled_out)
             options.push_back(face.at(f));
     return WalkOffFaces{{members.begin(), members.end()}, region, beyond[0] != 0 && beyond[1] != 0, options};
 }

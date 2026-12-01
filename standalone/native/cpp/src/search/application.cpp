@@ -210,49 +210,6 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
                    {"jump", array(std::move(jumps))}});
 }
 
-// One interaction query without a session or budget.
-InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes) {
-    if (query.role != "required_contact" && query.role != "unwanted_contact" && query.role != "approach_prerequisite")
-        throw std::invalid_argument("Unknown interaction role");
-    for (const InteractionWindow& w : query.windows)
-        if (w.tick < 0 || (w.phase != "Y" && w.phase != "X" && w.phase != "Z"))
-            throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
-    InteractionProof proof;
-    proof.policy = kProofPolicy;
-    proof.context = interaction_context_key(object({{"envelopes", to_value(envelopes)}}));
-    proof.id = digest(object({{"policy", integer_value(kProofPolicy)},
-                              {"context", text(proof.context)},
-                              {"request", codec::encode(query)}}));
-    proof.role = query.role;
-    proof.interior = query.interior.value_or(query.role == "unwanted_contact");
-    proof.owner = {query.owner};
-    std::string status = "unknown", reason = "unknown_motion_family";
-    if (!query.windows.empty()) {
-        const Box expanded = expanded_box(query.box);
-        bool all = true;
-        for (const InteractionWindow& w : query.windows) {
-            const Object window{{"tick", integer_value(w.tick)}, {"phase", text(w.phase)}};
-            if (w.tick >= static_cast<std::int64_t>(envelopes.phases.size())) {
-                proof.phases.push_back(object(with(with(window, "ruledOut", boolean(false)), "reason",
-                                                   text("window_outside_context"))));
-                all = false;
-                continue;
-            }
-            const Interaction interaction = phase_alternatives(w.tick, expanded, {w.phase}, proof.interior);
-            Object checked = fields(interaction_reachability(envelopes, interaction));
-            for (const auto& [k, v] : window) put(checked, k, v);
-            all = all && is_truthy(at(checked, "ruledOut"));
-            proof.phases.push_back(object(std::move(checked)));
-        }
-        status = all ? "absent" : "not_ruled_out";
-        reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
-    }
-    proof.ruled_out = status == "absent";
-    proof.status = status;
-    proof.reason = reason;
-    return proof;
-}
-
 namespace {
 
 // The flight bound's state covers of guide `name`: its landing covers, grown by the movement after a support check
@@ -361,8 +318,10 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                                                              {flt(speed), flt(speed)}}});
         for (const Possible& c : possible) {
             if (check) check();
-            const InteractionProof proof = query_interaction(
-                {c.box, "approach_prerequisite", false, c.solid, {{c.tick, "Y"}}}, analysis->envelopes);
+            const InteractionProof proof =
+                query_interaction({c.box, "approach_prerequisite", false, c.solid, {{c.tick, "Y"}}},
+                                  analysis->envelopes,
+                                  interaction_context_key(object({{"envelopes", to_value(analysis->envelopes)}})));
             record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
             record.proof_ids.push_back(proof.id);
             if (proof.status != "absent") return with_reason("shortening_ceiling_not_excluded");

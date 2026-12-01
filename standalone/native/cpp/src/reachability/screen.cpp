@@ -14,7 +14,7 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
     std::vector<ConstraintRow> rows = extra_rows;
     for (auto& row : rows)
         if (!row.t1) row.t1 = row.offset;
-    const Value proof = interaction_reachability(envelopes, {rows, {}, {}});
+    ReachVerdict proof = interaction_reachability(envelopes, {rows, {}, {}});
     Envelopes tightened = envelopes;
     if (!rows.empty() && envelopes.model) {
         Model conditioned = *envelopes.model;
@@ -22,10 +22,12 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
         const std::vector<SpaceBox>& states = envelopes.states;
         const bool known = std::all_of(states.begin(), states.end(),
                                        [](const SpaceBox& s) { return s.y[0].value == s.y[1].value; });
-        Array y;
-        if (known)
-            for (const auto& s : states) y.push_back(value(s.y[0]));
-        tightened = reachable_envelopes(conditioned, known ? array(std::move(y)) : Value{nullptr}, std::nullopt);
+        std::optional<std::vector<Num>> y;
+        if (known) {
+            y.emplace();
+            for (const auto& s : states) y->push_back(s.y[0]);
+        }
+        tightened = reachable_envelopes(conditioned, y, std::nullopt);
         tightened.model = std::move(conditioned);
     } else if (!rows.empty()) {
         // The old phase boxes remain a conservative superset without a motion model.
@@ -43,10 +45,9 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
                 if (rhs + 1e-7 < range[1].value) range[1] = flt(rhs + 1e-7);
         }
     }
-    const Value checked = is_truthy(at(fields(proof), "ruledOut"))
-                              ? proof
-                              : interaction_reachability(tightened, {}, refine, objective);
-    return {std::move(tightened), checked};
+    ReachVerdict checked =
+        proof.ruled_out ? std::move(proof) : interaction_reachability(tightened, {}, refine, objective);
+    return {std::move(tightened), std::move(checked)};
 }
 
 }  // namespace pkc
