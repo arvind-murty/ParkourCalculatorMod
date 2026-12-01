@@ -281,7 +281,9 @@ search records (`tools.profiling.run --records`, `docs/design/SEARCH_RECORDS.md`
 counts the reruns that ended exhausted and found a route of the original's ticks. `frame_facts moves REPORT OUT
 RECORDS` then adds each move's record: what the search did with it (`solved_feasible`, `solved_infeasible`,
 `solved_unknown`, `physics_impossible`, or `policy` when it was never solved), matched by `move_key` and the parent's
-duration. Only the physics classes may label a move; `policy` and unrecorded moves are censored.
+duration. Only the physics classes may label a move; `policy` and unrecorded moves are censored. `frame_facts moves
+REPORT OUT RECORDS SOLVE_STATES SECONDS` also solves the states listed in SOLVE_STATES (`{frame, tick}` lines) as the
+search solves a node and adds the witness's velocity at the state's end (the node's decision velocity) to their facts.
 
 `move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]` (training environment) ranks each decision state's allowed moves
 (plan "Next steps" 3): positives are moves taken toward a useful arrival, negatives the other moves the search itself
