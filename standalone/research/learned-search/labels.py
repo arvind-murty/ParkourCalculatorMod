@@ -94,8 +94,9 @@ def unpack(out_dir, *specs):
 
 
 def run_key(run_dir):
+    """The run's name: its directory, or the one above an `oracle` (batch layout) or `run` (`oracle_rerun.py`) one."""
     parts = run_dir.parts
-    return parts[-2] if parts[-1] == 'oracle' else parts[-1]
+    return parts[-2] if parts[-1] in ('oracle', 'run') else parts[-1]
 
 
 def used_records(run):

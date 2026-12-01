@@ -5,7 +5,8 @@ python research/learned-search/moves_dataset.py summarize LABEL_DIR OUT_DIR
 
 `collect` runs `frame_facts moves` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`) and writes
 `OUT_DIR/<set>/<run>.jsonl`: per decision state on the way to each feasible anchor arrival, every move the core's
-generators build there (unscreened) and, per move taken, the arrivals that took it.
+generators build there (unscreened) and, per move taken, the arrivals that took it; with the run's search records
+(`records.jsonl` beside its report), what the search did with each move.
 
 Each move carries its facts against the frame's anchor guide point (`frame::choice_facts`) and the reason the
 search's screen rules it out (null when it does not). `summarize` joins each taken move with its arrivals' labels
@@ -32,8 +33,9 @@ def collect(label_dir, out_dir):
         out.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(path, 'rt') as handle:
             source = STANDALONE / json.load(handle)['source']
-        done = subprocess.run([str(FRAME_FACTS), 'moves', str(source / 'report.json.gz'), str(out) + '.part'],
-                              capture_output=True, text=True)
+        records = source / 'records.jsonl'  # a rerun with search records (`oracle_rerun.py`)
+        done = subprocess.run([str(FRAME_FACTS), 'moves', str(source / 'report.json.gz'), str(out) + '.part'] +
+                              ([str(records)] if records.exists() else []), capture_output=True, text=True)
         print(path.parent.name, path.name, done.returncode, (done.stderr.strip().splitlines() or [''])[-1], flush=True)
         if done.returncode == 0:
             Path(str(out) + '.part').rename(out)
