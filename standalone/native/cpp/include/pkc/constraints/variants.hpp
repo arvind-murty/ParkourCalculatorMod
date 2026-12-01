@@ -26,6 +26,9 @@ inline constexpr std::int64_t kVariantStateVersion = 11;  // the variant state f
 
 using Obstacles = std::vector<std::array<std::int64_t, 2>>;  // [stretch begin, solid index]
 
+struct VariantItem;
+struct VariantOption;
+
 // The constructor's inputs.
 struct VariantInputs {
     Value route, profile, geometry, scope;  // geometry: the collision scene
@@ -37,7 +40,7 @@ struct VariantInputs {
     // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
     std::function<void()> check;
     // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
-    std::function<void(const Value& item)> observe_option;
+    std::function<void(const VariantItem& item)> observe_option;
 };
 
 class ConstraintVariants {
@@ -64,7 +67,7 @@ public:
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
     Num coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const;
-    ConstraintRow face_row(const Object& face, std::int64_t t) const;
+    ConstraintRow face_row(const SideBound& face, std::int64_t t) const;
     std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
     const Object& profile() const;
@@ -73,15 +76,15 @@ public:
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
     // ConstraintVariants.analyze(rows); public for the C++ tests
     std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
-    Value prepare_item(Value item);    // ConstraintVariants.prepare_item(item); public for the C++ tests
+    VariantItem prepare_item(VariantItem item);  // ConstraintVariants.prepare_item(item); public for the C++ tests
     // ConstraintVariants.option(item, cursor); public for the C++ tests
-    std::optional<Value> option(const Value& item, VariantCursor& cursor);
+    std::optional<VariantOption> option(const VariantItem& item, VariantCursor& cursor);
 
 private:
-    void excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const Value* item = nullptr,
-                  const Value* option = nullptr);
+    void excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const std::int64_t* item = nullptr,
+                  const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    Value branch_choice(const Object& item, const Object& option, const Object& choice) const;
+    Value branch_choice(const VariantItem& item, const VariantOption& option, const Object& choice) const;
     std::optional<Value> next_variant();
 
     VariantInputs inputs_;
@@ -91,7 +94,8 @@ private:
     std::shared_ptr<const SceneGeometry> geometry_;
     std::unique_ptr<State> state_;
     std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
-    std::vector<std::pair<std::string, Value>> preparation_cache_;  // FIFO, 256; key: effective key + index
+    // FIFO, 256; key: effective key + index
+    std::vector<std::pair<std::string, std::shared_ptr<const VariantItem>>> preparation_cache_;
     // The expanded node's conditioned envelopes during next().
     std::shared_ptr<const ConditionedEnvelopes> active_analysis_;
 };

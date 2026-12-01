@@ -228,9 +228,9 @@ Value landing_on(const Box6& support) {
                                    {"regions", array({expanded_face(items(box_value(support)), 1, flt(1e-6))})}})})}});
 }
 
-Value clustered_item(ConstraintVariants& owner) {
-    for (const Value& i : owner.mutable_state().items)
-        if (has(i, "clusterId")) return i;
+VariantItem clustered_item(ConstraintVariants& owner) {
+    for (const VariantItem& i : owner.mutable_state().items)
+        if (i.cluster_id) return i;
     throw std::out_of_range("no cluster item");
 }
 
@@ -244,7 +244,8 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     a.magnitude = 2.;
     Source s = source(a);
     // prepare_item returns the prepared item.
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const VariantItem prepared = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const Value item = to_value(prepared);
     EXPECT_TRUE(json_eq(json("1"), key(item, "begin")));
     Array entry;
     for (const Value& i : items(key(item, "entryFaces"))) {
@@ -254,7 +255,8 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     EXPECT_TRUE(json_eq(json(R"([["Z", -1]])"), array(entry)));
     std::vector<Value> options;
     VariantCursor cursor;
-    while (std::optional<Value> option = s.owner->option(item, cursor)) options.push_back(*option);
+    while (std::optional<VariantOption> option = s.owner->option(prepared, cursor))
+        options.push_back(codec::encode(*option));
     EXPECT_FALSE(options.empty());
     const double z_minus = faces(box)[4].plane;
     for (const Value& option : options) {
@@ -290,7 +292,7 @@ TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
     a.profile = fields(landing_on({-2., 0., -2., 0., 1., 0.}));
     a.magnitude = 2.;
     Source s = source(a);
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.back()));
     std::set<std::string> axes;
     for (const Value& i : items(key(item, "entryFaces")))
         axes.insert(as_text(key(items(key(item, "sides")).at(std::get<std::int64_t>(i.data)), "axis")));
@@ -344,7 +346,7 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
                                            "jumpVelocity": [null, null], "sneak": [false, false],
                                            "contacts": [{"state": 1, "direction": -1, "plane": 1.0, "case": "grind"}]})")}};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
+    const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.at(0)));
     EXPECT_TRUE(is_truthy(key(item, "uncertain")));
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
@@ -370,7 +372,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
         Args conditioned = a;
         conditioned.envelopes = analysis->envelopes;
         preparers.push_back(source(conditioned));
-        prepared.push_back(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0)));
+        prepared.push_back(to_value(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0))));
     }
     EXPECT_GT(av->envelopes.states.at(1).z[0].value, .79);
     EXPECT_LT(bv->envelopes.states.at(1).z[1].value, -.79);
@@ -407,7 +409,7 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     EXPECT_TRUE(is_truthy(key(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof, "ruledOut")));
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
-    s.owner->mutable_state().items = replaced;
+    s.owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(array(replaced), "items");
     EXPECT_TRUE(drain(*s.owner).empty());
     EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
 }
@@ -423,18 +425,19 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     a.position = {0., 0.};
     a.profile = {{"regionChoices", array({region})}};
     Source s = source(a);
-    const Array all = s.owner->mutable_state().items;
+    const std::vector<VariantItem> all = s.owner->mutable_state().items;
     std::optional<std::size_t> region_index, first_cluster;
     for (std::size_t k = 0; k < all.size(); ++k) {
-        if (!region_index && json_equal(get_or_null(fields(all[k]), "role"), text("contact_region"))) region_index = k;
-        if (has(all[k], "clusterId")) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
+        if (!region_index && all[k].role == "contact_region") region_index = k;
+        if (all[k].cluster_id) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
     }
     ASSERT_TRUE(region_index && first_cluster);
     EXPECT_LT(*region_index, *first_cluster);
     EXPECT_FALSE(is_truthy(
         key(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof, "ruledOut")));
-    Array replaced{all[*region_index]};
-    for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
+    std::vector<VariantItem> replaced{all[*region_index]};
+    for (std::size_t i = 1; i < rows.size(); ++i)
+        replaced.push_back(codec::from_value<VariantItem>(object({{"rows", array({array({rows[i]})})}}), "item"));
     s.owner->mutable_state().items = replaced;
     const std::vector<Value> variants = drain(*s.owner);
     ASSERT_EQ(1u, variants.size());  // exactly one variant
@@ -654,9 +657,9 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
     a.magnitude = 1.;
     a.friction = 0.;
     Source s = source(a);
-    Value item = clustered_item(*s.owner);
-    EXPECT_TRUE(json_eq(json("[0, 1]"), key(item, "members")));
-    item = s.owner->prepare_item(item);
+    const VariantItem cluster = clustered_item(*s.owner);
+    EXPECT_EQ((std::vector<std::int64_t>{0, 1}), *cluster.members);
+    const Value item = to_value(s.owner->prepare_item(cluster));
     std::vector<double> plain;
     for (const Value& p : items(key(item, "phases")))
         for (const auto& [index, rows] : fields(key(p, "options"))) {  // keyed by side index strings
@@ -739,7 +742,7 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
               (std::vector<Key>{s.owner->obstacle_key(0, 0), s.owner->obstacle_key(0, 1), s.owner->obstacle_key(0, 2),
                                 s.owner->obstacle_key(0, 3)}));
     const std::unique_ptr<ConstraintVariants> hit = s.owner->with_obstacles({s.owner->obstacle_key(0, 1)});
-    const Value item = hit->prepare_item(clustered_item(*hit));
+    const Value item = to_value(hit->prepare_item(clustered_item(*hit)));
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);
     EXPECT_TRUE(inputs.count(1));
@@ -787,9 +790,12 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
                               {"rhs", real(middle)}})});
     };
     const Array rectangles{rect("LE"), rect("GE")};
-    Array& all = s.owner->mutable_state().items;
-    all.insert(all.begin(), object({{"rows", array(rectangles)}, {"role", text("contact_region")},
-                                    {"surface", text("surface:test")}, {"owner", text("goal")}, {"offset", integer_value(4)}}));
+    std::vector<VariantItem>& all = s.owner->mutable_state().items;
+    all.insert(all.begin(), codec::from_value<VariantItem>(
+                                object({{"rows", array(rectangles)}, {"role", text("contact_region")},
+                                        {"surface", text("surface:test")}, {"owner", text("goal")},
+                                        {"offset", integer_value(4)}}),
+                                "item"));
     const std::vector<Value> variants = drain(*s.owner);
     auto implies = [](const Value& rows, const Value& r) {
         const std::string cmp = as_text(key(r, "cmp"));
@@ -857,11 +863,11 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         inputs.scope = object({{"through", integer_value(through)}, {"solidIndices", array(indices)}});
         inputs.segment_solids = reachable;
         ConstraintVariants kept(std::move(inputs), std::nullopt, kNull);
-        for (const Value& item : kept.mutable_state().items) {
-            if (!get(fields(item), "clusterId")) continue;
-            const auto found = reached.find(as_int(key(item, "begin")));
+        for (const VariantItem& item : kept.mutable_state().items) {
+            if (!item.cluster_id) continue;
+            const auto found = reached.find(*item.begin);
             if (found == reached.end()) continue;
-            for (const Value& member : items(key(item, "members"))) EXPECT_TRUE(found->second.count(as_int(member)));
+            for (auto member : *item.members) EXPECT_TRUE(found->second.count(member));
         }
         for (const auto& [begin, end] : landing_segments(fields(profile), through)) {
             const auto found = reached.find(begin);

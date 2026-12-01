@@ -56,7 +56,7 @@ TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
 // The analyze calls an owner has made so far: each one counts an analysis hit or miss right after its check().
 std::int64_t analyses(ConstraintVariants& owner) {
     std::int64_t total = 0;
-    for (const auto& [name, count] : owner.mutable_state().metrics)
+    for (const auto& [name, count] : owner.mutable_state().metrics.items)
         if (name == "analysisHits" || name == "analysisMisses") total += count;
     return total;
 }
@@ -165,7 +165,10 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
     inputs.envelopes = context_envelopes();
     inputs.scope = json(R"({"through": 3, "solidIndices": [0]})");
     inputs.check = std::move(check);
-    inputs.observe_option = std::move(observe_option);
+    if (observe_option)
+        inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {
+            observe(to_value(item));
+        };
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
 }
 
@@ -188,7 +191,8 @@ Value ruled_out_flags(const Value& proofs) {
 std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Value& suffix,
                                            std::function<void(const Value&)> observe_option = {}) {
     auto owner = normalization_source(kNull, {}, std::move(observe_option));
-    owner->mutable_state().items = {object({{"rows", alternatives}}), object({{"rows", array({suffix})}})};
+    owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(
+        array({object({{"rows", alternatives}}), object({{"rows", array({suffix})}})}), "items");
     return owner;
 }
 
@@ -217,7 +221,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
         const Value* rows = get(fields(item), "rows");
         if (rows && json_equal(*rows, downstream_rows)) ++downstream;
     });
-    ASSERT_TRUE(json_eq(downstream_rows, key(owner->mutable_state().items.at(1), "rows")));
+    ASSERT_TRUE(json_eq(downstream_rows, key(to_value(owner->mutable_state().items.at(1)), "rows")));
     const std::vector<Value> result = drain(*owner);
     ASSERT_EQ(1u, result.size());
     EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
@@ -241,7 +245,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     int expanded = 0;
     auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
     ASSERT_TRUE(json_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
-                      array(restored->mutable_state().items)));
+                        codec::encode(restored->mutable_state().items)));
     VariantNode legacy;
     legacy.item = 1;
     legacy.rows = constraint_rows_from_value(rows);

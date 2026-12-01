@@ -16,12 +16,12 @@ Array listed(const Object& route, const char* key) {
 
 }  // namespace
 
-Num face_clearance(const Object& route, std::int64_t leg, std::int64_t offset, const Object& face) {
+Num face_clearance(const Object& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
     for (const auto& hit_value : listed(route, "contactEvents")) {
         const Object& hit = fields(hit_value);
         if (as_int(at(hit, "leg")) == leg && as_int(at(hit, "offset")) + 1 == offset &&
-            json_equal(at(hit, "axis"), at(face, "axis")) && json_equal(at(hit, "plane"), at(face, "plane")) &&
-            num(at(hit, "direction")).value == -num(at(face, "direction")).value)
+            as_text(at(hit, "axis")) == face.axis && num(at(hit, "plane")).value == face.plane.value &&
+            num(at(hit, "direction")).value == -static_cast<double>(face.direction))
             return flt(0.);
     }
     return flt(kSolverMargin);

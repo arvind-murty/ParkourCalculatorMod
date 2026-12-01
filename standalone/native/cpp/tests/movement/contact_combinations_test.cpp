@@ -114,7 +114,7 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     const Value route_value = to_value(prepare_route(object(request)));
     // Route passages are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): their blockage rows at inputs 0..4 had rhs
     // plane - face_clearance, so the rows' checks (rhs == plane at 2, below it elsewhere) read face_clearance directly.
-    const Object touched{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", plane}};
+    const SideBound touched{"X", -1, num(plane), {}};
     std::optional<Value> at_two;
     bool others_below = true;
     for (std::int64_t t = 0; t <= 4; ++t) {
@@ -128,7 +128,7 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     ASSERT_TRUE(at_two);
     EXPECT_TRUE(json_eq(real(0.), *at_two));
     EXPECT_TRUE(others_below);
-    const Object face{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", real(num(plane).value + .1)}};
+    const SideBound face{"X", -1, flt(num(plane).value + .1), {}};
     EXPECT_TRUE(json_eq(real(kSolverMargin), value(face_clearance(fields(route_value), 0, 2, face))));
 }
 

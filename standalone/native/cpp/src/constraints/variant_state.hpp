@@ -1,31 +1,97 @@
 // ConstraintVariants' saved frontier, typed: the state shared with the encounter covers that extend it.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "pkc/constraints/variants.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
+#include "../codec.hpp"
+#include "../program_records.hpp"
 
 namespace pkc {
+
+// A cluster side an encounter can touch; its region's unbounded edges are null.
+struct EncounterSide {
+    std::vector<std::tuple<std::string, std::int64_t, Num>> key;  // [axis, direction, plane] per bound
+    std::vector<SideBound> bounds;
+    std::vector<std::int64_t> owners;
+    std::array<Nullable<Num>, 4> region;
+    std::string axis;  // X, Z, Y, or XZ for a corner
+    std::int64_t direction = 0;
+    Nullable<Num> plane;
+};
+
+// The faces an encounter can touch at one movement phase (3 * tick + Y/X/Z), each with its rows and cost.
+struct EncounterPhase {
+    std::int64_t at = 0;
+    OrderedMap<std::vector<ConstraintRow>> options;  // by side index
+    OrderedMap<Num> costs;
+};
+
+struct RequiredStates {
+    std::vector<std::int64_t> x, z;
+};
+
+struct CheckIdentity {
+    std::int64_t solid = 0, offset = 0;
+};
+
+// One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
+// check (with `rows`, its fixed options, once prepared), or an obstacle cluster's encounter on a stretch.
+struct VariantItem {
+    std::optional<Value> contact_check;  // an unprepared contact check
+    std::optional<CheckIdentity> identity;
+    std::optional<std::vector<std::vector<ConstraintRow>>> rows;
+    std::optional<std::string> role;  // contact_region or walk_off
+    std::optional<std::string> surface;
+    std::optional<std::vector<std::int64_t>> solids;
+    // An encounter: the cluster and the stretch begin..end it sweeps.
+    std::optional<std::int64_t> cluster_id;
+    std::optional<std::vector<std::int64_t>> basis, members;
+    std::optional<std::vector<std::string>> names;
+    std::optional<std::int64_t> begin, end;
+    std::optional<std::string> owner;
+    std::optional<std::int64_t> offset;
+    // A prepared encounter (prepare_encounter).
+    std::optional<std::vector<EncounterSide>> sides;
+    std::optional<std::vector<EncounterPhase>> phases;
+    std::optional<std::vector<std::array<std::int64_t, 2>>> vertical_clear;  // [phase, vertical side]
+    std::optional<std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>>> covered_phases;  // [phase, sides]
+    std::optional<std::vector<std::int64_t>> uncertain;
+    std::optional<std::vector<std::array<std::int64_t, 2>>> excluded_faces;  // [phase, side]
+    std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
+    std::optional<RequiredStates> required;
+    std::optional<std::vector<std::tuple<std::int64_t, std::string>>> possible_phases;  // [tick, phase]
+    std::optional<std::vector<Num>> suffix_cost;
+};
+
+// An item's option: its rows, and for an encounter the passage they describe.
+struct VariantOption {
+    std::vector<ConstraintRow> rows;
+    std::optional<Value> passage;
+};
 
 // One partial side walk of an encounter cover (encounter_option's pending entries).
 struct EncounterWalk {
     std::int64_t at = 0;
     std::vector<ConstraintRow> rows;
     std::vector<std::int64_t> history;
-    Array spans;  // [first phase, last phase, side index]
+    std::vector<std::array<std::int64_t, 3>> spans;  // [first phase, last phase, side index]
 };
 
 // A node's option cursor: {index} for an item with rows, else an encounter cover's walk.
 struct VariantCursor {
-    std::optional<std::int64_t> index;
     std::optional<std::vector<EncounterWalk>> pending;
     std::optional<std::vector<std::string>> seen, completed;
     std::optional<std::vector<std::vector<ConstraintRow>>> covers;  // completed rows lists
+    std::optional<std::int64_t> index;
 };
 
 struct VariantNode {
@@ -34,33 +100,195 @@ struct VariantNode {
     std::vector<ConstraintRow> rows;
     Array passages, choices;
     std::optional<std::int64_t> chosen_item;
-    std::optional<Value> prepared, selected;
+    std::optional<VariantItem> prepared;
     std::optional<VariantCursor> cursor;
+    std::optional<VariantOption> selected;
+};
+
+struct VariantTimings {
+    Num preparation, generation, analysis;
 };
 
 struct ConstraintVariants::State {
+    std::int64_t version = kVariantStateVersion;
     std::string context;
-    Array items, exclusions, screen_exclusions;
+    std::vector<VariantItem> items;
+    Array exclusions, screen_exclusions;
     std::vector<VariantNode> pending;
     std::vector<std::string> seen, partial_seen;
-    std::int64_t emitted = 0, preparation_steps = 0, duplicate_variants = 0;
+    std::int64_t emitted = 0;
     bool exhausted = false;
     Value reference;
+    std::int64_t preparation_steps = 0, duplicate_variants = 0;
     std::optional<Obstacles> obstacles;
-    std::vector<std::pair<std::string, std::int64_t>> metrics;
-    Array uncertain_interactions, encounter_log, dropped_options;
-    double preparation_seconds = 0., generation_seconds = 0., analysis_seconds = 0.;
+    OrderedMap<std::int64_t> metrics;
+    Array uncertain_interactions;
+    VariantTimings timings;
+    Array encounter_log, dropped_options;
 };
+
+Value to_value(const EncounterSide& side);
+Value to_value(const VariantItem& item);
 
 // The prepared encounter item (prepared on a copy), or the item itself when
 // it already has phases.
-Value prepare_encounter(ConstraintVariants& owner, const Value& item, const Envelopes& envelopes);
+VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item, const Envelopes& envelopes);
 // The next encounter option of a prepared item at `cursor`.
-std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& item, VariantCursor& cursor,
-                                      const Envelopes& envelopes);
+std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const VariantItem& item,
+                                              VariantCursor& cursor, const Envelopes& envelopes);
 // Rows in canonical form, and whether one row set entails another.
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows);
 bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,
                    const std::vector<ConstraintRow>& required);
 
 }  // namespace pkc
+
+namespace pkc::codec {
+
+PKC_RECORD(SideBound);
+PKC_RECORD(EncounterSide);
+PKC_RECORD(EncounterPhase);
+PKC_RECORD(RequiredStates);
+PKC_RECORD(CheckIdentity);
+PKC_RECORD(VariantItem);
+PKC_RECORD(VariantOption);
+PKC_RECORD(EncounterWalk);
+PKC_RECORD(VariantCursor);
+PKC_RECORD(VariantNode);
+PKC_RECORD(VariantTimings);
+PKC_RECORD(ConstraintVariants::State);
+
+template <class R, class V>
+void describe(R& b, V& v, SideBound*) {
+    v.req("axis", b.axis);
+    v.req("direction", b.direction);
+    v.req("plane", b.plane);
+    v.req("owners", b.owners);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, EncounterSide*) {
+    v.req("key", s.key);
+    v.req("bounds", s.bounds);
+    v.req("owners", s.owners);
+    v.req("region", s.region);
+    v.req("axis", s.axis);
+    v.req("direction", s.direction);
+    v.req("plane", s.plane);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, EncounterPhase*) {
+    v.req("at", p.at);
+    v.req("options", p.options);
+    v.req("costs", p.costs);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, RequiredStates*) {
+    v.req("X", r.x);
+    v.req("Z", r.z);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, CheckIdentity*) {
+    v.req("solid", c.solid);
+    v.req("offset", c.offset);
+}
+
+template <class R, class V>
+void describe(R& i, V& v, VariantItem*) {
+    v.opt("contactCheck", i.contact_check);
+    v.opt("identity", i.identity);
+    v.opt("rows", i.rows);
+    v.opt("role", i.role);
+    v.opt("surface", i.surface);
+    v.opt("solids", i.solids);
+    v.opt("clusterId", i.cluster_id);
+    v.opt("basis", i.basis);
+    v.opt("members", i.members);
+    v.opt("names", i.names);
+    v.opt("begin", i.begin);
+    v.opt("end", i.end);
+    v.opt("owner", i.owner);
+    v.opt("offset", i.offset);
+    v.opt("sides", i.sides);
+    v.opt("phases", i.phases);
+    v.opt("verticalClear", i.vertical_clear);
+    v.opt("coveredPhases", i.covered_phases);
+    v.opt("uncertain", i.uncertain);
+    v.opt("excludedFaces", i.excluded_faces);
+    v.opt("entryFaces", i.entry_faces);
+    v.opt("exitFaces", i.exit_faces);
+    v.opt("required", i.required);
+    v.opt("possiblePhases", i.possible_phases);
+    v.opt("suffixCost", i.suffix_cost);
+}
+
+template <class R, class V>
+void describe(R& o, V& v, VariantOption*) {
+    v.req("rows", o.rows);
+    v.opt("passage", o.passage);
+}
+
+template <class R, class V>
+void describe(R& w, V& v, EncounterWalk*) {
+    v.req("at", w.at);
+    v.req("rows", w.rows);
+    v.req("history", w.history);
+    v.req("spans", w.spans);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, VariantCursor*) {
+    v.opt("pending", c.pending);
+    v.opt("seen", c.seen);
+    v.opt("completed", c.completed);
+    v.opt("covers", c.covers);
+    v.opt("index", c.index);
+}
+
+template <class R, class V>
+void describe(R& n, V& v, VariantNode*) {
+    v.req("item", n.item);
+    v.opt("remaining", n.remaining);
+    v.req("rows", n.rows);
+    v.req("passages", n.passages);
+    v.req("choices", n.choices);
+    v.opt("chosenItem", n.chosen_item);
+    v.opt("prepared", n.prepared);
+    v.opt("cursor", n.cursor);
+    v.opt("selected", n.selected);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, VariantTimings*) {
+    v.req("preparationSeconds", t.preparation);
+    v.req("variantGenerationSeconds", t.generation);
+    v.req("conditionalAnalysisSeconds", t.analysis);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, ConstraintVariants::State*) {
+    v.req("version", s.version);
+    v.req("context", s.context);
+    v.req("items", s.items);
+    v.req("exclusions", s.exclusions);
+    v.req("screenExclusions", s.screen_exclusions);
+    v.req("pending", s.pending);
+    v.req("seen", s.seen);
+    v.req("partialSeen", s.partial_seen);
+    v.req("emitted", s.emitted);
+    v.req("exhausted", s.exhausted);
+    v.req("reference", s.reference);
+    v.req("preparationSteps", s.preparation_steps);
+    v.req("duplicateVariants", s.duplicate_variants);
+    v.opt("obstacles", s.obstacles);
+    v.req("metrics", s.metrics);
+    v.req("uncertainInteractions", s.uncertain_interactions);
+    v.req("timings", s.timings);
+    v.req("encounterLog", s.encounter_log);
+    v.req("droppedOptions", s.dropped_options);
+}
+
+}  // namespace pkc::codec
