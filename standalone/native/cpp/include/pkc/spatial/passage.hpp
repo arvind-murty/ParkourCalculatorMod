@@ -1,4 +1,5 @@
-// The passages an obstacle encounter's faces describe, and the sides they are made of.
+// The passages an obstacle encounter's faces describe, the sides they are made of, and their gates on a plan; the
+// constraint generator builds them and the route evidence reads them.
 #pragma once
 
 #include <array>
@@ -65,9 +66,5 @@ struct BlockageUsage {
     std::string block_id;
     std::int64_t horizontal = 0, vertical = 0, total = 0;
 };
-
-// The blockage counts and the passage kind of a face chain.
-BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
-std::string passage_kind(const std::vector<EncounterSide>& chain);
 
 }  // namespace pkc

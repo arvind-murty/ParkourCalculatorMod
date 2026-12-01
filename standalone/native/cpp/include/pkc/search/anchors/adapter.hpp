@@ -82,7 +82,7 @@ public:
     // for_goal(request, cursor)'s facts.
     StageFacts stage(const GoalRequest& request, const EventCursor& cursor) const;
     // advance(cursor, child, observed_route(data, child's profile, witness, after=request's afterTick), request).
-    EventCursor advance(const EventCursor& cursor, const Program& child, const Value& witness,
+    EventCursor advance(const EventCursor& cursor, const Program& child, const RouteBest& witness,
                         const GoalRequest& request) const;
     // The stage view for (request, cursor), bound to `program` (for_node(program) when node_query), as its
     // partial candidate check scoped to each call's scope.

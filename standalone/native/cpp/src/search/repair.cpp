@@ -225,10 +225,12 @@ std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const
             const std::int64_t previous = std::max<std::int64_t>(0, at_phase - 1);
             std::int64_t first_state = std::numeric_limits<std::int64_t>::min();
             for (const auto& a : axes(first))
-                for (auto s : phase_states(previous / 3, kPhases[previous % 3], a)) first_state = std::max(first_state, s);
+                for (auto s : phase_states(previous / 3, kPhases[previous % 3], a))
+                    first_state = std::max(first_state, s);
             std::int64_t second_state = std::numeric_limits<std::int64_t>::max();
             for (const auto& a : axes(second))
-                for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a)) second_state = std::min(second_state, s);
+                for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a))
+                    second_state = std::min(second_state, s);
             timeline.push_back({passage.block_id, passage.leg, first_state, second_state, at_phase,
                                 first.axis + "->" + second.axis,
                                 first.axis == "Y" || second.axis == "Y" ? "vertical" : "horizontal"});

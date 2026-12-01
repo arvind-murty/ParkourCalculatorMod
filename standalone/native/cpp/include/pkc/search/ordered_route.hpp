@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
-#include "pkc/constraints/passage.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/spatial/event_routes.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/numerics/model.hpp"

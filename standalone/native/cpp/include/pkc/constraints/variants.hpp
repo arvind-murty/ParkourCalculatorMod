@@ -12,11 +12,11 @@
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
-#include "pkc/constraints/passage.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 

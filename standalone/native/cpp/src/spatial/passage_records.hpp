@@ -1,7 +1,7 @@
 // Codec descriptions of passages and encounter sides.
 #pragma once
 
-#include "pkc/constraints/passage.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
 

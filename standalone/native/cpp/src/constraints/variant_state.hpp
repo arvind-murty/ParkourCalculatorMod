@@ -15,7 +15,7 @@
 #include "../codec.hpp"
 #include "../program_records.hpp"
 #include "contact_records.hpp"
-#include "passage_records.hpp"
+#include "../spatial/passage_records.hpp"
 #include "variant_records.hpp"
 
 namespace pkc {

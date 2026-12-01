@@ -6,6 +6,7 @@
 #include "../program_records.hpp"
 #include "../movement/settings_records.hpp"
 #include "../scene/records.hpp"
+#include "passage_records.hpp"
 #include "region_records.hpp"
 
 namespace pkc::codec {

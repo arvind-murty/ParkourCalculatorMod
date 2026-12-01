@@ -130,9 +130,12 @@ StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& c
     return {std::move(guide), score_context, objective, std::move(corridor)};
 }
 
-EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& child, const Value& witness,
+EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& child, const RouteBest& witness,
                                    const GoalRequest& request) const {
-    ObservedRoute observed = observed_route(data_, child.profile, witness, request.after_tick);
+    // The witness's selected passage alternatives, else its one selection.
+    const std::vector<std::vector<Passage>> alternatives = witness.selected_interaction_alternatives.value_or(
+        std::vector<std::vector<Passage>>{witness.selected_interactions.value_or(std::vector<Passage>{})});
+    ObservedRoute observed = observed_route(data_, child.profile, alternatives, request.after_tick);
     EventCursor result = advance_cursor(data_, graph_, cursor, request.event, std::move(observed));
     const std::int64_t index = result.group_end.value() + 1;
     result.anchor_index = index;

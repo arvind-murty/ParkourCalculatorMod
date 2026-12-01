@@ -305,45 +305,41 @@ EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, Eve
     return cursor;
 }
 
-ObservedRoute observed_route(const RouteDomain& data, const Profile& profile, const Value& witness_value,
-                             std::int64_t after) {
+ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
+                             const std::vector<std::vector<Passage>>& passage_alternatives, std::int64_t after) {
     ObservedRoute out;
     for (SupportEpisode& e : support_episodes(data, profile))
         if (e.input >= after) out.events.push_back(std::move(e));
-    const Object& witness = fields(witness_value);
-    Value alternatives;
-    if (const Value* listed = get(witness, "selectedInteractionAlternatives")) {
-        alternatives = *listed;
-    } else {
-        const Value* selected = get(witness, "selectedInteractions");
-        alternatives = array({selected ? *selected : array({})});
-    }
-    for (const auto& bundle : items(alternatives)) {
+    for (const std::vector<Passage>& bundle : passage_alternatives) {
         std::vector<ObservedPassage> variant;
-        for (const auto& passage_value : items(bundle)) {
-            const Object& passage = fields(passage_value);
-            const Value* listed = get(passage, "members");
-            const Value members = listed ? *listed : array({get_or_null(passage, "solidIndex")});
-            std::vector<std::vector<std::string>> features;
-            for (const auto& face_value : items(at(passage, "faces"))) {
-                const Value* bounds = get(fields(face_value), "bounds");
-                const Value faces = bounds && is_truthy(*bounds) ? *bounds : array({face_value});
+        for (const Passage& passage : bundle) {
+            // The domain faces of a face bound: the members' features on its axis, side and plane.
+            const auto matching = [&](const std::string& axis, std::int64_t direction, double plane) {
+                const std::int64_t index = axis == "X" ? 0 : axis == "Y" ? 1 : axis == "Z" ? 2 : -1;
+                if (index < 0) throw std::invalid_argument("Unknown face axis '" + axis + "'");
                 std::vector<std::string> matches;
-                for (const auto& bound_value : items(faces)) {
-                    const Object& bound = fields(bound_value);
-                    const std::string& axis = as_text(at(bound, "axis"));
-                    const std::int64_t index = axis == "X" ? 0 : axis == "Y" ? 1 : axis == "Z" ? 2 : -1;
-                    if (index < 0) throw std::invalid_argument("substring not found");
-                    for (const DomainFeature& f : data.features) {
-                        if (!contains(items(members), integer_value(f.solid_index))) continue;
-                        if (f.axis != index || f.side != num(at(bound, "direction")).value) continue;
-                        if (f.bounds[static_cast<std::size_t>(f.axis)].value == num(at(bound, "plane")).value)
-                            matches.push_back(f.id);
+                for (const DomainFeature& f : data.features)
+                    if (std::find(passage.members.begin(), passage.members.end(), f.solid_index) !=
+                            passage.members.end() &&
+                        f.axis == index && f.side == direction &&
+                        f.bounds[static_cast<std::size_t>(f.axis)].value == plane)
+                        matches.push_back(f.id);
+                return matches;
+            };
+            std::vector<std::vector<std::string>> features;
+            for (const EncounterSide& face : passage.faces) {
+                std::vector<std::string> matches;
+                if (face.bounds.empty()) {
+                    matches = matching(face.axis, face.direction, face.plane.value.value().value);
+                } else {
+                    for (const SideBound& bound : face.bounds) {
+                        std::vector<std::string> more = matching(bound.axis, bound.direction, bound.plane.value);
+                        matches.insert(matches.end(), more.begin(), more.end());
                     }
                 }
                 features.push_back(std::move(matches));
             }
-            variant.push_back({"passage", std::move(features), at(passage, "gates"), at(passage, "blockageCounts"),
+            variant.push_back({"passage", std::move(features), passage.gates, passage.blockage_counts,
                                "selected_model", {0, profile.duration}});
         }
         out.passage_alternatives.push_back(std::move(variant));

@@ -5,13 +5,17 @@
 #include <string>
 #include <vector>
 
-#include "pkc/constraints/passage.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+// The blockage counts and the passage kind of a face chain.
+BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
+std::string passage_kind(const std::vector<EncounterSide>& chain);
 
 // face_clearance(route, leg, offset, face): no clearance against a face a contact event hits there, else the solver
 // margin.

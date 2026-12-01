@@ -1630,7 +1630,7 @@ std::string DfsSearch::run() {
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
                 const EventCursor cursor =
-                    adapter_->advance(f->semantic_cursor, **chosen->child, to_value(*chosen->witness), f->goal_request);
+                    adapter_->advance(f->semantic_cursor, **chosen->child, *chosen->witness, f->goal_request);
                 frame(f->index + 1, {**chosen->child}, Nullable<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }

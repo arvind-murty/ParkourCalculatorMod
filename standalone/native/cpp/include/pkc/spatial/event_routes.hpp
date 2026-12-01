@@ -12,6 +12,7 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/cells.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/value.hpp"
 
@@ -105,7 +106,8 @@ struct SupportEpisode {
 struct ObservedPassage {
     std::string kind;
     std::vector<std::vector<std::string>> features;
-    Value gates, resources;
+    std::vector<std::int64_t> gates;
+    BlockageCounts resources;
     std::string classification;
     std::array<std::int64_t, 2> window{};
 };
@@ -158,7 +160,8 @@ EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, Eve
                            const std::string& event_id, ObservedRoute observed);
 
 // A witness's physical evidence from tick `after` on.
-ObservedRoute observed_route(const RouteDomain& data, const Profile& profile, const Value& witness, std::int64_t after);
+ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
+                             const std::vector<std::vector<Passage>>& passage_alternatives, std::int64_t after);
 
 Value to_value(const RouteDomain& domain);
 Value to_value(const EventGraph& graph);

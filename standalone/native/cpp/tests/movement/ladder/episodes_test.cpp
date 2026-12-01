@@ -192,7 +192,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
             EXPECT_FALSE(grounded);
         }
         if (name == "contact-blockage") {
-            const Array gates = authored_gate_timeline(items(key(key(e, "route"), "passages")), items(key(key(e, "plan"), "events")));
+            const Array gates =
+                authored_gate_timeline(items(key(key(e, "route"), "passages")), items(key(key(e, "plan"), "events")));
             ASSERT_FALSE(gates.empty());
             EXPECT_TRUE(json_eq(key(items(key(key(e, "plan"), "sceneContacts")).at(0), "state"), key(gates[0], "firstState")));
             EXPECT_EQ(2u, gates.size());
