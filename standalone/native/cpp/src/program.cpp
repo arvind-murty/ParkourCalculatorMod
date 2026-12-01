@@ -114,32 +114,6 @@ std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
     return result;
 }
 
-const MovementUnit* unit_at(const std::vector<MovementUnit>& units, std::int64_t tick) {
-    for (const auto& unit : units)
-        if (unit.start <= tick && tick < unit.end) return &unit;
-    return nullptr;
-}
-
-// Ceiling contact ownership for units without ladder ticks:
-// no unit climbs, so it only strips ladder-ceiling effects and checks that no
-// contact claims one. A climbing owner would need the ladder rebuild.
-void own_ceilings_without_ladders(const std::vector<ContactEvent>& contacts, std::vector<MovementUnit>& units) {
-    for (auto& unit : units) {
-        if (!unit.effects) continue;
-        auto& effects = *unit.effects;
-        effects.erase(std::remove_if(effects.begin(), effects.end(),
-                                     [](const MovementUnit& e) { return e.type == "ladder_ceiling"; }),
-                      effects.end());
-        if (effects.empty()) unit.effects.reset();
-    }
-    for (const auto& contact : contacts) {
-        if (contact.axis != "Y" || contact.role != "ceiling") continue;
-        const MovementUnit* owner = unit_at(units, contact.offset);
-        if (owner && owner->type == "ladder_climb") throw Unsupported("ladder ceiling contact");
-        if (contact.effect == "ladder_ceiling") pkc::fail("Ladder ceiling requires a climbing owner");
-    }
-}
-
 template <class T>
 void append_all(std::vector<T>& into, const std::vector<T>& from, std::size_t skip = 0) {
     into.insert(into.end(), from.begin() + static_cast<std::ptrdiff_t>(skip), from.end());
@@ -167,7 +141,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
         return std::nullopt;
     std::vector<MovementUnit> units = tail.generated_units;
     try {
-        own_ceilings_without_ladders(contacts, units);
+        std::tie(contacts, units) = own_ceiling_contacts(std::move(contacts), std::move(units));
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -349,7 +323,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     }
     std::vector<MovementUnit> units;
     try {
-        std::tie(contacts, units) = pkc::own_ceiling_contacts(std::move(contacts), std::move(unit_list));
+        std::tie(contacts, units) = own_ceiling_contacts(std::move(contacts), std::move(unit_list));
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -427,7 +401,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     units.reserve(tail.generated_units.size());
     for (const auto& unit : tail.generated_units) units.push_back(shifted_unit(unit, cut));
     try {
-        own_ceilings_without_ladders(contacts, units);
+        std::tie(contacts, units) = own_ceiling_contacts(std::move(contacts), std::move(units));
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
