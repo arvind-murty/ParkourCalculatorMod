@@ -35,6 +35,18 @@ struct DfsSnapshot {
 };
 using Snapshot = std::shared_ptr<const DfsSnapshot>;
 
+// One leg solve's arguments: the landing block, the solve policy, the guide objective (or null) and the budget. A
+// frame-end re-solve runs on its own work with its own candidate budget and repairs the witness's route (else null).
+struct LegArgs {
+    std::string landing;
+    SolvePolicy policy;
+    Value guide_objective;
+    double seconds = 0;
+    std::optional<double> candidate_seconds;
+    bool progress = false, own_work = false;
+    Value final_route;
+};
+
 struct DfsHooks {
     std::function<double()> monotonic;  // a monotonic clock in seconds
     std::function<bool()> cancelled;    // the run was cancelled
@@ -71,7 +83,8 @@ struct DfsHooks {
     std::function<std::shared_ptr<const Preparation>(const Program& program)> prepare;
     std::function<NodeSolve(const Program& program)> begin_solve;
     // Tests only, unset in production: a prepared leg's or (`node`) decision check's result in place of the solve.
-    std::function<SolveResult(std::int64_t frame, const Program& program, const Value& options, bool node)>
+    // `args` is null for a decision check.
+    std::function<SolveResult(std::int64_t frame, const Program& program, const LegArgs* args, bool node)>
         solve_override;
     // Tests only, unset in production: a frame's program source in place of the Frontier. Called once per generation batch with the target scene, the frame's parents, its
     // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node
@@ -153,8 +166,8 @@ private:
     bool numerical_pending(const Record& r) const;
     bool final_frame(const Frame& f) const;
     void generate(Frame& f);
-    Object evaluation_args(Frame& f, const Program& program);
-    SolveResult evaluate_leg(Frame& f, const Program& program, const Value& args);  // see DfsHooks::evaluate
+    LegArgs evaluation_args(Frame& f, const Program& program);
+    SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args);  // see DfsHooks::evaluate
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);

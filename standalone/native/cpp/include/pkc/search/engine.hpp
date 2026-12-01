@@ -44,7 +44,8 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    Value required_landing, final_route;  // each may be null
+    std::optional<std::string> required_landing;  // the block a leg solve must land on
+    Value final_route;                            // the witness's route a frame-end re-solve repairs, or null
     SolvePolicy policy;      // the validated policy (policy_spec)
     Value adapter_identity;  // the adapter's corridor JSON, or null
     bool node_query = false, climb_families = false;

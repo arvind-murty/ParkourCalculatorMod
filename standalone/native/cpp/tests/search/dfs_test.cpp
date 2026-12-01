@@ -41,6 +41,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "search/result_records.hpp"
 #include "support/repair.hpp"
 #include "support/movement.hpp"
 #include "support/numerics.hpp"
@@ -411,7 +412,13 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             return prepared(preparation.prepare(program, leg, true));
         };
     }
-    h.solve_override = [stub](std::int64_t frame, const Program& program, const Value& options, bool node) {
+    h.solve_override = [stub](std::int64_t frame, const Program& program, const LegArgs* args, bool node) {
+        // The stubs read the leg's arguments as JSON; a decision check has none.
+        const Value options = args ? object({{"landing", text(args->landing)},
+                                             {"policy", codec::encode(args->policy)},
+                                             {"guideObjective", args->guide_objective},
+                                             {"finalRoute", args->final_route}})
+                                   : kNull;
         return test::solve_result(stub(frame, program, options, node));
     };
     h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
@@ -1670,7 +1677,7 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_EQ("anchor", as_text(key(r.frame_ends[0].policy(), "purpose")));
     EXPECT_EQ(kFinish, r.frame_ends[1].support);
     EXPECT_EQ("terminal", as_text(key(r.frame_ends[1].policy(), "purpose")));
-    EXPECT_TRUE(json_eq(json(R"({"purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
+    EXPECT_TRUE(json_eq(json(R"({"version": 1, "purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
     EXPECT_TRUE(json_eq(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})"),

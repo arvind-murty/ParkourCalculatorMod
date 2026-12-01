@@ -28,12 +28,6 @@ namespace {
 // work-only run lifts it.
 const double kFrameEndSeconds = 600.;
 
-// num(value) for a budget in the evaluate args, which is infinite in a work-only run (num rejects infinity).
-double budget(const Value& value) {
-    if (const auto* seconds = std::get_if<double>(&value.data); seconds && *seconds == INFINITY) return INFINITY;
-    return num(value).value;
-}
-
 // The scene with `goal` as its goal block.
 Scene with_goal(Scene scene, const Value& goal) {
     scene.goal_block = as_text(goal);
@@ -697,20 +691,24 @@ void DfsSearch::generate(Frame& f) {
 
 // ---- scoring
 
-Object DfsSearch::evaluation_args(Frame& f, const Program& program) {
+LegArgs DfsSearch::evaluation_args(Frame& f, const Program& program) {
     stage(f);  // the solve's adapter
     const std::optional<std::string>& support = program.terminal_support.value;
     const Value* listed = get(fields(f.goal), "blocks");
     bool in_blocks = false;
     if (listed && support)
         for (const Value& b : items(*listed)) in_blocks = in_blocks || as_text(b) == *support;
-    const Value landing = in_blocks ? text(*support) : at(fields(f.goal), "block");
     const bool final = final_frame(f);
-    const Value policy = object({{"purpose", text(final ? "terminal" : "anchor")}, {"stopOnFeasible", boolean(false)},
-                                 {"rankEqualCost", boolean(true)}, {"oracleRejection", boolean(true)},
-                                 {"numerical", text(options_.numerical_backend)}});
-    return {{"landing", landing}, {"policy", policy}, {"firstWitness", boolean(!final)},
-            {"guideObjective", guide_objective(f)}};
+    LegArgs args;
+    args.landing = in_blocks ? *support : as_text(at(fields(f.goal), "block"));
+    args.policy = policy_spec(object({{"purpose", text(final ? "terminal" : "anchor")},
+                                      {"stopOnFeasible", boolean(false)},
+                                      {"rankEqualCost", boolean(true)},
+                                      {"oracleRejection", boolean(true)},
+                                      {"numerical", text(options_.numerical_backend)}}),
+                              !final);
+    args.guide_objective = guide_objective(f);
+    return args;
 }
 
 Object DfsSearch::node_service(const Program& program, std::int64_t span, Frame& f) {
@@ -733,11 +731,9 @@ QueryService query_service(const Object& s) {
 
 }  // namespace
 
-SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Value& args) {
-    const Object& a = fields(args);
-    const Value& landing = at(a, "landing");
+SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegArgs& args) {
+    const Value landing = text(args.landing);
     const double started = hooks_.monotonic();
-    const SolvePolicy policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, landing);
     if (!prepared) {
         SolveResult unscheduled;
@@ -750,29 +746,24 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
         return unscheduled;
     }
     Route route = prepared->route;
-    const Value& final_route = get_or_null(a, "finalRoute");
-    if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
+    if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
-    const Value& guide = get_or_null(a, "guideObjective");
-    if (!is_null(guide)) {
+    if (!is_null(args.guide_objective)) {
         route.objective = {"X", "MAX"};
-        route.guide_objective = guide;
+        route.guide_objective = args.guide_objective;
     }
-    const double seconds = budget(at(a, "seconds"));
-    const bool own_work = is_truthy(get_or_null(a, "ownWork"));
-    NodeSolve solve = hooks_.begin_leg(program, policy.numerical, seconds, own_work);
+    NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
-    if (is_truthy(at(a, "progress")))
+    if (args.progress)
         evaluate.on_progress = [this](const NodeHooks::Repair& repair) { score_progress(repair); };
     EvaluateOptions eo;
-    eo.seconds = seconds;
-    const Value* candidate_seconds = get(a, "candidateSeconds");
-    eo.candidate_seconds = candidate_seconds ? budget(*candidate_seconds) : options_.candidate_seconds;
-    eo.required_landing = landing;
-    eo.final_route = final_route;
-    eo.policy = policy;
+    eo.seconds = args.seconds;
+    eo.candidate_seconds = args.candidate_seconds.value_or(options_.candidate_seconds);
+    eo.required_landing = args.landing;
+    eo.final_route = args.final_route;
+    eo.policy = args.policy;
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
@@ -799,13 +790,13 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     transition("dispatch", f, std::move(dispatched));
     const Stage& active = stage(f);
     begin_repair(RepairTargets{0, false, program_paths(f.in_flight.value->program), {}}, f.in_flight.value->program);
-    Object args = evaluation_args(f, *program);
-    put(args, "seconds", real(std::max(.001, std::min(options_.score_seconds, options_.deadline - hooks_.monotonic()))));
-    put(args, "progress", boolean(hooks_.progress));
+    LegArgs args = evaluation_args(f, *program);
+    args.seconds = std::max(.001, std::min(options_.score_seconds, options_.deadline - hooks_.monotonic()));
+    args.progress = static_cast<bool>(hooks_.progress);
     scoring_ = &f;
     SolveResult result;
     try {
-        result = evaluate_leg(f, *program, object(std::move(args)));
+        result = evaluate_leg(f, *program, args);
     } catch (...) {
         scoring_ = nullptr;
         throw;
@@ -1291,7 +1282,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         publish();
     };
     if (hooks_.solve_override)
-        h.solve_override = [&](const Program& p) { return hooks_.solve_override(f.id, p, kNull, true); };
+        h.solve_override = [&](const Program& p) { return hooks_.solve_override(f.id, p, nullptr, true); };
     NodeOptions o;
     if (const NodeEntry* saved = nodes.find(identity)) o.saved = *saved;
     o.guide_plan = options_.guide_plan;
@@ -1326,17 +1317,15 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     // the record holding the answer, false on failure, when the frame takes its next option. Outside the run's deadline
     // and call budget: the solve runs on its own work, bounded only against a hung solve.
     const Program program = without_repair(*chosen.program);
-    Object args = evaluation_args(f, program);
-    put(args, "policy", object(with(with(fields(at(args, "policy")), "rankEqualCost", boolean(false)), "numerical",
-                                    text("full_strength"))));
-    const double seconds = work_only() ? INFINITY : kFrameEndSeconds;
-    put(args, "seconds", real(seconds));
-    put(args, "candidateSeconds", real(seconds));
-    put(args, "progress", boolean(false));
-    put(args, "ownWork", boolean(true));
-    put(args, "finalRoute", chosen.witness->route.value());
+    LegArgs args = evaluation_args(f, program);
+    args.policy.rank_equal_cost = false;
+    args.policy.numerical = "full_strength";
+    args.seconds = work_only() ? INFINITY : kFrameEndSeconds;
+    args.candidate_seconds = args.seconds;
+    args.own_work = true;
+    args.final_route = chosen.witness->route.value();
     const double began = hooks_.monotonic();
-    const SolveResult result = evaluate_leg(f, program, object(std::move(args)));
+    const SolveResult result = evaluate_leg(f, program, args);
     if (result.status == "cancelled" || hooks_.cancelled()) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
         throw Timeout("cancelled");
