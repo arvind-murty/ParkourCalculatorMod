@@ -55,13 +55,13 @@ using test::airborne_case;
 // ---- ladder geometry
 
 TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
-    const Value columns = ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
+    const Value columns = test::ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
     Array heights;
     for (const Value& c : items(columns)) heights.push_back(array({key(c, "minY"), key(c, "maxY")}));
     EXPECT_TRUE(json_eq(json("[[0, 2], [3, 4], [1, 2]]"), array(heights)));
-    const Value walls = climb_walls(items(columns).at(0), json("[[1, 0, 0, 2, 4, 1]]"));
+    const Value walls = test::climb_walls(items(columns).at(0), json("[[1, 0, 0, 2, 4, 1]]"));
     EXPECT_EQ(1u, items(walls).size());
-    const Value channels = entry_channels(items(columns).at(0), items(walls).at(0));
+    const Value channels = test::entry_channels(items(columns).at(0), items(walls).at(0));
     Array labels;
     for (const Value& c : items(channels)) labels.push_back(array({key(c, "family"), key(c, "axis"), key(c, "direction")}));
     EXPECT_TRUE(json_eq(json(R"([["front", "X", -1], ["side", "Z", -1], ["side", "Z", 1]])"), array(labels)));
@@ -71,7 +71,7 @@ TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
 
 std::pair<Value, Value> falling_context() {
     const Value column = json(R"({"id": "vines", "x": 0, "z": 0, "minY": 0, "maxY": 5})");
-    const Value contexts = movement_contexts(column, json("[]"), true);
+    const Value contexts = test::movement_contexts(column, json("[]"), true);
     return {column, items(contexts).at(0)};
 }
 
@@ -79,19 +79,19 @@ TEST(HangingVineTests, FallingRegionDoesNotRequireAWallOrHideRealWallChoices) {
     const auto [column, fall] = falling_context();
     EXPECT_TRUE(json_eq(text("fall_only"), key(fall, "mode")));
     EXPECT_TRUE(json_eq(json("[]"), key(fall, "parts")));
-    const Value choices = movement_contexts(column, json("[[1, 0, 0, 2, 5, 1]]"), true);
+    const Value choices = test::movement_contexts(column, json("[[1, 0, 0, 2, 5, 1]]"), true);
     bool wall = false;
     for (const Value& c : items(choices))
         wall = wall || (!json_equal(get_or_null(fields(c), "mode"), text("fall_only")) && is_truthy(key(c, "parts")));
     EXPECT_TRUE(wall);
     ASSERT_FALSE(items(choices).empty());  // choices[-1]
     EXPECT_TRUE(json_eq(fall, items(choices).back()));
-    EXPECT_TRUE(json_eq(json("[]"), movement_contexts(column, json("[]"), false)));
+    EXPECT_TRUE(json_eq(json("[]"), test::movement_contexts(column, json("[]"), false)));
 }
 
 TEST(HangingVineTests, AllFourHorizontalEntryFacesRemainAvailable) {
     const auto [column, fall] = falling_context();
-    const Value faces = entry_channels(column, fall);
+    const Value faces = test::entry_channels(column, fall);
     std::set<std::pair<std::string, std::int64_t>> sides;
     std::set<std::string> channels;
     for (const Value& f : items(faces)) {
@@ -157,8 +157,8 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
     const Value s = json(R"({"entryState": 1, "exitState": 3, "exitKind": "side", "hit": [false, false, false, false],
                              "ladderTicks": [false, true, true, false, false],
                              "trace": {"position": [1.2, 1.1, 1.0, 0.9, 0.8]}})");
-    const Value channels = entry_channels(column, fall);
-    const Value result = schedule_constraints(s, column, fall, items(channels).at(0),
+    const Value channels = test::entry_channels(column, fall);
+    const Value result = test::schedule_constraints(s, column, fall, items(channels).at(0),
                                               json(R"({"axis": "Z", "direction": 1, "plane": 1})"), integer_value(0));
     const Array& parts = items(result);
     ASSERT_EQ(3u, parts.size());  // rows, hits, scene = ...
@@ -170,7 +170,7 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
     Object hit_first = fields(s);
     put(hit_first, "hit", json("[true, false, false, false]"));
     try {
-        schedule_constraints(object(hit_first), column, fall, items(channels).at(0), kNull, integer_value(0));
+        test::schedule_constraints(object(hit_first), column, fall, items(channels).at(0), kNull, integer_value(0));
         ADD_FAILURE() << "no std::invalid_argument thrown";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("finite wall")) << error.what();
@@ -181,7 +181,7 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     const Airborne c = airborne_case();
     const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
     const Value column = key(items(c.episodes).at(1), "column");
-    const Value contexts = movement_contexts(column, json("[]"), true);
+    const Value contexts = test::movement_contexts(column, json("[]"), true);
     const Value fall = items(contexts).at(0);
     AppendOptions options;
     options.toward = json("[0.5, 2.5]");

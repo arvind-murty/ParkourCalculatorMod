@@ -170,10 +170,10 @@ struct ClimbingCase {
 ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Value request = read_json(recorded("fixtures/ladder-climbing-ceiling.json"));
     const Value scene = to_value(prepare_scene(request));
-    const Value regions = ladder_regions(key(request, "climbableCells"));
+    const Value regions = test::ladder_regions(key(request, "climbableCells"));
     const Value column = items(regions).at(0);
     const Value& solids = key(key(scene, "collisionScene"), "solids");
-    const Value walls = climb_walls(column, solids);
+    const Value walls = test::climb_walls(column, solids);
     std::optional<Value> wall;
     for (const Value& w : items(walls))
         if (!wall && is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1))) wall = w;
@@ -211,8 +211,8 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
                                    {"stopInputs", array(stops)},
                                    {"trace", schedule_trace},
                                    {"contactEvents", array(finite)}});
-    const Value channels = entry_channels(column, *wall);
-    const Value faces = exit_faces(column, json("[0.5, 2]"));
+    const Value channels = test::entry_channels(column, *wall);
+    const Value faces = test::exit_faces(column, json("[0.5, 2]"));
     std::optional<Value> exit_face;
     for (const Value& f : items(faces))
         if (!exit_face && is(key(f, "axis"), "Z") && json_equal(key(f, "direction"), integer_value(1))) exit_face = f;

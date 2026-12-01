@@ -235,8 +235,10 @@ TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
     }
     Array columns;
     for (const Value& e : items(episodes)) columns.push_back(key(e, "column"));
-    for (const Value& column : columns)
-        ASSERT_EQ(1u, items(movement_contexts(column, json("[]"), true)).size()) << canonical_json(key(column, "id"));
+    for (const Value& column : columns) {
+        const Value contexts = test::movement_contexts(column, json("[]"), true);
+        ASSERT_EQ(1u, items(contexts).size()) << canonical_json(key(column, "id"));
+    }
     const Value first = items(key(prefixes[0], "ladderEvents")).at(0);
     ChainOptions options;
     options.max_inputs = 100;

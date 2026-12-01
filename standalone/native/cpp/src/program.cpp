@@ -19,6 +19,7 @@
 #include "codec.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
+#include "scene/ladder_records.hpp"
 #include "search/comparison_records.hpp"
 #include "search/result_records.hpp"
 #include "schema.hpp"
@@ -307,9 +308,10 @@ std::optional<Value> shifted_events(const Array& events_value, const Value& trac
         put(s, "postExitTicks", integer_value(n - exit));
         const Value& column = at(event, "column");
         const Object& c = fields(column);
+        const LadderRegion region = codec::from_value<LadderRegion>(column, "column");
         for (std::size_t t = 0; t < std::min(ladder.size(), positions.size()); ++t)
             if (is_truthy(ladder[t]) &&
-                !region_contains(column, array({at(c, "x"), positions[t], at(c, "z")})))
+                !region_contains(region, {num(at(c, "x")), num(positions[t]), num(at(c, "z"))}))
                 return std::nullopt;
         if (!exit_matches(as_text(at(s, "exitKind")), num(positions.at(exit)).value, c)) return std::nullopt;
         try {

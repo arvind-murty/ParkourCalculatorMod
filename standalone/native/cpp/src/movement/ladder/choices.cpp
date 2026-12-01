@@ -1,11 +1,12 @@
 #include "pkc/movement/ladder/choices.hpp"
-#include "../../program_records.hpp"
 #include "choices_internal.hpp"
 
 #include <algorithm>
 #include <set>
 
 #include "../../codec.hpp"
+#include "../../program_records.hpp"
+#include "../../scene/ladder_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -351,10 +352,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
     Array solids;
     for (const Box& solid : collision.solids) solids.push_back(to_value(solid));
     const std::optional<std::vector<BlockCell>>& cells = scene.climbable_cells ? scene.climbable_cells : collision.ladders;
-    Array cell_values;
-    if (cells)
-        for (const BlockCell& c : *cells) cell_values.push_back(array({integer_value(c[0]), integer_value(c[1]), integer_value(c[2])}));
-    const Value regions = ladder_regions(array(std::move(cell_values)));
+    const std::vector<LadderRegion> regions = ladder_regions(cells.value_or(std::vector<BlockCell>{}));
     const Value settings_value = scene.ladder_search.value_or(object({}));
     const Object& settings = fields(settings_value);
     const auto setting = [&](const char* key, std::int64_t fallback) {
@@ -372,16 +370,18 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
         }
     if (!goal) fail("No goal block");
     const Region& bounds = goal->bounds;
-    const Value toward = array({real((bounds[0].value + bounds[1].value) / 2), real((bounds[2].value + bounds[3].value) / 2)});
+    const std::array<Num, 2> toward{flt((bounds[0].value + bounds[1].value) / 2),
+                                    flt((bounds[2].value + bounds[3].value) / 2)};
     Array out;
-    for (const Value& region : items(regions)) {
+    for (const LadderRegion& typed_region : regions) {
+        const Value region = codec::encode(typed_region);
         if (context.region_allowed && !context.region_allowed(region)) continue;
         const Object& column = fields(region);
-        const Value walls = movement_contexts(region, array(solids), true);
-        for (const Value& wall_value : items(walls)) {
+        for (const ClimbWall& typed_wall : movement_contexts(typed_region, collision.solids, true)) {
             if (context.check_budget) context.check_budget();
+            const Value wall_value = codec::encode(typed_wall);
             const Object& wall = fields(wall_value);
-            const Value faces = entry_channels(region, wall_value);
+            const Value faces = codec::encode(entry_channels(typed_region, typed_wall));
             const std::int64_t max_entry =
                 std::min(context.max_entry_inputs.value_or(setting("maxEntryInputs", 14)), horizon - 1);
             for (const bool inside : {false, true}) {
@@ -477,7 +477,7 @@ Array ladder_choices(const LadderContext& context, const std::string& kind, Ladd
                         } catch (const std::invalid_argument&) {
                             continue;
                         }
-                        const Value exits = exit_faces(region, toward);
+                        const Value exits = codec::encode(exit_faces(typed_region, toward));
                         for (const Value& face : items(exits)) {
                             const Value choice = ladder_event_choice(object({{"schedule", s},
                                                                              {"column", region},

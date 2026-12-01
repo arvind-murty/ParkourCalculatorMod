@@ -335,9 +335,9 @@ TEST(CombinationSceneTests, AdjacentLadderPartsUseExactFiniteFaceAlternatives) {
     Array cells;
     for (std::int64_t y = 0; y < 3; ++y)
         for (std::int64_t z = 0; z < 2; ++z) cells.push_back(array({integer_value(0), integer_value(y), integer_value(z)}));
-    const Value col = items(ladder_regions(array(cells))).at(0);
+    const Value col = items(test::ladder_regions(array(cells))).at(0);
     std::optional<Value> wall;
-    const Value walls = climb_walls(col, boxes);
+    const Value walls = test::climb_walls(col, boxes);
     for (const Value& w : items(walls))
         if (as_text(key(w, "axis")) == "X" && as_int(key(w, "direction")) == 1) {
             wall = w;
@@ -346,7 +346,8 @@ TEST(CombinationSceneTests, AdjacentLadderPartsUseExactFiniteFaceAlternatives) {
     ASSERT_TRUE(wall);
     const Value s = json(R"({"entryState": 0, "exitState": 2, "hit": [true], "ladderTicks": [true, true],
                              "trace": {"position": [1, 1]}})");
-    const Value built = schedule_constraints(s, col, *wall, items(entry_channels(col, *wall)).at(0), kNull, integer_value(0));
+    const Value channels = test::entry_channels(col, *wall);
+    const Value built = test::schedule_constraints(s, col, *wall, items(channels).at(0), kNull, integer_value(0));
     Array contacts = items(items(built).at(2));
     EXPECT_EQ(2u, items(key(contacts.at(0), "boxes")).size());
     Object scene = fields(box_scene(boxes, false));

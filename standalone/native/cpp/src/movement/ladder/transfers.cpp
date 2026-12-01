@@ -8,6 +8,7 @@
 
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
+#include "../../scene/ladder_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
@@ -172,6 +173,7 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     const Object& prefix = fields(prefix_value);
     const Object& column = fields(column_value);
     const Object& wall = fields(wall_value);
+    const LadderRegion region = codec::from_value<LadderRegion>(column_value, "column");
     const std::int64_t cut = as_int(at(fields(at(prefix, "profile")), "duration"));
     const Array& prefix_episodes = items(at(prefix, "episodes"));
     const bool used = std::any_of(prefix_episodes.begin(), prefix_episodes.end(), [&](const Value& e) {
@@ -184,9 +186,13 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
         const double lo = num(at(column, low)).value;
         return (lo + (upper ? num(*upper).value : lo + 1)) / 2;
     };
-    const Value preferred = items(exit_faces(at(previous, "column"), array({real(span("x", "maxX")), real(span("z", "maxZ"))})))[0];
+    const Value preferred = codec::encode(exit_faces(codec::from_value<LadderRegion>(at(previous, "column"), "column"),
+                                                     {flt(span("x", "maxX")), flt(span("z", "maxZ"))})
+                                              .at(0));
     const Object& preferred_face = fields(preferred);
-    Array faces = items(entry_channels(column_value, wall_value));
+    const Value channels_value =
+        codec::encode(entry_channels(region, codec::from_value<ClimbWall>(wall_value, "wall")));
+    Array faces = items(channels_value);
     std::stable_sort(faces.begin(), faces.end(), [&](const Value& a, const Value& b) {
         const auto key = [&](const Value& f) {
             const Object& face = fields(f);
@@ -281,7 +287,8 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
         [](const Value& s) { return dumps(at(fields(s), "entryState"), false, true); });
     Array programs;
     const Object& prefix_profile = fields(at(prefix, "profile"));
-    const Value exit_face = items(exit_faces(column_value, options.toward))[0];
+    const Value exit_face =
+        codec::encode(exit_faces(region, codec::from_value<std::array<Num, 2>>(options.toward, "toward")).at(0));
     for (const Value& s_value : ordered) {
         bool deadline = false, cancelled = false;
         if (static_cast<std::int64_t>(programs.size()) < options.max_programs) stop_flags(stops, deadline, cancelled);
@@ -423,7 +430,9 @@ Value iter_chain_programs(const Value& first, const Array& regions, const Array&
             if (std::any_of(episodes.begin(), episodes.end(),
                             [&](const Value& e) { return json_equal(at(fields(at(fields(e), "column")), "id"), id); }))
                 continue;
-            const Value walls = movement_contexts(region, array(solids), options.min_climb_inputs == 0);
+            const std::vector<Box> boxes = codec::from_value<std::vector<Box>>(array(solids), "solids");
+            const Value walls = codec::encode(movement_contexts(codec::from_value<LadderRegion>(region, "region"),
+                                                                boxes, options.min_climb_inputs == 0));
             for (const Value& wall : items(walls)) {
                 AppendOptions append;
                 append.toward = point;

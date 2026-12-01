@@ -22,6 +22,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -67,12 +68,12 @@ AirborneCase airborne_case() {
                                     {"velocity", array({real(.1), real(kRestCarry), real(.3)})}}));
     put(request, "climbableCells", array(cells));
     const Scene scene = prepare_scene(object(request));
-    const Value columns = ladder_columns(array(cells));
+    const Value columns = test::ladder_columns(array(cells));
     const Value collision = to_value(scene.collision_scene.value());
     const Value solids = key(collision, "solids");
     Array walls;
     for (const Value& c : items(columns)) {
-        const Value candidates = climb_walls(c, solids);
+        const Value candidates = test::climb_walls(c, solids);
         walls.push_back(first_where(candidates, [](const Value& w) {
             return as_text(key(w, "axis")) == "X" && as_int(key(w, "direction")) == 1;
         }));
@@ -85,11 +86,11 @@ AirborneCase airborne_case() {
     for (const Leg& leg : {Leg{0, 1, 6, 0, 5}, Leg{1, 11, 25, 10, 24}}) {
         const Value& col = items(columns).at(leg.index);
         const Value& wall = walls.at(leg.index);
-        const Value channels = entry_channels(col, wall);
+        const Value channels = test::entry_channels(col, wall);
         const Value face = first_where(channels, [](const Value& f) {
             return as_text(key(f, "family")) == "side" && as_int(key(f, "direction")) == -1;
         });
-        const Value exits = exit_faces(col, json("[0.7, 2.5]"));
+        const Value exits = test::exit_faces(col, json("[0.7, 2.5]"));
         const Value exit_face = first_where(exits, [](const Value& f) {
             return as_text(key(f, "axis")) == "Z" && as_int(key(f, "direction")) == 1;
         });

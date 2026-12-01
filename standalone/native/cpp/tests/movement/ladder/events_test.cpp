@@ -22,6 +22,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/compiler.hpp"
 #include "support/values.hpp"
 
@@ -72,11 +73,11 @@ TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
         if (!found && hits >= 3) found = s;
     }
     ASSERT_TRUE(found) << "not found";
-    const Value column = json(R"({"x": 0, "z": 0, "minY": 0, "maxY": 5})");
-    const Value walls = climb_walls(column, json("[[1, -1, -1, 2, 0.1, 2]]"));
+    const Value column = json(R"j({"id": "(0, 0, 0)", "x": 0, "z": 0, "minY": 0, "maxY": 5})j");
+    const Value walls = test::climb_walls(column, json("[[1, -1, -1, 2, 0.1, 2]]"));
     const Value wall = items(walls).at(0);
-    const Value channels = entry_channels(column, wall);
-    EXPECT_THROW(schedule_constraints(*found, column, wall, items(channels).at(0), kNull, integer_value(0)),
+    const Value channels = test::entry_channels(column, wall);
+    EXPECT_THROW(test::schedule_constraints(*found, column, wall, items(channels).at(0), kNull, integer_value(0)),
                  std::invalid_argument);
 }
 

@@ -12,6 +12,8 @@
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
+#include "numerics/records.hpp"
+#include "scene/ladder_records.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 
@@ -80,6 +82,40 @@ Value traced(const Value& initial, const Value& ladder, const Value& sneak, cons
         impulse_list(jump, hits.size()),
         is_null(contacts) ? std::vector<VerticalContact>{} : vertical_contacts_from_value(contacts), num(threshold),
         options));
+}
+
+namespace {
+
+std::vector<BlockCell> cells_of(const Value& cells) {
+    return codec::from_value<std::vector<BlockCell>>(cells, "cells");
+}
+LadderRegion region_of(const Value& region) { return codec::from_value<LadderRegion>(region, "region"); }
+std::vector<Box> solids_of(const Value& solids) { return codec::from_value<std::vector<Box>>(solids, "solids"); }
+
+}  // namespace
+
+Value ladder_columns(const Value& cells) { return codec::encode(pkc::ladder_columns(cells_of(cells))); }
+Value ladder_regions(const Value& cells) { return codec::encode(pkc::ladder_regions(cells_of(cells))); }
+Value climb_walls(const Value& region, const Value& solids) {
+    return codec::encode(pkc::climb_walls(region_of(region), solids_of(solids)));
+}
+Value movement_contexts(const Value& region, const Value& solids, bool include_fall) {
+    return codec::encode(pkc::movement_contexts(region_of(region), solids_of(solids), include_fall));
+}
+Value entry_channels(const Value& region, const Value& wall) {
+    return codec::encode(pkc::entry_channels(region_of(region), codec::from_value<ClimbWall>(wall, "wall")));
+}
+Value exit_faces(const Value& region, const Value& target) {
+    return codec::encode(pkc::exit_faces(region_of(region), codec::from_value<std::array<Num, 2>>(target, "target")));
+}
+Value schedule_constraints(const Value& schedule, const Value& region, const Value& wall, const Value& entry_face,
+                           const Value& exit_face, const Value& start) {
+    const ScheduleConstraints built = pkc::schedule_constraints(
+        schedule, region_of(region), codec::from_value<ClimbWall>(wall, "wall"),
+        codec::from_value<LadderFace>(entry_face, "entry face"),
+        is_null(exit_face) ? std::nullopt : std::optional(codec::from_value<LadderFace>(exit_face, "exit face")),
+        as_int(start));
+    return array({to_value(built.rows), codec::encode(built.contacts), array(built.scene_contacts)});
 }
 
 }  // namespace pkc::test

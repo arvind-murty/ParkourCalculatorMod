@@ -74,12 +74,12 @@ TEST(LadderRegionTests, HorizontalVerticalStripsMergeWithoutDiagonalOrHoleFillin
     Array cells;
     for (std::int64_t y = 0; y < 3; ++y)
         for (std::int64_t z = 0; z < 4; ++z) cells.push_back(array({integer_value(0), integer_value(y), integer_value(z)}));
-    const Value regions = ladder_regions(array(cells));
+    const Value regions = test::ladder_regions(array(cells));
     EXPECT_EQ(1u, items(regions).size());
     const Value& first = items(regions).at(0);
     EXPECT_TRUE(json_eq(json("[0, 1, 0, 4]"),
                       array({key(first, "x"), key(first, "maxX"), key(first, "z"), key(first, "maxZ")})));
-    EXPECT_EQ(2u, items(ladder_regions(json("[[0, 0, 0], [1, 0, 1]]"))).size());
+    EXPECT_EQ(2u, items(test::ladder_regions(json("[[0, 0, 0], [1, 0, 1]]"))).size());
     test::Random rng(7398);
     for (int round = 0; round < 200; ++round) {
         std::set<std::tuple<std::int64_t, std::int64_t, std::int64_t>> expected;
@@ -91,7 +91,7 @@ TEST(LadderRegionTests, HorizontalVerticalStripsMergeWithoutDiagonalOrHoleFillin
                         drawn.push_back(array({integer_value(x), integer_value(y), integer_value(z)}));
                         expected.emplace(x, y, z);
                     }
-        const Value random_regions = ladder_regions(array(drawn));
+        const Value random_regions = test::ladder_regions(array(drawn));
         std::vector<std::tuple<std::int64_t, std::int64_t, std::int64_t>> represented;
         for (const Value& region : items(random_regions)) {
             const Value* volumes = get(fields(region), "volumes");
@@ -124,7 +124,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     ASSERT_TRUE(found) << "not found";
     const Value s = *found;
     const Value col = json(R"({"id": "a", "x": 0, "z": 0, "minY": 0, "maxY": 5})");
-    const Value walls = climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
+    const Value walls = test::climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
     const Value wall = items(walls).at(0);
     const Value ceiling = json("[-2, 4.0, -2, 3, 5, 3]");
     const Array contacts = ceiling_sequence(fields(s), ceiling_options({ceiling}).at(0));
