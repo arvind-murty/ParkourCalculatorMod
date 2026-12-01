@@ -65,8 +65,6 @@ const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_s
                                         "score_call_limit", "final_call_limit", "spatial_seconds", "spatial_calls",
                                         "spatial_candidates", "spatial_prefixes"};
 
-Value list_of(const Array& values) { return array(values); }
-
 }  // namespace
 
 // ---- movement and bounds helpers
@@ -295,8 +293,9 @@ std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& nam
 }  // namespace
 
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
-Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source, const std::string& target,
-                     const MotionBound& motion, Gate& gate, const std::function<void()>& check) {
+TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
+                             const std::string& target, const MotionBound& motion, Gate& gate,
+                             const std::function<void()>& check) {
     const Support* a = nullptr;
     const Support* b = nullptr;
     for (const Support& block : scene.blocks) {  // the last block of each id
@@ -306,22 +305,20 @@ Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::str
     if (!a || !b) throw std::out_of_range("transfer bound block");
     const Support &from = *a, &to = *b;
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
-    Object record{{"version", integer_value(1)},
-                  {"source", text(source)},
-                  {"target", text(target)},
-                  {"sourceTop", value(from.top)},
-                  {"sourceBox", to_value(solids.at(static_cast<std::size_t>(from.solid_index.value())))},
-                  {"threshold", real(0.)},
-                  {"assumption", text("hard_transfer_without_stepping")},
-                  {"ticks", integer_value(0)},
-                  {"status", text("unknown")},
-                  {"proofIds", array({})},
-                  {"ceilings", array({})}};
-    const auto with_reason = [&](const char* reason) { return object(with(record, "reason", text(reason))); };
+    TransferBound record;
+    record.source = source;
+    record.target = target;
+    record.source_top = from.top;
+    record.source_box = solids.at(static_cast<std::size_t>(from.solid_index.value()));
+    record.threshold = flt(0.);
+    const auto with_reason = [&](const char* reason) {
+        record.reason = reason;
+        return record;
+    };
     const auto profile = ordinary_jump_profile(from.top, to.top, flt(0.));
     if (!profile) return with_reason("no_ordinary_profile");
     const auto& [duration, positions] = *profile;
-    put(record, "ordinaryTicks", integer_value(duration));
+    record.ordinary_ticks = duration;
     const double body = f32(1.8);  // the player's height
     struct Possible {
         std::int64_t solid;
@@ -347,18 +344,17 @@ Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::str
     }
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
-        put(record, "ceilingDomain", text("disabled"));
+        record.ceiling_domain = "disabled";
     }
     if (possible.empty()) {
-        put(record, "ticks", integer_value(duration));
-        put(record, "status", text("bounded"));
+        record.ticks = duration;
+        record.status = "bounded";
         return with_reason("no_shortening_ceiling_height_window");
     }
     const std::vector<NumBox> covers = state_covers(guides, source, motion);
     if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(motion.stored_speed_norm->value))
         return with_reason("unknown_launch_enclosure");
     const double speed = motion.stored_speed_norm->value;
-    Array ceiling_records, proof_ids;
     for (const NumBox& cover : covers) {
         if (check) check();
         const Region& bounds = from.bounds;
@@ -395,40 +391,35 @@ Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::str
                  {"owner", integer_value(c.solid)},
                  {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
             const Value proof = query_interaction(request, analysis->envelopes);
-            const Object& q = fields(proof);
-            ceiling_records.push_back(object({{"solid", integer_value(c.solid)},
-                                              {"input", integer_value(c.tick)},
-                                              {"status", at(q, "status")},
-                                              {"proof", at(q, "id")}}));
-            proof_ids.push_back(at(q, "id"));
-            put(record, "ceilings", list_of(ceiling_records));
-            put(record, "proofIds", list_of(proof_ids));
-            if (as_text(at(q, "status")) != "absent") return with_reason("shortening_ceiling_not_excluded");
+            const std::string& status = as_text(at(fields(proof), "status"));
+            const std::string& id = as_text(at(fields(proof), "id"));
+            record.ceilings.push_back({c.solid, c.tick, status, id});
+            record.proof_ids.push_back(id);
+            if (status != "absent") return with_reason("shortening_ceiling_not_excluded");
         }
     }
-    put(record, "ticks", integer_value(duration));
-    put(record, "status", text("bounded"));
-    put(record, "reason", text("shortening_ceilings_unreachable"));
-    return object(std::move(record));
+    record.ticks = duration;
+    record.status = "bounded";
+    return with_reason("shortening_ceilings_unreachable");
 }
 
 namespace {
 
 // The transfer-time bounds of the guide plan, continuing from the `saved` records (threshold 0).
-Value transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, Gate& gate,
-                      const Value& saved, const std::function<void()>& check) {
-    Object out = is_null(saved) ? Object{} : fields(saved);
+TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, Gate& gate,
+                               const TransferBounds& saved, const std::function<void()>& check) {
+    TransferBounds out = saved;
     const std::vector<std::string>& anchors = guides.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i) {
         const std::string &source = anchors[i], &target = anchors[i + 1];
         const std::string key = source + "→" + target;
-        if (get(out, key)) continue;
+        if (out.contains(key)) continue;
         if (check) check();
-        Object result = fields(transfer_bound(scene, guides, source, target, motion, gate, check));
-        put(result, "id", text("transfer-time:" + digest(object(result))));
-        out.emplace_back(key, object(std::move(result)));
+        TransferBound result = transfer_bound(scene, guides, source, target, motion, gate, check);
+        result.id = content_id("transfer-time", codec::encode(result));
+        out.items.emplace_back(key, std::move(result));
     }
-    return object(std::move(out));
+    return out;
 }
 
 }  // namespace
@@ -765,7 +756,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
     h.accepted = [work] { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
-    h.transfer_bounds = [&s, &gate, work](const Value& saved) {
+    h.transfer_bounds = [&s, &gate, work](const TransferBounds& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };
     h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
@@ -1260,7 +1251,8 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
     }
 }
 
-Value transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, const Value& saved) {
+TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion,
+                               const TransferBounds& saved) {
     Compiler compiler(true);
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(scene), cache, compiler, 1);

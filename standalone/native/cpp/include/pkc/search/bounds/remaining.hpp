@@ -3,7 +3,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
+#include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
@@ -17,9 +20,36 @@ struct MotionBound {
     std::optional<Num> stored_speed_norm, movement_after_support_check, ground_magnitude;
 };
 
-// The optimistic remaining time of `program` from guide span `span`; `transfers` and `hard_latches` may be null.
-// `hard_latches` is read for its keys.
+// A ceiling a transfer's ordinary jump could hit, and the interaction proof of whether its launch can reach it.
+struct CeilingCheck {
+    std::int64_t solid = 0, input = 0;
+    std::string status;
+    std::string proof;  // the proof's id
+};
+
+// The hard transfer time from anchor `source` to `target` (threshold 0): bounded once every ceiling that could
+// shorten the ordinary jump is proved unreachable, else unknown with the reason.
+struct TransferBound {
+    std::int64_t version = 1;
+    std::string source, target;
+    Num source_top;
+    Box source_box;
+    Num threshold;
+    std::string assumption = "hard_transfer_without_stepping";
+    std::int64_t ticks = 0;
+    std::string status = "unknown";
+    std::vector<std::string> proof_ids;
+    std::vector<CeilingCheck> ceilings;
+    std::optional<std::int64_t> ordinary_ticks;
+    std::optional<std::string> ceiling_domain, reason;
+    std::string id;  // "transfer-time:" and the digest of the other fields
+};
+
+using TransferBounds = OrderedMap<TransferBound>;  // by "source→target"
+
+// The optimistic remaining time of `program` from guide span `span`; `hard_latches` may be null and is read for its
+// keys.
 Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program, const MotionBound& motion,
-                      const Value& transfers, const Value& hard_latches);
+                      const TransferBounds& transfers, const Value& hard_latches);
 
 }  // namespace pkc

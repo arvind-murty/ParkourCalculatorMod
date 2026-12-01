@@ -74,7 +74,7 @@ NodeSearch FrontierRun::node_search() {
     f.task_block = f.goal_block;
     f.hard_latches = latched ? object({{"start→goal", json(R"({"revision": 1})")}}) : json("{}");
     f.latch_revision = latched ? 1 : 0;
-    f.transfers = json("{}");
+    f.transfers = {};
     f.guide_plan.anchors = {scene.start_block, f.goal_block};
     f.guide_plan.points = guide_points;
     f.turnaround_margin = flt(.3);

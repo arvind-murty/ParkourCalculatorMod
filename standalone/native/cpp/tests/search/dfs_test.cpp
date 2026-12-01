@@ -200,7 +200,7 @@ struct Tree {
     std::function<Value(std::int64_t frame, const Value& program, const Value& options, bool node, SearchWork& work,
                         TreeRun& out)>
         evaluate;
-    std::function<Value(const Value& saved)> transfer;  // in place of the public transfer_bounds
+    std::function<TransferBounds(const TransferBounds& saved)> transfer;  // in place of the public transfer_bounds
     // a faked program source in place of the real frontier
     std::function<DfsHooks::ProgramSource(const Scene& target_scene, const std::vector<Program>& parents,
                                           Generation& generation, const DfsHooks::NodeEvaluator& evaluate_node)>
@@ -420,7 +420,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                                    : kNull;
         return test::solve_result(stub(frame, program, options, node));
     };
-    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
+    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const TransferBounds& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
     h.frame_source = t.frame_source;
@@ -1336,9 +1336,13 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
     const std::int64_t remaining = equal ? T - out.q : T - out.q + 4;
     Tree t;
     std::int64_t* calls = &out.bound_calls;
-    t.transfer = [calls, remaining](const Value&) {
+    t.transfer = [calls, remaining](const TransferBounds&) {
         ++*calls;
-        return object({{"goal→finish", object({{"ticks", integer_value(remaining)}, {"id", text("test")}})}});
+        TransferBounds bounds;
+        TransferBound& bound = bounds["goal→finish"];
+        bound.ticks = remaining;
+        bound.id = "test";
+        return bounds;
     };
     t.on_progress = [cancel = t.cancel](const Value& state) {
         const Value& last = items(key(state, "transitions")).back();

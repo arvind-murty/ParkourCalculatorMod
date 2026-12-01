@@ -19,6 +19,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "search/anchors/guide_records.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -36,9 +37,10 @@ using test::key;
 TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
     for (const Value& row : items(key(g, "cases"))) {
-        const Value bounds = transfer_bounds(scene_from_value(key(row, "scene")), test::guide_plan(key(row, "guides")),
-                                             test::motion(key(row, "motion")), kNull);
-        EXPECT_TRUE(identical(key(row, "expected"), bounds));
+        const TransferBounds bounds = transfer_bounds(scene_from_value(key(row, "scene")),
+                                                      test::guide_plan(key(row, "guides")),
+                                                      test::motion(key(row, "motion")));
+        EXPECT_TRUE(identical(key(row, "expected"), codec::encode(bounds)));
     }
     EXPECT_EQ(3u, items(key(g, "cases")).size());
 }

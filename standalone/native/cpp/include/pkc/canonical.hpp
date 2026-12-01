@@ -22,5 +22,7 @@ std::string float_text(double value);            // shortest round-trip text of 
 std::array<std::uint8_t, 32> sha256(std::string_view data);
 std::string sha256_hex(std::string_view data);  // lowercase hex
 std::string digest(const Value& value);          // lowercase hex of sha256(canonical_json(value))
+// `prefix`, ":" and the digest of an encoded record without its "id", the id a record carries of its own content.
+std::string content_id(const char* prefix, const Value& record);
 
 }  // namespace pkc

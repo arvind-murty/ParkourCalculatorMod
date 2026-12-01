@@ -78,7 +78,7 @@ struct DfsHooks {
         begin_leg;
     // The transfer-time bounds (search/bounds/flight.hpp), continuing from the `saved` records; returns the records
     // after it.
-    std::function<Value(const Value& saved)> transfer_bounds;
+    std::function<TransferBounds(const TransferBounds& saved)> transfer_bounds;
     // A decision check's services: the gate's preparation on the scene and the solve services (the anchor adapter
     // serves the node view's objective and candidate check).
     std::function<std::shared_ptr<const Preparation>(const Program& program)> prepare;

@@ -1,4 +1,4 @@
-// The codec descriptions of the anchor policy, the guide plan, its point classifications and the motion bound.
+// The codec descriptions of the anchor policy, the guide plan, its point classifications and the time bounds.
 #pragma once
 
 #include "pkc/search/anchors/policy.hpp"
@@ -9,6 +9,35 @@
 namespace pkc::codec {
 
 PKC_RECORD(MotionBound);
+PKC_RECORD(CeilingCheck);
+PKC_RECORD(TransferBound);
+
+template <class R, class V>
+void describe(R& c, V& v, CeilingCheck*) {
+    v.req("solid", c.solid);
+    v.req("input", c.input);
+    v.req("status", c.status);
+    v.req("proof", c.proof);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, TransferBound*) {
+    v.req("version", t.version);
+    v.req("source", t.source);
+    v.req("target", t.target);
+    v.req("sourceTop", t.source_top);
+    v.req("sourceBox", t.source_box);
+    v.req("threshold", t.threshold);
+    v.req("assumption", t.assumption);
+    v.req("ticks", t.ticks);
+    v.req("status", t.status);
+    v.req("proofIds", t.proof_ids);
+    v.req("ceilings", t.ceilings);
+    v.opt("ordinaryTicks", t.ordinary_ticks);
+    v.opt("ceilingDomain", t.ceiling_domain);
+    v.opt("reason", t.reason);
+    v.req("id", t.id);
+}
 PKC_RECORD(TurnaroundSettings);
 
 template <class R, class V>

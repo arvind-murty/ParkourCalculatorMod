@@ -272,7 +272,7 @@ struct DfsState {
     std::optional<OrderedMap<Value>> comparison_decisions;
     std::optional<std::vector<LocalSetupAlias>> local_setup_aliases;
     std::optional<std::string> pending_goal_owner;
-    std::optional<Value> transfer_time_bounds;
+    std::optional<TransferBounds> transfer_time_bounds;
     std::optional<Num> first_full_solution_seconds;
 };
 

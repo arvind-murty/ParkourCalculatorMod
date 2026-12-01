@@ -416,7 +416,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.tick_peer_revision = f.tick_peer_revision.value_or(0);
     if (state_.best.value) n.incumbent = object({{"T", integer_value(state_.best.value->witness.plan.ticks)}});
     n.hard_latches = latches_value();
-    n.transfers = state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({});
+    n.transfers = state_.transfer_time_bounds.value_or(TransferBounds{});
     n.latch_revision = state_.latch_revision;
     n.minimum_run_pruning = options_.minimum_run_pruning;
     n.frame_best = best_arrival(f);
@@ -477,8 +477,7 @@ Value DfsSearch::time_bound(const Program& program, Frame& f) {
                                               Object{}, to_value(*state_.best.value));
     if (as_text(at(fields(decision), "action")) != "exclude_bound") {
         // The remaining-finish bound reads the transfer bounds, filled on first use.
-        state_.transfer_time_bounds = hooks_.transfer_bounds(
-            state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({}));
+        state_.transfer_time_bounds = hooks_.transfer_bounds(state_.transfer_time_bounds.value_or(TransferBounds{}));
     }
     return node_search(f, nullptr).time_bound(program);
 }
@@ -612,8 +611,8 @@ void DfsSearch::generate(Frame& f) {
     h.evaluate_node = [this, &f](Program& p, OrderedMap<NodeEntry>& nodes) { return evaluate_node(p, nodes, f); };
     h.node_search = [this, &f, &policy_context](Value& context_id) {
         if (state_.best.value)
-            state_.transfer_time_bounds = hooks_.transfer_bounds(
-                state_.transfer_time_bounds ? *state_.transfer_time_bounds : object({}));
+            state_.transfer_time_bounds =
+                hooks_.transfer_bounds(state_.transfer_time_bounds.value_or(TransferBounds{}));
         return node_search(f, &context_id, policy_context);
     };
     h.apply = [this, &f](const NodeEffects& effects, const Value& context_id) { apply(effects, f, context_id); };

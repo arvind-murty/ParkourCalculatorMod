@@ -497,17 +497,6 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 
 }  // namespace
 
-namespace {
-
-// "<prefix>:" and the digest of a record's JSON without its id.
-std::string digest_id(const char* prefix, const Value& encoded) {
-    Object fields_without_id;
-    for (const auto& [k, v] : fields(encoded))
-        if (k != "id") fields_without_id.emplace_back(k, v);
-    return std::string(prefix) + ":" + digest(object(std::move(fields_without_id)));
-}
-
-}  // namespace
 
 GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
     const Scene& scene = data.scene;
@@ -560,10 +549,10 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
         turn.offset = flt(offset);
         turn.margin = policy.turnaround.spatial_margin;
         turn.spans = {static_cast<std::int64_t>(i - 1), static_cast<std::int64_t>(i)};
-        turn.id = digest_id("turn", codec::encode(turn));
+        turn.id = content_id("turn", codec::encode(turn));
         plan.turns.push_back(std::move(turn));
     }
-    plan.id = digest_id("guides", codec::encode(plan));
+    plan.id = content_id("guides", codec::encode(plan));
     return plan;
 }
 
