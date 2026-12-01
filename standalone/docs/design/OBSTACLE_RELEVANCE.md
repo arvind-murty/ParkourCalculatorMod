@@ -1,10 +1,19 @@
 # Shared block-interaction reachability
 
-Current consolidated implementation scope/order: ORCHESTRATOR_IMPLEMENTATION_PLAN.md. This document supplies supporting detail; all workstreams included by the consolidated plan remain required even where an older section describes a separate implementation slice.
+## Contract
 
-2026-11-02. The shared reachability prepass is implemented for step3 of the corridor/constraint fix plan, in the reachability service and screen. The checkpoint orchestrator uses it for selected-program screening, obstacle phases, avoid variants and conservative dead-prefix checks. It uses the existing compiler, normal momentum, zero inertia thresholds and a fixed discrete movement/contact schedule. All facings remain free. No IPOPT call is needed.
+- Reachability screens only remove what they prove impossible; an unknown keeps its coverage, and a screen pass never
+  proves an interaction feasible.
+- The face table removes blocks no single flight from the node's launch face can touch before any generator asks a
+  route-based question; route-based questions (`InteractionGate`) answer for one partial route.
+- The disk-relaxation screen is a necessary feasibility check: its infeasible verdict excludes a proposal
+  (`disk_control_relaxation_infeasible`), but it is not an independently checked certificate.
+- An appended program checks travel only between its new states and its new states plus the last 10 parent states
+  (`kParentWindow`).
 
-The refinement (`refine=True`) solves the disk relaxation in [`numerics.disk`](../../native/cpp/include/pkc/numerics/disk.hpp) with Clarabel: the exact position/velocity equations, selected horizontal clip/reset contacts with the IPOPT worker's approach and `SOLVER_MARGIN` reach rows, the X/Z rows, and each acceleration inside its disk `|a[t]| <= magnitude[t] + 1e-9`. The disk contains every full-strength control, so this is a necessary feasibility screen; rows it cannot express (facing, `DXZ`/`DZX`) are dropped, which keeps it a relaxation. An infeasible verdict excludes, with reason `disk_control_relaxation_infeasible`: a primal-infeasible status, or any status but a feasible point once a limit is retried ([mapping](../reference/NUMERICAL_SOLVER.md#disk-relaxation)). The relaxation optimizes the configured progress objective: the model's own objective, else the caller's (legacy collision repair's constraint variants pass their route's guide objective) at the model's horizon. Anchor search's conflict-driven variants screen partial combinations by intervals only, since each branch's own solve is that check. A proposal's creation-time screen (`InteractionGate.check_program`, after the initial-floor guard and the interval checks of `required`) solves the request a decision check's repair loop sends for the program without avoidance rows, or, for a run-off, with each candidate [walk-off face](#run-off-walk-off-faces) row: `relaxation` builds it with `numerics.builders.numerical_problem` from the compiler-derived footprints and the program's [decision objective](ANCHOR_POLICY_DECISIONS.md#o3--finite-extended-b7-backward-guides-and-onward-objectives) (outside anchor search, the stage's guide objective, else the scene objective). The repair loop's identical request is then a cache hit, not a second solve. Verdicts are cached process-wide by the canonical spec. Nonzero inertia thresholds or ladder controls skip the refinement. The numerical infeasibility verdict is not an independently checked rational certificate.
+The shared reachability prepass lives in the reachability service and screen (`reachability/service`, `reachability/screen`). The search uses it for selected-program screening, obstacle phases, avoid variants and conservative dead-prefix checks. It uses the existing compiler, normal momentum, zero inertia thresholds and a fixed discrete movement/contact schedule. All facings remain free. No IPOPT call is needed.
+
+The refinement (`refine`) solves the disk relaxation in [`numerics/disk`](../../native/cpp/include/pkc/numerics/disk.hpp) with Clarabel: the exact position/velocity equations, selected horizontal clip/reset contacts with the IPOPT worker's approach and `kSolverMargin` reach rows, the X/Z rows, and each acceleration inside its disk `|a[t]| <= magnitude[t] + 1e-9`. The disk contains every full-strength control, so this is a necessary feasibility screen; rows it cannot express (facing, `DXZ`/`DZX`) are dropped, which keeps it a relaxation. An infeasible verdict excludes, with reason `disk_control_relaxation_infeasible`: a primal-infeasible status, or any status but a feasible point once a limit is retried ([mapping](../reference/NUMERICAL_SOLVER.md#disk-relaxation)). The relaxation optimizes the configured progress objective: the model's own objective, else the caller's (collision repair's constraint variants pass their route's guide objective) at the model's horizon. Anchor search's conflict-driven variants screen partial combinations by intervals only, since each branch's own solve is that check. A proposal's creation-time screen (`InteractionGate::check_program`, after the initial-floor guard and the interval checks of `required`) solves the request a decision check's repair loop sends for the program without avoidance rows, or, for a run-off, with each candidate [walk-off face](#run-off-walk-off-faces) row: `relaxation` builds it with `numerical_problem` (`numerics/builders`) from the compiler-derived footprints and the program's [decision objective](ANCHOR_POLICY_DECISIONS.md#o3--finite-extended-b7-backward-guides-and-onward-objectives) (outside anchor search, the stage's guide objective, else the scene objective). The repair loop's identical request is then a cache hit, not a second solve. Verdicts are cached process-wide by the canonical spec. Nonzero inertia thresholds or ladder controls skip the refinement. The numerical infeasibility verdict is not an independently checked rational certificate.
 
 Constraint-generation checkpoints save excluded row hashes/proofs and duplicate counts. Whole-obstacle exclusions save the actual separating tick/phase/axis bounds. These screens can leave substantial false positives; see [the results and remaining discovery bottleneck](../../research/orchestrator-fixes/README.md).
 
@@ -103,15 +112,8 @@ Extract/reuse these mechanisms behind the single shared interaction helper; do n
 
 ## Real11 B2 check
 
-Expanded B2 right boundary is X742.3000000119209, while initial X is746.5. Reaching its footprint therefore requires at least4.199999988079071 blocks of negative-X displacement. The probe computes a padded forward travel bound through every input whose Y sweep might overlap B2.
-
-| Fixed schedule | Largest travel bound during potentially relevant early inputs | Conclusion |
-| --- | --- | --- |
-| Immediate jump0, next jump12, B2 landing21 | About4.122302 through input14; minimum possible X742.377698 | Every potential early B2 interaction excluded; minimum X gap about0.077698. Keep B2 landing/contact constraints, but no additional B2 avoidance is needed for this schedule. |
-| Five ground inputs, jumps5/17/26, B2 landing26 | Envelope can reach B2 on inputs15..19 | Cannot safely remove all earlier B2 avoidance with this bound. Retain those windows or tighten using selected constraints. This does not assert an actual collision. |
-
-After the early window, feet stay at or above B2's top, so it cannot demand later horizontal exit-face timing choices. The earlier diagnosis that late B2 exit gates29/31/... are unnecessary still holds; it did not prove that every schedule's earlier B2 approach is irrelevant. This qualification is important when generalizing the user's observation.
-
-The two controls were reproduced without IPOPT by `research/linkcraft11-opening/probe_b2_reachability.py` at its recorded revision.
-
-The existing standalone Java compiler manifest must be available. Results, exact coefficients, padded envelopes and per-input exclusions are in [audit/b2-reachability.json](../../research/linkcraft11-opening/audit/b2-reachability.json). No production search/model change or claim of global route optimality is made.
+A worked example of the travel bound on Real11's B2, with exact coefficients, padded envelopes and per-input
+exclusions, is in [audit/b2-reachability.json](../../research/linkcraft11-opening/audit/b2-reachability.json): an
+immediate-jump schedule excludes every early B2 interaction, while a five-ground-input schedule's envelope can reach
+B2 on inputs 15 to 19, so its early B2 avoidance must stay. The bound only removes interactions; it never asserts a
+collision.
