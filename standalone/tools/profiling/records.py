@@ -4,7 +4,7 @@
 
 Per frame it checks the record-to-counter map (docs/design/SEARCH_RECORDS.md), that every fate event's candidate
 resolves to a program an event introduced (a checked candidate, a reserve, a frame root, a node solve's held
-alternative or a restored fallback), and that each frame on the best route chose its arrival through decision nodes
+alternative, a held minimum-run search or a restored fallback), and that each frame on the best route chose its arrival through decision nodes
 the records show queued and expanded. It prints one line per frame and exits 1 on any mismatch.
 """
 import argparse
@@ -32,7 +32,7 @@ def introduced(events):
         if e['event'] == 'candidate':
             ids.update(i for i in (e['candidate'], e.get('reserve')) if i)
         elif e['event'] == 'fate':
-            if e['fate'] in ('frame_root', 'restore_alternative'):
+            if e['fate'] in ('frame_root', 'restore_alternative', 'runs_reserved'):
                 ids.add(e['candidate'])
             for alternative in e.get('alternatives', []):
                 ids.add(alternative['candidate'])

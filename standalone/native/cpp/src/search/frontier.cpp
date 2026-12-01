@@ -232,6 +232,8 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const Arr
         put(held, "decisionParent", node);
         HeldAlternative alternative;
         alternative.programs.push_back(object(std::move(held)));
+        // A copy of the solved decision, whose candidate id the node solve changed: named here for its later events.
+        record(alternative.programs.back(), "runs_reserved", {{"decision", node}, {"reserve", reserve_fields}});
         std::vector<Nullable<std::string>> watch;
         for (const Value& n : items(items(reserve).at(1))) watch.push_back(nullable_text(n));
         alternative.watch = std::move(watch);
