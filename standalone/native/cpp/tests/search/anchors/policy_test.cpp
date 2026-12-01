@@ -25,6 +25,7 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/node.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/dfs_state.hpp"
@@ -528,8 +529,9 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
         EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(other, "m", policy), "status")));
     }
     // An unresolved branch is infeasible, not unfinished work.
-    const Value other = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-                                                                     json(R"([{"rows": [], "passages": [], "hits": [], "cause": "done"}])")));
+    const Value done = to_value(RepairBranch{{}, {}, {}, {}, {}, {}, text("done")});
+    const Value other =
+        with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved", array({done})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), key(outcome(other, "m", policy), "status")));
     result = with_field(result, "status", text("error"));
     EXPECT_TRUE(json_eq(json(R"("error")"), key(outcome(result, "m", policy), "status")));
@@ -564,7 +566,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
         EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(unfinished, "empty-node", policy), "status")));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-        json(R"([{"rows": [], "passages": [], "hits": [], "cause": "uncertain_interactions"}])")));
+        array({to_value(RepairBranch{{}, {}, {}, {}, {}, {}, text("uncertain_interactions")})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), key(outcome(unresolved, "empty-node", policy), "status")));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");
     EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(no_evidence, "unqueried", policy), "status")));

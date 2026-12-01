@@ -782,7 +782,7 @@ TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) 
     const auto variant = [](const std::string& name, const char* choice, const Value& value) {
         return object({{"branch", text(name)}, {"best", object(with(fields(best(value)), "alternativeBranchKey", text(choice)))}});
     };
-    const Value incumbent = json(R"({"rows": [], "passages": [], "hits": []})");
+    const Value incumbent = to_value(RepairBranch{});
     const Array accepted = {variant(branch_key({}, {}, {}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
                             variant("a2", "a", real(9.8)),  variant("a3", "a", real(9.75)),
                             variant("b0", "b", real(9.95)), variant("b1", "b", real(9.0)),

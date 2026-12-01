@@ -1520,7 +1520,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"events", key(key(winner, "plan"), "events")},
                        {"alternativeRows", key(winner, "alternativeRows")},
                        {"alternativeBranchKey", text("a")},
-                       {"repairState", object({{"incumbent", json(R"({"rows": [], "passages": [], "hits": []})")},
+                       {"repairState", object({{"incumbent", to_value(RepairBranch{})},
                                                {"acceptedVariants",
                                                 array({object({{"branch", text(branch_key({}, {}, {}))}, {"best", winner}}),
                                                        object({{"branch", text("other")}, {"best", other}})})}})}});
