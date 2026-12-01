@@ -96,6 +96,13 @@ struct EncounterGroup {
 
 // The guide over the start, the anchors and the task: each one's landing point, landing cover and footprint, and the
 // sharp turns between them.
+// A request's caps on the programs the search admits; an absent cap admits any program.
+struct SearchCaps {
+    std::optional<Num> max_jumps, max_total_run_ticks, max_run_ticks_per_jump;
+    // The inputs the first grounded jump may launch on; a program with no jump yet may run through the latest.
+    std::optional<std::vector<std::int64_t>> initial_jump_inputs;
+};
+
 struct GuidePlan {
     std::int64_t version = 2;
     std::vector<std::string> anchors;
@@ -144,9 +151,7 @@ public:
                             const std::string& task) const;
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
-                             const std::string& target, bool complete, bool until_arrival) const;
-    // within_caps(request, program): the request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
-    bool within_caps(const Object& request, const Program& program) const;
+                                         const std::string& target, bool complete, bool until_arrival) const;
     // The program's decision point on the guide plan.
     GuidePoint decision_point(const Program& program, const GuidePlan& guides) const;
     // The objective toward the next required anchor (decision_objective).
@@ -193,6 +198,9 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy);
 AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
 // The anchor policy's settings that affect search semantics.
 Value semantic_settings(const AnchorPolicy& policy);  // as an identity key
+// The request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
+SearchCaps search_caps(const Object& request);
+bool within_caps(const SearchCaps& caps, const Program& program);
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
 std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
                                              InteractionGate& gate, const AnchorScene& anchors);

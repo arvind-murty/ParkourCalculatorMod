@@ -109,8 +109,7 @@ struct DfsOptions {
     Value domain_id;               // the adapter domain's domainId
     std::vector<Program> roots;    // the first frame's parents
     std::string task_block;
-    Value initial_jump_inputs;  // the program filter's initial jump inputs, or null
-    Object caps;                // the accepted program caps
+    SearchCaps caps;  // the admitted programs' caps
     bool minimum_run_pruning = false;
     double deadline = 0, started = 0, candidate_seconds = 0, score_seconds = 0;
     std::int64_t batch_size = 1;

@@ -47,7 +47,7 @@ struct NodeFrame {
     Num turnaround_margin;
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_block;
-    Object request;  // the declared caps and initialJumpInputs (search/domain.InitialJumpDomain; null: any)
+    SearchCaps caps;
     std::int64_t max_inputs = 0;
     std::vector<std::string> types;
     Value policy_context;

@@ -266,20 +266,7 @@ Value same_face_fit(const std::vector<Num>& point, const std::vector<Num>& veloc
 }
 
 bool NodeSearch::admitted(const Program& program) const {
-    if (!anchors->within_caps(frame.request, program)) return false;  // accepted_program
-    if (const Value* allowed = get(frame.request, "initialJumpInputs"); allowed && !is_null(*allowed)) {  // InitialJumpDomain
-        const Profile& p = program.profile;
-        std::optional<std::int64_t> first;
-        for (std::int64_t t = 0; t < p.duration && !first; ++t)
-            if (p.jump[t] && p.grounded[t]) first = t;
-        bool ok = false;
-        std::int64_t latest = 0;
-        for (const auto& t : items(*allowed)) {
-            ok = ok || (first && as_int(t) == *first);
-            latest = std::max(latest, as_int(t));
-        }
-        if (!(first ? ok : p.duration <= latest)) return false;
-    }
+    if (!within_caps(frame.caps, program)) return false;
     return program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program);
 }
 

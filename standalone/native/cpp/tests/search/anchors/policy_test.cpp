@@ -950,7 +950,7 @@ TEST(AnchorPolicyTests, HardTransferKeepsArbitrarySourceSetupJumpsAndCountsThem)
         EXPECT_TRUE(json_eq(array({integer_value(hops)}), key(result, "transferJumps")));
         EXPECT_TRUE(json_eq(integer_value(hops + 1), key(local_counts(p), "J")));
         EXPECT_TRUE(valid(transfer(s, history(s, std::vector<std::string>(hops, "start")), 0, "start", "mid")));
-        EXPECT_FALSE(a.within_caps(fields(object({{"maxJumps", integer_value(hops)}})), p));
+        EXPECT_FALSE(within_caps(search_caps(fields(object({{"maxJumps", integer_value(hops)}}))), p));
     }
 }
 
@@ -1011,14 +1011,13 @@ TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
 
 TEST(AnchorPolicyTests, DeclaredCapsAreNotWidenedDuringRecovery) {
     const Scene s = scene();
-    const AnchorScene a(s);
     Program p = history(s, std::vector<std::string>(11, "start"));
     p.profile.jump.assign(11, false);
-    EXPECT_TRUE(a.within_caps({}, p));
-    EXPECT_TRUE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 11, "maxTotalRunTicks": 11})")), p));
-    EXPECT_FALSE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 10})")), p));
+    EXPECT_TRUE(within_caps({}, p));
+    EXPECT_TRUE(within_caps(search_caps(fields(json(R"({"maxRunTicksPerJump": 11, "maxTotalRunTicks": 11})"))), p));
+    EXPECT_FALSE(within_caps(search_caps(fields(json(R"({"maxRunTicksPerJump": 10})"))), p));
     p.notes.restored_run = RestoredRun{0, "r"};
-    EXPECT_FALSE(a.within_caps(fields(json(R"({"maxTotalRunTicks": 10})")), p));
+    EXPECT_FALSE(within_caps(search_caps(fields(json(R"({"maxTotalRunTicks": 10})"))), p));
 }
 
 TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDiagonal) {

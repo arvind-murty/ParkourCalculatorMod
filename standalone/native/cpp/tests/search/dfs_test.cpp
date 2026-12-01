@@ -437,10 +437,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.domain_id = text(session.data.domain_id.value());
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_block = out.task_block;
-    o.initial_jump_inputs = kNull;
-    for (const char* name : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
-        if (const Value* cap = get(fields(t.request), name)) o.caps.emplace_back(name, *cap);
-    o.caps.emplace_back("initialJumpInputs", kNull);
+    o.caps = search_caps(fields(t.request));
     o.minimum_run_pruning = t.minimum_run_pruning;
     o.started = started;
     o.deadline = started + t.seconds;

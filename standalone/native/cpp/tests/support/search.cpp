@@ -79,7 +79,7 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.points = guide_points;
     f.turnaround_margin = flt(.3);
     f.motion = MotionBound{};
-    f.request = caps;
+    f.caps = caps;
     f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));
     for (const Value& t : items(key(movement_settings(scene), "types"))) f.types.push_back(as_text(t));
     f.policy_context = policy_context;

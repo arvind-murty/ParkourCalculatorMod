@@ -284,7 +284,7 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     Run run{options};
     Settings settings;
     settings.seconds = 60;
-    return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
+    return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, std::nullopt, kNull);
 }
 
 TEST(OrderedRouteIntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {

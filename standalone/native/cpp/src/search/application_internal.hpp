@@ -323,6 +323,7 @@ Value turns_summary(const Value& observations);
 void check_route_domain(const Value& domain);
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
-                            const Value& initial_jump_inputs, const Value& checkpoint_identity);
+                            const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
+                          const Value& checkpoint_identity);
 
 }  // namespace pkc

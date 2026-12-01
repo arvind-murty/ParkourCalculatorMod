@@ -579,19 +579,18 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
 
 struct Session {
     Scene scene;
-    Value cfg, checkpoint_identity, initial_jump_inputs;
+    Value cfg, checkpoint_identity;
     MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
     RouteDomain data;
     EventGraph graph;
-    Object caps;
+    SearchCaps caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
     std::int64_t batch_size = 24;
     bool minimum_run_pruning = true;
     std::string numerical_backend;
-    Object request;
 };
 
 // What a session's report reads from its DFS run besides the final state.
@@ -630,35 +629,8 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(flt(.005)).value != 0.)
             throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     auto anchors = std::make_shared<AnchorScene>(s.scene);
-    for (const Program& p : roots) {
-        bool accepted = anchors->within_caps(s.request, p);
-        if (accepted) {
-            const ComparisonLabel c = comparison_label(p, 0, std::nullopt, "", "ordinary");
-            if (c.J.value) {
-                for (const auto& [name, count] : {std::pair<const char*, std::int64_t>{"maxTotalRunTicks", *c.R.value},
-                                                  std::pair<const char*, std::int64_t>{"maxJumps", *c.J.value}})
-                    if (const Value* cap = get(s.request, name))
-                        accepted = accepted && !(static_cast<double>(count) > num(*cap).value);
-            }
-        }
-        if (accepted && !is_null(s.initial_jump_inputs)) {  // the initial jump domain
-            std::optional<std::int64_t> first;
-            for (std::size_t t = 0; t < p.profile.jump.size(); ++t)
-                if (p.profile.jump[t] && p.profile.grounded[t]) {
-                    first = static_cast<std::int64_t>(t);
-                    break;
-                }
-            const Array& inputs = items(s.initial_jump_inputs);
-            if (first) {
-                accepted = contains(inputs, integer_value(*first));
-            } else {
-                std::int64_t latest = 0;
-                for (const Value& t : inputs) latest = std::max(latest, as_int(t));
-                accepted = p.profile.duration <= latest;
-            }
-        }
-        if (!accepted) throw std::invalid_argument("DFS roots violate the decision domain");
-    }
+    for (const Program& p : roots)
+        if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
     Object domain = fields(s.cfg);
     for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
         erase(domain, key);
@@ -766,7 +738,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.domain_id = text(s.data.domain_id.value());
     o.roots = roots;
     o.task_block = s.data.task.value.value().block;
-    o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
     o.deadline = s.deadline;
@@ -961,7 +932,8 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
 
 // The event route search over the request's sessions.
 Value search_event_routes(Run& run, const Value& fixture_request, const Value& task_goal, const Value& discovery,
-                          const Value& anchor_search, const Settings& settings, const Value& initial_jump_inputs,
+                          const Value& anchor_search, const Settings& settings,
+                          const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
                           const Value& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const Object limits = discovery_settings(discovery);
@@ -1049,11 +1021,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.anchor_policy = anchor_policy;
     s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
-    s.initial_jump_inputs = initial_jump_inputs;
-    s.request = fields(request_value);
-    for (const char* key : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
-        if (const Value* cap = get(s.request, key)) s.caps.emplace_back(key, *cap);
-    s.caps.emplace_back("initialJumpInputs", initial_jump_inputs);
+    s.caps = search_caps(fields(request_value));
+    s.caps.initial_jump_inputs = initial_jump_inputs;
     s.deadline = deadline;
     s.started = started;
     s.candidate_seconds = settings.candidate_seconds;
@@ -1161,7 +1130,8 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
 
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
-                            const Value& initial_jump_inputs, const Value& checkpoint_identity) {
+                            const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
+                          const Value& checkpoint_identity) {
     const double started = seconds_now();
     const Object& request = fields(request_value);
     if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
@@ -1294,21 +1264,19 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Value cfg = movement_settings(prepare_scene(request));
     const std::int64_t max_inputs = as_int(at(fields(cfg), "maxInputs"));
     // The initial-jump domain from the fixture's initialJumpInputs.
-    Value inputs = get_or_null(fixture, "initialJumpInputs");
-    if (!is_null(inputs)) {
-        std::vector<std::int64_t> sorted;
-        for (const Value& t : items(inputs)) {
+    std::optional<std::vector<std::int64_t>> inputs;
+    if (const Value& given = get_or_null(fixture, "initialJumpInputs"); !is_null(given)) {
+        std::vector<std::int64_t>& sorted = inputs.emplace();
+        for (const Value& t : items(given)) {
             const auto* n = std::get_if<std::int64_t>(&t.data);
             if (!n || *n < 0 || *n >= max_inputs) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
             if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
         }
         if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
         std::sort(sorted.begin(), sorted.end());
-        Array out;
-        for (std::int64_t t : sorted) out.push_back(integer_value(t));
-        inputs = array(std::move(out));
     }
-    const Value identity = object({{"initialJumpInputs", inputs}, {"searchHorizon", integer_value(max_inputs)}});
+    const Value identity = object({{"initialJumpInputs", inputs ? codec::encode(*inputs) : kNull},
+                                   {"searchHorizon", integer_value(max_inputs)}});
     const Settings settings = task_settings(fixture_value, options);
     Run run{options};
     const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, identity);

@@ -431,7 +431,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value
     n.turnaround_margin = options_.anchor_policy.turnaround.spatial_margin;
     n.anchors = anchor_names_;
     n.task_block = options_.task_block;
-    n.request = options_.caps;
+    n.caps = options_.caps;
     n.max_inputs = as_int(at(fields(options_.cfg), "maxInputs"));
     for (const Value& t : items(at(fields(options_.cfg), "types"))) n.types.push_back(as_text(t));
     n.policy_context = policy_context;

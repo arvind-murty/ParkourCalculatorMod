@@ -288,7 +288,7 @@ struct AnchorFrontier {
                    bool latched = false)
         : run(flat_scene()) {
         run.evaluate = std::move(evaluate);
-        run.caps = fields(json(R"({"maxTotalRunTicks": 2})"));
+        run.caps.max_total_run_ticks = whole(2);
         run.latched = latched;
         run.eligible = [this](Program& p) { return run.node_eligible(p); };
         run.policy_context = json(R"({"version": 1, "span": 0})");
