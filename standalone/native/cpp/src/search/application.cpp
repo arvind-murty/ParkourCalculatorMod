@@ -336,13 +336,8 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                 break;
             }
     }
-    bool ceilings = true;
-    if (scene.movement_search) {
-        if (const Value* types = get(fields(*scene.movement_search), "types")) {
-            ceilings = false;
-            for (const Value& t : items(*types)) ceilings = ceilings || as_text(t) == "ceiling";
-        }
-    }
+    const std::vector<std::string> types = movement_settings(scene).domain.types;
+    const bool ceilings = std::find(types.begin(), types.end(), "ceiling") != types.end();
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
         record.ceiling_domain = "disabled";
@@ -498,6 +493,15 @@ Value replay_witness(const Scene& scene, const Value& best, Compiler& compiler);
 }  // namespace
 
 // RouteDomain.from_dict(value)'s checks on a saved domain.
+MovementSettings event_movement_settings(const Scene& scene) {
+    MovementSettings cfg = movement_settings(scene);
+    std::vector<std::string>& types = cfg.domain.types;
+    types.erase(std::remove_if(types.begin(), types.end(),
+                               [](const std::string& t) { return t != "normal" && t != "ceiling" && t != "stepping"; }),
+                types.end());
+    return cfg;
+}
+
 void check_route_domain(const Value& domain) {
     const Object& d = fields(domain);
     if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
@@ -579,7 +583,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
 
 struct Session {
     Scene scene;
-    Value cfg, checkpoint_identity;
+    MovementSettings cfg;
+    Value checkpoint_identity;
     MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
@@ -631,9 +636,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     auto anchors = std::make_shared<AnchorScene>(s.scene);
     for (const Program& p : roots)
         if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
-    Object domain = fields(s.cfg);
-    for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
-        erase(domain, key);
     Array root_keys;
     for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
     const Value policy_settings = semantic_settings(s.anchor_policy);
@@ -643,7 +645,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"movementGenerationPolicy", integer_value(17)},
         {"constraintGenerationPolicy", integer_value(kGenerationPolicy)},
         {"scene", scene_without_search(s.scene)},
-        {"domain", object(domain)},
+        {"domain", codec::encode(s.cfg.domain)},
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
@@ -944,16 +946,9 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const AnchorPolicy anchor_policy =
         anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& t : items(at(cfg, "types")))
-        if (as_text(t) == "normal" || as_text(t) == "ceiling" || as_text(t) == "stepping") types.push_back(t);
-    put(cfg, "types", array(std::move(types)));
-    const Value cfg_value = object(cfg);
+    const MovementSettings cfg = event_movement_settings(scene);
+    const Value cfg_value = codec::encode(cfg);
     scene.movement_search = cfg_value;
-    Object domain_settings = cfg;
-    for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
-        erase(domain_settings, key);
     const std::string context = digest(object({{"policy", integer_value(5)},
                                                {"comparisonPolicy", integer_value(kComparisonPolicy)},
                                                {"anchorPolicy", semantic_settings(anchor_policy)},
@@ -964,7 +959,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                                                {"roots", kNull},
                                                {"filter", checkpoint_identity},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
-                                               {"domain", object(std::move(domain_settings))},
+                                               {"domain", codec::encode(cfg.domain)},
                                                {"postAlarm", text(settings.post_alarm)}}));
     const Value& saved = run.options.resume_state;
     if (!is_null(saved)) {
@@ -1032,7 +1027,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.numerical_backend = settings.post_alarm == "ipopt" ? "relaxed" : "relaxed_pipeline";
 
     const bool progress = run.options.save_progress && run.options.store;
-    const std::int64_t max_prefixes = as_int(at(cfg, "maxPrefixes"));
+    const std::int64_t max_prefixes = cfg.max_prefixes;
     EventTotals totals;
     std::optional<SessionSummary> last;
     while (seconds_now() < deadline && totals.calls < settings.max_solver_calls && totals.expanded < max_prefixes) {
@@ -1043,7 +1038,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
         const std::int64_t before_depth = state.dfs.value ? max_index(state.dfs.value->stack) : -1;
         const std::int64_t before_frames = state.dfs.value ? state.dfs.value->next_frame : 0;
-        s.cfg = object(with(cfg, "maxPrefixes", integer_value(max_prefixes - totals.expanded)));
+        s.cfg = cfg;
+        s.cfg.max_prefixes = max_prefixes - totals.expanded;
         const Value outer_state = without_dfs(state);
         GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
         if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
@@ -1261,8 +1257,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
     const Value& request = at(fixture, "request");
-    const Value cfg = movement_settings(prepare_scene(request));
-    const std::int64_t max_inputs = as_int(at(fields(cfg), "maxInputs"));
+    const std::int64_t max_inputs = movement_settings(prepare_scene(request)).domain.max_inputs;
     // The initial-jump domain from the fixture's initialJumpInputs.
     std::optional<std::vector<std::int64_t>> inputs;
     if (const Value& given = get_or_null(fixture, "initialJumpInputs"); !is_null(given)) {

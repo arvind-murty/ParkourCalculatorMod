@@ -432,8 +432,8 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value
     n.anchors = anchor_names_;
     n.task_block = options_.task_block;
     n.caps = options_.caps;
-    n.max_inputs = as_int(at(fields(options_.cfg), "maxInputs"));
-    for (const Value& t : items(at(fields(options_.cfg), "types"))) n.types.push_back(as_text(t));
+    n.max_inputs = options_.cfg.domain.max_inputs;
+    n.types = options_.cfg.domain.types;
     n.policy_context = policy_context;
     for (const auto& [frame_id, candidate] : excluded_runs_)
         if (frame_id == f.id) n.excluded_runs.insert(candidate);
@@ -570,11 +570,9 @@ void DfsSearch::generate(Frame& f) {
         return continuation ? continuation->expanded : 0;
     };
     const std::int64_t before = expanded_of();
-    const Object& cfg = fields(options_.cfg);
-    const Value settings = set_key(
-        options_.cfg, "maxPrefixes",
-        integer_value(std::max<std::int64_t>(0, as_int(at(cfg, "maxPrefixes")) -
-                                                    (state_.expanded - options_.initial_expanded))));
+    MovementSettings settings = options_.cfg;
+    settings.max_prefixes =
+        std::max<std::int64_t>(0, settings.max_prefixes - (state_.expanded - options_.initial_expanded));
     const std::int64_t span = span_info(f).first;
     const SceneInitial& initial = options_.scene.initial;
     for (Program& root : f.parents) {

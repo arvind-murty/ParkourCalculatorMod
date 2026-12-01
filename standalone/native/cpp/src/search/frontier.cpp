@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "../movement/settings_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -116,20 +117,14 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
 
 Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks)
     : options_(std::move(options)), hooks_(std::move(hooks)) {
-    const Object& settings = fields(options_.settings);
-    // The scene also carries movementSearch. Hash its physical fields here; settings below already owns the domain
-    // and deliberately excludes slices.
-    Object hashed_settings;
-    for (const auto& [k, v] : settings)
-        if (k != "maxPrefixes" && k != "maxQueuedPrefixes" && k != "maxChoicesPerType" && k != "expansionsPerProposal")
-            hashed_settings.emplace_back(k, v);
+    const MovementSettings& settings = options_.settings;
     Array roots;
     for (const Program& p : options_.initial_programs) roots.push_back(text(program_search_key(p)));
     Object context_value{{"version", integer_value(3)},
                          {"comparisonPolicy", integer_value(options_.comparison_policy)},
                          {"proposalPolicy", integer_value(1)},
                          {"scene", scene_without_search(options_.scene)},
-                         {"settings", object(std::move(hashed_settings))},
+                         {"settings", codec::encode(settings.domain)},  // a resume may change the budget
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
     if (options_.stop_supports) {
@@ -159,17 +154,17 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     seen_.insert(state_->seen.begin(), state_->seen.end());
     const double x = options_.scene.initial.position[0].value, z = options_.scene.initial.position[2].value;
     initial_bounds_ = {x, x, z, z};
-    for (const Value& t : items(at(settings, "types"))) types_.push_back(as_text(t));
+    types_ = settings.domain.types;
     if (options_.stop_supports && !options_.stop_supports->empty()) {
         goal_blocks_ = *options_.stop_supports;
     } else {
         goal_blocks_ = {options_.scene.goal_block};
     }
-    max_prefixes_ = as_int(at(settings, "maxPrefixes"));
-    max_queued_prefixes_ = as_int(at(settings, "maxQueuedPrefixes"));
-    max_choices_per_type_ = as_int(at(settings, "maxChoicesPerType"));
-    max_inputs_ = as_int(at(settings, "maxInputs"));
-    max_interactions_ = as_int(at(settings, "maxInteractions"));
+    max_prefixes_ = settings.max_prefixes;
+    max_queued_prefixes_ = settings.max_queued_prefixes;
+    max_choices_per_type_ = settings.max_choices_per_type;
+    max_inputs_ = settings.domain.max_inputs;
+    max_interactions_ = settings.domain.max_interactions;
 }
 
 bool Frontier::complete(const Program& p) const {
@@ -455,7 +450,7 @@ void Frontier::update(const std::string& reason) {
     r.queue_drops = r.partial_queue_drops = r.complete_queue_drops = 0;
     r.policy_rejections = s.policy_rejections;
     r.queue_policy = "persistent";
-    r.types = at(fields(options_.settings), "types");
+    r.types = types_;
     r.explicit_program_priority = false;
     r.deferred_prefixes = std::max<std::int64_t>(0, static_cast<std::int64_t>(s.pending.size()) - max_queued_prefixes_);
     r.minimum_ticks_proven = false;

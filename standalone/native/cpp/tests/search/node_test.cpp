@@ -176,11 +176,11 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
         initial = {program_from_value(object(root))};
     }
     for (Program& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
-    Object cfg = fields(movement_settings(scene));
-    put(cfg, "maxPrefixes", integer_value(1));
+    MovementSettings cfg = movement_settings(scene);
+    cfg.max_prefixes = 1;
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
-    Frontier source = run.frontier(generation, object(cfg), initial);
+    Frontier source = run.frontier(generation, cfg, initial);
     while (std::optional<Program> p = source.next()) out.emitted.push_back(*p);
     source.close();
     out.state = generation.report.value().continuation;
@@ -290,8 +290,8 @@ Screen late(std::int64_t minimum) {
 // {block: duration} of the earliest landing on each block among the generators' choices after program that pass
 // screen, with no gate: the scene's own geometry.
 std::map<std::string, std::int64_t> landings(const Scene& s, const Program& program, const Screen& screen = {}) {
-    const Value settings = movement_settings(s);
-    const std::int64_t max_inputs = as_int(key(settings, "maxInputs"));
+    const MovementDomain domain = movement_settings(s).domain;
+    const std::int64_t max_inputs = domain.max_inputs;
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
@@ -299,8 +299,8 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
-    for (const Value& kind : items(key(settings, "types")))
-        for (const MovementChoice& choice : generate_choices(as_text(kind), context)) {
+    for (const std::string& kind : domain.types)
+        for (const MovementChoice& choice : generate_choices(kind, context)) {
             const std::optional<Program> child = append_choice(program, choice, max_inputs);
             if (child && grounded_end(*child) && !support(*child).empty() && (!screen || is_null(screen(*child)))) {
                 auto [it, fresh] = found.emplace(support(*child), child->profile.duration);
@@ -816,7 +816,8 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.value.has_value());
     // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.
-    EXPECT_EQ(static_cast<std::int64_t>(items(key(movement_settings(s), "types")).size()), interrupted.state.expansion.value->kind);
+    EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
+              interrupted.state.expansion.value->kind);
     EXPECT_EQ(0, interrupted.state.expansion.value->cursor);
     // The resumed call also expands one more queued program; arrivals stay alive so no reserve fires.
     Options o = screened(late3);

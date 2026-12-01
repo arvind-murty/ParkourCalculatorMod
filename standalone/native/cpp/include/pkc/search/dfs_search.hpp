@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "pkc/io/search_checkpoint.hpp"
+#include "pkc/movement/settings.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -101,7 +102,7 @@ struct DfsHooks {
 
 struct DfsOptions {
     Scene scene;
-    Value cfg;
+    MovementSettings cfg;
     MotionBound motion;
     AnchorPolicy anchor_policy;  // the adapter's
     GuidePlan guide_plan;

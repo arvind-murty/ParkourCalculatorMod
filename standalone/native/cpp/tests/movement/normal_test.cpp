@@ -337,7 +337,8 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 // and the deadline (as DfsSearch builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the
 // generators.
 using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
-Frontier persistent_programs(Generation& generation, const Scene& scene, const Value& settings, InteractionGate& gate,
+Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
+                             InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
     FrontierOptions options;
     options.scene = scene;
@@ -368,8 +369,8 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         f.task_block = f.goal_block;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
-        f.max_inputs = as_int(key(settings, "maxInputs"));
-        for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
+        f.max_inputs = settings.domain.max_inputs;
+        f.types = settings.domain.types;
         f.policy_context = kNull;
         search.gate = &gate;
         search.anchors = &anchors;
@@ -411,7 +412,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     };
     Scene limited = scene;
     limited.movement_search = json(R"({"types": ["normal"], "maxInputs": 3})");
-    const Value settings = movement_settings(limited);
+    const MovementSettings settings = movement_settings(limited);
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
     std::vector<std::int64_t> durations;
@@ -540,7 +541,8 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     pkc::Run run{options};
     Settings settings;
     settings.seconds = 60;
-    const Value result = find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, std::nullopt, kNull);
+    const Value result =
+        find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, std::nullopt, kNull);
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...

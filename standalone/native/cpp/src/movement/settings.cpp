@@ -8,36 +8,40 @@
 
 namespace pkc {
 
-Value movement_settings(const Scene& scene, const std::vector<std::string>& registered) {
-    Object settings = scene.movement_search ? fields(*scene.movement_search) : Object{};
-    Array types;
-    for (const auto& name : registered) types.push_back(text(name));
-    const std::vector<std::pair<std::string, Value>> defaults = {
-        {"maxInputs", integer_value(200)},       {"maxPrefixes", integer_value(256)},
-        {"maxQueuedPrefixes", integer_value(512)}, {"maxChoicesPerType", integer_value(64)},
-        {"maxInteractions", integer_value(200)}, {"maxEntryInputs", integer_value(14)},
-        {"expansionsPerProposal", integer_value(8)}, {"types", array(std::move(types))}};
-    for (const auto& field : settings)
-        if (std::none_of(defaults.begin(), defaults.end(), [&](const auto& d) { return d.first == field.first; }))
+MovementSettings movement_settings(const Scene& scene, const std::vector<std::string>& registered) {
+    MovementSettings s;
+    s.domain.types = registered;
+    const std::vector<std::pair<const char*, std::int64_t*>> limits = {
+        {"maxInputs", &s.domain.max_inputs},           {"maxPrefixes", &s.max_prefixes},
+        {"maxQueuedPrefixes", &s.max_queued_prefixes}, {"maxChoicesPerType", &s.max_choices_per_type},
+        {"maxInteractions", &s.domain.max_interactions}, {"maxEntryInputs", &s.domain.max_entry_inputs},
+        {"expansionsPerProposal", &s.expansions_per_proposal}};
+    const Object declared = scene.movement_search ? fields(*scene.movement_search) : Object{};
+    for (const auto& [key, value] : declared)
+        if (key != "types" &&
+            std::none_of(limits.begin(), limits.end(), [&](const auto& limit) { return key == limit.first; }))
             fail("Unsupported movement search settings");
-    for (const auto& [key, value] : defaults) {
-        get_or_insert(settings, key, value);
-        if (key != "types")
-            integer(at(settings, key), key, key == "maxEntryInputs" ? 0 : 1,
-                    key == "maxInputs" || key == "maxInteractions" ? 200 : 200000);
-    }
-    const Value& chosen = at(settings, "types");
-    bool valid = is_list(chosen) && !items(chosen).empty();
-    if (valid) {
-        std::set<std::string> seen;
-        for (const auto& kind : items(chosen)) {
-            const auto* name = std::get_if<std::string>(&kind.data);
-            valid = valid && name && seen.insert(*name).second &&
-                    std::find(registered.begin(), registered.end(), *name) != registered.end();
+    for (const auto& [key, out] : limits)
+        if (const Value* value = get(declared, key)) {
+            const std::string name = key;
+            *out = integer(*value, name, name == "maxEntryInputs" ? 0 : 1,
+                           name == "maxInputs" || name == "maxInteractions" ? 200 : 200000);
         }
+    if (const Value* chosen = get(declared, "types")) {
+        bool valid = is_list(*chosen);
+        std::set<std::string> seen;
+        s.domain.types.clear();
+        if (valid)
+            for (const auto& kind : items(*chosen)) {
+                const auto* name = std::get_if<std::string>(&kind.data);
+                valid = valid && name && seen.insert(*name).second &&
+                        std::find(registered.begin(), registered.end(), *name) != registered.end();
+                if (valid) s.domain.types.push_back(*name);
+            }
+        if (!valid) fail("Select registered movement types");
     }
-    if (!valid) fail("Select registered movement types");
-    return object(std::move(settings));
+    if (s.domain.types.empty()) fail("Select registered movement types");
+    return s;
 }
 
 }  // namespace pkc

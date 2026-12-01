@@ -21,6 +21,7 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/io/search_checkpoint.hpp"
+#include "pkc/movement/settings.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
@@ -321,6 +322,8 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
 Value turns_summary(const Value& observations);
 // The checks on a saved route domain.
 void check_route_domain(const Value& domain);
+// The scene's movement settings with only the generators the event route search runs.
+MovementSettings event_movement_settings(const Scene& scene);
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/movement/settings.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/cells.hpp"
@@ -62,7 +63,8 @@ struct RouteDomain {
     std::optional<std::string> domain_id;  // the content's geometry key; absent only while it is computed
     std::vector<DomainFeature> features;
     RouteGeometry geometry;
-    Value input_domain, mechanics;
+    MovementDomain input_domain;
+    std::vector<std::string> mechanics;  // the movement types
     Scene scene;
     std::int64_t schema = 1;
     std::vector<SurfaceGroup> surfaces;

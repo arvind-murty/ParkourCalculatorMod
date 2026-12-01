@@ -294,10 +294,10 @@ struct AnchorFrontier {
         run.policy_context = json(R"({"version": 1, "span": 0})");
         run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
-        Object cfg = fields(movement_settings(run.scene));
-        put(cfg, "maxPrefixes", integer_value(limit));
-        put(cfg, "maxInputs", integer_value(60));
-        source.emplace(run.frontier(generation, object(cfg), {root(run.scene)}));
+        MovementSettings cfg = movement_settings(run.scene);
+        cfg.max_prefixes = limit;
+        cfg.domain.max_inputs = 60;
+        source.emplace(run.frontier(generation, cfg, {root(run.scene)}));
     }
 
     std::vector<Program> list() {  // every program, closing the frontier also when it throws
@@ -677,11 +677,11 @@ SideRun side_frontier(const SideOptions& o) {
                         GuidePoint{flt(x + number(leg.at(0))), flt(y), flt(z + number(leg.at(1)))}};
     run.policy_context = json(R"({"version": 1, "span": 0})");
     run.seconds = 20;
-    Object cfg = fields(movement_settings(s));
-    put(cfg, "maxPrefixes", integer_value(o.max_prefixes));
+    MovementSettings cfg = movement_settings(s);
+    cfg.max_prefixes = o.max_prefixes;
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
-    Frontier source = run.frontier(generation, object(cfg), {program_from_value(object(root_value))});
+    Frontier source = run.frontier(generation, cfg, {program_from_value(object(root_value))});
     while (std::optional<Program> p = source.next()) out.emitted.push_back(*p);
     source.close();
     out.state = generation.report.value().continuation;

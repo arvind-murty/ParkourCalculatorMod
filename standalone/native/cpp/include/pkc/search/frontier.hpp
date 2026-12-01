@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/movement/settings.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/node.hpp"
@@ -100,7 +101,7 @@ struct GenerationReport {  // persistent_programs' update()
                  screened_prefixes = 0, remaining_prefixes = 0, queued_complete_programs = 0,
                  queue_drops = 0, partial_queue_drops = 0, complete_queue_drops = 0, policy_rejections = 0;
     std::string queue_policy;
-    Value types;
+    std::vector<std::string> types;
     bool explicit_program_priority = false;
     std::int64_t deferred_prefixes = 0;
     Continuation continuation;
@@ -143,7 +144,7 @@ struct FrontierHooks {
 
 struct FrontierOptions {
     Scene scene;     // the target scene
-    Value settings;  // movementSearch settings, maxPrefixes already reduced by the search's expansions
+    MovementSettings settings;  // maxPrefixes already reduced by the search's expansions
     std::vector<Program> initial_programs;
     std::optional<std::vector<std::string>> stop_supports;
     Value policy_context;

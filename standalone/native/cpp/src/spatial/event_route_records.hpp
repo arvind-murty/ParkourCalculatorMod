@@ -4,6 +4,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
+#include "../movement/settings_records.hpp"
 #include "../scene/records.hpp"
 #include "region_records.hpp"
 

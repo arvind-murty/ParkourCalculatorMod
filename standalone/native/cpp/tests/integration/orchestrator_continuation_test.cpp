@@ -30,6 +30,7 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "movement/settings_records.hpp"
 #include "schema.hpp"
 #include "support/numerics.hpp"
 #include "support/random.hpp"
@@ -190,8 +191,8 @@ using test::flat_scene;
 
 // Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
 std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t limit = 64) {
-    const Value cfg = movement_settings(scene);
-    const std::int64_t max_inputs = as_int(key(cfg, "maxInputs"));
+    const MovementDomain domain = movement_settings(scene).domain;
+    const std::int64_t max_inputs = domain.max_inputs;
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     const Value empty = empty_program(to_value(scene.initial), 0.);
     const Program root = program_from_value(object(with(fields(empty), "terminalSupport", text(scene.start_block))));
@@ -208,8 +209,8 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.threshold = Num{0., false};
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
-        for (const Value& kind : items(key(cfg, "types")))
-            for (MovementChoice& c : generate_choices(as_text(kind), context)) choices.push_back(std::move(c));
+        for (const std::string& kind : domain.types)
+            for (MovementChoice& c : generate_choices(kind, context)) choices.push_back(std::move(c));
         for (const Approach& a : choice_approaches(context))
             if (std::optional<MovementChoice> c = event_choice(context, "normal", context.state, remaining, a.jumping, {}))
                 choices.push_back(std::move(*c));
@@ -272,7 +273,8 @@ using test::saved_and_resumed;
 // the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
 // child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
 // passes); `choices` replaces generate_choices (empty: generated), `initial` the initial programs.
-Frontier persistent_programs(Generation& generation, const Scene& scene, const Value& settings, InteractionGate& gate,
+Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
+                             InteractionGate& gate,
                              const AnchorScene& anchors,
                              const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices,
                              const std::function<Value(Program&)>& screen = {},
@@ -305,8 +307,8 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         f.task_block = f.goal_block;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
-        f.max_inputs = as_int(key(settings, "maxInputs"));
-        for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
+        f.max_inputs = settings.domain.max_inputs;
+        f.types = settings.domain.types;
         f.policy_context = kNull;
         search.gate = &gate;
         search.anchors = &anchors;
@@ -318,13 +320,6 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
     hooks.ordinary = [](const Program&) { return false; };
     hooks.termination = [] { return Value{nullptr}; };
     return Frontier(generation, std::move(options), std::move(hooks));
-}
-
-Value with_settings(const Value& base, const char* overrides) {
-    Object out = fields(base);
-    const Value given = json(overrides);
-    for (const auto& [k, v] : fields(given)) put(out, k, v);
-    return object(std::move(out));
 }
 
 std::vector<Program> drain(Frontier& source) {
@@ -342,9 +337,13 @@ Value marker(const Program& program) {
 
 TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfterReload) {
     Scene scene = flat_scene();
-    Value cfg = with_settings(movement_settings(scene),
-                              R"({"maxInputs": 1, "maxPrefixes": 1, "maxQueuedPrefixes": 2, "maxChoicesPerType": 2, "types": ["normal"]})");
-    scene.movement_search = cfg;
+    MovementSettings cfg = movement_settings(scene);
+    cfg.domain.max_inputs = 1;
+    cfg.max_prefixes = 1;
+    cfg.max_queued_prefixes = 2;
+    cfg.max_choices_per_type = 2;
+    cfg.domain.types = {"normal"};
+    scene.movement_search = codec::encode(cfg);
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     // The generator yields choices 0..29, each the context's real one-tick run on the floor it stands on (grounded at
@@ -375,8 +374,10 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     }
     // The automatic route queue shrinks a route's final allocation.
     // Allocation fields can appear in both settings and the scene.
-    cfg = with_settings(cfg, R"({"maxPrefixes": 2, "maxQueuedPrefixes": 1, "maxChoicesPerType": 3})");
-    scene.movement_search = cfg;
+    cfg.max_prefixes = 2;
+    cfg.max_queued_prefixes = 1;
+    cfg.max_choices_per_type = 3;
+    scene.movement_search = codec::encode(cfg);
     Generation resumed;
     resumed.report.emplace().continuation = saved;
     Frontier again = persistent_programs(resumed, scene, cfg, gate, anchors, generated);
@@ -392,7 +393,9 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     EXPECT_EQ(0, resumed.report.value().queue_drops);
     EXPECT_TRUE(resumed.report.value().continuation.exhausted);
     Scene changed = scene;
-    changed.movement_search = with_settings(cfg, R"({"maxInputs": 2})");
+    MovementSettings wider = cfg;
+    wider.domain.max_inputs = 2;
+    changed.movement_search = codec::encode(wider);
     Generation incompatible;
     incompatible.report.emplace().continuation = saved;
     try {
@@ -408,7 +411,9 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     const Scene scene = flat_scene();
     // maxPrefixes 4, not 1: with the real gate the root's normal proposals are a hop back onto start and a run tick,
     // and the first goal arrival needs four expansions.
-    const Value cfg = with_settings(movement_settings(scene), R"({"maxPrefixes": 4, "types": ["normal"]})");
+    MovementSettings cfg = movement_settings(scene);
+    cfg.max_prefixes = 4;
+    cfg.domain.types = {"normal"};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     Object root = fields(empty_program(to_value(scene.initial), 0.));

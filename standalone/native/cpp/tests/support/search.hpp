@@ -61,7 +61,7 @@ struct FrontierRun {
 
     NodeSearch node_search();
     bool node_eligible(Program& program);  // NodeSearch::eligible on the frame, as the DFS wires FrontierHooks::eligible
-    Frontier frontier(Generation& generation, const Value& settings, std::vector<Program> initial);
+    Frontier frontier(Generation& generation, const MovementSettings& settings, std::vector<Program> initial);
 };
 
 }  // namespace pkc::test

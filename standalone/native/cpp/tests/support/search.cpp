@@ -80,8 +80,9 @@ NodeSearch FrontierRun::node_search() {
     f.turnaround_margin = flt(.3);
     f.motion = MotionBound{};
     f.caps = caps;
-    f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));
-    for (const Value& t : items(key(movement_settings(scene), "types"))) f.types.push_back(as_text(t));
+    const MovementDomain domain = movement_settings(scene).domain;
+    f.max_inputs = domain.max_inputs;
+    f.types = domain.types;
     f.policy_context = policy_context;
     search.gate = &gate;
     search.anchors = &anchors;
@@ -97,7 +98,7 @@ bool FrontierRun::node_eligible(Program& program) {
     return search.eligible(program, effects);
 }
 
-Frontier FrontierRun::frontier(Generation& generation, const Value& settings, std::vector<Program> initial) {
+Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& settings, std::vector<Program> initial) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;

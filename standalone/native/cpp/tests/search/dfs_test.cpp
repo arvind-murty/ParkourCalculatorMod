@@ -40,6 +40,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
+#include "movement/settings_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "search/result_records.hpp"
@@ -287,13 +288,8 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     Scene scene = prepare_scene(request);
     const GoalSpec task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& type : items(at(cfg, "types")))
-        if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
-    put(cfg, "types", array(std::move(types)));
     s.scene = scene;
-    s.scene.movement_search = object(std::move(cfg));
+    s.scene.movement_search = codec::encode(event_movement_settings(scene));
     s.data = build_route_domain(s.scene, Nullable<GoalSpec>{task}, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     s.guide_plan = build_guides(s.data, s.policy);
@@ -429,7 +425,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     // DfsOptions as search_goals sets them (application.cpp:745-766), with find_checkpoint_route's defaults.
     DfsOptions o;
     o.scene = scene;
-    o.cfg = scene.movement_search.value();
+    o.cfg = movement_settings(scene);
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
@@ -1421,12 +1417,7 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
     const Scene scene = prepare_scene(key(fixture, "request"));
     const Value* search = get(fields(fixture), "anchorSearch");
     const AnchorPolicy policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& type : items(at(cfg, "types")))
-        if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
-    put(cfg, "types", array(std::move(types)));
-    for (const char* name : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"}) erase(cfg, name);
+    const MovementSettings cfg = event_movement_settings(scene);
     Object anchor = fields(semantic_settings(policy));
     put(anchor, "hardJumpPolicyVersion", integer_value(hard_jump_version));
     const Value settings = get_or_null(fields(fixture), "settings");
@@ -1441,9 +1432,9 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"task", codec::encode(goal_spec(scene, get_or_null(fields(fixture), "terminalGoal")))},
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull},
-                                             {"searchHorizon", key(movement_settings(scene), "maxInputs")}})},
+                                             {"searchHorizon", integer_value(cfg.domain.max_inputs)}})},
                           {"minimumRuns", boolean(minimum ? is_truthy(*minimum) : true)},
-                          {"domain", object(std::move(cfg))},
+                          {"domain", codec::encode(cfg.domain)},
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
 

@@ -128,17 +128,13 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
     }
     std::stable_sort(domain.features.begin(), domain.features.end(),
                      [](const auto& a, const auto& b) { return a.id < b.id; });
-    const Object cfg = fields(movement_settings(scene, registered));
-    Object input_domain;
-    for (const auto& [k, v] : cfg)
-        if (k != "maxPrefixes" && k != "maxQueuedPrefixes" && k != "maxChoicesPerType" && k != "expansionsPerProposal")
-            input_domain.emplace_back(k, v);
+    const MovementDomain input_domain = movement_settings(scene, registered).domain;
     domain.scene = scene;
     domain.scene.movement_search.reset();
     domain.body = {flt(static_cast<double>(static_cast<float>(0.6)) / 2), flt(static_cast<double>(static_cast<float>(1.8)))};
     domain.task = task;
-    domain.input_domain = object(std::move(input_domain));
-    domain.mechanics = at(cfg, "types");
+    domain.input_domain = input_domain;
+    domain.mechanics = input_domain.types;
     domain.surfaces = surface_groups(supports);
     domain.coverage = {d.bounds, "unknown", "complete", "unresolved"};
     domain.domain_id = geometry_key(to_value(domain));
