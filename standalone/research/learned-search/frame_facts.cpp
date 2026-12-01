@@ -240,14 +240,15 @@ Value solved_state(const Value& scene, const Program& program, const std::array<
     return object(std::move(out));
 }
 
-// SOLVE_STATES (optional): a JSON lines file of {frame, tick}; those states are also solved (solved_state, SECONDS
-// each) and carry the result in their facts as `solved`.
+// SOLVE_STATES (optional): a JSON lines file of {frame, tick}, or "all"; those states are also solved (solved_state,
+// SECONDS each) and carry the result in their facts as `solved`.
 int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "",
           const std::string& solve_states_path = "", double solve_seconds = 0.) {
     const std::optional<RecordedFates> recorded =
         records_path.empty() ? std::nullopt : std::optional<RecordedFates>(RecordedFates(records_path));
     std::set<std::pair<std::int64_t, std::int64_t>> solve_states;
-    if (!solve_states_path.empty()) {
+    const bool solve_all = solve_states_path == "all";
+    if (!solve_states_path.empty() && !solve_all) {
         std::ifstream in(solve_states_path);
         for (std::string line; std::getline(in, line);)
             if (!line.empty()) {
@@ -424,7 +425,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                     state.frame = frame_id;
                     state.tick = program.profile.duration;
                     state.facts = frame::state_facts(context, program, route);
-                    if (solve_states.count({frame_id, state.tick}))
+                    if (solve_all || solve_states.count({frame_id, state.tick}))
                         state.facts = object(with(fields(state.facts), "solved", solved_state(scene, program, target,
                                                                                                solve_seconds)));
                     order.push_back(key);
