@@ -509,13 +509,12 @@ std::string digest_id(const char* prefix, const Value& encoded) {
 
 }  // namespace
 
-GuidePlan build_guides(const RouteDomain& data, const Value& policy_value) {
+GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
     const Scene& scene = data.scene;
-    const Object& policy = fields(policy_value);
     GuidePlan plan;
     std::vector<std::string>& names = plan.anchors;
     names.push_back(scene.start_block);
-    for (const auto& a : items(at(policy, "anchors"))) names.push_back(as_text(a));
+    names.insert(names.end(), policy.anchors.begin(), policy.anchors.end());
     names.push_back(as_text(at(fields(data.task), "block")));
     const std::size_t n = names.size();
     std::vector<GuidePoint>& points = plan.points;
@@ -530,7 +529,6 @@ GuidePlan build_guides(const RouteDomain& data, const Value& policy_value) {
             if (b.id == name) boxes.push_back(solid_of(scene, b));
         plan.physical_footprints[name] = std::move(boxes);
     }
-    const Object& turnaround = fields(at(policy, "turnaround"));
     for (std::size_t i = 1; i + 1 < n; ++i) {
         const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
         const auto incoming = unit(e[0].value - s[0].value, e[2].value - s[2].value);
@@ -538,7 +536,7 @@ GuidePlan build_guides(const RouteDomain& data, const Value& policy_value) {
         if (!incoming || !away) continue;
         const double dot = (*incoming)[0] * (*away)[0] + (*incoming)[1] * (*away)[1];
         const double angle = degrees(std::acos(std::max(-1., std::min(1., -dot))));
-        if (angle <= num(at(turnaround, "degrees")).value) continue;
+        if (angle <= policy.turnaround.degrees.value) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
         if (!normal) continue;
         const Box& box = solid_of(scene, block_named(scene, names[i]));
@@ -560,7 +558,7 @@ GuidePlan build_guides(const RouteDomain& data, const Value& policy_value) {
         turn.angle_degrees = flt(angle);
         turn.normal = {flt((*normal)[0]), flt((*normal)[1])};
         turn.offset = flt(offset);
-        turn.margin = num(at(turnaround, "spatialMargin"));
+        turn.margin = policy.turnaround.spatial_margin;
         turn.spans = {static_cast<std::int64_t>(i - 1), static_cast<std::int64_t>(i)};
         turn.id = digest_id("turn", codec::encode(turn));
         plan.turns.push_back(std::move(turn));
@@ -569,7 +567,7 @@ GuidePlan build_guides(const RouteDomain& data, const Value& policy_value) {
     return plan;
 }
 
-Value anchor_settings(const Value& value, const Scene& scene) {
+AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     Object result{{"version", integer_value(1)},
                   {"anchors", array({})},
                   {"turnaround", object({{"degrees", real(110.)}, {"spatialMargin", real(.3)}})},
@@ -646,12 +644,13 @@ Value anchor_settings(const Value& value, const Scene& scene) {
     if (!(0 < degrees_value && degrees_value < 180) || num(at(merged, "spatialMargin")).value < 0)
         fail("Invalid turn angle or margin");
     put(result, "turnaround", object(std::move(merged)));
-    return object(std::move(result));
+    return codec::from_value<AnchorPolicy>(object(std::move(result)), "anchor policy");
 }
 
-Value semantic_settings(const Value& policy) {
+Value semantic_settings(const AnchorPolicy& policy) {
     Object out;
-    for (const auto& [k, v] : fields(policy))
+    const Value encoded = codec::encode(policy);
+    for (const auto& [k, v] : fields(encoded))
         if (k != "observability") out.emplace_back(k, v);
     out.emplace_back("hardJumpPolicyVersion", integer_value(kHardJumpPolicyVersion));
     out.emplace_back("searchPolicyVersion", integer_value(kSearchPolicyVersion));

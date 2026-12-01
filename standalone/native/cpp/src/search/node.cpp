@@ -350,7 +350,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
             if (length > 1e-12) {
                 const std::vector<Num>& point = decision.notes.decision_point.value();
                 context.forward = Forward{{point.at(0).value, point.at(1).value},
-                                          leg_class(dx / length, dz / length).allowed, num(f.turnaround_margin)};
+                                          leg_class(dx / length, dz / length).allowed, f.turnaround_margin};
             }
         }
     }

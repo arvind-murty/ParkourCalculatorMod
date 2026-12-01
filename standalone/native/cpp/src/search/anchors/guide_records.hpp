@@ -1,4 +1,4 @@
-// The codec descriptions of the anchor guide plan and its point classifications.
+// The codec descriptions of the anchor policy, the guide plan and its point classifications.
 #pragma once
 
 #include "pkc/search/anchors/policy.hpp"
@@ -7,7 +7,25 @@
 
 namespace pkc::codec {
 
+PKC_RECORD(TurnaroundSettings);
+PKC_RECORD(AnchorPolicy);
 PKC_RECORD(GuideTurn);
+
+template <class R, class V>
+void describe(R& t, V& v, TurnaroundSettings*) {
+    v.req("degrees", t.degrees);
+    v.req("spatialMargin", t.spatial_margin);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, AnchorPolicy*) {
+    v.req("version", p.version);
+    v.req("anchors", p.anchors);
+    v.req("turnaround", p.turnaround);
+    v.req("solveEveryDecisionLevels", p.solve_every_decision_levels);
+    v.req("feasibilityPolicy", p.feasibility_policy);
+    v.req("observability", p.observability);
+}
 PKC_RECORD(GuidePlan);
 PKC_RECORD(TurnDistance);
 PKC_RECORD(GuideClassification);

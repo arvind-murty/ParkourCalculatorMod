@@ -278,7 +278,7 @@ struct Session {
     Scene scene;
     RouteDomain data;
     EventGraph graph;
-    Value policy;
+    AnchorPolicy policy;
     GuidePlan guide_plan;
 };
 
@@ -336,7 +336,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     get_or_insert(state, "hardLatches", object({}));
     get_or_insert(state, "latchRevision", integer_value(0));
     get_or_insert(state, "nodeResults", object({}));
-    const Value observability = key(session.policy, "observability");
+    const Value observability = boolean(session.policy.observability);
     get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
@@ -1417,7 +1417,7 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
     const Scene scene = prepare_scene(key(fixture, "request"));
     const Value* search = get(fields(fixture), "anchorSearch");
-    const Value policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
+    const AnchorPolicy policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
     for (const Value& type : items(at(cfg, "types")))

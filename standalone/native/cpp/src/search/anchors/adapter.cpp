@@ -44,7 +44,7 @@ Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one bloc
 
 Value to_value(const GoalRequest& request) { return codec::encode(request); }
 
-AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, GuidePlan guide_plan,
+AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPolicy& anchor_policy, GuidePlan guide_plan,
                              Value policy_settings,
                              std::shared_ptr<AnchorScene> scene)
     : data_(std::move(data)),
@@ -52,7 +52,7 @@ AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_po
       guide_plan_(std::move(guide_plan)),
       policy_settings_(std::move(policy_settings)),
       scene_(std::move(scene)) {
-    for (const auto& a : items(at(fields(anchor_policy), "anchors"))) anchors_.push_back(as_text(a));
+    anchors_ = anchor_policy.anchors;
 }
 
 std::int64_t AnchorAdapter::group_end(std::int64_t index) const {

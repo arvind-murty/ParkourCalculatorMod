@@ -156,7 +156,7 @@ Value transfer(const Scene& s, const Program& p, std::int64_t start, const std::
 
 bool valid(const Value& structure) { return is_truthy(key(structure, "valid")); }
 
-Value settings(const Value& value, const Scene& s) { return anchor_settings(value, s); }
+Value settings(const Value& value, const Scene& s) { return codec::encode(anchor_settings(value, s)); }
 
 using test::expect_invalid;
 
@@ -280,7 +280,7 @@ struct GuideView {
 GuideView guide_view(const RouteDomain& data, const Scene& s, const std::vector<std::string>& anchors) {
     Array names;
     for (const auto& a : anchors) names.push_back(text(a));
-    const Value policy = settings(object({{"anchors", array(names)}}), s);
+    const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
     GuidePlan plan = build_guides(data, policy);
     const Scene& domain_scene = data.scene;
     InteractionGate tables(domain_scene);
@@ -298,7 +298,7 @@ struct AdapterView {
         : data(landing_domain(s)), guide(guide_view(data, s, anchors)) {
         Array names;
         for (const auto& a : anchors) names.push_back(text(a));
-        const Value policy = settings(object({{"anchors", array(names)}}), s);
+        const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
         adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan,
                                                   semantic_settings(policy), guide.scene);
     }
@@ -390,7 +390,7 @@ Value aim(const Value& point, const Value& target) {
 TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     const Scene s = scene();
     const RouteDomain data = landing_domain(s);
-    const Value policy = settings(json(R"({"anchors": ["mid"]})"), s);
+    const AnchorPolicy policy = anchor_settings(json(R"({"anchors": ["mid"]})"), s);
     const GuidePlan plan = build_guides(data, policy);
     const Value guides = codec::encode(plan);
     const Array& points = items(key(guides, "points"));

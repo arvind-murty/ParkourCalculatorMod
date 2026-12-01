@@ -100,7 +100,8 @@ struct DfsHooks {
 
 struct DfsOptions {
     Scene scene;
-    Value cfg, motion, anchor_policy;  // anchor_policy: the adapter's
+    Value cfg, motion;
+    AnchorPolicy anchor_policy;  // the adapter's
     GuidePlan guide_plan;
     Value policy_settings;         // the anchor policy's semantic settings
     Value domain_id;               // the adapter domain's domainId

@@ -53,7 +53,8 @@ Real11 real11() {
     const Value& x = data();
     Scene s = prepare_scene(key(x, "request"));
     s.movement_search = with_field(s.movement_search.value(), "types", json(R"(["normal", "ceiling", "stepping"])"));
-    const Value g = codec::encode(build_guides(route_domain_from_value(key(x, "domain")), key(x, "policy")));
+    const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(x, "policy"), "policy");
+    const Value g = codec::encode(build_guides(route_domain_from_value(key(x, "domain")), policy));
     return {s, g, transfer_bounds(s, g, key(x, "motion"), kNull)};
 }
 

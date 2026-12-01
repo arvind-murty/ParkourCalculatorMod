@@ -1,3 +1,4 @@
+#include "search/anchors/guide_records.hpp"
 #include "pkc/reachability/service.hpp"
 
 #include <cstdint>
@@ -365,7 +366,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const Program p = program_from_value(key(saved, "parent"));
     const Scene scene = prepare_scene(key(data, "request"));
     const RouteDomain domain = route_domain_from_value(key(data, "domain"));
-    const Value& policy = key(data, "policy");
+    const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(data, "policy"), "policy");
     GuidePlan plan = build_guides(domain, policy);
     const Scene& domain_scene = domain.scene;
     InteractionGate tables(domain_scene);
@@ -382,8 +383,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
     const std::int64_t group_end = adapter.group_end(anchor_index);
     EXPECT_EQ(anchor_index, group_end);
-    std::vector<std::string> anchors;
-    for (const Value& a : items(key(policy, "anchors"))) anchors.push_back(as_text(a));
+    const std::vector<std::string>& anchors = policy.anchors;
     context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
                                               as_text(key(domain.task, "block")), p);
     std::int64_t corner_calls = 0;

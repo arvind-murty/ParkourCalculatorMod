@@ -605,7 +605,8 @@ Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that o
 
 struct Session {
     Scene scene;
-    Value cfg, motion, anchor_policy, checkpoint_identity, initial_jump_inputs;
+    Value cfg, motion, checkpoint_identity, initial_jump_inputs;
+    AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
     RouteDomain data;
     EventGraph graph;
@@ -731,7 +732,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     get_or_insert(state, "hardLatches", object({}));
     get_or_insert(state, "latchRevision", integer_value(0));
     get_or_insert(state, "nodeResults", object({}));
-    const Value observability = at(fields(s.anchor_policy), "observability");
+    const Value observability = boolean(s.anchor_policy.observability);
     get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
@@ -836,7 +837,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                            {"domainId", text(s.data.domain_id.value())},
                            {"filtering", text("physical_constraints_and_required_events")},
                            {"coverage", codec::encode(s.data.coverage)},
-                           {"anchorPolicy", s.anchor_policy},
+                           {"anchorPolicy", codec::encode(s.anchor_policy)},
                            {"guidePlan", codec::encode(s.guide_plan)},
                            {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
     Array generations;
@@ -927,7 +928,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const Value task = goal_spec(scene, task_goal);
     if (as_text(at(fields(task), "kind")) != "landing")
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
-    const Value anchor_policy =
+    const AnchorPolicy anchor_policy =
         anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
@@ -1008,7 +1009,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         guide_plan.groups = encounter_groups(domain_scene, guide_plan.anchors, tables, AnchorScene(domain_scene));
     }
     const Value guide_plan_value = codec::encode(guide_plan);
-    put(state, "anchorPolicy", anchor_policy);
+    put(state, "anchorPolicy", codec::encode(anchor_policy));
     put(state, "guidePlan", guide_plan_value);
 
     Session s;
@@ -1162,7 +1163,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const Value* bounds = get(dfs, "transferTimeBounds");
         const Value* comparison = get(dfs, "comparisonWork");
         put(report, "anchorSearch",
-            object({{"policy", anchor_policy},
+            object({{"policy", codec::encode(anchor_policy)},
                     {"guidePlan", guide_plan_value},
                     {"hardLatches", at(dfs, "hardLatches")},
                     {"latchRevision", at(dfs, "latchRevision")},

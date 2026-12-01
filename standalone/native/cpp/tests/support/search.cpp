@@ -76,7 +76,7 @@ NodeSearch FrontierRun::node_search() {
     f.transfers = json("{}");
     f.guide_plan.anchors = {scene.start_block, f.goal_block};
     f.guide_plan.points = guide_points;
-    f.turnaround_margin = real(.3);
+    f.turnaround_margin = flt(.3);
     f.motion = json("{}");
     f.request = caps;
     f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));

@@ -105,7 +105,7 @@ DfsSearch::DfsSearch(DfsState state, DfsOptions options, DfsHooks hooks, std::sh
       gate_(std::move(gate)),
       anchors_(std::move(anchors)),
       adapter_(std::move(adapter)) {
-    for (const Value& name : items(at(fields(options_.anchor_policy), "anchors"))) anchor_names_.push_back(as_text(name));
+    anchor_names_ = options_.anchor_policy.anchors;
     for (const auto& r : state_.minimum_run_exclusions) excluded_runs_.insert({r.frame, r.candidate});
 }
 
@@ -433,7 +433,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
         n.expanding_node = node_of(continuation->expansion.value->program);
     n.guide_plan = options_.guide_plan;
     n.motion = options_.motion;
-    n.turnaround_margin = at(fields(at(fields(options_.anchor_policy), "turnaround")), "spatialMargin");
+    n.turnaround_margin = options_.anchor_policy.turnaround.spatial_margin;
     n.anchors = anchor_names_;
     n.task_block = options_.task_block;
     n.request = options_.caps;
@@ -1284,7 +1284,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     if (const NodeEntry* saved = nodes.find(identity)) o.saved = *saved;
     o.guide_plan = options_.guide_plan;
     o.span = span;
-    o.solve_interval = as_int(at(fields(options_.anchor_policy), "solveEveryDecisionLevels"));
+    o.solve_interval = options_.anchor_policy.solve_every_decision_levels;
     o.numerical = options_.numerical_backend;
     o.frame = integer_value(f.id);
     o.candidate_seconds = options_.candidate_seconds;

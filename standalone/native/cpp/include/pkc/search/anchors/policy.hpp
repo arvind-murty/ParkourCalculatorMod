@@ -40,6 +40,22 @@ struct Audit {
     std::vector<std::int64_t> ticks;
 };
 
+// The turn a guide must make at an anchor to be a turnaround, and the margin a route takes inside it.
+struct TurnaroundSettings {
+    Num degrees{110., false}, spatial_margin{.3, false};
+};
+
+// The anchor search's policy (anchor_settings): the anchors it must visit in order, its turnaround settings and how
+// many decision levels pass between decision solves.
+struct AnchorPolicy {
+    std::int64_t version = 1;
+    std::vector<std::string> anchors;
+    TurnaroundSettings turnaround;
+    std::int64_t solve_every_decision_levels = 1;
+    std::string feasibility_policy = "numerical_oracle";
+    bool observability = true;
+};
+
 using GuidePoint = std::array<Num, 3>;  // x, y, z
 
 // A sharp turn of the guide at an anchor: a route through span S..E is inside the turn once
@@ -150,12 +166,12 @@ struct LegClass {
 LegClass leg_class(double dx, double dz);
 
 // The guide plan over the start, the anchors and the task.
-GuidePlan build_guides(const RouteDomain& data, const Value& policy);
+GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
-Value anchor_settings(const Value& value, const Scene& scene);
+AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
 // The anchor policy's settings that affect search semantics.
-Value semantic_settings(const Value& policy);
+Value semantic_settings(const AnchorPolicy& policy);  // as an identity key
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
 Value encounter_groups(const Scene& scene, const std::vector<std::string>& names, InteractionGate& gate,
                        const AnchorScene& anchors);
