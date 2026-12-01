@@ -643,8 +643,8 @@ Value semantic_settings(const AnchorPolicy& policy) {
     return object(std::move(out));
 }
 
-Value encounter_groups(const Scene& scene, const std::vector<std::string>& names, InteractionGate& gate,
-                       const AnchorScene& anchors) {
+std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
+                                             InteractionGate& gate, const AnchorScene& anchors) {
     std::map<std::string, std::int64_t> solid;
     std::map<std::int64_t, std::vector<std::string>> by_solid;
     for (const Support& b : scene.blocks) {
@@ -666,7 +666,7 @@ Value encounter_groups(const Scene& scene, const std::vector<std::string>& names
             for (const auto& n : by_solid.at(i)) out.insert(n);
         return out;
     };
-    Array groups;
+    std::vector<EncounterGroup> groups;
     std::size_t first = 0;
     while (first + 1 < names.size()) {
         std::set<std::string> members{names[first + 1]}, landings{names[first + 1]};
@@ -697,17 +697,13 @@ Value encounter_groups(const Scene& scene, const std::vector<std::string>& names
             if (owners.count(anchors.owner(names[m]))) reached = m;
         if (!reached) fail("No later guide point belongs to a landing's owner");
         const std::size_t last = *reached - 1;
-        Array group_anchors, member_list, landing_list;
-        for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group_anchors.push_back(text(names[k]));
-        for (const auto& m : members) member_list.push_back(text(m));
-        for (const auto& l : landings) landing_list.push_back(text(l));
-        groups.push_back(object({{"first", integer_value(static_cast<std::int64_t>(first))},
-                                 {"last", integer_value(static_cast<std::int64_t>(last))},
-                                 {"anchors", array(std::move(group_anchors))}, {"members", array(std::move(member_list))},
-                                 {"landings", array(std::move(landing_list))}}));
+        EncounterGroup group{static_cast<std::int64_t>(first), static_cast<std::int64_t>(last), {},
+                             {members.begin(), members.end()}, {landings.begin(), landings.end()}};
+        for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group.anchors.push_back(names[k]);
+        groups.push_back(std::move(group));
         first = last + 1;
     }
-    return array(std::move(groups));
+    return groups;
 }
 
 }  // namespace pkc

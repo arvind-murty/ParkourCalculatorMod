@@ -114,7 +114,17 @@ void describe(R& p, V& v, AnchorPolicy*) {
     v.req("feasibilityPolicy", p.feasibility_policy);
     v.req("observability", p.observability);
 }
+PKC_RECORD(EncounterGroup);
 PKC_RECORD(GuidePlan);
+
+template <class R, class V>
+void describe(R& g, V& v, EncounterGroup*) {
+    v.req("first", g.first);
+    v.req("last", g.last);
+    v.req("anchors", g.anchors);
+    v.req("members", g.members);
+    v.req("landings", g.landings);
+}
 PKC_RECORD(TurnDistance);
 PKC_RECORD(GuideClassification);
 

@@ -53,10 +53,8 @@ AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPol
 
 std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
     // The last pair of the encounter group holding pair `index`; a frame searches the whole group.
-    for (const auto& g : items(guide_plan_.groups.value())) {
-        const Object& group = fields(g);
-        if (as_int(at(group, "first")) <= index && index <= as_int(at(group, "last"))) return as_int(at(group, "last"));
-    }
+    for (const EncounterGroup& g : guide_plan_.groups.value())
+        if (g.first <= index && index <= g.last) return g.last;
     throw std::runtime_error("No encounter group holds pair " + std::to_string(index));
 }
 

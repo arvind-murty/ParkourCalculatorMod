@@ -87,6 +87,13 @@ struct GuideTurn {
     std::string id;  // "turn:" and the digest of the other fields
 };
 
+// Guide pairs `first` through `last` searched as one frame: the landings reachable from the first pair's target
+// through touching blocks, and the anchors from that target to the first later anchor a landing owns.
+struct EncounterGroup {
+    std::int64_t first = 0, last = 0;
+    std::vector<std::string> anchors, members, landings;
+};
+
 // The guide over the start, the anchors and the task: each one's landing point, landing cover and footprint, and the
 // sharp turns between them.
 struct GuidePlan {
@@ -98,7 +105,7 @@ struct GuidePlan {
     OrderedMap<std::vector<Box>> physical_footprints;
     std::vector<GuideTurn> turns;
     std::string id;               // "guides:" and the digest of the fields above
-    std::optional<Value> groups;  // the anchors' encounter groups, once grouped
+    std::optional<std::vector<EncounterGroup>> groups;  // the anchors' encounter groups, once grouped
 };
 
 // A point's signed distance to one turn's boundary, before and after the turn's margin.
@@ -187,7 +194,7 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
 // The anchor policy's settings that affect search semantics.
 Value semantic_settings(const AnchorPolicy& policy);  // as an identity key
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
-Value encounter_groups(const Scene& scene, const std::vector<std::string>& names, InteractionGate& gate,
-                       const AnchorScene& anchors);
+std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
+                                             InteractionGate& gate, const AnchorScene& anchors);
 
 }  // namespace pkc

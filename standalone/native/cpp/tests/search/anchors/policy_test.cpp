@@ -32,7 +32,6 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "envelopes_internal.hpp"
 #include "search/anchors/policy_internal.hpp"
-#include "search/anchors/guide_records.hpp"
 #include "search/comparison_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
@@ -178,10 +177,8 @@ std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& reque
     names.push_back(s.goal_block);
     InteractionGate gate(s);
     std::map<std::pair<std::int64_t, std::int64_t>, Value> out;
-    const Value all = encounter_groups(s, names, gate, AnchorScene(s));
-    for (const Value& g : items(all))
-        out.emplace(std::make_pair(std::get<std::int64_t>(key(g, "first").data), std::get<std::int64_t>(key(g, "last").data)),
-                    g);
+    for (const EncounterGroup& g : encounter_groups(s, names, gate, AnchorScene(s)))
+        out.emplace(std::make_pair(g.first, g.last), codec::encode(g));
     return out;
 }
 
