@@ -10,6 +10,7 @@
 
 #include "../angles.hpp"
 #include "../codec.hpp"
+#include "result_records.hpp"
 #include "../numerics/records.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/builders.hpp"
@@ -104,21 +105,16 @@ void derive_footprints(Route& route, const SolveHooks& hooks, double seconds) {
     }
 }
 
-struct Evaluation {
-    Value result;
-};
-
 }  // namespace
 
 // search_allocations(route, evaluate, ...).
-Value search_allocations(const Route& route, const std::function<Value(const std::vector<std::int64_t>&, const std::string&,
-                                                                        const Value&, double)>& evaluate,
-                         double seconds, bool improve, bool rank_equal_cost, const SolveHooks& hooks) {
+SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate, double seconds, bool improve,
+                              bool rank_equal_cost, const SolveHooks& hooks) {
     if (seconds <= 0) fail("Search seconds must be positive");
     const double started = monotonic(), deadline = started + seconds;
     Array attempts;
     std::vector<Value> unresolved;  // the attempt records
-    std::optional<Object> best;
+    std::optional<RouteBest> best;
     std::int64_t backtracks = 0;
     std::optional<std::string> stopped;
     std::vector<std::int64_t> minima;
@@ -138,26 +134,24 @@ Value search_allocations(const Route& route, const std::function<Value(const std
         }
         return false;
     };
-    auto probe = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Value& parent) {
-        const Value result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
-        const Value& status = get_or_null(fields(result), "status");
+    auto probe = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent) {
+        RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
         static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
         bool known = false;
-        for (const char* s : kStatuses) known = known || json_equal(status, text(s));
+        for (const char* s : kStatuses) known = known || result.status == s;
         if (!known) fail("Invalid candidate evaluator result");
-        Object record;
-        for (const auto& field : fields(result))
-            if (field.first != "candidate" && field.first != "plan") record.push_back(field);
+        Object record{{"status", text(result.status)}};
+        record.insert(record.end(), result.details.begin(), result.details.end());
         put(record, "allocation", ints(allocation));
         put(record, "stage", text(stage));
         put(record, "leg", integer_value(static_cast<std::int64_t>(allocation.size()) - 1));
         const Value logged = object(std::move(record));
         attempts.push_back(logged);
-        if (as_text(status) == "unknown") unresolved.push_back(logged);
+        if (result.status == "unknown") unresolved.push_back(logged);
         return result;
     };
-    std::function<void(const std::vector<std::int64_t>&, const Value&)> visit =
-        [&](const std::vector<std::int64_t>& prefix, const Value& parent) {
+    std::function<void(const std::vector<std::int64_t>&, const Candidate*)> visit =
+        [&](const std::vector<std::int64_t>& prefix, const Candidate* parent) {
             const std::size_t index = prefix.size();
             const std::int64_t lo = route.run_bounds[index][0], hi = route.run_bounds[index][1];
             for (std::int64_t extra = lo; extra <= hi; ++extra) {
@@ -167,12 +161,12 @@ Value search_allocations(const Route& route, const std::function<Value(const std
                 const std::int64_t cost = sum(allocation);
                 const std::int64_t floor = cost + sum(minima, index + 1);
                 if (floor > max_total) break;
-                if (best && (floor > as_int(at(*best, "cost")) || (!rank_equal_cost && floor == as_int(at(*best, "cost")))))
-                    break;
-                Value seed = parent;
+                if (best && (floor > best->cost || (!rank_equal_cost && floor == best->cost))) break;
+                const Candidate* seed = parent;
+                RouteProbe run;
                 if (extra) {
-                    const Value run = probe(allocation, "run", parent);
-                    const std::string& status = as_text(at(fields(run), "status"));
+                    run = probe(allocation, "run", parent);
+                    const std::string& status = run.status;
                     if (status == "error") {
                         stopped = "error";
                         return;
@@ -182,12 +176,11 @@ Value search_allocations(const Route& route, const std::function<Value(const std
                         return;
                     }
                     if (status == "blocked" || status == "unknown") break;
-                    seed = run;
+                    seed = run.candidate ? &*run.candidate : nullptr;
                 }
                 if (interrupted()) return;
-                const Value result = probe(allocation, "jump", seed);
-                const Object& r = fields(result);
-                const std::string& status = as_text(at(r, "status"));
+                const RouteProbe result = probe(allocation, "jump", seed);
+                const std::string& status = result.status;
                 if (status == "error") {
                     stopped = "error";
                     return;
@@ -199,25 +192,24 @@ Value search_allocations(const Route& route, const std::function<Value(const std
                 if (status != "feasible") continue;
                 if (index + 1 == legs) {
                     const bool better_objective =
-                        rank_equal_cost && best && cost == as_int(at(*best, "cost")) &&
-                        (sense == "MAX" ? 1 : -1) * (d(at(fields(at(r, "candidate")), "objective")) -
-                                                     d(at(fields(at(*best, "candidate")), "objective"))) > 0;
-                    if (!best || cost < as_int(at(*best, "cost")) || better_objective)
-                        best = Object{{"allocation", ints(allocation)}, {"cost", integer_value(cost)},
-                                      {"candidate", at(r, "candidate")}, {"problemHash", get_or_null(r, "problemHash")},
-                                      {"plan", get_or_null(r, "plan")}};
+                        rank_equal_cost && best && cost == best->cost &&
+                        (sense == "MAX" ? 1 : -1) *
+                                (result.candidate->objective.value - best->candidate.objective.value) > 0;
+                    if (!best || cost < best->cost || better_objective)
+                        best = RouteBest{allocation, cost, *result.candidate,
+                                         get_or_null(result.details, "problemHash"), *result.plan};
                     if (!rank_equal_cost && (!improve || cost == sum(minima))) {
                         stopped = improve ? "lower_bound_reached" : "first_feasible";
                         return;
                     }
                 } else {
-                    visit(allocation, result);
+                    visit(allocation, result.candidate ? &*result.candidate : nullptr);
                     if (stopped) return;
                 }
             }
             ++backtracks;
         };
-    visit({}, Value{nullptr});
+    visit({}, nullptr);
     if (!stopped) interrupted();
     const std::int64_t lower = sum(minima);
     Array cheaper, equal;
@@ -225,28 +217,41 @@ Value search_allocations(const Route& route, const std::function<Value(const std
         std::vector<std::int64_t> allocation;
         for (const auto& v : items(at(fields(item), "allocation"))) allocation.push_back(as_int(v));
         const std::int64_t floor = sum(allocation) + sum(minima, allocation.size());
-        if (!best || floor < as_int(at(*best, "cost"))) cheaper.push_back(item);
-        if (best && floor == as_int(at(*best, "cost"))) equal.push_back(item);
+        if (!best || floor < best->cost) cheaper.push_back(item);
+        if (best && floor == best->cost) equal.push_back(item);
     }
     bool declared = false;
     for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
     const std::string status = best ? "feasible" : stopped == "cancelled" ? "cancelled" : stopped == "error" ? "error" : "unknown";
-    return object({{"status", text(status)},
-                   {"best", best ? object(*best) : Value{nullptr}},
-                   {"lowerBound", integer_value(lower)},
-                   {"minimumProven", boolean(best && as_int(at(*best, "cost")) == lower)},
-                   {"unresolved", array(std::move(cheaper))},
-                   {"unknownAttempts", integer_value(static_cast<std::int64_t>(unresolved.size()))},
-                   {"attempts", array(std::move(attempts))},
-                   {"backtracks", integer_value(backtracks)},
-                   {"unresolvedEqualCost", array(std::move(equal))},
-                   {"termination", text(stopped ? *stopped : "search_exhausted")},
-                   {"elapsedSeconds", real(monotonic() - started)},
-                   {"searchPolicy", text("first-failure-increment-backtrack")},
-                   {"source", route.source.value_or(kNull)},
-                   {"validationLevel", text(declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
-                                                     : "continuous_horizontal_support_with_supplied_airtimes")},
-                   {"gameReplay", text("not_run")}});
+    SolveResult out;
+    out.status = status;
+    out.minimum_proven = best && best->cost == lower;
+    out.best.value = std::move(best);
+    out.lower_bound = lower;
+    out.unresolved = std::move(cheaper);
+    out.unknown_attempts = static_cast<std::int64_t>(unresolved.size());
+    out.attempts = std::move(attempts);
+    out.backtracks = backtracks;
+    out.unresolved_equal_cost = std::move(equal);
+    out.termination = stopped ? *stopped : "search_exhausted";
+    out.elapsed_seconds = flt(monotonic() - started);
+    out.search_policy = "first-failure-increment-backtrack";
+    out.source = route.source.value_or(kNull);
+    out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
+                                    : "continuous_horizontal_support_with_supplied_airtimes";
+    out.game_replay = "not_run";
+    return out;
+}
+
+Value to_value(const RouteBest& best) { return codec::encode(best); }
+Value to_value(const SolveResult& result) { return codec::encode(result); }
+RouteBest route_best_from_value(const Value& value) { return codec::from_value<RouteBest>(value, "best"); }
+SolveResult solve_result_from_value(const Value& value) { return codec::from_value<SolveResult>(value, "result"); }
+
+Value candidate_rank(const RouteBest& best, const Value& objective) {
+    const Num& v = best.candidate.objective;
+    const bool max = as_text(at(fields(objective), "sense")) == "MAX";
+    return array({integer_value(best.plan.ticks), value(max ? Num{-v.value, v.integral} : v)});
 }
 
 Value candidate_rank(const Value& best_value, const Value& objective) {
@@ -266,7 +271,7 @@ bool rank_less(const Value& a, const Value& b) {
     return x.size() < y.size();
 }
 
-Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search) {
+SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search) {
     const double started = monotonic();
     Route route = prepare_route(request);
     if (search.seconds <= 0) fail("Search seconds must be positive");
@@ -278,32 +283,29 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     const auto legs = route.airtimes.size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
-    auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Value& parent,
-                        double available) -> Value {
+    auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent,
+                        double available) -> RouteProbe {
         const double start = monotonic();
         Plan scheduled = schedule(route, allocation, stage);
         if (!scheduled.ticks) {
             const std::array<Num, 3>& position = route.initial.position;
-            return object({{"status", text("feasible")},
-                           {"candidate", object({{"yaw", array({})},
-                                                 {"positions", array({array({value(position[0]), value(position[2])})})}})},
-                           {"plan", to_value(scheduled)}});
+            Candidate start;
+            start.positions = {{position[0], position[2]}};
+            return {"feasible", std::move(start), scheduled, Object{}};
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
                 const VerticalCheck vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
                 if (!vertical.feasible)
-                    return object({{"status", text("blocked")}, {"plan", to_value(scheduled)},
-                                   {"certificate", object({{"reason", text("vertical_schedule")}})}});
+                    return {"blocked", std::nullopt, scheduled,
+                            Object{{"certificate", object({{"reason", text("vertical_schedule")}})}}};
                 scheduled.vertical = with_reference(vertical);
             }
             const Value plan_value = to_value(scheduled);
             const Object& plan = fields(plan_value);
             const Value coefficients =
                 hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
-            const Value parent_candidate = parent;
-            Problem problem =
-                numerical_problem(route, scheduled, coefficients, is_null(parent) ? nullptr : &parent_candidate);
+            Problem problem = numerical_problem(route, scheduled, coefficients, parent);
             if (hooks.work_proposal) hooks.work_proposal(problem);
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
@@ -345,17 +347,13 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 if (!search.on_candidate || stage != "jump" || allocation.size() != legs) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
-                search.on_candidate(object({{"allocation", ints(allocation)},
-                                            {"cost", integer_value(sum(allocation))},
-                                            {"candidate", to_value(*checked)},
-                                            {"plan", plan_value},
-                                            {"problemHash", text(fingerprint(problem))},
-                                            {"route", route_value},
-                                            {"groundRunTicks", integer_value(sum(allocation) + step_kinds(route))}}));
+                search.on_candidate(RouteBest{allocation, sum(allocation), std::move(*checked),
+                                              text(fingerprint(problem)), scheduled,
+                                              sum(allocation) + step_kinds(route), route_value});
             };
             Array diagnostics;
             for (std::int64_t attempt = 0; attempt <= search.retries; ++attempt) {
-                if (hooks.is_cancelled()) return object({{"status", text("cancelled")}});
+                if (hooks.is_cancelled()) return {"cancelled", std::nullopt, std::nullopt, Object{}};
                 const double remaining = available - (monotonic() - start);
                 if (remaining <= 0) break;
                 const double budget = std::min(search.candidate_seconds * static_cast<double>(attempt + 1), remaining);
@@ -381,44 +379,42 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 if (result.frame_end) diagnostic.emplace_back("frameEnd", *result.frame_end);
                 diagnostics.push_back(object(std::move(diagnostic)));
                 if (result.status == "cancelled")
-                    return object({{"status", text("cancelled")}, {"diagnostics", array(diagnostics)}});
+                    return {"cancelled", std::nullopt, std::nullopt, Object{{"diagnostics", array(diagnostics)}}};
                 if (result.feasible) {
                     Array failed;
                     auto candidate = checked_candidate(problem, *result.candidate.value, &failed);
                     diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
                     if (candidate)
-                        return object({{"status", text("feasible")}, {"candidate", to_value(*candidate)},
-                                       {"plan", plan_value}, {"problemHash", text(fingerprint(problem))},
-                                       {"diagnostics", array(diagnostics)}});
+                        return {"feasible", std::move(*candidate), scheduled,
+                                Object{{"problemHash", text(fingerprint(problem))},
+                                       {"diagnostics", array(diagnostics)}}};
                 }
                 if (result.status == "error")
-                    return object({{"status", text("error")}, {"diagnostics", array(diagnostics)},
-                                   {"error", result.error}});
+                    return {"error", std::nullopt, std::nullopt,
+                            Object{{"diagnostics", array(diagnostics)}, {"error", result.error}}};
             }
-            return object({{"status", text("unknown")}, {"plan", plan_value}, {"diagnostics", array(diagnostics)},
-                           {"problemHash", text(fingerprint(problem))}});
+            return {"unknown", std::nullopt, scheduled,
+                    Object{{"diagnostics", array(diagnostics)}, {"problemHash", text(fingerprint(problem))}}};
         } catch (const Timeout& error) {
-            return object({{"status", text("unknown")}, {"error", text(error.what())}});
+            return {"unknown", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
         } catch (const Unsupported&) {
             throw;
         } catch (const std::invalid_argument& error) {
-            return object({{"status", text("error")}, {"error", text(error.what())}});
+            return {"error", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
         } catch (const std::runtime_error& error) {
-            return object({{"status", text("error")}, {"error", text(error.what())}});
+            return {"error", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
         }
     };
     const double remaining = std::max(1e-9, search.seconds - (monotonic() - started));
-    Object result = fields(search_allocations(route, evaluate, remaining, search.improve, search.rank_equal_cost, hooks));
-    put(result, "elapsedSeconds", real(monotonic() - started));
+    SolveResult result = search_allocations(route, evaluate, remaining, search.improve, search.rank_equal_cost, hooks);
+    result.elapsed_seconds = flt(monotonic() - started);
     const std::int64_t mandatory = step_kinds(route);
-    put(result, "mandatoryGroundTicks", integer_value(mandatory));
-    if (is_truthy(at(result, "best"))) {
-        Object best = fields(at(result, "best"));
-        put(best, "groundRunTicks", integer_value(as_int(at(best, "cost")) + mandatory));
-        put(best, "route", route_value);
-        put(result, "best", object(std::move(best)));
+    result.mandatory_ground_ticks = mandatory;
+    if (result.best.value) {
+        result.best.value->ground_run_ticks = result.best.value->cost + mandatory;
+        result.best.value->route = route_value;
     }
-    return object(std::move(result));
+    return result;
 }
 
 }  // namespace pkc

@@ -1,5 +1,6 @@
 // Routes and their schedules. Integer and real kinds reach plans (canonical digests tell 1 from 1.0), so arithmetic on
 // values that reach a plan uses Num.
+#include "pkc/validation/numerical.hpp"
 #include "pkc/scene/route.hpp"
 
 #include <algorithm>
@@ -474,15 +475,14 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     return plan;
 }
 
-Value initial_guess(const Route& route, const Plan& plan, const Value* parent) {
+Value initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
     const std::vector<RouteBlock>& blocks = route.blocks;
     Value yaw = value(route.initial.yaw);
     const std::int64_t ticks = plan.ticks;
     Array result(ticks, yaw);
-    const bool has_parent = parent && is_truthy(*parent);
-    const Array* prior = has_parent ? &items(at(fields(at(fields(*parent), "candidate")), "yaw")) : nullptr;
+    const std::vector<Num>* prior = parent ? &parent->yaw : nullptr;
     if (prior)
-        for (std::size_t t = 0; t < std::min(prior->size(), result.size()); ++t) result[t] = (*prior)[t];
+        for (std::size_t t = 0; t < std::min(prior->size(), result.size()); ++t) result[t] = value((*prior)[t]);
     for (const PlanEvent& event : plan.events) {
         std::int64_t leg = event.leg;
         auto target = center_bounds(blocks.at(leg + 1));
@@ -500,7 +500,7 @@ Value initial_guess(const Route& route, const Plan& plan, const Value* parent) {
         for (std::size_t t = 0; t < result.size(); ++t)
             if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = value(add(num(result[t]), whole(45)));
     }
-    if (!parent || is_null(*parent))
+    if (!parent)
         if (const auto& warm = route.warm_yaw)
             for (std::size_t t = 0; t < std::min(warm->size(), result.size()); ++t) result[t] = value((*warm)[t]);
     return array(std::move(result));

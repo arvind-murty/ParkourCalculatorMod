@@ -190,7 +190,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         };
     r.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool confirmation) {
         work->before_solve();
-        return find(request, confirmation);
+        return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Value&) { return vertical; };
     return solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants);
@@ -947,13 +947,14 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     o.route_search = [&](const Value& branch, const SolveHooks&, const RouteSearch& search, bool) {
         calls.push_back(branch);
         if (calls.size() == 1) {
-            search.on_candidate(best(integer_value(valid_seed ? 1 : 2)));
+            search.on_candidate(test::route_best(best(integer_value(valid_seed ? 1 : 2))));
             const char* status = error ? "error" : cancel ? "cancelled" : "feasible";
-            return object({{"status", text(status)}, {"termination", text(status)}, {"attempts", json("[]")},
-                           {"best", error || cancel ? kNull : best(integer_value(2))}});
+            return test::solve_result(object({{"status", text(status)}, {"termination", text(status)},
+                                              {"attempts", json("[]")},
+                                              {"best", error || cancel ? kNull : best(integer_value(2))}}));
         }
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
-                       {"best", best(integer_value(3))}});
+        return test::solve_result(object({{"status", text("feasible")}, {"termination", text("done")},
+                                          {"attempts", json("[]")}, {"best", best(integer_value(3))}}));
     };
     o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
     o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
@@ -991,7 +992,9 @@ RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     o.seconds = 1;
     o.candidate_seconds = .1;
     o.retries = 0;
-    o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) { return find(r, search); };
+    o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
+        return test::solve_result(find(r, search));
+    };
     if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
     return o;
 }

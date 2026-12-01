@@ -608,7 +608,7 @@ private:
     Value finish_best(const Object& updates);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
-    Value route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
+    SolveResult route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
         return o_.route_search ? o_.route_search(branch, hooks_, search, confirmation) : find_route(branch, hooks_, search);
     }
     Value vertical_check(const Value& route, const Value& plan) const {
@@ -1102,7 +1102,7 @@ Value RepairLoop::examine(std::size_t index) {
     search.optimize_goal = o_.optimize_goal;
     search.stop_on_feasible = o_.stop_on_feasible;
     search.numerical = o_.confirm;
-    const Object result = fields(route_search(branch, search, true));
+    const Object result = fields(to_value(route_search(branch, search, true)));
     for (const auto& a : items(at(result, "attempts"))) inner_attempts_.push_back(a);
     const std::string& status = as_text(at(result, "status"));
     if (status == "cancelled" || status == "error") return Value{nullptr};
@@ -1574,7 +1574,8 @@ Value RepairLoop::run() {
             audit_cache.emplace_back(k, checked);
             return checked;
         };
-        auto retain = [&](const Value& best_value) {
+        auto retain = [&](const RouteBest& routed) {
+            const Value best_value = to_value(routed);
             const Object& best = fields(best_value);
             proposal_yaw = at(fields(at(best, "candidate")), "yaw");
             if (best_result_ &&
@@ -1616,7 +1617,7 @@ Value RepairLoop::run() {
         search.stop_on_feasible = o_.stop_on_feasible;
         search.numerical = o_.numerical;
         search.on_candidate = retain;
-        Object result = fields(route_search(branch, search, false));
+        Object result = fields(to_value(route_search(branch, search, false)));
         const Array tried = listed(result, "attempts");
         for (const auto& a : tried) inner_attempts_.push_back(a);
         const bool has_best = is_truthy(get_or_null(result, "best"));

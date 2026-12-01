@@ -31,7 +31,8 @@ struct RepairOptions {
     std::function<void(const Value& state)> on_progress;  // may be empty
     // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
-    std::function<Value(const Value& request, const SolveHooks& hooks, const RouteSearch& search, bool confirmation)>
+    std::function<SolveResult(const Value& request, const SolveHooks& hooks, const RouteSearch& search,
+                             bool confirmation)>
         route_search;
     std::function<Value(const Value& route, const Value& profiles, const Value& plan)> vertical_check;
 };

@@ -15,6 +15,8 @@
 
 namespace pkc {
 
+struct Candidate;
+
 // One support of a route: collision bounds or an explicit centre region, with derived footprints once a compiler
 // has computed them.
 struct RouteBlock {
@@ -130,6 +132,6 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
 bool supports(const RouteBlock& block, double x, double z, const std::string& kind = "landing");
 Region center_bounds(const RouteBlock& block, const std::string& kind = "landing");
 // The solver's starting yaws for the plan; parent may be null.
-Value initial_guess(const Route& route, const Plan& plan, const Value* parent);
+Value initial_guess(const Route& route, const Plan& plan, const Candidate* parent);
 
 }  // namespace pkc

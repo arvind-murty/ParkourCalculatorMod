@@ -2,11 +2,14 @@
 // as hooks. Routes with passages, wall hits or ladder events throw Unsupported.
 #pragma once
 
+#include <string>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
 
+#include "pkc/scene/route.hpp"
+#include "pkc/validation/numerical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/value.hpp"
@@ -37,19 +40,55 @@ struct SolveHooks {
     bool is_cancelled() const { return cancelled && cancelled(); }
 };
 
+// A route search's witness: the cheapest allocation's candidate and the plan it solved.
+struct RouteBest {
+    std::vector<std::int64_t> allocation;
+    std::int64_t cost = 0;
+    Candidate candidate;
+    Value problem_hash;  // the solved problem's hash, or null
+    Plan plan;
+    std::optional<std::int64_t> ground_run_ticks;
+    std::optional<Value> route;
+};
+
+// A node solve's result: the route search's, which the repair loop and the node solve extend.
+struct SolveResult {
+    std::string status;
+    Nullable<RouteBest> best;
+    std::int64_t lower_bound = 0;
+    bool minimum_proven = false;
+    Array unresolved;  // the unknown attempts cheaper than the best
+    std::int64_t unknown_attempts = 0;
+    Array attempts;
+    std::int64_t backtracks = 0;
+    Array unresolved_equal_cost;
+    std::string termination;
+    Num elapsed_seconds;
+    std::string search_policy;
+    Value source;
+    std::string validation_level, game_replay;
+    std::optional<std::int64_t> mandatory_ground_ticks;
+};
+
+Value to_value(const RouteBest& best);
+Value to_value(const SolveResult& result);
+RouteBest route_best_from_value(const Value& value);
+SolveResult solve_result_from_value(const Value& value);
+
 struct RouteSearch {
     double seconds = 60, candidate_seconds = 2;
     std::int64_t retries = 1;
     bool improve = false, rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     NumericalSolve numerical;                             // empty: hooks.solve
-    std::function<void(const Value& best)> on_candidate;  // may be empty
+    std::function<void(const RouteBest& best)> on_candidate;  // may be empty
 };
 
 // find_route(request, compiler, ...).
-Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search);
+SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search);
 
 // The rank of a best candidate as [ticks, signed objective].
+Value candidate_rank(const RouteBest& best, const Value& objective);
 Value candidate_rank(const Value& best, const Value& objective);
 bool rank_less(const Value& a, const Value& b);  // lexicographic comparison of two ranks
 

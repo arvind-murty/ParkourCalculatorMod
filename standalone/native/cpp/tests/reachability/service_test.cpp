@@ -233,7 +233,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
                                  const std::function<void(const Candidate&)>& on_incumbent) {
         return relaxed_dispatch(problem, seconds, stop_on_feasible, DispatchMode::solve, on_incumbent, relaxed);
     };
-    const Value result = find_route(object(route), hooks, search);
+    const Value result = to_value(find_route(object(route), hooks, search));
     EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status")));
     // The creation screen and the candidate solve share one content.
     const auto [calls_after, solved_after] = disk_calls();

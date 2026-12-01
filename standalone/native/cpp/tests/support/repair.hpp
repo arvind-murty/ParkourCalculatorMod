@@ -10,6 +10,16 @@
 #include "pkc/work.hpp"
 #include "value_ops.hpp"
 
+namespace pkc::test {
+
+// A route search's result from a test's partial JSON (status, termination, attempts, best with a partial plan and
+// candidate), the fields it leaves out at their defaults.
+SolveResult solve_result(const Value& stub);
+RouteBest route_best(const Value& stub);
+Candidate candidate(const Value& stub);
+
+}  // namespace pkc::test
+
 namespace pkc::test::repair_resume {
 
 Value route();

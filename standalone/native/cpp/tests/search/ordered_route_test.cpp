@@ -27,6 +27,7 @@
 #include "search/application_internal.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
+#include "support/repair.hpp"
 #include "support/compiler.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -70,7 +71,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     };
     RouteSearch search;
     search.retries = 0;
-    const Value result = find_route(route, hooks, search);
+    const Value result = to_value(find_route(route, hooks, search));
     EXPECT_TRUE(json_eq(json(R"("unknown")"), key(result, "status")));
     EXPECT_TRUE(is_null(key(result, "best")));
     const Value attempts = key(result, "attempts");
@@ -84,7 +85,7 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
                                  "airtimes": [12]})");
     SolveHooks hooks;
     hooks.compile = [](const Value&, const Value&, double) -> Value { throw std::runtime_error("test compiler failed"); };
-    const Value result = find_route(route, hooks, RouteSearch{});
+    const Value result = to_value(find_route(route, hooks, RouteSearch{}));
     EXPECT_TRUE(json_eq(json(R"("error")"), key(result, "status")));
     const Value attempts = key(result, "attempts");
     EXPECT_EQ(1u, items(attempts).size());
@@ -183,7 +184,7 @@ TEST(OrderedRouteIntegrationTests, KnownRoutesZeroOneAndBacktracking) {
         search.seconds = 25;
         search.candidate_seconds = 3;
         search.retries = 0;
-        const Value result = find_route(request, route_compiler(), search);
+        const Value result = to_value(find_route(request, route_compiler(), search));
         EXPECT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
         const Value best = key(result, "best");
         EXPECT_TRUE(json_eq(json(expected), key(best, "allocation")));
@@ -223,7 +224,7 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     search.seconds = 30;
     search.candidate_seconds = 3;
     search.retries = 1;
-    const Value result = find_route(request, route_compiler(), search);
+    const Value result = to_value(find_route(request, route_compiler(), search));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     EXPECT_TRUE(json_eq(json("[0, 0, 0, 0, 0, 0]"), key(best, "allocation")));
@@ -393,7 +394,20 @@ Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false
                   bool cancelled = false) {
     SolveHooks hooks;
     if (cancelled) hooks.cancelled = [] { return true; };
-    return search_allocations(prepare_route(r), evaluate, 60, improve, rank_equal_cost, hooks);
+    const RouteEvaluate typed = [&](const Allocation& allocation, const std::string& stage, const Candidate* parent,
+                                    double seconds) {
+        const Value result = evaluate(allocation, stage, parent ? to_value(*parent) : kNull, seconds);
+        RouteProbe probe{as_text(key(result, "status")), std::nullopt, std::nullopt, {}};
+        for (const auto& [name, field] : fields(result))
+            if (name == "candidate") {
+                probe.candidate = test::candidate(field);
+                probe.plan = Plan{};
+            } else if (name != "status") {
+                probe.details.emplace_back(name, field);
+            }
+        return probe;
+    };
+    return to_value(search_allocations(prepare_route(r), typed, 60, improve, rank_equal_cost, hooks));
 }
 
 TEST(OrderedRouteTests, EqualRunAllocationsRemainAvailableForObjectiveOptimization) {
@@ -513,8 +527,8 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
         return result;
     };
     RouteSearch search;
-    search.on_candidate = [&](const Value& best) { seen.push_back(best); };
-    const Value result = find_route(request, hooks, search);
+    search.on_candidate = [&](const RouteBest& best) { seen.push_back(to_value(best)); };
+    const Value result = to_value(find_route(request, hooks, search));
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     Array ticks;
     for (const Value& p : seen) ticks.push_back(key(key(p, "plan"), "ticks"));

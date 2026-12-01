@@ -9,7 +9,7 @@
 
 namespace pkc {
 
-Problem numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Value* parent) {
+Problem numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Candidate* parent) {
     const std::array<Num, 3>& position = route.initial.position;
     const std::array<Num, 3>& velocity = route.initial.velocity;
     Object problem = fields(coefficients);  // the coefficients extended: existing keys keep their place
@@ -24,7 +24,7 @@ Problem numerical_problem(const Route& route, const Plan& plan, const Value& coe
     const Value objective = route.guide_objective ? *route.guide_objective : to_value(route.objective);
     put(problem, "objective", object(with(fields(objective), "tick", integer_value(plan.ticks))));
     if (plan.ladder_ticks) put(problem, "ladderTicks", booleans(*plan.ladder_ticks));
-    if ((!parent || is_null(*parent)) && route.warm_yaw && !route.warm_yaw->empty()) {
+    if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
         // The parent answer's facings, kept apart from `yaw`.
         const std::vector<Num>& yaw = *route.warm_yaw;
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(plan.ticks, yaw.size()));

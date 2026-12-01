@@ -20,6 +20,7 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "support/repair.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -128,8 +129,9 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         o.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool) {
             work->before_solve();
             requests.push_back(dumps(key(request, "constraints"), true, false));
-            return json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{"diagnostics": [{
-                "status": "unknown", "termination": "worker_finished", "workerStatus": "Infeasible_Problem_Detected"}]}]})");
+            return test::solve_result(json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{
+                "diagnostics": [{"status": "unknown", "termination": "worker_finished",
+                                 "workerStatus": "Infeasible_Problem_Detected"}]}]})"));
         };
         const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");

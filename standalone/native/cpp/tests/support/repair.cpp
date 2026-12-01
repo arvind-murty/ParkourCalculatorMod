@@ -3,6 +3,51 @@
 #include "pkc/search/repair.hpp"
 #include "support/values.hpp"
 
+namespace pkc::test {
+namespace {
+
+// `stub`'s fields over `defaults`, objects merged key by key.
+Value merged(const Value& defaults, const Value& stub) {
+    if (!is_object(defaults) || !is_object(stub)) return stub;
+    Object out = fields(defaults);
+    for (const auto& [k, v] : fields(stub)) {
+        const Value* known = get(out, k);
+        put(out, k, known ? merged(*known, v) : v);
+    }
+    return object(std::move(out));
+}
+
+const Value kEvent = json(R"({"leg": 0, "landed": 0, "jump": 0, "landing": null, "runTicks": 0, "kind": "jump"})");
+
+}  // namespace
+
+Candidate candidate(const Value& stub) { return candidate_from_value(merged(to_value(Candidate{}), stub)); }
+
+RouteBest route_best(const Value& stub) {
+    Object best = fields(stub);
+    const Value* stub_plan = get(best, "plan");
+    Object plan = fields(merged(to_value(Plan{}), stub_plan ? *stub_plan : object({})));
+    Array events;
+    for (const Value& e : items(at(plan, "events"))) events.push_back(merged(kEvent, e));
+    put(plan, "events", array(std::move(events)));
+    RouteBest out = route_best_from_value(merged(to_value(RouteBest{}), object(with(with(best, "plan", object({})),
+                                                                                         "candidate", object({})))));
+    out.plan = plan_from_value(object(std::move(plan)));
+    const Value* stub_candidate = get(best, "candidate");
+    out.candidate = candidate(stub_candidate ? *stub_candidate : object({}));
+    return out;
+}
+
+SolveResult solve_result(const Value& stub) {
+    const Value& best = get_or_null(fields(stub), "best");
+    SolveResult out =
+        solve_result_from_value(merged(to_value(SolveResult{}), object(with(fields(stub), "best", kNull))));
+    if (!is_null(best)) out.best.value = route_best(best);
+    return out;
+}
+
+}  // namespace pkc::test
+
 namespace pkc::test::repair_resume {
 
 Value route() {
@@ -46,7 +91,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
     o.on_progress = extra.on_progress;
     o.route_search = [&](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
         work->before_solve();
-        return find(r, search);
+        return solve_result(find(r, search));
     };
     o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
     return solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr);
