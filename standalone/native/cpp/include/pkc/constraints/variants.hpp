@@ -143,7 +143,6 @@ private:
     std::string context_;
     std::shared_ptr<const SceneGeometry> geometry_;
     std::unique_ptr<State> state_;
-    std::optional<Value> objective_;  // the inputs' objective as the reachability analysis takes it
     std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
     // FIFO, 256; key: effective key + index
     std::vector<std::pair<std::string, std::shared_ptr<const VariantItem>>> preparation_cache_;

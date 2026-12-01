@@ -129,8 +129,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/constraints/avoidance.hpp](../native/cpp/include/pkc/constraints/avoidance.hpp) | 1100 |
 | [native/cpp/include/pkc/constraints/contacts.hpp](../native/cpp/include/pkc/constraints/contacts.hpp) | 2064 |
 | [native/cpp/include/pkc/constraints/hit_events.hpp](../native/cpp/include/pkc/constraints/hit_events.hpp) | 373 |
-| [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 7898 |
-| [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 2963 |
+| [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 7797 |
+| [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 2967 |
 | [native/cpp/include/pkc/gate.hpp](../native/cpp/include/pkc/gate.hpp) | 1307 |
 | [native/cpp/include/pkc/io/capture.hpp](../native/cpp/include/pkc/io/capture.hpp) | 512 |
 | [native/cpp/include/pkc/io/checkpoint_store.hpp](../native/cpp/include/pkc/io/checkpoint_store.hpp) | 3029 |
@@ -156,7 +156,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/builders.hpp](../native/cpp/include/pkc/numerics/builders.hpp) | 1122 |
 | [native/cpp/include/pkc/numerics/constraints.hpp](../native/cpp/include/pkc/numerics/constraints.hpp) | 696 |
 | [native/cpp/include/pkc/numerics/continuation.hpp](../native/cpp/include/pkc/numerics/continuation.hpp) | 1144 |
-| [native/cpp/include/pkc/numerics/disk.hpp](../native/cpp/include/pkc/numerics/disk.hpp) | 10129 |
+| [native/cpp/include/pkc/numerics/disk.hpp](../native/cpp/include/pkc/numerics/disk.hpp) | 10174 |
 | [native/cpp/include/pkc/numerics/model.hpp](../native/cpp/include/pkc/numerics/model.hpp) | 3075 |
 | [native/cpp/include/pkc/numerics/post_alarm.hpp](../native/cpp/include/pkc/numerics/post_alarm.hpp) | 1327 |
 | [native/cpp/include/pkc/numerics/result.hpp](../native/cpp/include/pkc/numerics/result.hpp) | 4587 |
@@ -164,7 +164,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 919 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 907 |
 | [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 11617 |
-| [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 667 |
+| [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 671 |
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 8266 |
 | [native/cpp/include/pkc/reachability/viability.hpp](../native/cpp/include/pkc/reachability/viability.hpp) | 634 |
 | [native/cpp/include/pkc/scene/geometry.hpp](../native/cpp/include/pkc/scene/geometry.hpp) | 794 |
@@ -215,8 +215,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/constraints/hit_events.cpp](../native/cpp/src/constraints/hit_events.cpp) | 3888 |
 | [native/cpp/src/constraints/variant_records.hpp](../native/cpp/src/constraints/variant_records.hpp) | 1081 |
 | [native/cpp/src/constraints/variant_state.hpp](../native/cpp/src/constraints/variant_state.hpp) | 10106 |
-| [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 26361 |
-| [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 19293 |
+| [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 26305 |
+| [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 19297 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 565 |
 | [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 5086 |
 | [native/cpp/src/gate_internal.hpp](../native/cpp/src/gate_internal.hpp) | 349 |
@@ -248,7 +248,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/constraints.cpp](../native/cpp/src/numerics/constraints.cpp) | 2416 |
 | [native/cpp/src/numerics/continuation.cpp](../native/cpp/src/numerics/continuation.cpp) | 5221 |
 | [native/cpp/src/numerics/continuation_internal.hpp](../native/cpp/src/numerics/continuation_internal.hpp) | 1847 |
-| [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 34603 |
+| [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 34103 |
 | [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 16753 |
 | [native/cpp/src/numerics/post_alarm.cpp](../native/cpp/src/numerics/post_alarm.cpp) | 21542 |
 | [native/cpp/src/numerics/records.hpp](../native/cpp/src/numerics/records.hpp) | 6350 |
@@ -262,7 +262,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
 | [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 8445 |
 | [native/cpp/src/reachability/records.hpp](../native/cpp/src/reachability/records.hpp) | 365 |
-| [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 2389 |
+| [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 2393 |
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 31180 |
 | [native/cpp/src/reachability/viability.cpp](../native/cpp/src/reachability/viability.cpp) | 4477 |
 | [native/cpp/src/scene/geometry.cpp](../native/cpp/src/scene/geometry.cpp) | 11953 |
@@ -355,13 +355,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/movement/vertical_profiles_test.cpp](../native/cpp/tests/movement/vertical_profiles_test.cpp) | 5966 |
 | [native/cpp/tests/numerics/constraints_test.cpp](../native/cpp/tests/numerics/constraints_test.cpp) | 6265 |
 | [native/cpp/tests/numerics/continuation_test.cpp](../native/cpp/tests/numerics/continuation_test.cpp) | 10008 |
-| [native/cpp/tests/numerics/disk_test.cpp](../native/cpp/tests/numerics/disk_test.cpp) | 39437 |
+| [native/cpp/tests/numerics/disk_test.cpp](../native/cpp/tests/numerics/disk_test.cpp) | 39443 |
 | [native/cpp/tests/numerics/model_test.cpp](../native/cpp/tests/numerics/model_test.cpp) | 19923 |
 | [native/cpp/tests/numerics/post_alarm_test.cpp](../native/cpp/tests/numerics/post_alarm_test.cpp) | 9357 |
 | [native/cpp/tests/numerics/solver_test.cpp](../native/cpp/tests/numerics/solver_test.cpp) | 20407 |
 | [native/cpp/tests/numerics/worker_test.cpp](../native/cpp/tests/numerics/worker_test.cpp) | 6363 |
 | [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 8428 |
-| [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 18322 |
+| [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 18295 |
 | [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 20593 |
 | [native/cpp/tests/scene/ladders_test.cpp](../native/cpp/tests/scene/ladders_test.cpp) | 10687 |
 | [native/cpp/tests/scene/normalize_test.cpp](../native/cpp/tests/scene/normalize_test.cpp) | 4715 |

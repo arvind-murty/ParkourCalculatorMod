@@ -746,7 +746,7 @@ TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacing
     const Value point = relaxed(p).second;
     ASSERT_EQ(1u, f.requests.size());
     const Value& start = f.requests[0];
-    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(key(point, "yaw"))), json("[0.0, 0.0]")}),
+    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(nums(key(point, "yaw")))), json("[0.0, 0.0]")}),
                       seq({key(start, "yaw"), key(start, "fallbackYaw")})));
     EXPECT_TRUE(json_eq(json(R"(["feasible", "ipopt", "none", null])"),
                       seq({key(result, "status"), key(result, "backend"), key(key(result, "frameEnd"), "method"),

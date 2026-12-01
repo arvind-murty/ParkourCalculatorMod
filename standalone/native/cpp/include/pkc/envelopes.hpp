@@ -66,7 +66,7 @@ Envelopes reachable_envelopes(const Model& model, const Value& y, std::optional<
 // Whether `interaction` is reachable within `envelopes`; `objective` may be null. A refined screen of envelopes with a
 // model runs the disk screen.
 Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine = false,
-                               const Value* objective = nullptr);
+                               const Objective* objective = nullptr);
 
 // One interaction_reachability proof per interaction.
 Array interaction_reachability_many(const Envelopes& envelopes, const std::vector<Interaction>& interactions);

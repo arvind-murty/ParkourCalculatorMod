@@ -311,7 +311,7 @@ namespace {
 
 // `own` is a problem's objective, which wins over `objective_value`.
 std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
-                             const std::vector<ConstraintRow>& extra_rows, const Value* objective_value, bool strict) {
+                             const std::vector<ConstraintRow>& extra_rows, const Objective* objective, bool strict) {
     if (model.threshold.value != 0) return std::nullopt;
     if (model.ladder_ticks)
         for (bool flag : *model.ladder_ticks)
@@ -351,16 +351,8 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
     out.initial_intervals = {model.initial_intervals};
     if (own) {
         out.objective = DiskObjective{own->tick, {own->axis}, {own->sense}, {own->custom_yaw}, {own->type}};
-    } else if (objective_value && !is_null(*objective_value)) {
-        const Object& objective = fields(*objective_value);
-        const auto text_of = [&](const char* key) {
-            const Value* v = get(objective, key);
-            return v && !is_null(*v) ? Nullable<std::string>{as_text(*v)} : Nullable<std::string>{};
-        };
-        const Value* yaw = get(objective, "customYaw");
-        out.objective = DiskObjective{n, text_of("axis"), text_of("sense"),
-                                      yaw && !is_null(*yaw) ? Nullable<Num>{num(*yaw)} : Nullable<Num>{},
-                                      text_of("type")};
+    } else if (objective) {
+        out.objective = DiskObjective{n, {objective->axis}, {objective->sense}, {objective->custom_yaw}, {}};
     }
     return out;
 }
@@ -368,12 +360,12 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
 }  // namespace
 
 std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
-                                  const Value* objective, bool strict) {
+                                  const Objective* objective, bool strict) {
     return spec(model, nullptr, extra_rows, objective, strict);
 }
 
 std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
-                                  const Value* objective, bool strict) {
+                                  const Objective* objective, bool strict) {
     return spec(problem, problem.objective_mode == "constant_zero" ? nullptr : &problem.objective, extra_rows,
                 objective, strict);
 }
@@ -406,9 +398,9 @@ DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
     return out;
 }
 
-std::vector<Num> ipopt_seed(const Value& yaw) {
+std::vector<Num> ipopt_seed(const std::vector<Num>& yaw) {
     std::vector<Num> out;
-    for (const auto& y : items(yaw)) out.push_back(flt(num(y).value + degrees(kSeedTilt)));
+    for (const Num& y : yaw) out.push_back(flt(y.value + degrees(kSeedTilt)));
     return out;
 }
 
@@ -517,12 +509,12 @@ Value screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
 
 }  // namespace
 
-Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
                   const DiskLimits& limits) {
     return screen(disk_spec(model, extra_rows, objective, false), limits);
 }
 
-Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
                   const DiskLimits& limits) {
     return screen(disk_spec(problem, extra_rows, objective, false), limits);
 }
@@ -584,7 +576,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         // Assumption (measured, research/disk-relaxation/README.md): the disk directions are the most accurate
         // single-attempt seed. The request's fallback stays.
         Problem seeded = problem;
-        seeded.yaw = ipopt_seed(numbers(relaxed_candidate.yaw));
+        seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
         result = services.full(seeded, seconds, false, {});
         if (result.status == "feasible" || (result.status == "unknown" && result.termination == "worker_finished"))
             services.remember("confirmation", key, result);
@@ -638,7 +630,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         request.yaw = answer->yaw;
         request.fallback_yaw.reset();
     } else {
-        request.yaw = ipopt_seed(numbers(relaxed_point.yaw));
+        request.yaw = ipopt_seed(relaxed_point.yaw);
     }
     NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
     record.ipopt_calls = ipopt.worker_launched;

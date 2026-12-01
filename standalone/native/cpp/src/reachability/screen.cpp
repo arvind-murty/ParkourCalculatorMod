@@ -10,7 +10,7 @@
 namespace pkc {
 
 ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::vector<ConstraintRow>& extra_rows,
-                                         bool refine, const Value* objective) {
+                                         bool refine, const Objective* objective) {
     std::vector<ConstraintRow> rows = extra_rows;
     for (auto& row : rows)
         if (!row.t1) row.t1 = row.offset;

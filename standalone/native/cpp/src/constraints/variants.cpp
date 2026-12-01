@@ -135,7 +135,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
                  std::to_string(kVariantStateVersion) + ")");
     }
     geometry_ = std::make_shared<const SceneGeometry>(inputs_.solids);
-    if (inputs_.objective) objective_ = to_value(*inputs_.objective);
     if (!is_null(state)) {
         state_ = std::make_unique<State>(codec::from_value<State>(state, "variantState"));
         state_->obstacles = obstacles_;
@@ -300,7 +299,7 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const st
     Timed timed(state_->timings.analysis);
     metric("analysisMisses");
     auto result = std::make_shared<const ConditionedEnvelopes>(
-        condition_envelopes(inputs_.envelopes, rows, !obstacles_, objective_ ? &*objective_ : nullptr));
+        condition_envelopes(inputs_.envelopes, rows, !obstacles_, inputs_.objective ? &*inputs_.objective : nullptr));
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
     analysis_cache_.emplace_back(key, result);

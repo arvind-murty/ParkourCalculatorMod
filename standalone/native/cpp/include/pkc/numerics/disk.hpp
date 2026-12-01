@@ -47,11 +47,11 @@ struct DiskSpec {
 };
 
 // A model's disk content, or nullopt outside the supported class. A problem's own objective wins unless its mode is
-// constant_zero; `objective` (may be null) is the objective otherwise.
+// constant_zero; `objective` (may be null) is the objective at the last state otherwise.
 std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
-                                  const Value* objective, bool strict);
+                                  const Objective* objective, bool strict);
 std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
-                                  const Value* objective, bool strict);
+                                  const Objective* objective, bool strict);
 
 inline constexpr double kDiskAllowance = 1e-9;  // ALLOWANCE, added to every disk's radius
 
@@ -141,9 +141,9 @@ void disk_clear_decided();  // clear_decided(): empties the decided cache (a cha
 
 // screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}. A problem screens
 // against its own objective, as disk_spec.
-Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+Value disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
                   const DiskLimits& limits);
-Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Value* objective,
+Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows, const Objective* objective,
                   const DiskLimits& limits);
 
 // Each tick's relative shortfall of its control below the disk, the peak, and the first tick at the peak (nullopt
@@ -155,7 +155,7 @@ struct DiskDeficits {
 };
 DiskDeficits disk_deficits(const Model& model, const Controls& controls);
 
-std::vector<Num> ipopt_seed(const Value& yaw);
+std::vector<Num> ipopt_seed(const std::vector<Num>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
 std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction);
 

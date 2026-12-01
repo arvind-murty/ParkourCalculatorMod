@@ -279,7 +279,7 @@ Envelopes reachable_envelopes(const Model& model, const Value& y_value, std::opt
 }
 
 Value interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
-                               const Value* objective) {
+                               const Objective* objective) {
     auto ruled_out = [](Object fields_after) {
         Object out{{"ruledOut", boolean(true)}};
         for (auto& field : fields_after) out.push_back(std::move(field));
