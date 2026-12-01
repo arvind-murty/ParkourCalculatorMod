@@ -103,8 +103,14 @@ int tight(const std::string& report_path, const std::string& out_path) {
 }
 
 // The moves a program schedules up to `ticks`, as far as the generators decide them: its jump inputs, which ticks it
-// is grounded, its case events and its contact events (axis, direction, role and surface). Two programs that agree on
-// this took the same moves.
+// is grounded, its case events and its contact events (axis, direction, role and surface). Variants of one move that
+// agree on this (a step entering a face from its x- or its z+ side, a blip avoiding a wall on one side or the other)
+// differ in their rows, which row_text compares.
+std::string row_text(const PositionConstraint& row) {
+    return row.mode + row.cmp + float_text(row.rhs.value) + "@" + std::to_string(row.t1) + ":" +
+           (row.t2 ? std::to_string(*row.t2) : "");
+}
+
 std::string move_signature(const Program& program, std::int64_t ticks) {
     const Program cut = ticks == program.profile.duration ? program : truncate_program(program, ticks);
     std::string out;
@@ -121,7 +127,8 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
 
 // frame_facts moves REPORT OUT: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
-// unscreened), and the move whose program agrees with the arrival's (move_signature) is the one taken. One JSON line
+// unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
+// arrival's is the one taken. One JSON line
 // per (frame, state): the state's tick, every move offered (described, with its generator and its facts against the
 // frame's anchor guide point, frame::choice_facts, and the reason the search's screen rules it out, or null) and, per
 // move taken, the records that took it. States shared by several records are written once.
@@ -165,7 +172,10 @@ int moves(const std::string& report_path, const std::string& out_path) {
             if (as_text(at(record, "status")) != "feasible") continue;
             const std::string id = as_text(at(record, "id"));
             const Program& arrival = record_programs.at(id);
+            std::set<std::string> arrival_rows;
+            for (const PositionConstraint& row : arrival.profile.position_constraints) arrival_rows.insert(row_text(row));
             Program program = start;
+            bool pending_detail = false;
             ++walked;
             while (program.profile.duration < arrival.profile.duration) {
                 GenerationContext context = base;
@@ -193,10 +203,14 @@ int moves(const std::string& report_path, const std::string& out_path) {
                                                           {"generator", text(kind)},
                                                           {"facts", frame::choice_facts(program, choice, *child, target)},
                                                           {"screen", screened(*child)}}));
-                        if (child->profile.duration <= arrival.profile.duration &&
-                            move_signature(*child, child->profile.duration) ==
-                                move_signature(arrival, child->profile.duration))
-                            matches.push_back(index);
+                        // Taken: the same moves as the arrival so far, and every row the move adds is one of the arrival's.
+                        bool same = child->profile.duration <= arrival.profile.duration &&
+                                    move_signature(*child, child->profile.duration) ==
+                                        move_signature(arrival, child->profile.duration);
+                        for (std::size_t r = program.profile.position_constraints.size();
+                             same && r < child->profile.position_constraints.size(); ++r)
+                            same = arrival_rows.count(row_text(child->profile.position_constraints[r])) > 0;
+                        if (same) matches.push_back(index);
                         children.push_back(std::move(*child));
                     }
                 if (fresh) {
@@ -211,7 +225,43 @@ int moves(const std::string& report_path, const std::string& out_path) {
                 if (matches.size() > 1) ++ambiguous;
                 for (auto m : matches) state.taken[m].insert(id);
                 program = std::move(children[static_cast<std::size_t>(matches.front())]);
+                // FRAME_FACTS_SCREEN_DETAIL: for each taken move the screen rules out alone, the proof, the verdict on
+                // the arrival's own program and on the arrival's program through the next decision.
+                if (std::getenv("FRAME_FACTS_SCREEN_DETAIL")) {
+                    const Value alone = gate.check_program(std::make_shared<const Program>(program), kNull).first;
+                    if (pending_detail) {
+                        const Value next = gate.check_program(std::make_shared<const Program>(program), kNull).first;
+                        std::cerr << "detail-next " << dumps(next, false, true) << '\n';
+                        pending_detail = false;
+                    }
+                    if (!is_null(alone)) {
+                        const Value whole = gate.check_program(std::make_shared<const Program>(arrival), kNull).first;
+                        const Program cut = truncate_program(arrival, program.profile.duration);
+                        const Value prefix = gate.check_program(std::make_shared<const Program>(cut), kNull).first;
+                        Program unsettled = cut;
+                        unsettled.settled_through.reset();
+                        const Value open = gate.check_program(std::make_shared<const Program>(unsettled), kNull).first;
+                        std::cerr << "detail-unsettled " << dumps(open, false, true).substr(0, 160) << '\n';
+                        std::cerr << "detail-prefix " << dumps(prefix, false, true) << " rows mine "
+                                  << program.profile.position_constraints.size() << " arrival's "
+                                  << cut.profile.position_constraints.size() << " region choices mine "
+                                  << (program.profile.region_choices ? program.profile.region_choices->size() : 0)
+                                  << " arrival's " << (cut.profile.region_choices ? cut.profile.region_choices->size() : 0)
+                                  << " committed mine " << program.committed_through.value_or(-1) << " arrival's "
+                                  << cut.committed_through.value_or(-1) << " settled mine " << program.settled_through.value_or(-1)
+                                  << " arrival's " << cut.settled_through.value_or(-1) << " scope mine "
+                                  << dumps(program.solve_scope.value_or(Value{nullptr}), false, true) << " arrival's "
+                                  << dumps(cut.solve_scope.value_or(Value{nullptr}), false, true).substr(0, 120) << '\n';
+                        std::cerr << "detail " << frame_id << " " << id.substr(0, 8) << " t" << program.profile.duration
+                                  << " '" << dumps(at(fields(state.moves.at(static_cast<std::size_t>(matches.front()))), "move"), false, true)
+                                  << "' alone " << dumps(alone, false, true) << " arrival " << dumps(whole, false, true)
+                                  << '\n';
+                        pending_detail = true;
+                    }
+                }
             }
+            if (pending_detail) std::cerr << "detail-next end-of-arrival\n";
+            pending_detail = false;
         }
     }
     std::ofstream out(out_path);
