@@ -57,7 +57,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29279 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 312925 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 312926 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -161,7 +161,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/post_alarm.hpp](../native/cpp/include/pkc/numerics/post_alarm.hpp) | 1343 |
 | [native/cpp/include/pkc/numerics/result.hpp](../native/cpp/include/pkc/numerics/result.hpp) | 1495 |
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 964 |
-| [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 907 |
+| [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 919 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 907 |
 | [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 11617 |
 | [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 667 |
@@ -180,9 +180,9 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 3717 |
 | [native/cpp/include/pkc/search/bounds/remaining.hpp](../native/cpp/include/pkc/search/bounds/remaining.hpp) | 3168 |
 | [native/cpp/include/pkc/search/comparison.hpp](../native/cpp/include/pkc/search/comparison.hpp) | 3665 |
-| [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3529 |
-| [native/cpp/include/pkc/search/dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | 12604 |
-| [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 8758 |
+| [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3541 |
+| [native/cpp/include/pkc/search/dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | 12610 |
+| [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 8903 |
 | [native/cpp/include/pkc/search/engine.hpp](../native/cpp/include/pkc/search/engine.hpp) | 3529 |
 | [native/cpp/include/pkc/search/exclusions.hpp](../native/cpp/include/pkc/search/exclusions.hpp) | 2320 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 885 |
@@ -252,7 +252,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/worker.cpp](../native/cpp/src/numerics/worker.cpp) | 20262 |
 | [native/cpp/src/numerics/worker_internal.hpp](../native/cpp/src/numerics/worker_internal.hpp) | 2819 |
 | [native/cpp/src/numerics/worker_main.cpp](../native/cpp/src/numerics/worker_main.cpp) | 492 |
-| [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 3699 |
+| [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 3717 |
 | [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 47622 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
 | [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 8445 |
@@ -281,8 +281,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 485 |
 | [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 6803 |
 | [native/cpp/src/search/comparison_records.hpp](../native/cpp/src/search/comparison_records.hpp) | 2088 |
-| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 16381 |
-| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 82600 |
+| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 16369 |
+| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 82473 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14715 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13374 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 617 |
@@ -358,13 +358,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/scene/normalize_test.cpp](../native/cpp/tests/scene/normalize_test.cpp) | 4715 |
 | [native/cpp/tests/scene/route_test.cpp](../native/cpp/tests/scene/route_test.cpp) | 14117 |
 | [native/cpp/tests/scene/static_collision_test.cpp](../native/cpp/tests/scene/static_collision_test.cpp) | 10924 |
-| [native/cpp/tests/search/anchors/policy_test.cpp](../native/cpp/tests/search/anchors/policy_test.cpp) | 59666 |
+| [native/cpp/tests/search/anchors/policy_test.cpp](../native/cpp/tests/search/anchors/policy_test.cpp) | 59648 |
 | [native/cpp/tests/search/application_test.cpp](../native/cpp/tests/search/application_test.cpp) | 23910 |
 | [native/cpp/tests/search/bounds/flight_test.cpp](../native/cpp/tests/search/bounds/flight_test.cpp) | 8940 |
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2823 |
 | [native/cpp/tests/search/comparison_test.cpp](../native/cpp/tests/search/comparison_test.cpp) | 7175 |
 | [native/cpp/tests/search/dfs_state_test.cpp](../native/cpp/tests/search/dfs_state_test.cpp) | 1293 |
-| [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 120436 |
+| [native/cpp/tests/search/dfs_test.cpp](../native/cpp/tests/search/dfs_test.cpp) | 120448 |
 | [native/cpp/tests/search/feasibility_test.cpp](../native/cpp/tests/search/feasibility_test.cpp) | 2512 |
 | [native/cpp/tests/search/frontier_test.cpp](../native/cpp/tests/search/frontier_test.cpp) | 41907 |
 | [native/cpp/tests/search/node_test.cpp](../native/cpp/tests/search/node_test.cpp) | 44205 |

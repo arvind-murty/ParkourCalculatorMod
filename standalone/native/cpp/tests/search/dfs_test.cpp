@@ -869,8 +869,8 @@ struct NodeCheck {
         h.begin = [] {};
         h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
-        h.observe = [](const Value&, const std::string&, double, const std::optional<WorkSummary>&) {};
-        h.replay = [](const std::vector<std::array<Num, 2>>&, const Value&) {};
+        h.observe = [](const std::string&, const std::string&, double, const std::optional<WorkSummary>&) {};
+        h.replay = [](const std::vector<std::array<Num, 2>>&, const std::string&) {};
         h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
                          const std::optional<pkc::Recovery>&) {
             nodes[identity] = record;

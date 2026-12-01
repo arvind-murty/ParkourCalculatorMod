@@ -191,7 +191,7 @@ private:
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
     Object node_service(const Program& program, std::int64_t span, Frame& f);
     void replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
-                          const Value& model);
+                          const std::string& model);
     void publish();
     void begin_repair(RepairTargets targets, const SharedProgram& program);
     void repair_progress();

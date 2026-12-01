@@ -795,11 +795,11 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const NodeHooks::Repair repair_result = result.repair_state;
     if (!hooks_.progress && repair_result) f.in_flight.value->program->repair_state = repair_result;
     const std::int64_t span = pair_of(*program, f), start = span_info(f).second;
-    const Value solve_identity = result.solve_identity ? text(*result.solve_identity) : Value{nullptr};
-    const Value model = result.solve_identity ? solve_identity : text(identity);
+    const Nullable<std::string> solve_identity{result.solve_identity};
+    const std::string model = result.solve_identity.value_or(identity);
     // A solve that never reached the node solve (an unscheduled route) is judged by its own status.
     const NodeFeasibility feasibility =
-        result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, result.status, as_text(model)};
+        result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, result.status, model};
     const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
             result.timings ? sum_values(*result.timings) : whole(0), "anchor", result.work,
@@ -1252,12 +1252,12 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         entry.repair_state = Nullable<NodeHooks::Repair>{repair};
         nodes[identity] = entry;
     };
-    h.observe = [&](const Value& model, const std::string& status, double elapsed,
+    h.observe = [&](const std::string& model, const std::string& status, double elapsed,
                     const std::optional<WorkSummary>& metrics) {
         pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
                      "node", metrics, query_service(node_service(program, span, f)));
     };
-    h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const Value& model) {
+    h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const std::string& model) {
         replay_ancestors(program, positions, model);
     };
     h.store = [&](const std::string& key, const NodeEntry& record, const NodeResult& node,
@@ -1283,17 +1283,16 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
 }
 
 void DfsSearch::replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
-                                 const Value& model) {
-    const Nullable<std::string> first = program.notes.decision_parent.value_or(Nullable<std::string>{});
-    Value ancestor = first.value ? text(*first.value) : Value{nullptr};
-    while (is_truthy(ancestor)) {
-        const ObservationDecision* event = state_.observations.decisions.find(as_text(ancestor));
+                                 const std::string& model) {
+    std::optional<std::string> ancestor = program.notes.decision_parent.value_or(Nullable<std::string>{}).value;
+    while (ancestor && !ancestor->empty()) {
+        const ObservationDecision* event = state_.observations.decisions.find(*ancestor);
         if (!event) break;
         const std::int64_t span = event->span;
         const std::array<Num, 2>& at_tick = positions.at(static_cast<std::size_t>(event->point_tick));
         const std::vector<Num> point{at_tick[0], at_tick[1]};
-        const Value parent = event->parent.value ? text(*event->parent.value) : Value{nullptr};
-        pkc::replay(state_.observations, options_.guide_plan, as_text(ancestor), span, point, model);
+        const std::optional<std::string> parent = event->parent.value;
+        pkc::replay(state_.observations, options_.guide_plan, *ancestor, span, point, model);
         ancestor = parent;
     }
 }

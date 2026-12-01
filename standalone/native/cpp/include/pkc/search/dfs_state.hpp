@@ -54,7 +54,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::vector<Evaluation> evaluations;
     bool tried = false;
     Nullable<SolveScope> solve_scope;
-    Value solve_identity;
+    Nullable<std::string> solve_identity;
     std::vector<RouteAttempt> numerical_attempts;
     std::vector<ContactAttempt> contact_attempts;
     std::string candidate_key;
@@ -138,7 +138,7 @@ struct HardLatch {  // the state's hard latch of one pair
     std::int64_t version = 0, revision = 0;
     std::string candidate;
     std::int64_t frame = 0;
-    Value model;
+    Nullable<std::string> model;  // the latching solve's identity
     std::int64_t inputs = 0;
     TransferStructure transfer_structure;
 };
@@ -157,7 +157,7 @@ struct QueryService {  // an observation's service (observability/turns.hpp)
 };
 
 struct ObservationQuery {
-    Value model;
+    std::string model;  // the solve identity, or the candidate's when the solve had none
     std::string status;
     Num elapsed_seconds;
     WorkSummary metrics;
@@ -165,7 +165,7 @@ struct ObservationQuery {
 };
 
 struct ObservationReplay {
-    Value model;
+    std::string model;
     std::vector<Num> point;
     std::vector<TurnDistance> distances;
     bool would_flip = false;

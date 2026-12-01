@@ -192,7 +192,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         query.status = "suspended";
     const std::string status = query.status;
-    hooks.observe(text(query.model), status, monotonic() - t, result.work);
+    hooks.observe(query.model, status, monotonic() - t, result.work);
     std::vector<Program> alternatives;
     bool input_program = true;
     NodeHooks::Repair record_repair;
@@ -271,7 +271,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             held.notes.alternative_of = identity;
             alternatives.push_back(std::move(held));
         }
-        hooks.replay(best->candidate.positions, text(query.model));
+        hooks.replay(best->candidate.positions, query.model);
         program = updated;
         input_program = false;
     } else if (result_repair) {
