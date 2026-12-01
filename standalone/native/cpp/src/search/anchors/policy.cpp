@@ -391,6 +391,7 @@ LegClass leg_class(double dx, double dz) {
     return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
 }
 
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Value direction_objective(double x, double z) {
     return object({{"axis", text("X")}, {"sense", text("MAX")}, {"customYaw", real(degrees(std::atan2(-x, z)))}});
 }
@@ -407,6 +408,7 @@ Value toward(double dx, double dz, const Value& fallback) {
 
 }  // namespace
 
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Value decision_objective(const Value& guides_value, std::int64_t reached, const Value& point_value, const Value& fallback) {
     const Object& guides = fields(guides_value);
     const Array& point = items(point_value);

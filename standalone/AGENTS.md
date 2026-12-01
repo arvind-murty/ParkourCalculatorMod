@@ -62,6 +62,9 @@ Each fact has one owner; other docs link to it instead of restating it:
 | `reachability/` | [obstacle relevance](docs/design/OBSTACLE_RELEVANCE.md) |
 | `search/dfs`, `search/repair`, dispatch and pruning boundaries | [execution reference](docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) |
 | `search/comparison`, `search/anchors/`, `search/bounds/` | [anchor policy](docs/design/ANCHOR_POLICY_DECISIONS.md) |
+| Node objectives (`search/anchors/policy`, the objective `type` in `numerics/model`) | [search objective](docs/design/SEARCH_OBJECTIVE.md) |
+| Candidate keys and protections (`search/comparison`) | [time-progress frontier](docs/design/TIME_PROGRESS_FRONTIER.md) |
+| `io/search_records` | [search records](docs/design/SEARCH_RECORDS.md) |
 | `movement/` stepping and ceiling cases | [stepping cases](docs/design/STEPPING_CASES.md) |
 | `movement/ladder/`, movement units | [movement units](docs/design/MOVEMENT_UNITS.md) |
 | `numerics/` | [numerical solver](docs/reference/NUMERICAL_SOLVER.md) |

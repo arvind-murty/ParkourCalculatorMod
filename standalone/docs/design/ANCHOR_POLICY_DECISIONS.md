@@ -200,6 +200,25 @@ In turnaround mode, use T/âˆ’J/A and protect more J OR fewer A. Outside, use T/â
 
 The margin is 0.3 blocks. Any change must remain a documented binary rule.
 
+### Decision point and velocity
+
+A program's `decisionPoint` and `decisionVelocity` are the position and stored velocity of a validated witness at its
+`decisionPointTick`, with `decisionPointSource` saying which witness:
+
+| Source | Set by | Witness and tick |
+| --- | --- | --- |
+| `original_initial` | the first frame's roots (`DfsSearch::generate`, `search/dfs_search.cpp`; later frames' roots keep their arrival's point) | the task's initial state, tick 0 |
+| `validated_node` | a decision check that keeps its best point (`search/dfs.cpp`) | that node solve's witness, its last tick |
+| `validated_anchor` | a scored arrival (`DfsSearch::score`), a record's fallback variant (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
+
+Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
+filter (O10) and the launch-face fit (O11) read them. The velocity is the witness's by-product of a
+position-maximizing solve, not an optimized speed ([search objective](SEARCH_OBJECTIVE.md#contract)).
+
+The decision objective's aim does not use `decisionPoint`: it starts from `AnchorScene::decision_point`
+(`search/anchors/policy.cpp`), the guide point of the face the program last visited when that face is an anchor, else
+that face's top centre (O3).
+
 ### Required observability for this preliminary rule
 
 Persist/log a compact record whenever a decision's mode is selected:

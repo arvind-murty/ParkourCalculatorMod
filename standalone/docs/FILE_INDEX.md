@@ -20,13 +20,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 6984 |
+| [AGENTS.md](../AGENTS.md) | 7323 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 6984 |
+| [CLAUDE.md](../CLAUDE.md) | 7323 |
 
 ## README.md
 
@@ -51,13 +51,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 38314 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 5512 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 5842 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 30382 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 30471 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5654 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25437 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 28893 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 30077 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314675 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314747 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 3324 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 2858 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
@@ -68,17 +68,17 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 18028 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 10639 |
 | [docs/TESTING.md](TESTING.md) | 12622 |
-| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 41358 |
+| [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | 42744 |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | 22108 |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | 8166 |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | 7941 |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | 17917 |
-| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 21973 |
+| [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | 22019 |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | 8142 |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | 2329 |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | 3286 |
 | [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | 7458 |
-| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14320 |
+| [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | 14264 |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | 3125 |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | 12312 |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | 29892 |
@@ -182,7 +182,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/io/capture.cpp](../native/cpp/src/io/capture.cpp) | 10945 |
 | [native/cpp/src/io/checkpoint_store.cpp](../native/cpp/src/io/checkpoint_store.cpp) | 7020 |
 | [native/cpp/src/io/search_checkpoint.cpp](../native/cpp/src/io/search_checkpoint.cpp) | 7003 |
-| [native/cpp/src/io/search_records.cpp](../native/cpp/src/io/search_records.cpp) | 539 |
+| [native/cpp/src/io/search_records.cpp](../native/cpp/src/io/search_records.cpp) | 684 |
 | [native/cpp/src/io/store.cpp](../native/cpp/src/io/store.cpp) | 16952 |
 | [native/cpp/src/movement/cases.cpp](../native/cpp/src/movement/cases.cpp) | 13826 |
 | [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 17024 |
@@ -208,7 +208,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/continuation.cpp](../native/cpp/src/numerics/continuation.cpp) | 5262 |
 | [native/cpp/src/numerics/continuation_internal.hpp](../native/cpp/src/numerics/continuation_internal.hpp) | 2077 |
 | [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 39965 |
-| [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 16373 |
+| [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 16431 |
 | [native/cpp/src/numerics/post_alarm.cpp](../native/cpp/src/numerics/post_alarm.cpp) | 22806 |
 | [native/cpp/src/numerics/solver.cpp](../native/cpp/src/numerics/solver.cpp) | 19148 |
 | [native/cpp/src/numerics/worker.cpp](../native/cpp/src/numerics/worker.cpp) | 20820 |
@@ -229,16 +229,16 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/scene/static_collision_internal.hpp](../native/cpp/src/scene/static_collision_internal.hpp) | 1234 |
 | [native/cpp/src/schema.hpp](../native/cpp/src/schema.hpp) | 1475 |
 | [native/cpp/src/screen.cpp](../native/cpp/src/screen.cpp) | 8213 |
-| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13654 |
-| [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37867 |
+| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 13736 |
+| [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 37975 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 347 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 78843 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 78920 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 17314 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 8187 |
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 376 |
-| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9258 |
-| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 19868 |
-| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 89436 |
+| [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 9378 |
+| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 19960 |
+| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 89780 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 13926 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 14143 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 573 |

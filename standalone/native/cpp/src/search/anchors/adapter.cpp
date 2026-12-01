@@ -108,6 +108,7 @@ Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents,
                    {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(materialized)}})}});
 }
 
+// Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#guide-recursion-and-objective
 Value AnchorAdapter::stage(const Value& request, const Value& cursor_value) const {
     const Object& cursor = fields(cursor_value);
     const Object& plan = fields(guide_plan_);
