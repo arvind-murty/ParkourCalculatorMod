@@ -6,6 +6,7 @@
 
 namespace pkc::codec {
 
+PKC_RECORD(SideVariant);
 PKC_RECORD(ScopeRequest);
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
@@ -34,6 +35,16 @@ PKC_MEMOIZED(MovementUnit);
 PKC_MEMOIZED(Profile);
 PKC_MEMOIZED(Trace);
 PKC_MEMOIZED(Program);
+
+template <class R, class V>
+void describe(R& s, V& v, SideVariant*) {
+    v.req("key", s.key);
+    v.req("forward", s.forward);
+    v.req("row", s.row);
+    v.req("case", s.movement_case);
+    v.req("face", s.face);
+    v.req("side", s.side);
+}
 
 template <class R, class V>
 void describe(R& e, V& v, AdvantageousEntry*) {

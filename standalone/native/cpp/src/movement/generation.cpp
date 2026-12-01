@@ -227,10 +227,8 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
                 std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow* r) { return satisfies(*r, point); });
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
-                f.choice.side_variant = object(
-                    {{"key", text(sha256_hex(*f.key).substr(0, 16))}, {"forward", boolean(satisfies(row, point))},
-                     {"row", to_value(row)}, {"case", text(*f.move_case)}, {"face", text(face)},
-                     {"side", text(row.mode + (row.cmp == "LE" ? "-" : "+"))}});
+                f.choice.side_variant = SideVariant{sha256_hex(*f.key).substr(0, 16), satisfies(row, point), row,
+                                                    *f.move_case, face, row.mode + (row.cmp == "LE" ? "-" : "+")};
             }
         }
         out.push_back(std::move(f.choice));

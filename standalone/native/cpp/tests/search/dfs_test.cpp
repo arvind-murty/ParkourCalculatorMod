@@ -20,6 +20,9 @@
 
 #include <gtest/gtest.h>
 
+#include "codec.hpp"
+#include "program_records.hpp"
+
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -1586,9 +1589,13 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     const auto variant = [&](const std::string& node, bool forward, std::int64_t t1, const std::string& cmp, double rhs) {
         Object q = fields(p);
         put(q, "decisionNode", text(node));
-        put(q, "sideVariant", object({{"forward", boolean(forward)},
+        put(q, "sideVariant", object({{"key", text("0123456789abcdef")},
+                                      {"forward", boolean(forward)},
                                       {"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
-                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})}}));
+                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})},
+                                      {"case", text("normal_step")},
+                                      {"face", text("mid")},
+                                      {"side", text(cmp == "LE" ? "Z-" : "Z+")}}));
         return object(std::move(q));
     };
     Object outcomes;
@@ -1615,7 +1622,9 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     const Value p = extend(s, empty_history(s), "mid", 10);
     Object q = fields(p);
     put(q, "decisionNode", text("node:forward"));
-    put(q, "sideVariant", json(R"({"forward": true, "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"}})"));
+    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true,
+        "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
+        "case": "normal_step", "face": "mid", "side": "Z-"})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     Scene mid = s;
@@ -2038,8 +2047,8 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         }
         std::vector<MovementChoice> boosts;
         for (const MovementChoice& c : generate_choices("stepping", context(p, root.notes.decision_point)))
-            if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" && c.side_variant &&
-                is_truthy(get_or_null(fields(*c.side_variant), "forward")))
+            if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" &&
+                c.side_variant && c.side_variant->forward)
                 boosts.push_back(c);
         if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");
         const auto appended = append_choice(p, boosts[0], 40);
@@ -2047,14 +2056,14 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         Object child = fields(to_value(*appended));
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
             if (const Value* v = get(fields(root_value), f)) put(child, f, *v);
-        const Object tag = fields(*boosts[0].side_variant);
+        SideVariant tag = *boosts[0].side_variant;
+        tag.row.t1 = p.profile.duration;
         put(child, "decisionNode", text("forward:" + std::to_string(k)));
         put(child, "decisionParent", get_or_null(fields(root_value), "decisionNode"));
         put(child, "decisionDepth", integer_value(1));
         put(child, "lastSolvedDepth", integer_value(0));
         put(child, "needsNodeSolve", boolean(true));
-        put(child, "sideVariant",
-            object(with(tag, "row", object(with(fields(at(tag, "row")), "t1", integer_value(p.profile.duration))))));
+        put(child, "sideVariant", codec::encode(tag));
         return object(std::move(child));
     };
     std::map<int, Value> found;

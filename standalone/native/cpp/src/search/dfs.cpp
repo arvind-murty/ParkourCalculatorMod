@@ -107,9 +107,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     const std::string identity = program.notes.decision_node.value().value.value();
     const std::int64_t depth = program.notes.decision_depth.value();
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
-    const std::optional<Value> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
-    const bool forward =
-        side_variant && is_truthy(*side_variant) && is_truthy(get_or_null(fields(*side_variant), "forward"));
+    const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
+    const bool forward = side_variant && side_variant->forward;
     auto unchanged = [&](const char* status) { return NodeEvaluation{status, program, {}, std::nullopt, true}; };
     if (!solve_due(program.notes, options.solve_interval)) {
         NodeEvaluation untested = unchanged("untested");
@@ -199,11 +198,11 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     std::optional<std::string> side_outcome;
     if (status == "feasible") {
         if (forward) {  // the side outcome: within kSideSlack of binding is tight
-            const Object& row = fields(at(fields(*side_variant), "row"));
+            const ConstraintRow& row = side_variant->row;
             const auto& positions = best->candidate.positions;
-            const double value = positions.at(as_int(at(row, "t1"))).at(as_text(at(row, "mode")) == "X" ? 0 : 1).value;
-            const double rhs = num(at(row, "rhs")).value;
-            const double slack = as_text(at(row, "cmp")) == "LE" ? rhs - value : value - rhs;
+            const double value = positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == "X" ? 0 : 1).value;
+            const double rhs = row.rhs.value;
+            const double slack = row.cmp == "LE" ? rhs - value : value - rhs;
             side_outcome = slack <= kSideSlack ? "tight" : "slack";
         }
         const std::int64_t duration = program.profile.duration;

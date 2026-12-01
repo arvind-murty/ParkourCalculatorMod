@@ -523,7 +523,7 @@ std::optional<std::string> side(const Program& p) {
 Value held_sides(const Continuation& state) {
     std::vector<std::string> out;
     for (const auto& [node, h] : state.alternatives.value().items)
-        if (h.side && !h.next) out.push_back(as_text(key(*h.programs.at(0).notes.side_variant, "side")));
+        if (h.side && !h.next) out.push_back(h.programs.at(0).notes.side_variant.value().side);
     std::sort(out.begin(), out.end());
     Array list;
     for (const std::string& s : out) list.push_back(text(s));
@@ -632,9 +632,8 @@ SideRun side_frontier(const SideOptions& o) {
     };
     run.eligible = [&keep](Program& p) { return keep(p); };
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
-        const Value tag = p.notes.side_variant.value_or(json("{}"));
         const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
-        const Value tag_side = get_or_null(fields(tag), "side");
+        const Value tag_side = p.notes.side_variant ? text(p.notes.side_variant->side) : kNull;
         out.log.push_back(alternative ? text("alternative") : tag_side);
         // The evaluated program comes back without its tag, as branch_program returns it.
         Program program = p;
@@ -643,13 +642,14 @@ SideRun side_frontier(const SideOptions& o) {
         std::string status = "slack";
         if (!is_null(tag_side))
             if (auto found = o.outcomes.find(as_text(tag_side)); found != o.outcomes.end()) status = found->second;
-        const bool forward = is_truthy(get_or_null(fields(tag), "forward"));
+        const std::optional<SideVariant>& tag = p.notes.side_variant;
+        const bool forward = tag && tag->forward;
         if (forward) {
             // The tag carries the forward's own keep-outside row, shifted onto the child's take-off.
             bool found = false;
             for (const ConstraintRow& r : p.profile.position_constraints)
-                found = found || (r.t1 == 1 && json_eq(key(tag, "row"), to_value(r)));
-            EXPECT_TRUE(found) << dumps(key(tag, "row"), false, true);
+                found = found || (r.t1 == 1 && json_eq(to_value(tag->row), to_value(r)));
+            EXPECT_TRUE(found) << dumps(to_value(tag->row), false, true);
             forwards.push_back(program);
         }
         if (status != "slack" && status != "tight") return NodeEvaluation{status, program, {}, std::nullopt, false};

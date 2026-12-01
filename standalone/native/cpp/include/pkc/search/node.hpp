@@ -153,7 +153,7 @@ struct MinimumRuns {
         bool meaningful = false;
         std::string identity;
         std::shared_ptr<const Program> parent;  // the program the child was appended to
-        std::optional<Value> side_variant;      // its choice's side-variant tag
+        std::optional<SideVariant> side_variant;  // its choice's side-variant tag
     };
     std::vector<Queued> queued;
     std::vector<MinimumRunLog> log;
@@ -181,7 +181,7 @@ struct ProposalRecord {
     std::vector<FrontierExclusion> exclusions;  // the frontier exclusions this proposal adds (node set by the caller)
     std::int64_t screened = 0, policy_rejections = 0;
     NodeEffects effects;
-    std::optional<Value> side_variant;  // the queued child's choice's side-variant tag
+    std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
     // decision (null without one), its landings on other faces, and its same-face fit (null without one).
     struct Ordinary {

@@ -270,23 +270,23 @@ void Frontier::hold_same_face(ExpansionState& e) {
     }
 }
 
-void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::optional<Value>& tag, Program child) {
+void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag,
+                           Program child) {
     // A tagged side of a step or slab boost waits for the expansion's end (hold_sides): its forward ones may come later.
     bool forward = true;
     if (tag) {
-        const Object& t = fields(*tag);
-        const Object& row = fields(at(t, "row"));
-        child.notes.side_variant = object(
-            with(t, "row", object(with(row, "t1", integer_value(parent.profile.duration + as_int(at(row, "t1")))))));
+        SideVariant placed = *tag;
+        *placed.row.t1 += parent.profile.duration;
+        child.notes.side_variant = std::move(placed);
         if (!e.sides) e.sides.emplace();
-        SideMove& move = (*e.sides)[dumps(array({text(program_search_key(parent)), at(t, "key")}), false, false)];
-        forward = is_truthy(at(t, "forward"));
+        SideMove& move = (*e.sides)[dumps(array({text(program_search_key(parent)), text(tag->key)}), false, false)];
+        forward = tag->forward;
         if (!forward) {
             move.held.push_back(child);
         } else if (complete(child)) {
             move.complete = true;
         } else {
-            move.forwards.push_back(array({node_of(child), at(t, "side")}));
+            move.forwards.push_back(array({node_of(child), text(tag->side)}));
         }
     }
     if (forward) (complete(child) ? state_->ready : state_->pending).push_back(child);
@@ -304,10 +304,10 @@ void Frontier::hold_sides(ExpansionState& e) {
                 state_->side_reserves->push_back(SideReserve{move.held, move.forwards, {}});
                 if (!state_->side_variants) state_->side_variants.emplace();
                 for (const Program& p : move.held) {
-                    const Object& tag = fields(*p.notes.side_variant);
+                    const SideVariant& tag = p.notes.side_variant.value();
                     state_->side_variants->push_back(
                         object({{"node", node_of(e.program)}, {"child", node_of(p)},
-                                {"case", at(tag, "case")}, {"face", at(tag, "face")}, {"side", at(tag, "side")},
+                                {"case", text(tag.movement_case)}, {"face", text(tag.face)}, {"side", text(tag.side)},
                                 {"forwards", array(move.forwards)}}));
                 }
             }

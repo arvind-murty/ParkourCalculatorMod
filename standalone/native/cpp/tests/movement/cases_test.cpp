@@ -952,8 +952,7 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             for (const MovementChoice& choice : choices) {
                 if (last_case(choice) != kind) continue;
                 std::optional<bool> tag;
-                if (choice.side_variant && !is_null(*choice.side_variant))
-                    tag = std::get<bool>(key(*choice.side_variant, "forward").data);
+                if (choice.side_variant) tag = choice.side_variant->forward;
                 found[side_of(choice)].insert(tag);
             }
             // forward-behind's forward side is dropped by O10, so it has no forward choice.
@@ -987,13 +986,13 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     // forward-ceiling: each of the three ceiling-clearance sets is its own move with a Z- forward.
-    std::vector<std::pair<Value, std::map<std::string, bool>>> moves;
+    std::vector<std::pair<std::string, std::map<std::string, bool>>> moves;
     for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
         if (last_case(choice) != "slab_boost") continue;
-        const Value tag = choice.side_variant.value();
-        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return json_equal(m.first, key(tag, "key")); });
-        if (found == moves.end()) found = moves.insert(moves.end(), {key(tag, "key"), {}});
-        found->second[side_of(choice)] = std::get<bool>(key(tag, "forward").data);
+        const SideVariant& tag = choice.side_variant.value();
+        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return m.first == tag.key; });
+        if (found == moves.end()) found = moves.insert(moves.end(), {tag.key, {}});
+        found->second[side_of(choice)] = tag.forward;
     }
     std::vector<std::map<std::string, bool>> values;
     for (const auto& m : moves) values.push_back(m.second);
@@ -1001,14 +1000,13 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     // offset-members (targetA x 0..0.5 z 4..6, targetB x 0.5..1 z 5..7, decision point (0.5, 3)): one merged face,
     // each member's exposed sides in one move, both Z- sides forward.
     using Tagged = std::tuple<std::string, double, bool>;
-    std::vector<std::pair<Value, std::set<Tagged>>> rows;
+    std::vector<std::pair<std::string, std::set<Tagged>>> rows;
     for (const MovementChoice& choice : side_choices("offset-members").second) {
         if (last_case(choice) != "normal_step") continue;
-        const Value tag = choice.side_variant.value();
-        auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return json_equal(m.first, key(tag, "key")); });
-        if (found == rows.end()) found = rows.insert(rows.end(), {key(tag, "key"), {}});
-        found->second.insert({side_of(choice), round6(num(key(key(tag, "row"), "rhs")).value),
-                              std::get<bool>(key(tag, "forward").data)});
+        const SideVariant& tag = choice.side_variant.value();
+        auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
+        if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});
+        found->second.insert({side_of(choice), round6(tag.row.rhs.value), tag.forward});
     }
     std::vector<std::set<Tagged>> row_values;
     for (const auto& r : rows) row_values.push_back(r.second);

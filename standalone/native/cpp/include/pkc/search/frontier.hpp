@@ -177,7 +177,7 @@ private:
     void hold_minimum_runs(ExpansionState& e, const Value& node, const std::vector<MinimumRunLog>& log,
                            const std::vector<HeldMinimumRun>& reserves);
     void hold_same_face(ExpansionState& e);
-    void queue_child(ExpansionState& e, const Program& parent, const std::optional<Value>& tag, Program child);
+    void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);
     void settle_sides(const Value& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);

@@ -311,6 +311,17 @@ struct MinimumRunSearch {
     std::int64_t round = 0;
 };
 
+// A side of a normal step or slab boost move entered from several sides: the move's key (the first 16 hex digits of
+// its rows' hash), whether this side is forward at the decision point, its keep-outside row, the movement case and
+// face, and the side (the row's axis and sign).
+struct SideVariant {
+    std::string key;
+    bool forward = false;
+    ConstraintRow row;
+    std::string movement_case;  // key "case"
+    std::string face, side;
+};
+
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
 // the search learned about it.
 struct SearchNotes {
@@ -328,7 +339,7 @@ struct SearchNotes {
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
     std::optional<MinimumRunSearch> minimum_run_search;
-    std::optional<Value> side_variant;
+    std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
 };
 
@@ -366,7 +377,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     Nullable<std::string> terminal_support;
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
-    std::optional<Value> side_variant;
+    std::optional<SideVariant> side_variant;
 };
 
 // Throw std::invalid_argument naming the offending path.
