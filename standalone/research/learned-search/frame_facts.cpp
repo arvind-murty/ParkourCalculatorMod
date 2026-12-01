@@ -129,7 +129,7 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
     return out;
 }
 
-// frame_facts moves REPORT OUT [RECORDS]: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
+// frame_facts moves REPORT OUT [RECORDS [SOLVE_STATES SECONDS]]: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
 // unscreened), and the move whose program agrees with the arrival's (move_signature) and whose rows are all among the
 // arrival's is the one taken. One JSON line
@@ -204,9 +204,57 @@ struct RecordedFates {
     }
 };
 
-int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "") {
+// The state `program` solved as the search solves a node (solve_program, `seconds`): the status, and from the
+// accepted witness the velocity [x, z] at its end tick (the node's decision velocity), its speed and its component
+// toward `target`.
+Value solved_state(const Value& scene, const Program& program, const std::array<double, 2>& target, double seconds) {
+    SolveCaseOptions options;
+    options.worker = PKC_NUMERICS_WORKER;
+    const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    const double started = clock();
+    Object out;
+    try {
+        const Value solved = object(with(with(fields(to_value(program)), "decisionNode", text("speeds")),
+                                         "decisionDepth", integer_value(1)));
+        const Value result = solve_program(scene, solved, options, seconds);
+        const Object& r = fields(result);
+        out.emplace_back("status", at(r, "status"));
+        const Value& repair = get_or_null(r, "repairState");
+        const Value accepted = is_truthy(repair) ? get_or_null(fields(repair), "acceptedResult") : kNull;
+        const Value best = is_truthy(accepted) ? get_or_null(fields(accepted), "best") : kNull;
+        if (is_truthy(best)) {
+            const Object& candidate = fields(at(fields(best), "candidate"));
+            const Array& position = items(items(at(candidate, "positions")).back());
+            const Array& velocity = items(items(at(candidate, "velocity")).back());
+            const double vx = num(velocity.at(0)).value, vz = num(velocity.at(velocity.size() == 3 ? 2 : 1)).value;
+            const double px = num(position.at(0)).value, pz = num(position.at(position.size() == 3 ? 2 : 1)).value;
+            const double dx = target[0] - px, dz = target[1] - pz, length = std::hypot(dx, dz);
+            out.emplace_back("velocity", array({real(vx), real(vz)}));
+            out.emplace_back("speed", real(std::hypot(vx, vz)));
+            out.emplace_back("speedAlong", real(length > 0. ? (vx * dx + vz * dz) / length : 0.));
+        }
+    } catch (const std::exception& error) {
+        out.emplace_back("status", text(std::string("error: ") + error.what()));
+    }
+    out.emplace_back("seconds", real(clock() - started));
+    return object(std::move(out));
+}
+
+// SOLVE_STATES (optional): a JSON lines file of {frame, tick}; those states are also solved (solved_state, SECONDS
+// each) and carry the result in their facts as `solved`.
+int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "",
+          const std::string& solve_states_path = "", double solve_seconds = 0.) {
     const std::optional<RecordedFates> recorded =
         records_path.empty() ? std::nullopt : std::optional<RecordedFates>(RecordedFates(records_path));
+    std::set<std::pair<std::int64_t, std::int64_t>> solve_states;
+    if (!solve_states_path.empty()) {
+        std::ifstream in(solve_states_path);
+        for (std::string line; std::getline(in, line);)
+            if (!line.empty()) {
+                const Value v = loads(line);
+                solve_states.insert({as_int(at(fields(v), "frame")), as_int(at(fields(v), "tick"))});
+            }
+    }
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
     const Value scene = prepare_scene(at(result, "effectiveRequest"));
@@ -376,6 +424,9 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                     state.frame = frame_id;
                     state.tick = program.profile.duration;
                     state.facts = frame::state_facts(context, program, route);
+                    if (solve_states.count({frame_id, state.tick}))
+                        state.facts = object(with(fields(state.facts), "solved", solved_state(scene, program, target,
+                                                                                               solve_seconds)));
                     order.push_back(key);
                 }
                 if (matches.empty()) {
@@ -846,12 +897,13 @@ int main(int argc, char** argv) {
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "choices" && argc == 3) return choices(argv[2]);
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
+    if (command == "moves" && argc == 7) return moves(argv[2], argv[3], argv[4], argv[5], std::stod(argv[6]));
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "expand" && argc == 6) return expand(argv[2], argv[3], argv[4], argv[5]);
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | expand CASE SEQUENCES ROUTE OUT | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS [SOLVE_STATES SECONDS]] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | expand CASE SEQUENCES ROUTE OUT | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }
