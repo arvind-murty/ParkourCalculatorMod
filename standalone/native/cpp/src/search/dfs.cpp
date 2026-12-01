@@ -131,8 +131,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         if (json_equal(status, text("oracle_rejected"))) return unchanged("oracle_rejected");
         if (json_equal(status, text("feasible"))) {  // the saved program carries physical rows and a free-yaw seed
             NodeEvaluation out{"feasible", program_from_value(at(saved, "program")), {}, std::nullopt, false};
-            for (const Value& p : items(get_or(saved, "alternatives", array({}))))
-                out.alternatives.push_back(program_from_value(p));
+            if (const Value* alternatives = get(saved, "alternatives"))
+                for (const Value& p : items(*alternatives)) out.alternatives.push_back(program_from_value(p));
             if (forward) out.side_outcome = as_text(at(saved, "sideOutcome"));
             return out;
         }
