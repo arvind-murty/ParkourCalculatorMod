@@ -118,7 +118,7 @@ Value exit_faces(const Value& region, const Value& target) {
 Value schedule_constraints(const Value& schedule, const Value& region, const Value& wall, const Value& entry_face,
                            const Value& exit_face, const Value& start) {
     const ScheduleConstraints built = pkc::schedule_constraints(
-        schedule, region_of(region), codec::from_value<ClimbWall>(wall, "wall"),
+        schedule_of(schedule), region_of(region), codec::from_value<ClimbWall>(wall, "wall"),
         codec::from_value<LadderFace>(entry_face, "entry face"),
         is_null(exit_face) ? std::nullopt : std::optional(codec::from_value<LadderFace>(exit_face, "exit face")),
         as_int(start));

@@ -168,7 +168,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 9446 |
 | [native/cpp/include/pkc/reachability/viability.hpp](../native/cpp/include/pkc/reachability/viability.hpp) | 1690 |
 | [native/cpp/include/pkc/scene/geometry.hpp](../native/cpp/include/pkc/scene/geometry.hpp) | 794 |
-| [native/cpp/include/pkc/scene/ladders.hpp](../native/cpp/include/pkc/scene/ladders.hpp) | 2045 |
+| [native/cpp/include/pkc/scene/ladders.hpp](../native/cpp/include/pkc/scene/ladders.hpp) | 2054 |
 | [native/cpp/include/pkc/scene/normalize.hpp](../native/cpp/include/pkc/scene/normalize.hpp) | 325 |
 | [native/cpp/include/pkc/scene/objectives.hpp](../native/cpp/include/pkc/scene/objectives.hpp) | 180 |
 | [native/cpp/include/pkc/scene/route.hpp](../native/cpp/include/pkc/scene/route.hpp) | 5244 |
@@ -241,7 +241,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/movement/ladder/schedules.cpp](../native/cpp/src/movement/ladder/schedules.cpp) | 25711 |
 | [native/cpp/src/movement/ladder/schedules_internal.hpp](../native/cpp/src/movement/ladder/schedules_internal.hpp) | 4291 |
 | [native/cpp/src/movement/ladder/settings.cpp](../native/cpp/src/movement/ladder/settings.cpp) | 2368 |
-| [native/cpp/src/movement/ladder/transfers.cpp](../native/cpp/src/movement/ladder/transfers.cpp) | 21084 |
+| [native/cpp/src/movement/ladder/transfers.cpp](../native/cpp/src/movement/ladder/transfers.cpp) | 21041 |
 | [native/cpp/src/movement/normal.cpp](../native/cpp/src/movement/normal.cpp) | 4609 |
 | [native/cpp/src/movement/settings.cpp](../native/cpp/src/movement/settings.cpp) | 2140 |
 | [native/cpp/src/movement/settings_records.hpp](../native/cpp/src/movement/settings_records.hpp) | 964 |
@@ -270,7 +270,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 29955 |
 | [native/cpp/src/reachability/viability.cpp](../native/cpp/src/reachability/viability.cpp) | 3828 |
 | [native/cpp/src/scene/geometry.cpp](../native/cpp/src/scene/geometry.cpp) | 11953 |
-| [native/cpp/src/scene/ladders.cpp](../native/cpp/src/scene/ladders.cpp) | 17404 |
+| [native/cpp/src/scene/ladders.cpp](../native/cpp/src/scene/ladders.cpp) | 16922 |
 | [native/cpp/src/scene/normalize.cpp](../native/cpp/src/scene/normalize.cpp) | 8829 |
 | [native/cpp/src/scene/objectives.cpp](../native/cpp/src/scene/objectives.cpp) | 960 |
 | [native/cpp/src/scene/records.hpp](../native/cpp/src/scene/records.hpp) | 6726 |
@@ -392,7 +392,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/support/block_table.hpp](../native/cpp/tests/support/block_table.hpp) | 1330 |
 | [native/cpp/tests/support/compiler.cpp](../native/cpp/tests/support/compiler.cpp) | 5446 |
 | [native/cpp/tests/support/compiler.hpp](../native/cpp/tests/support/compiler.hpp) | 1426 |
-| [native/cpp/tests/support/ladder.cpp](../native/cpp/tests/support/ladder.cpp) | 17303 |
+| [native/cpp/tests/support/ladder.cpp](../native/cpp/tests/support/ladder.cpp) | 17316 |
 | [native/cpp/tests/support/ladder.hpp](../native/cpp/tests/support/ladder.hpp) | 6023 |
 | [native/cpp/tests/support/movement.cpp](../native/cpp/tests/support/movement.cpp) | 5994 |
 | [native/cpp/tests/support/movement.hpp](../native/cpp/tests/support/movement.hpp) | 1934 |

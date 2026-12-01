@@ -33,9 +33,9 @@ std::vector<ClimbWall> movement_contexts(const LadderRegion& region, const std::
 std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWall& wall);
 // The row keeping state `state` on the outer side of `face`.
 ConstraintRow face_outside_row(const LadderFace& face, std::int64_t state, const std::string& name);
-ScheduleConstraints schedule_constraints(const Value& schedule, const LadderRegion& region, const ClimbWall& wall,
-                                         const LadderFace& entry_face, const std::optional<LadderFace>& exit_face,
-                                         std::int64_t start);
+ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const LadderRegion& region,
+                                         const ClimbWall& wall, const LadderFace& entry_face,
+                                         const std::optional<LadderFace>& exit_face, std::int64_t start);
 // The region's faces, nearest the X/Z target first.
 std::vector<LadderFace> exit_faces(const LadderRegion& region, const std::array<Num, 2>& target);
 

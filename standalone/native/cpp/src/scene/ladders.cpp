@@ -16,12 +16,6 @@ namespace {
 const double kHalfWidth = f32(0.6) / 2;
 const double kBodyHeight = f32(1.8);
 
-Num n_of(const Value& v) {
-    if (auto* i = std::get_if<std::int64_t>(&v.data)) return whole(*i);
-    if (auto* d = std::get_if<double>(&v.data)) return flt(*d);
-    fail("expected a number");
-}
-
 std::string tuple_text(std::initializer_list<std::int64_t> values) {  // "(a, b, ...)"
     std::string out = "(";
     bool first = true;
@@ -33,7 +27,13 @@ std::string tuple_text(std::initializer_list<std::int64_t> values) {  // "(a, b,
 }
 
 LadderRegion column(std::int64_t x, std::int64_t z, std::int64_t lo, std::int64_t hi) {
-    return {tuple_text({x, lo, z}), x, z, lo, hi};
+    LadderRegion region;
+    region.id = tuple_text({x, lo, z});
+    region.x = x;
+    region.z = z;
+    region.min_y = lo;
+    region.max_y = hi;
+    return region;
 }
 
 std::vector<LadderRegion> columns_of(const std::vector<BlockCell>& cells) {
@@ -155,8 +155,7 @@ std::vector<LadderRegion> ladder_regions(const std::vector<BlockCell>& cells) {
             y0 = std::min(y0, c[1]); y1 = std::max(y1, c[1]);
             z0 = std::min(z0, c[2]); z1 = std::max(z1, c[2]);
         }
-        LadderRegion region{id, x0, z0, y0, y1 + 1, x1 + 1, z1 + 1};
-        region.volumes = std::move(volumes);
+        LadderRegion region{id, x0, z0, y0, y1 + 1, x1 + 1, z1 + 1, std::move(volumes)};
         regions.push_back(std::move(region));
     }
     return regions;
@@ -184,7 +183,8 @@ std::vector<ClimbWall> climb_walls(const LadderRegion& region, const std::vector
     for (std::size_t index = 0; index < solids.size(); ++index) {
         const Box& box = solids[index];
         if (box[1].value >= max_y + kBodyHeight || box[4].value <= min_y) continue;
-        for (const auto& [axis, a, tangent] : {std::tuple<std::string, int, int>{"X", 0, 2}, {"Z", 2, 0}}) {
+        for (const auto& [named_axis, a, tangent] : {std::tuple<std::string, int, int>{"X", 0, 2}, {"Z", 2, 0}}) {
+            const std::string& axis = named_axis;
             const Num c = whole(axis == "X" ? region.x : region.z);
             const Num cell_tangent = whole(axis == "X" ? region.z : region.x);
             const Num tangent_hi = axis_range(region, axis == "X" ? "Z" : "X").second;
@@ -243,18 +243,15 @@ ConstraintRow face_outside_row(const LadderFace& face, std::int64_t state, const
             add(face.plane, mul(whole(face.direction), flt(kSolverMargin))), state};
 }
 
-ScheduleConstraints schedule_constraints(const Value& schedule_value, const LadderRegion& region, const ClimbWall& wall,
-                                         const LadderFace& entry_face, const std::optional<LadderFace>& exit_face,
-                                         std::int64_t start) {
-    const Object& schedule = fields(schedule_value);
+ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const LadderRegion& region,
+                                         const ClimbWall& wall, const LadderFace& entry_face,
+                                         const std::optional<LadderFace>& exit_face, std::int64_t start) {
     const Num margin = flt(kSolverMargin);
     ScheduleConstraints out;
-    const Array& ys = items(at(fields(at(schedule, "trace")), "position"));
-    const Array& ladder = items(at(schedule, "ladderTicks"));
-    const Value* constraint_start = get(schedule, "constraintStart");
-    const Value* constraint_end = get(schedule, "constraintEnd");
-    const std::int64_t first_state = constraint_start ? as_int(*constraint_start) : 0;
-    const std::int64_t end_state = constraint_end ? as_int(*constraint_end) : static_cast<std::int64_t>(ys.size());
+    const std::vector<Num>& ys = schedule.trace.position;
+    const std::vector<bool>& ladder = schedule.ladder_ticks;
+    const std::int64_t first_state = schedule.constraint_start.value_or(0);
+    const std::int64_t end_state = schedule.constraint_end.value_or(static_cast<std::int64_t>(ys.size()));
     auto row = [&](const std::string& mode, std::int64_t t1, const char* cmp, const Num& rhs, const char* name) {
         out.rows.push_back({cmp, mode, name, rhs, t1});
     };
@@ -262,28 +259,30 @@ ScheduleConstraints schedule_constraints(const Value& schedule_value, const Ladd
         return y < part.box[4].value && y + kBodyHeight > part.box[1].value;
     };
     const std::size_t pairs = std::min(ys.size(), ladder.size());
-    const Value* corridor_choices = get(schedule, "corridorChoices");
+    // The chosen corridor of `choices` at `index` (0 when none is chosen), checked against the `count` there are.
+    const auto chosen = [](const std::optional<OrderedMap<std::int64_t>>& choices, std::size_t index,
+                           std::size_t count, const char* message) {
+        const std::int64_t* found = choices ? choices->find(std::to_string(index)) : nullptr;
+        const std::int64_t choice = found ? *found : 0;
+        if (choice < 0 || choice >= static_cast<std::int64_t>(count)) fail(message);
+        return static_cast<std::size_t>(choice);
+    };
     for (std::size_t state = 0; state < pairs; ++state) {
         const auto s = static_cast<std::int64_t>(state);
         if (s < first_state || s >= end_state) continue;
-        const Num y = n_of(ys[state]);
+        const Num y = ys[state];
         const std::int64_t at_state = start + s;
-        if (is_truthy(ladder[state])) {
+        if (ladder[state]) {
             const auto rects = rectangles(region, y.value);
             if (rects.empty()) fail("Ladder occupancy has no cells at this height");
-            Value choice = integer_value(0);
-            if (corridor_choices)
-                if (const Value* c = get(fields(*corridor_choices), std::to_string(state))) choice = *c;
-            if (!std::holds_alternative<std::int64_t>(choice.data) || as_int(choice) < 0 ||
-                as_int(choice) >= static_cast<std::int64_t>(rects.size()))
-                fail("Invalid exact ladder corridor choice");
-            const auto& b = rects[as_int(choice)];
+            const auto& b =
+                rects[chosen(schedule.corridor_choices, state, rects.size(), "Invalid exact ladder corridor choice")];
             for (const auto& [axis, lo, hi] : {std::tuple<std::string, Num, Num>{"X", b[0], b[1]},
                                                std::tuple<std::string, Num, Num>{"Z", b[2], b[3]}}) {
                 row(axis, at_state, "GE", add(lo, margin), "ladder:inside");
                 row(axis, at_state, "LE", sub(hi, margin), "ladder:inside");
             }
-        } else if (s < as_int(at(schedule, "entryState"))) {
+        } else if (s < schedule.entry_state) {
             out.rows.push_back(face_outside_row(entry_face, at_state, "ladder:before_entry"));
         } else if (static_cast<double>(region.min_y) <= y.value && y.value < static_cast<double>(region.max_y) &&
                    exit_face) {
@@ -292,11 +291,10 @@ ScheduleConstraints schedule_constraints(const Value& schedule_value, const Ladd
         if (std::any_of(wall.parts.begin(), wall.parts.end(), [&](const WallPart& p) { return touches(p, y.value); }))
             row(wall.axis, at_state, wall.direction > 0 ? "LE" : "GE", wall.plane, "ladder:wall_avoid");
     }
-    const Array& hits = items(at(schedule, "hit"));
-    const Value* face_choices = get(schedule, "faceCorridorChoices");
+    const std::vector<bool>& hits = schedule.hit;
     for (std::size_t tick = 0; tick < hits.size(); ++tick) {
-        if (!is_truthy(hits[tick])) continue;
-        const Num y = n_of(ys.at(tick + 1));
+        if (!hits[tick]) continue;
+        const Num y = ys.at(tick + 1);
         std::vector<const Box*> touching;
         for (const WallPart& part : wall.parts)
             if (touches(part, y.value)) touching.push_back(&part.box);
@@ -325,20 +323,15 @@ ScheduleConstraints schedule_constraints(const Value& schedule_value, const Ladd
                 corridors.push_back({lo, hi, {array(std::move(listed))}});
             }
         }
-        Value choice = integer_value(0);
-        if (face_choices)
-            if (const Value* c = get(fields(*face_choices), std::to_string(tick))) choice = *c;
-        if (!std::holds_alternative<std::int64_t>(choice.data) || as_int(choice) < 0 ||
-            as_int(choice) >= static_cast<std::int64_t>(corridors.size()))
-            fail("Invalid finite wall corridor");
-        const Corridor& chosen = corridors[as_int(choice)];
+        const Corridor& corridor =
+            corridors[chosen(schedule.face_corridor_choices, tick, corridors.size(), "Invalid finite wall corridor")];
         out.scene_contacts.push_back(object({{"state", integer_value(state)},
                                              {"axis", integer_value(axis == 0 ? 0 : 2)},
                                              {"plane", value(wall.plane)},
                                              {"direction", integer_value(wall.direction)},
-                                             {"boxes", array(chosen.boxes)}}));
-        row(tangent, start + stage, "GE", add(chosen.lo, margin), "ladder:finite_face");
-        row(tangent, start + stage, "LE", sub(chosen.hi, margin), "ladder:finite_face");
+                                             {"boxes", array(corridor.boxes)}}));
+        row(tangent, start + stage, "GE", add(corridor.lo, margin), "ladder:finite_face");
+        row(tangent, start + stage, "LE", sub(corridor.hi, margin), "ladder:finite_face");
     }
     return out;
 }
