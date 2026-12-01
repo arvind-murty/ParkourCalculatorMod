@@ -1810,7 +1810,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           1,
@@ -1880,10 +1880,43 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "pad@1",
-        "profileKind": "ordinary"
+        "profileKind": "ordinary",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": [],
+        "sneak": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "ladderTicks": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       },
       {
-        "airtime": 15,
+        "duration": 15,
         "landingPhase": "pre",
         "position": [
           1,
@@ -2000,10 +2033,14 @@
         ],
         "sourceBlock": "pad@1",
         "targetBlock": "wall@2",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       },
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           3,
@@ -2073,13 +2110,46 @@
         ],
         "sourceBlock": "wall@2",
         "targetBlock": "goal@3",
-        "profileKind": "ordinary"
+        "profileKind": "ordinary",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": [],
+        "sneak": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "ladderTicks": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 12,
+      "duration": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -2149,10 +2219,43 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "pad@1",
-      "profileKind": "ordinary"
+      "profileKind": "ordinary",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": [],
+      "sneak": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "ladderTicks": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
     },
     {
-      "airtime": 15,
+      "duration": 15,
       "landingPhase": "pre",
       "position": [
         1,
@@ -2269,10 +2372,14 @@
       ],
       "sourceBlock": "pad@1",
       "targetBlock": "wall@2",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     },
     {
-      "airtime": 12,
+      "duration": 12,
       "landingPhase": "pre",
       "position": [
         3,
@@ -2342,7 +2449,40 @@
       ],
       "sourceBlock": "wall@2",
       "targetBlock": "goal@3",
-      "profileKind": "ordinary"
+      "profileKind": "ordinary",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": [],
+      "sneak": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "ladderTicks": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
     }
   ],
   "plan": {

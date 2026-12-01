@@ -446,7 +446,8 @@ TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
             "runTicks": 0}, {"jump": )" + std::to_string(second_jump) + R"(, "landed": 2, "landing": 4,
             "runTicks": 0}], "walls": [], "contacts": []})"));
         put(response_best, "candidate", json(R"({"yaw": [0, 0, 0, 0], "objective": 1,
-            "positions": [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5], [3.5, 0.5], [4.5, 0.5]]})"));
+            "positions": [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5], [3.5, 0.5], [4.5, 0.5]],
+            "velocity": [[0, 0], [1, 0], [1, 0], [1, 0], [1, 0]], "friction": [0.9, 0.9, 0.9, 0.9]})"));
         put(response, "best", object(std::move(response_best)));
         return object(std::move(response));
     };

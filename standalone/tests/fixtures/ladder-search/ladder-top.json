@@ -1440,7 +1440,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 16,
+        "duration": 16,
         "landingPhase": "pre",
         "position": [
           1,
@@ -1563,13 +1563,17 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "wall@1",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 16,
+      "duration": 16,
       "landingPhase": "pre",
       "position": [
         1,
@@ -1692,7 +1696,11 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "wall@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {

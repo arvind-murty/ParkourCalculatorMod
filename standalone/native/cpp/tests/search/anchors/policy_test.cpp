@@ -109,7 +109,6 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     f.jump.assign(n, true);
     f.sneak.assign(n, false);
     f.ladder_ticks.assign(n + 1, false);
-    f.composition = "movement_program";
     f.landing_phase = "post";
     for (std::size_t i = 0; i < n; ++i) {
         ContactEvent e;

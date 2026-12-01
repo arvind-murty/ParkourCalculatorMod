@@ -601,7 +601,6 @@ std::string program_physics_key(const Program& program) {
     const Profile& profile = program.profile;
     std::string h = chain(profile, profile.duration, anchor_of(program)).second;
     Object rest{{"duration", integer_value(profile.duration)},
-                {"composition", text(profile.composition)},
                 {"landingPhase", text(profile.landing_phase)}};
     if (profile.threshold) rest.emplace_back("threshold", encode(*profile.threshold));
     Value tail = array({object(std::move(rest)), encode(program.terminal_support),
@@ -626,7 +625,6 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
     p.case_events = std::move(cases);
     p.position_constraints = std::move(constraints);
     p.landing_phase = landing_phase;
-    p.composition = "movement_program";
     p.generated_units = std::move(units);
     if (!region_choices.empty()) p.region_choices = std::move(region_choices);
     if (trace.vertical.threshold.value != kDefaultThreshold.value) p.threshold = trace.vertical.threshold;

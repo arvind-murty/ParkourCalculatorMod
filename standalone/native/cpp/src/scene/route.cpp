@@ -435,9 +435,6 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
                 units.push_back(codec::encode(shifted_unit(unit, fire)));
     }
     plan.movement_units = std::move(units);
-    if (std::any_of(profiles.begin(), profiles.end(),
-                    [](const LegProfile& p) { return p.profile.composition == "movement_program"; }))
-        plan.movement_composition = true;
     plan.ticks = state;
     plan.grounded = std::move(grounded);
     plan.jump = std::move(jump);

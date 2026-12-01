@@ -94,7 +94,6 @@ Value empty_program(const Value& initial_value, double threshold) {
                    {"caseEvents", array({})},
                    {"positionConstraints", array({})},
                    {"generatedUnits", array({})},
-                   {"composition", text("movement_program")},
                    {"landingPhase", text("post")}};
     Object program{{"initial", scalar},
                    {"profile", object(std::move(profile))},

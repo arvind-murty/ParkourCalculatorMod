@@ -103,6 +103,7 @@ Value route() {
 Value best(const Value& value) {
     return object({{"allocation", json("[0]")}, {"cost", integer_value(0)}, {"plan", json(R"({"ticks": 2, "events": []})")},
                    {"candidate", object({{"yaw", array({value, value})}, {"positions", json("[[0, 0], [0, 0], [0, 0]]")},
+                                         {"velocity", json("[[0, 0], [0, 0], [0, 0]]")}, {"friction", json("[0, 0]")},
                                          {"objective", value}})}});
 }
 

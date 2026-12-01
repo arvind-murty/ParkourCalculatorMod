@@ -123,6 +123,11 @@ Value grounded_and_landing(const Value& plan) {  // the plan's grounded flags pl
     return array(grounded);
 }
 
+// A replayed candidate as find_route publishes it, with the problem's friction, which the geometry check replays.
+Value published(const Value& checked, const Problem& problem) {
+    return object(with(fields(checked), "friction", codec::encode(problem.friction)));
+}
+
 // A saved plan's leg jump ticks, the part of a plan contact_conflicts reads.
 Plan jump_plan(const Value& plan) {
     Plan out;
@@ -158,7 +163,9 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
     const Object vertical = vertical_of(checked, request);
     const Value geometry = key(key(result, "scene"), "collisionScene");
-    EXPECT_TRUE(is_truthy(key(check_geometry(geometry, fields(plan), fields(checked), vertical, route_compiler(), 3), "feasible")));
+    const Value candidate = published(checked, prepared);
+    EXPECT_TRUE(is_truthy(key(check_geometry(geometry, fields(plan), fields(candidate), vertical, route_compiler(), 3),
+                              "feasible")));
 }
 
 TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptCollisionChecks) {
@@ -218,8 +225,9 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
                                         "run"));
         }
         const Object vertical = vertical_of(checked, request);
-        const Value geometry =
-            check_geometry(key(key(result, "scene"), "collisionScene"), fields(plan), fields(checked), vertical, compiler, 3);
+        const Value candidate = published(checked, prepared);
+        const Value scene_geometry = key(key(result, "scene"), "collisionScene");
+        const Value geometry = check_geometry(scene_geometry, fields(plan), fields(candidate), vertical, compiler, 3);
         EXPECT_TRUE(is_truthy(key(geometry, "feasible"))) << canonical_json(geometry);
     }
 }

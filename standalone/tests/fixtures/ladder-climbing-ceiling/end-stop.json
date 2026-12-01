@@ -1621,7 +1621,6 @@
           }
         ],
         "landingPhase": "pre",
-        "composition": "movement_program",
         "generatedUnits": [
           {
             "type": "ladder_climb",
@@ -1928,7 +1927,6 @@
         }
       ],
       "landingPhase": "pre",
-      "composition": "movement_program",
       "generatedUnits": [
         {
           "type": "ladder_climb",
@@ -2744,7 +2742,6 @@
         "sneakInputs": []
       }
     ],
-    "movementComposition": true,
     "vertical": {
       "profile": "minecraft-1.8.9",
       "position": 2,

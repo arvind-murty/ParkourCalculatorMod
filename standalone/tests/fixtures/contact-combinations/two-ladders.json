@@ -3266,7 +3266,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 16,
+        "duration": 16,
         "landingPhase": "pre",
         "position": [
           1,
@@ -3390,10 +3390,13 @@
         "contactEvents": [],
         "sourceBlock": "start@0",
         "targetBlock": "a@1",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       },
       {
-        "airtime": 26,
+        "duration": 26,
         "landingPhase": "pre",
         "position": [
           3,
@@ -3577,13 +3580,16 @@
         "contactEvents": [],
         "sourceBlock": "a@1",
         "targetBlock": "b@2",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 16,
+      "duration": 16,
       "landingPhase": "pre",
       "position": [
         1,
@@ -3707,10 +3713,13 @@
       "contactEvents": [],
       "sourceBlock": "start@0",
       "targetBlock": "a@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     },
     {
-      "airtime": 26,
+      "duration": 26,
       "landingPhase": "pre",
       "position": [
         3,
@@ -3894,7 +3903,10 @@
       "contactEvents": [],
       "sourceBlock": "a@1",
       "targetBlock": "b@2",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {

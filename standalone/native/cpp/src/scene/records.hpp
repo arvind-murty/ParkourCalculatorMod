@@ -183,7 +183,6 @@ void describe(R& p, V& v, Plan*) {
     v.opt("sneak", p.sneak);
     v.opt("verticalContacts", p.vertical_contacts);
     v.req("movementUnits", p.movement_units);
-    v.opt("movementComposition", p.movement_composition);
     v.opt("vertical", p.vertical);
 }
 

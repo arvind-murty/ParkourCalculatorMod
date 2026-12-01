@@ -170,10 +170,7 @@ bool compatible(const Value& previous_value, const Value& current_value) {
     const Array old_profiles = listed(previous, "profiles");
     const Array& new_profiles = items(at(current, "profiles"));
     if (json_equal(array(old_profiles), array(new_profiles))) return true;
-    if (old_profiles.size() != 1 || new_profiles.size() != 1 ||
-        !json_equal(get_or_null(fields(old_profiles[0]), "composition"), text("movement_program")) ||
-        !json_equal(get_or_null(fields(new_profiles[0]), "composition"), text("movement_program")))
-        return false;
+    if (old_profiles.size() != 1 || new_profiles.size() != 1) return false;
     const Object &old = fields(old_profiles[0]), &now = fields(new_profiles[0]);
     const std::int64_t n = as_int(at(old, "duration"));
     if (n > as_int(at(now, "duration"))) return false;
@@ -335,29 +332,19 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
                                   on_ladder ? clamp(z) : z}));
     }
     const Value positions_value = array(positions), movement_value = array(movement);
-    bool full = is_truthy(get_or_null(plan, "movementComposition")) || is_truthy(get_or_null(geometry, "ladders")) ||
-                std::any_of(ladder.begin(), ladder.end(), [](const Value& v) { return is_truthy(v); });
-    for (const auto& c : listed(plan, "sceneContacts")) full = full || is_truthy(get_or_null(fields(c), "movementCase"));
-    Value checked_value;
-    if (full) {
-        const Array& velocity = items(at(candidate, "velocity"));
-        Array velocities;
-        for (std::size_t t = 0; t < std::min(velocity.size(), vy.size()); ++t)
-            velocities.push_back(array({items(velocity[t])[0], vy[t], items(velocity[t])[1]}));
-        const Value* sneak = get(plan, "sneak");
-        const Object contract{{"sneak", sneak ? *sneak : array(Array(ticks, boolean(false)))},
-                              {"ladderTicks", array(ladder)},
-                              {"velocities", array(std::move(velocities))},
-                              {"friction", at(candidate, "friction")}};
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          array(listed(plan, "sceneContacts")), contract);
-    } else if (is_truthy(get_or_null(plan, "sceneContacts"))) {
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          at(plan, "sceneContacts"), {});
-    } else {
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          Value{nullptr}, {});
-    }
+    // The full replay: the plan's movement with its velocities, friction, sneak and ladder ticks.
+    const Array& velocity = items(at(candidate, "velocity"));
+    Array velocities;
+    for (std::size_t t = 0; t < std::min(velocity.size(), vy.size()); ++t)
+        velocities.push_back(array({items(velocity[t])[0], vy[t], items(velocity[t])[1]}));
+    const Value* sneak = get(plan, "sneak");
+    const Object contract{{"sneak", sneak ? *sneak : array(Array(ticks, boolean(false)))},
+                          {"ladderTicks", array(ladder)},
+                          {"velocities", array(std::move(velocities))},
+                          {"friction", at(candidate, "friction")}};
+    const Value checked_value = hooks.check_scene(geometry_value, positions_value, movement_value,
+                                                  at(vertical, "onGround"), seconds,
+                                                  array(listed(plan, "sceneContacts")), contract);
     Object checked = fields(checked_value);
     if (!is_truthy(get_or_null(checked, "feasible")) && is_truthy(get_or_null(checked, "clips"))) {
         const Object& clip = fields(items(at(checked, "clips"))[0]);

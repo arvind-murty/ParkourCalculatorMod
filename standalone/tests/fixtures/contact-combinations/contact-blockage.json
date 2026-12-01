@@ -621,7 +621,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           1,
@@ -740,13 +740,16 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "goal@1",
-        "profileKind": "contacts"
+        "profileKind": "contacts",
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 12,
+      "duration": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -865,7 +868,10 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "contacts"
+      "profileKind": "contacts",
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {

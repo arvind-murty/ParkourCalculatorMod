@@ -139,7 +139,7 @@ struct Profile {
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
     std::optional<std::vector<RegionChoice>> region_choices;
-    std::string composition, landing_phase;
+    std::string landing_phase;
     std::optional<Num> threshold;
 };
 
@@ -409,8 +409,7 @@ struct Unsupported : std::logic_error {
 std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
                                      std::int64_t max_inputs = 200);
 
-// The hex key of the program's physics: its profile chain, duration, composition, landing phase, threshold and
-// terminal support.
+// The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
 // The program's search identity, and its prefix ending at state `ticks`.

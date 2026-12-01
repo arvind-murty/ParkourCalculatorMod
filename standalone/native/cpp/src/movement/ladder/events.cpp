@@ -7,7 +7,6 @@
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
 #include "../../schema.hpp"
-#include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
 
@@ -27,27 +26,11 @@ void validate_ladder_events(Object& route) {
         const std::int64_t ticks = as_int(airtimes[leg]);
         const Object empty;
         const Object& profile = leg < profiles.size() ? fields(profiles[leg]) : empty;
-        const Value* templates_value = get(profile, "generatedUnits");
-        if (!templates_value) templates_value = get(profile, "movementUnits");
-        std::optional<std::vector<MovementUnit>> templates;
-        if (templates_value)
-            templates = codec::from_value<std::vector<MovementUnit>>(*templates_value, "movementUnits");
-        if (!templates && (is_truthy(get_or_null(profile, "caseEvents")) || is_truthy(get_or_null(profile, "contactEvents"))))
-            templates = profile_program(profile_timeline(profile));
-        std::vector<MovementUnit> units;
-        if (json_equal(get_or_null(profile, "composition"), text("movement_program"))) {
-            if (!templates) fail("A movement_program profile without units or events");
-            units = *templates;
-        } else {
-            units = movement_program(ticks);
-            if (templates) {
-                compile_units(ticks, *templates);
-                std::vector<MovementUnit> kept;
-                for (const MovementUnit& u : *templates)
-                    if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
-                units = overlay_program(units, kept);
-            }
-        }
+        // A leg's profile carries its program's units; a leg without one is the default movement program.
+        const std::vector<MovementUnit> units =
+            leg < profiles.size()
+                ? codec::from_value<std::vector<MovementUnit>>(at(profile, "generatedUnits"), "generatedUnits")
+                : movement_program(ticks);
         UnitMasks compiled = compile_units(ticks, units);
         for (const MovementUnit& unit : units) {
             for (const auto& [listed, mask] :

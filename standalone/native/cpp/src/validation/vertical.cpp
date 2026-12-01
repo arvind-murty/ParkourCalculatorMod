@@ -23,8 +23,6 @@ bool slice_equals(const std::vector<Num>& values, std::int64_t first, std::int64
                       [](const Num& a, const Num& b) { return a.value == b.value; });
 }
 
-bool is_program(const Profile& profile) { return profile.composition == "movement_program"; }
-
 }  // namespace
 
 VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<LegProfile>& profiles,
@@ -79,7 +77,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
         // the profile of the plan's last event; no events reads the last profile.
         const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
         const Profile& last_profile = profiles.at(last).profile;
-        if (is_program(last_profile)) terminal_ground = last_profile.grounded.back();
+        terminal_ground = last_profile.grounded.back();
     }
     bool matched = true;
     std::vector<Num> y = checked.y.value(), vy = checked.vy.value();
@@ -87,7 +85,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];
         const Profile& profile = profiles[i].profile;
-        if (is_program(profile) && event.landing.value) {
+        if (event.landing.value) {
             const std::int64_t first = event.jump, end = *event.landing.value + 1;
             matched = matched && slice_equals(y, first, end, profile.position) &&
                       slice_equals(vy, first, end, profile.velocity);

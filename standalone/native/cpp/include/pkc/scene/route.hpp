@@ -120,7 +120,6 @@ struct Plan {
     std::optional<std::vector<bool>> ladder_ticks, sneak;
     std::optional<std::vector<VerticalContact>> vertical_contacts;
     std::vector<Value> movement_units;
-    std::optional<bool> movement_composition;
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };
 

@@ -235,7 +235,6 @@ void describe(R& p, V& v, Profile*) {
     v.opt("constraintOwners", p.constraint_owners);
     v.req("generatedUnits", p.generated_units);
     v.opt("regionChoices", p.region_choices);
-    v.req("composition", p.composition);
     v.req("landingPhase", p.landing_phase);
     v.opt("threshold", p.threshold);
 }
