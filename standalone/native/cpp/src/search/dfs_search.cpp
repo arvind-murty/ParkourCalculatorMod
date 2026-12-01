@@ -108,7 +108,6 @@ DfsSearch::DfsSearch(DfsState state, DfsOptions options, DfsHooks hooks, std::sh
     for (const auto& r : state_.minimum_run_exclusions) excluded_runs_.insert({r.frame, r.candidate});
 }
 
-Value DfsSearch::state() const { return to_value(state_); }
 
 Frame& DfsSearch::current() {
     if (scoring_) return *scoring_;

@@ -125,7 +125,7 @@ public:
               std::shared_ptr<AnchorScene> anchors, std::shared_ptr<AnchorAdapter> adapter);
 
     std::string run();      // the main loop; the termination
-    Value state() const;    // the state as published
+    const DfsState& state() const { return state_; }  // the state as published
     // The state as a frozen snapshot with these repair targets (none for the result's).
     Snapshot snapshot(RepairTargets repair = {}) const;
     std::int64_t viability_checked() const { return viability_checked_; }

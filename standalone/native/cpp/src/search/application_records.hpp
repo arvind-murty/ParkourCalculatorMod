@@ -1,0 +1,77 @@
+// The event route search's saved state between sessions, and its codec descriptions.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/bounds/remaining.hpp"
+#include "pkc/search/dfs_state.hpp"
+#include "pkc/spatial/event_routes.hpp"
+#include "dfs_state_records.hpp"
+
+namespace pkc {
+
+// One session's DFS run as the event search's route attempts record it.
+struct RouteAllocation {
+    std::int64_t calls = 0, expanded = 0;
+    std::string termination;
+    std::int64_t before_depth = -1, after_depth = -1;  // the deepest stack frame's index, -1 with none
+    bool advanced = false;
+};
+
+// The event route search's state: the domain and event graph it searches, the request it solves, the last session's
+// DFS state (absent before the first) and the sessions' allocations.
+struct EventSearchState {
+    std::int64_t schema = 2;
+    std::string kind = "event_route_search", context;
+    RouteDomain domain;
+    EventGraph graph;
+    Nullable<DfsState> dfs;
+    Nullable<std::vector<Program>> initial_roots;
+    Value effective_request;  // the request as given, which a resumed run solves again
+    Nullable<Incumbent> best;
+    std::int64_t sessions = 0;
+    std::vector<RouteAllocation> allocations;
+    std::optional<MotionBound> motion;
+    std::optional<AnchorPolicy> anchor_policy;
+    std::optional<GuidePlan> guide_plan;
+};
+
+namespace codec {
+
+PKC_RECORD(RouteAllocation);
+PKC_RECORD(EventSearchState);
+
+template <class R, class V>
+void describe(R& a, V& v, RouteAllocation*) {
+    v.req("calls", a.calls);
+    v.req("expanded", a.expanded);
+    v.req("termination", a.termination);
+    v.req("beforeDepth", a.before_depth);
+    v.req("afterDepth", a.after_depth);
+    v.req("advanced", a.advanced);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, EventSearchState*) {
+    v.req("schema", s.schema);
+    v.req("kind", s.kind);
+    v.req("context", s.context);
+    v.req("domain", s.domain);
+    v.req("graph", s.graph);
+    v.req("dfs", s.dfs);
+    v.req("initialRoots", s.initial_roots);
+    v.req("effectiveRequest", s.effective_request);
+    v.req("best", s.best);
+    v.req("sessions", s.sessions);
+    v.req("allocations", s.allocations);
+    v.opt("motion", s.motion);
+    v.opt("anchorPolicy", s.anchor_policy);
+    v.opt("guidePlan", s.guide_plan);
+}
+
+}  // namespace codec
+}  // namespace pkc

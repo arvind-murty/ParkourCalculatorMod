@@ -11,6 +11,7 @@
 
 #include "../spatial/event_route_records.hpp"
 #include "../work_records.hpp"
+#include "application_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
@@ -576,14 +577,6 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     return out;
 }
 
-Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that order
-    Array out;
-    for (const char* group : {"frames", "stack", "goalQueue"})
-        if (const Value* frames = get(state, group))
-            for (const Value& f : items(*frames)) out.push_back(f);
-    return array(std::move(out));
-}
-
 struct Session {
     Scene scene;
     Value cfg, checkpoint_identity, initial_jump_inputs;
@@ -601,32 +594,46 @@ struct Session {
     Object request;
 };
 
-// The anchor DFS for one session of the event search.
-Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Value& resume_state,
-                   const Value& outer_state) {
-    Object seed = fields(empty_program(to_value(s.scene.initial), 0.));
-    put(seed, "terminalSupport", text(s.scene.start_block));
-    const Value seed_value = object(std::move(seed));
-    Array roots;
-    if (!is_null(resume_state)) {
-        const Value* saved = get(fields(resume_state), "initialRoots");
-        roots = saved ? items(*saved) : Array{seed_value};
-    } else {
-        roots = {seed_value};
-    }
-    const Value& seed_initial = at(fields(seed_value), "initial");
+// What a session's report reads from its DFS run besides the final state.
+struct SessionSummary {
+    std::string termination;
+    std::int64_t expanded = 0;  // prefixes this session expanded
+    Value interaction_gate;  // the session gate's summary
+    std::int64_t viability_checked = 0, viability_excluded = 0;
+};
+
+struct GoalSearch {
+    DfsState state;
+    SessionSummary summary;
+};
+
+bool same_initial(const ScalarState& a, const ScalarState& b) {
+    return a.on_ground == b.on_ground && a.position.value == b.position.value &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity.value == b.velocity.value;
+}
+
+// The corridor the event search runs the anchor DFS under: the domain's, with no request or guide.
+EventCorridor search_corridor(const RouteDomain& data) {
+    EventCorridor corridor;
+    corridor.domain_id = data.domain_id.value();
+    return corridor;
+}
+
+// The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
+GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Nullable<DfsState>& resume,
+                        const Value& outer_state) {
+    Program seed = program_from_value(empty_program(to_value(s.scene.initial), 0.));
+    seed.terminal_support.value = s.scene.start_block;
+    const std::vector<Program> roots = resume.value ? resume.value->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
-    for (const Value& p : roots) {
-        const Value* threshold = get(fields(p), "threshold");
-        if (!json_equal(at(fields(p), "initial"), seed_initial) || (threshold ? num(*threshold).value : .005) != 0.)
+    for (const Program& p : roots)
+        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(flt(.005)).value != 0.)
             throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
-    }
     auto anchors = std::make_shared<AnchorScene>(s.scene);
-    for (const Value& p : roots) {
-        const Program typed = program_from_value(p);
-        bool accepted = anchors->within_caps(s.request, typed);
+    for (const Program& p : roots) {
+        bool accepted = anchors->within_caps(s.request, p);
         if (accepted) {
-            const ComparisonLabel c = comparison_label(typed, 0, std::nullopt, "", "ordinary");
+            const ComparisonLabel c = comparison_label(p, 0, std::nullopt, "", "ordinary");
             if (c.J.value) {
                 for (const auto& [name, count] : {std::pair<const char*, std::int64_t>{"maxTotalRunTicks", *c.R.value},
                                                   std::pair<const char*, std::int64_t>{"maxJumps", *c.J.value}})
@@ -634,12 +641,10 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                         accepted = accepted && !(static_cast<double>(count) > num(*cap).value);
             }
         }
-        if (accepted && !is_null(s.initial_jump_inputs)) {  // InitialJumpDomain(program)
-            const Object& profile = fields(at(fields(p), "profile"));
-            const Array &jump = items(at(profile, "jump")), &grounded = items(at(profile, "grounded"));
+        if (accepted && !is_null(s.initial_jump_inputs)) {  // the initial jump domain
             std::optional<std::int64_t> first;
-            for (std::size_t t = 0; t < jump.size(); ++t)
-                if (is_truthy(jump[t]) && is_truthy(grounded[t])) {
+            for (std::size_t t = 0; t < p.profile.jump.size(); ++t)
+                if (p.profile.jump[t] && p.profile.grounded[t]) {
                     first = static_cast<std::int64_t>(t);
                     break;
                 }
@@ -649,21 +654,16 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
             } else {
                 std::int64_t latest = 0;
                 for (const Value& t : inputs) latest = std::max(latest, as_int(t));
-                accepted = as_int(at(profile, "duration")) <= latest;
+                accepted = p.profile.duration <= latest;
             }
         }
         if (!accepted) throw std::invalid_argument("DFS roots violate the decision domain");
     }
-    const Value corridor = object({{"kind", text("event_guidance")},
-                                   {"schema", integer_value(1)},
-                                   {"domainId", text(s.data.domain_id.value())},
-                                   {"request", text("")},
-                                   {"guide", text("")}});
     Object domain = fields(s.cfg);
     for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
         erase(domain, key);
     Array root_keys;
-    for (const Value& p : roots) root_keys.push_back(text(program_search_key(program_from_value(p))));
+    for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
     const Value policy_settings = semantic_settings(s.anchor_policy);
     const std::string context = digest(object({
         {"version", integer_value(8)},
@@ -675,7 +675,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
-        {"corridor", corridor},
+        {"corridor", codec::encode(search_corridor(s.data))},
         {"filter", s.checkpoint_identity},
         {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
@@ -690,39 +690,22 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         {"frameEndPolicy", integer_value(1)},
         {"queuePolicy", integer_value(1)},
     }));
-    Object state;
-    if (!is_null(resume_state)) {
-        state = fields(resume_state);
-        const Value* version = get(state, "version");
-        if (!version || !json_equal(*version, integer_value(8)) || !json_equal(get_or_null(state, "kind"), text("ordered_goal_dfs")) ||
-            !json_equal(get_or_null(state, "context"), text(context)))
+    DfsState state;
+    if (resume.value) {
+        state = *resume.value;
+        if (state.version != 8 || state.kind != "ordered_goal_dfs" || state.context != context)
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
-        state = Object{{"version", integer_value(8)},     {"kind", text("ordered_goal_dfs")},
-                       {"context", text(context)},        {"initialRoots", array(roots)},
-                       {"stack", array({})},              {"suspended", array({})},
-                       {"frames", array({})},             {"transitions", array({})},
-                       {"windows", array({})},            {"finalAttempts", array({})},
-                       {"best", kNull},                   {"cumulativeCalls", integer_value(0)},
-                       {"session", integer_value(0)},     {"expanded", integer_value(0)},
-                       {"nextFrame", integer_value(0)}};
+        state.version = 8;
+        state.kind = "ordered_goal_dfs";
+        state.context = context;
+        state.initial_roots = roots;
     }
-    get_or_insert(state, "goalQueue", array({}));
-    get_or_insert(state, "goalOwners", object({}));
-    get_or_insert(state, "discovery", object({}));
-    get_or_insert(state, "hardLatches", object({}));
-    get_or_insert(state, "latchRevision", integer_value(0));
-    get_or_insert(state, "nodeResults", object({}));
-    const Value observability = boolean(s.anchor_policy.observability);
-    get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
-    put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
-    put(state, "session", integer_value(as_int(at(state, "session")) + 1));
-    const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls")),
-                       initial_expanded = as_int(at(state, "expanded"));
+    state.observations.enabled = s.anchor_policy.observability;
+    ++state.session;
+    const std::int64_t prior_calls = state.cumulative_calls, initial_expanded = state.expanded;
     if (!run.core) run.core = std::make_shared<InteractionGate>(s.scene);
     Gate gate(run.core, run.gate_cache, run.counted, s.candidate_seconds);
-    get_or_insert(state, "timeBoundExclusions", array({}));
-    get_or_insert(state, "minimumRunExclusions", array({}));
 
     auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, policy_settings, anchors);
     const Scene scene_value = s.scene;
@@ -781,7 +764,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.anchor_policy = s.anchor_policy;
     o.policy_settings = policy_settings;
     o.domain_id = text(s.data.domain_id.value());
-    for (const Value& p : roots) o.roots.push_back(program_from_value(p));
+    o.roots = roots;
     o.task_block = s.data.task.value.value().block;
     o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;
@@ -795,8 +778,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.prior_calls = prior_calls;
     o.initial_expanded = initial_expanded;
     o.comparison_policy = kComparisonPolicy;
-    DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), run.core, anchors,
-                     adapter);
+    DfsSearch search(std::move(state), std::move(o), std::move(h), run.core, anchors, adapter);
     std::string termination;
     struct Counts {  // the adapter summary's counts, added however the run ends
         Session& s;
@@ -810,57 +792,48 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         Counts counts{s, *adapter};
         termination = search.run();
     }
-    const Value final_state = search.state();
-    const Object& f = fields(final_state);
-    Object adapter_summary{{"eventAudits", integer_value(s.event_audits)},
-                           {"requiredEventRejections", integer_value(s.required_event_rejections)},
-                           {"backend", text("anchor_goals_v1")},
-                           {"domainId", text(s.data.domain_id.value())},
-                           {"filtering", text("physical_constraints_and_required_events")},
-                           {"coverage", codec::encode(s.data.coverage)},
-                           {"anchorPolicy", codec::encode(s.anchor_policy)},
-                           {"guidePlan", codec::encode(s.guide_plan)},
-                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
-    Array generations;
-    const Value frames = frames_of(f);
-    for (const Value& frame : items(frames)) generations.push_back(at(fields(frame), "generation"));
-    const Value& best = at(f, "best");
-    const std::string status = !is_null(best)            ? "feasible"
-                               : termination == "cancelled" ? "cancelled"
-                               : termination == "error"     ? "error"
-                                                            : "unknown";
-    const std::int64_t expanded = as_int(at(f, "expanded"));
-    return object({{"status", text(status)},
-                   {"termination", text(termination)},
-                   {"best", best},
-                   {"windows", at(f, "windows")},
-                   {"finalAttempts", at(f, "finalAttempts")},
-                   {"corridor", corridor},
-                   {"routeGeneration", kNull},
-                   {"adapter", object(std::move(adapter_summary))},
-                   {"movementGeneration", array(std::move(generations))},
-                   {"expandedPrefixes", integer_value(expanded - initial_expanded)},
-                   {"totalExpandedPrefixes", integer_value(expanded)},
-                   {"work", codec::encode(work->summary())},
-                   {"compiler", run.counted.summary()},
-                   {"elapsedSeconds", real(seconds_now() - s.started)},
-                   {"threshold", real(0.)},
-                   {"order", text("goal_arrival_depth_first")},
-                   {"comparisonPolicy", text("goal_arrival_dfs")},
-                   {"objectiveOptimalityProven", boolean(false)},
-                   {"minimumTicksProven", boolean(false)},
-                   {"searchState", final_state},
-                   {"resume", object({{"exact", boolean(as_int(at(f, "session")) > 1)}, {"session", at(f, "session")}})},
-                   {"interactionGate", gate.summary()},
-                   {"viability", object({{"checked", integer_value(search.viability_checked())},
-                                         {"excluded", integer_value(search.viability_excluded())}})},
-                   {"minimumRunPruning",
-                    object({{"enabled", boolean(s.minimum_run_pruning)},
-                            {"version", integer_value(kMinimumRunPolicy)},
-                            {"excluded", integer_value(static_cast<std::int64_t>(items(at(f, "minimumRunExclusions")).size()))},
-                            {"scope", text("protected_hard_anchor_ticks")},
-                            {"comparisonPolicy", integer_value(kComparisonPolicy)},
-                            {"certifiedDominance", boolean(false)}})}});
+    GoalSearch out{search.state(), {}};
+    out.summary.termination = termination;
+    out.summary.expanded = out.state.expanded - initial_expanded;
+    out.summary.interaction_gate = gate.summary();
+    out.summary.viability_checked = search.viability_checked();
+    out.summary.viability_excluded = search.viability_excluded();
+    return out;
+}
+
+// The last session's part of the event search's report, from its final DFS state `dfs`.
+Object session_report(const Session& s, const SessionSummary& last, const DfsState& dfs) {
+    const Value adapter_summary = object({{"eventAudits", integer_value(s.event_audits)},
+                                          {"requiredEventRejections", integer_value(s.required_event_rejections)},
+                                          {"backend", text("anchor_goals_v1")},
+                                          {"domainId", text(s.data.domain_id.value())},
+                                          {"filtering", text("physical_constraints_and_required_events")},
+                                          {"coverage", codec::encode(s.data.coverage)},
+                                          {"anchorPolicy", codec::encode(s.anchor_policy)},
+                                          {"guidePlan", codec::encode(s.guide_plan)},
+                                          {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
+    std::vector<Generation> generations;
+    for (const auto* group : {&dfs.frames, &dfs.stack, &dfs.goal_queue})
+        for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
+    return Object{{"windows", codec::encode(dfs.windows)},
+                  {"finalAttempts", codec::encode(dfs.final_attempts)},
+                  {"corridor", codec::encode(search_corridor(s.data))},
+                  {"adapter", adapter_summary},
+                  {"movementGeneration", codec::encode(generations)},
+                  {"totalExpandedPrefixes", integer_value(dfs.expanded)},
+                  {"threshold", real(0.)},
+                  {"order", text("goal_arrival_depth_first")},
+                  {"comparisonPolicy", text("goal_arrival_dfs")},
+                  {"interactionGate", last.interaction_gate},
+                  {"viability", object({{"checked", integer_value(last.viability_checked)},
+                                        {"excluded", integer_value(last.viability_excluded)}})},
+                  {"minimumRunPruning",
+                   object({{"enabled", boolean(s.minimum_run_pruning)},
+                           {"version", integer_value(kMinimumRunPolicy)},
+                           {"excluded", integer_value(static_cast<std::int64_t>(dfs.minimum_run_exclusions.size()))},
+                           {"scope", text("protected_hard_anchor_ticks")},
+                           {"comparisonPolicy", integer_value(kComparisonPolicy)},
+                           {"certifiedDominance", boolean(false)}})}};
 }
 
 // The event search's discovery settings.
@@ -883,19 +856,107 @@ Object discovery_settings(const Value& settings) {
     return limits;
 }
 
-std::int64_t max_index(const Array& frames) {
+std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
     std::int64_t out = -1;
-    for (const Value& f : frames) out = std::max(out, as_int(at(fields(f), "index")));
+    for (const std::shared_ptr<Frame>& f : frames) out = std::max(out, f->index);
+    return out;
+}
+
+// The event state as the saver keeps it: the saver writes its DFS state on its own.
+Value without_dfs(EventSearchState& state) {
+    Nullable<DfsState> dfs;
+    std::swap(dfs, state.dfs);
+    Value out = codec::encode(state);
+    std::swap(dfs, state.dfs);
     return out;
 }
 
 // One between-search save of the event state: a full save with no repair.
-void save_state(Run& run, const Object& state) {
-    const Value& dfs = at(state, "dfs");
-    if (is_null(dfs)) throw std::logic_error("a between-search save follows a search");
-    SearchSaver saver(run.options.store, run.options.metadata, object(with(state, "dfs", kNull)), run.windows);
-    saver.save(dfs, RepairTargets{});
+void save_state(Run& run, EventSearchState& state) {
+    if (!state.dfs.value) throw std::logic_error("a between-search save follows a search");
+    SearchSaver saver(run.options.store, run.options.metadata, without_dfs(state), run.windows);
+    saver.save(to_value(*state.dfs.value), RepairTargets{});
     run.windows = saver.windows();
+}
+
+// The event search's totals over its sessions.
+struct EventTotals {
+    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
+    WorkCounts numerical;                      // the sessions' numerical counters (kNumericalCounts, relaxedFallback:*)
+    std::vector<RouteAllocation> allocations;  // this run's sessions
+    std::string termination = "exhausted";
+};
+
+// The event search's report: the last session's part, when a session ran, and the search's totals.
+Value event_report(Run& run, const Session& s, const EventSearchState& state, const std::optional<SessionSummary>& last,
+                   const EventTotals& totals, const GoalSpec& task, std::int64_t max_solver_calls, bool resumed) {
+    const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
+    Object report = last ? session_report(s, *last, *dfs) : Object{};
+    const std::string status = state.best.value                   ? "feasible"
+                               : totals.termination == "cancelled" ? "cancelled"
+                                                                   : "unknown";
+    put(report, "status", text(status));
+    put(report, "termination", text(totals.termination));
+    put(report, "best", codec::encode(state.best));
+    put(report, "searchState", codec::encode(state));
+    put(report, "effectiveRequest", state.effective_request);
+    put(report, "taskGoal", codec::encode(task));
+    WorkCounts work;
+    for (const char* k : kNumericalCounts) work[k] = 0;
+    for (const auto& [name, n] : totals.numerical.items) work[name] = n;
+    work["solverCalls"] = totals.calls;
+    work["maxSolverCalls"] = max_solver_calls;
+    put(report, "work", codec::encode(work));
+    put(report, "expandedPrefixes", integer_value(totals.expanded));
+    put(report, "elapsedSeconds", real(seconds_now() - s.started));
+    put(report, "compiler", run.counted.summary());
+    const char* backend = dfs ? "anchor_goals_v1" : "event_goals_v1";
+    put(report, "backend", text(backend));
+    put(report, "routeAttempts", codec::encode(totals.allocations));
+    std::int64_t work_units = 0;
+    if (dfs)
+        for (const auto& [_, owners] : dfs->goal_owners.items) work_units += static_cast<std::int64_t>(owners.size());
+    put(report, "routeWorkUnits", integer_value(work_units));
+    put(report, "coverageProven", boolean(false));
+    put(report, "objectiveOptimalityProven", boolean(false));
+    put(report, "minimumTicksProven", boolean(false));
+    put(report, "resume", object({{"exact", boolean(resumed)}, {"session", integer_value(state.sessions)}}));
+    if (dfs) {
+        std::int64_t restorations = 0;
+        for (const MinimumRunExclusion& r : dfs->minimum_run_exclusions) restorations += r.restored.value_or(false);
+        std::int64_t unresolved = 0;
+        for (const auto* group : {&dfs->frames, &dfs->stack, &dfs->suspended, &dfs->goal_queue})
+            for (const std::shared_ptr<Frame>& frame : *group) {
+                std::vector<const Program*> programs;
+                for (const std::shared_ptr<Record>& r : frame->records) programs.push_back(r->program.get());
+                const Continuation* continuation = frame->generation.continuation();
+                if (continuation && continuation->nodes)
+                    for (const auto& [_, n] : continuation->nodes->items) programs.push_back(&n.program.value());
+                for (const Program* p : programs)
+                    if (p->repair_state) unresolved += static_cast<std::int64_t>(p->repair_state->unresolved.size());
+            }
+        put(report, "anchorSearch",
+            object({{"policy", codec::encode(state.anchor_policy.value())},
+                    {"guidePlan", codec::encode(state.guide_plan.value())},
+                    {"hardLatches", codec::encode(dfs->hard_latches)},
+                    {"latchRevision", integer_value(dfs->latch_revision)},
+                    {"transferTimeBounds", codec::encode(dfs->transfer_time_bounds.value_or(TransferBounds{}))},
+                    {"comparisonWork", dfs->comparison_work ? codec::encode(*dfs->comparison_work) : object({})},
+                    {"comparisonPolicy", integer_value(kComparisonPolicy)},
+                    {"nodes", codec::encode(dfs->node_results)},
+                    {"observations", turns_summary(codec::encode(dfs->observations))},
+                    {"runDeferrals", integer_value(static_cast<std::int64_t>(dfs->minimum_run_exclusions.size()))},
+                    {"runRestorations", integer_value(restorations)},
+                    {"unresolvedBranches", integer_value(unresolved)}}));
+    }
+    put(report, "routeGeneration",
+        object({{"backend", text(backend)},
+                {"events", integer_value(static_cast<std::int64_t>(s.graph.events.size()))},
+                {"expansions", integer_value(totals.used_expansions)},
+                {"materializations", integer_value(totals.used_materializations)},
+                {"coverage", codec::encode(state.domain.coverage)},
+                {"completeEnumeration", boolean(false)}}));
+    return object(std::move(report));
 }
 
 // The event route search over the request's sessions.
@@ -942,48 +1003,34 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
-    RouteDomain data;
-    Object state;
+    EventSearchState state;
     if (!is_null(saved)) {
-        state = fields(saved);
-        check_route_domain(at(state, "domain"));
-        data = route_domain_from_value(at(state, "domain"));
-        request_value = at(state, "effectiveRequest");
+        check_route_domain(at(fields(saved), "domain"));
+        state = codec::from_value<EventSearchState>(saved, "state");
+        request_value = state.effective_request;
         scene = prepare_scene(request_value);
         scene.movement_search = cfg_value;
     } else {
-        data = build_route_domain(scene, Nullable<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
-        state = Object{{"schema", integer_value(2)},
-                       {"kind", text("event_route_search")},
-                       {"context", text(context)},
-                       {"domain", to_value(data)},
-                       {"graph", to_value(build_event_graph(data))},
-                       {"dfs", kNull},
-                       {"initialRoots", kNull},
-                       {"effectiveRequest", request_value},
-                       {"best", kNull},
-                       {"sessions", integer_value(0)},
-                       {"allocations", array({})}};
+        state.context = context;
+        state.domain =
+            build_route_domain(scene, Nullable<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
+        state.graph = build_event_graph(state.domain);
+        state.effective_request = request_value;
     }
-    put(state, "sessions", integer_value(as_int(at(state, "sessions")) + 1));
+    ++state.sessions;
     if (!is_null(saved)) {
-        const Value& dfs = at(state, "dfs");
-        const Value& dfs_best = is_null(dfs) ? kNull : get_or_null(fields(dfs), "best");
-        const Value saved_best = is_truthy(dfs_best) ? dfs_best : get_or_null(state, "best");
-        if (is_truthy(saved_best)) {
-            if (!is_truthy(at(fields(replay_witness(scene, saved_best, run.counted)), "passed")))
+        const Nullable<Incumbent> saved_best =
+            state.dfs.value && state.dfs.value->best.value ? state.dfs.value->best : state.best;
+        if (saved_best.value) {
+            if (!is_truthy(at(fields(replay_witness(scene, to_value(*saved_best.value), run.counted)), "passed")))
                 throw std::invalid_argument("Saved automatic incumbent no longer passes independent replay");
-            put(state, "best", saved_best);
+            state.best = saved_best;
         }
     }
-    MotionBound motion;
-    if (const Value& saved_motion = get_or_null(state, "motion"); !is_null(saved_motion)) {
-        motion = codec::from_value<MotionBound>(saved_motion, "motion");
-    } else {
-        motion = motion_bound(scene, run.counted,
-                              std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
-        put(state, "motion", codec::encode(motion));
-    }
+    if (!state.motion)
+        state.motion = motion_bound(scene, run.counted,
+                                    std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
+    const RouteDomain& data = state.domain;
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
     GuidePlan guide_plan = build_guides(data, anchor_policy);
     {
@@ -991,15 +1038,14 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         InteractionGate tables(domain_scene);  // its face tables only
         guide_plan.groups = encounter_groups(domain_scene, guide_plan.anchors, tables, AnchorScene(domain_scene));
     }
-    const Value guide_plan_value = codec::encode(guide_plan);
-    put(state, "anchorPolicy", codec::encode(anchor_policy));
-    put(state, "guidePlan", guide_plan_value);
+    state.anchor_policy = anchor_policy;
+    state.guide_plan = guide_plan;
 
     Session s;
     s.scene = scene;
-    s.motion = motion;
+    s.motion = *state.motion;
     s.data = data;
-    s.graph = event_graph_from_value(at(state, "graph"));
+    s.graph = state.graph;
     s.anchor_policy = anchor_policy;
     s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
@@ -1018,152 +1064,59 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
 
     const bool progress = run.options.save_progress && run.options.store;
     const std::int64_t max_prefixes = as_int(at(cfg, "maxPrefixes"));
-    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
-    Array allocations;
-    std::vector<std::pair<std::string, std::int64_t>> numerical;
-    std::string termination = "exhausted";
-    Value last;
-    while (seconds_now() < deadline && calls < settings.max_solver_calls && expanded < max_prefixes) {
+    EventTotals totals;
+    std::optional<SessionSummary> last;
+    while (seconds_now() < deadline && totals.calls < settings.max_solver_calls && totals.expanded < max_prefixes) {
         if (run.cancelled()) {
-            termination = "cancelled";
+            totals.termination = "cancelled";
             break;
         }
-        auto work = std::make_shared<SearchWork>(settings.max_solver_calls - calls, deadline);
-        const Value dfs_before = at(state, "dfs");
-        const std::int64_t before_depth = is_null(dfs_before) ? -1 : max_index(items(at(fields(dfs_before), "stack")));
-        const std::int64_t before_frames = is_null(dfs_before) ? 0 : as_int(at(fields(dfs_before), "nextFrame"));
-        s.cfg = object(with(cfg, "maxPrefixes", integer_value(max_prefixes - expanded)));
-        last = search_goals(run, s, work, dfs_before, object(with(state, "dfs", kNull)));
-        if (run.saver) run.windows = run.saver->windows();  // SearchCheckpoint.sync()
-        const Object& l = fields(last);
-        put(state, "dfs", at(l, "searchState"));
-        put(state, "best", at(l, "best"));
-        const Object& dfs = fields(at(state, "dfs"));
-        const Object& discovery_work = fields(at(dfs, "discoveryWork"));
-        used_expansions += as_int(at(discovery_work, "expansions"));
-        used_materializations += as_int(at(discovery_work, "materializations"));
-        const Object& session_work = fields(at(l, "work"));
-        const Value* session_calls = get(session_work, "solverCalls");
-        const std::int64_t made = session_calls ? as_int(*session_calls) : 0;
-        calls += made;
-        const std::int64_t session_expanded = as_int(at(l, "expandedPrefixes"));
-        expanded += session_expanded;
-        for (const auto& [name, n] : session_work) {
+        auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
+        const std::int64_t before_depth = state.dfs.value ? max_index(state.dfs.value->stack) : -1;
+        const std::int64_t before_frames = state.dfs.value ? state.dfs.value->next_frame : 0;
+        s.cfg = object(with(cfg, "maxPrefixes", integer_value(max_prefixes - totals.expanded)));
+        const Value outer_state = without_dfs(state);
+        GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
+        if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
+        state.dfs.value = std::move(session.state);
+        last = std::move(session.summary);
+        state.best = state.dfs.value->best;
+        const DiscoveryWork& discovery_work = state.dfs.value->discovery_work.value();
+        totals.used_expansions += discovery_work.expansions;
+        totals.used_materializations += discovery_work.materializations;
+        const WorkSummary session_work = work->summary();
+        const std::int64_t* session_calls = session_work.counts.find("solverCalls");
+        const std::int64_t made = session_calls ? *session_calls : 0;
+        totals.calls += made;
+        totals.expanded += last->expanded;
+        for (const auto& [name, n] : session_work.counts.items) {
             bool counted = name.rfind("relaxedFallback:", 0) == 0;
             for (const char* k : kNumericalCounts) counted = counted || name == k;
-            if (!counted) continue;
-            const std::string& key = name;
-            auto found = std::find_if(numerical.begin(), numerical.end(), [&](const auto& e) { return e.first == key; });
-            if (found == numerical.end()) numerical.emplace_back(name, as_int(n));
-            else found->second += as_int(n);
+            if (counted) totals.numerical[name] += n;
         }
-        const std::int64_t after_depth = max_index(items(at(dfs, "stack")));
-        const Value allocation = object({{"calls", integer_value(made)},
-                                         {"expanded", integer_value(session_expanded)},
-                                         {"termination", at(l, "termination")},
-                                         {"beforeDepth", integer_value(before_depth)},
-                                         {"afterDepth", integer_value(after_depth)},
-                                         {"advanced", boolean(after_depth > before_depth)}});
-        allocations.push_back(allocation);
-        Array recorded = items(at(state, "allocations"));
-        recorded.push_back(allocation);
-        put(state, "allocations", array(std::move(recorded)));
+        const std::int64_t after_depth = max_index(state.dfs.value->stack);
+        const RouteAllocation allocation{made, last->expanded, last->termination,
+                                         before_depth, after_depth, after_depth > before_depth};
+        totals.allocations.push_back(allocation);
+        state.allocations.push_back(allocation);
         if (progress) save_state(run, state);
-        termination = as_text(at(l, "termination"));
-        if (termination == "error" || termination == "cancelled") break;
-        const Object& now_dfs = fields(at(state, "dfs"));
-        const bool active = !items(at(now_dfs, "stack")).empty() || !items(at(now_dfs, "goalQueue")).empty();
+        totals.termination = last->termination;
+        if (totals.termination == "error" || totals.termination == "cancelled") break;
+        const DfsState& dfs = *state.dfs.value;
+        const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
-        for (const auto& [_, d] : fields(at(now_dfs, "discovery"))) open = open || !is_truthy(at(fields(d), "exhausted"));
-        const bool discoverable = open && used_expansions < as_int(at(limits, "maxGraphExpansions")) &&
-                                  used_materializations < as_int(at(limits, "maxGuideMaterializations"));
+        for (const auto& [_, d] : dfs.discovery.items) open = open || !d.exhausted;
+        const bool discoverable = open && totals.used_expansions < as_int(at(limits, "maxGraphExpansions")) &&
+                                  totals.used_materializations < as_int(at(limits, "maxGuideMaterializations"));
         if (!active && !discoverable) break;
-        if (!made && !session_expanded && as_int(at(now_dfs, "nextFrame")) == before_frames && !active) break;
+        if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
-    if (seconds_now() >= deadline) termination = "deadline";
-    else if (calls >= settings.max_solver_calls) termination = "numerical_call_limit";
-    else if (expanded >= max_prefixes) termination = "prefix_limit";
-    Object report = is_null(last) ? Object{} : fields(last);
-    const Value& best = at(state, "best");
-    put(report, "status", text(!is_null(best) ? "feasible" : termination == "cancelled" ? "cancelled" : "unknown"));
-    put(report, "termination", text(termination));
-    put(report, "best", best);
-    put(report, "searchState", object(state));
-    put(report, "effectiveRequest", request_value);
-    put(report, "taskGoal", codec::encode(task));
-    Object work;
-    for (const char* k : kNumericalCounts) work.emplace_back(k, integer_value(0));
-    for (const auto& [name, n] : numerical) put(work, name, integer_value(n));
-    put(work, "solverCalls", integer_value(calls));
-    put(work, "maxSolverCalls", integer_value(settings.max_solver_calls));
-    put(report, "work", object(std::move(work)));
-    put(report, "expandedPrefixes", integer_value(expanded));
-    put(report, "elapsedSeconds", real(seconds_now() - started));
-    put(report, "compiler", run.counted.summary());
-    put(report, "backend", text("event_goals_v1"));
-    Object route_generation{{"backend", text("event_goals_v1")},
-                            {"events", integer_value(static_cast<std::int64_t>(s.graph.events.size()))},
-                            {"expansions", integer_value(used_expansions)},
-                            {"materializations", integer_value(used_materializations)},
-                            {"coverage", codec::encode(data.coverage)},
-                            {"completeEnumeration", boolean(false)}};
-    put(report, "routeAttempts", array(allocations));
-    const Value& dfs_value = at(state, "dfs");
-    std::int64_t work_units = 0;
-    if (!is_null(dfs_value))
-        for (const auto& [_, owners] : fields(at(fields(dfs_value), "goalOwners")))
-            work_units += static_cast<std::int64_t>(items(owners).size());
-    put(report, "routeWorkUnits", integer_value(work_units));
-    put(report, "coverageProven", boolean(false));
-    put(report, "objectiveOptimalityProven", boolean(false));
-    put(report, "minimumTicksProven", boolean(false));
-    put(report, "resume", object({{"exact", boolean(!is_null(saved))}, {"session", at(state, "sessions")}}));
-    if (!is_null(dfs_value)) {
-        const Object& dfs = fields(dfs_value);
-        std::int64_t restorations = 0;
-        for (const Value& r : items(at(dfs, "minimumRunExclusions")))
-            restorations += is_truthy(get_or_null(fields(r), "restored"));
-        std::int64_t unresolved = 0;
-        for (const char* group : {"frames", "stack", "suspended", "goalQueue"}) {
-            const Value* frames = get(dfs, group);
-            if (!frames) continue;
-            for (const Value& frame : items(*frames)) {
-                const Object& fr = fields(frame);
-                std::vector<const Value*> programs;
-                for (const Value& r : items(at(fr, "records"))) programs.push_back(&at(fields(r), "program"));
-                const Value* continuation = get(fields(at(fr, "generation")), "continuation");
-                if (continuation)
-                    if (const Value* nodes = get(fields(*continuation), "nodes"))
-                        for (const auto& [_, n] : fields(*nodes)) programs.push_back(&at(fields(n), "program"));
-                for (const Value* p : programs) {
-                    const Value& repair = get_or_null(fields(*p), "repairState");
-                    if (!is_truthy(repair)) continue;
-                    if (const Value* u = get(fields(repair), "unresolved"))
-                        unresolved += static_cast<std::int64_t>(items(*u).size());
-                }
-            }
-        }
-        const Value* bounds = get(dfs, "transferTimeBounds");
-        const Value* comparison = get(dfs, "comparisonWork");
-        put(report, "anchorSearch",
-            object({{"policy", codec::encode(anchor_policy)},
-                    {"guidePlan", guide_plan_value},
-                    {"hardLatches", at(dfs, "hardLatches")},
-                    {"latchRevision", at(dfs, "latchRevision")},
-                    {"transferTimeBounds", bounds ? *bounds : object({})},
-                    {"comparisonWork", comparison ? *comparison : object({})},
-                    {"comparisonPolicy", integer_value(kComparisonPolicy)},
-                    {"nodes", at(dfs, "nodeResults")},
-                    {"observations", turns_summary(at(dfs, "observations"))},
-                    {"runDeferrals", integer_value(static_cast<std::int64_t>(items(at(dfs, "minimumRunExclusions")).size()))},
-                    {"runRestorations", integer_value(restorations)},
-                    {"unresolvedBranches", integer_value(unresolved)}}));
-        put(report, "backend", text("anchor_goals_v1"));
-        put(route_generation, "backend", text("anchor_goals_v1"));
-    }
-    put(report, "routeGeneration", object(std::move(route_generation)));
+    if (seconds_now() >= deadline) totals.termination = "deadline";
+    else if (totals.calls >= settings.max_solver_calls) totals.termination = "numerical_call_limit";
+    else if (totals.expanded >= max_prefixes) totals.termination = "prefix_limit";
+    const Value report = event_report(run, s, state, last, totals, task, settings.max_solver_calls, !is_null(saved));
     if (progress) save_state(run, state);
-    return object(std::move(report));
+    return report;
 }
 
 Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {

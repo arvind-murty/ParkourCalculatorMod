@@ -453,7 +453,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.comparison_policy = 1;
     DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), gate, anchors, adapter);
     const std::string termination = search.run();
-    const Value dfs = search.state();
+    const Value dfs = to_value(search.state());
     const Value& best = key(dfs, "best");
     std::int64_t restorations = 0;
     for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += is_truthy(get_or_null(fields(r), "restored"));
