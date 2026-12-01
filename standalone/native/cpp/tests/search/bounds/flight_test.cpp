@@ -44,7 +44,8 @@ const Value& data() {
 
 struct Real11 {
     Scene s;
-    Value g, table;
+    GuidePlan g;
+    Value table;
 };
 
 // TransferTimeBoundTests.real11: the native transfer_bounds builds its own gate over its own compiler, so the test
@@ -54,8 +55,8 @@ Real11 real11() {
     Scene s = prepare_scene(key(x, "request"));
     s.movement_search = with_field(s.movement_search.value(), "types", json(R"(["normal", "ceiling", "stepping"])"));
     const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(x, "policy"), "policy");
-    const Value g = codec::encode(build_guides(route_domain_from_value(key(x, "domain")), policy));
-    return {s, g, transfer_bounds(s, g, key(x, "motion"), kNull)};
+    const GuidePlan g = build_guides(route_domain_from_value(key(x, "domain")), policy);
+    return {s, g, transfer_bounds(s, g, test::motion(key(x, "motion")), kNull)};
 }
 
 // A partial program with only the fields remaining_bound reads.
@@ -84,9 +85,9 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     Compiler compiler(true);
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(r.s), cache, compiler, 1);
-    const Array& anchors = items(key(r.g, "anchors"));
+    const std::vector<std::string>& anchors = r.g.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
-        transfer_bound(r.s, fields(r.g), as_text(anchors[i]), as_text(anchors[i + 1]), fields(key(data(), "motion")), gate, {});
+        transfer_bound(r.s, r.g, anchors[i], anchors[i + 1], test::motion(key(data(), "motion")), gate, {});
     const Value summary = compiler.summary();
     const Value* calls = get(fields(key(summary, "calls")), "compile");
     EXPECT_EQ(0, calls ? std::get<std::int64_t>(calls->data) : 0) << "No ceiling has a height window in this pillar scene";
@@ -94,7 +95,7 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
 
 TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAndRequiresLatches) {
     const Real11 r = real11();
-    const Value& m = key(data(), "motion");
+    const MotionBound m = test::motion(key(data(), "motion"));
     Program p = partial("b3", 7.);
     const Value b = remaining_bound(r.g, 2, p, m, r.table, r.table);
     EXPECT_TRUE(json_eq(json("34"), key(b, "verticalTicks")));
@@ -118,7 +119,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     ASSERT_TRUE(flight.has_value());
     std::optional<Program> p = append_choice(parent, *flight);
     ASSERT_TRUE(p.has_value());
-    const Value& motion = key(data(), "motion");
+    const MotionBound motion = test::motion(key(data(), "motion"));
     const Value b = remaining_bound(r.g, 2, *p, motion, r.table, r.table);
     EXPECT_EQ(31, p->profile.duration);
     EXPECT_TRUE(json_eq(json("31"), key(b, "verticalTicks")));  // 7 paid-flight residual + 15 + 9.
@@ -131,26 +132,28 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
 }
 
 TEST(TransferTimeBoundTests, PreLandingEnclosureIncludesTheLastHorizontalMove) {
-    const Value g = json(R"({"covers": {"s": [[0, 1, 0, 1, 1, 1]]}, "coverPhase": "pre_or_post"})");
-    const std::vector<double> cover = state_covers(g, "s", json(R"({"movementAfterSupportCheck": 0.7})")).at(0);
+    const GuidePlan g =
+        test::guide_plan(json(R"({"covers": {"s": [[0, 1, 0, 1, 1, 1]]}, "coverPhase": "pre_or_post"})"));
+    const std::vector<double> cover =
+        state_covers(g, "s", test::motion(json(R"({"movementAfterSupportCheck": 0.7})"))).at(0);
     EXPECT_EQ((std::vector<double>{-.7, 1, -.7, 1.7, 1, 1.7}), cover);
     EXPECT_TRUE(cover[0] <= 1.5 && 1.5 <= cover[3]);
-    EXPECT_TRUE(state_covers(g, "s", json("{}")).empty());
+    EXPECT_TRUE(state_covers(g, "s", MotionBound{}).empty());
 }
 
 using test::flat_scene;
 
 // The flat scene with a ceiling block at `x` over the
 // start-to-goal jump, and guides for that transfer.
-std::pair<Scene, Value> transfer_ceiling_scene(double x) {
+std::pair<Scene, GuidePlan> transfer_ceiling_scene(double x) {
     Scene s = flat_scene();
     s.movement_search = with_field(s.movement_search.value(), "types", json(R"(["normal", "ceiling"])"));
     std::vector<Box>& solids = s.collision_scene.value().solids;
     const std::int64_t index = static_cast<std::int64_t>(solids.size());
     solids.push_back({flt(x), flt(2.9), whole(-2), flt(x + 1), flt(3.9), whole(2)});
     s.blocks.push_back({"ceiling", "ceiling", index, {flt(x), flt(x + 1), whole(-2), whole(2)}, flt(3.9)});
-    const Value g = json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
-        "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})");
+    const GuidePlan g = test::guide_plan(json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
+        "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})"));
     return {s, g};
 }
 
@@ -159,11 +162,11 @@ struct Bound {
     Value result;
     std::int64_t compile_calls;
 };
-Bound bound_with_gate(const Scene& s, const Value& g, const Value& motion) {
+Bound bound_with_gate(const Scene& s, const GuidePlan& g, const MotionBound& motion) {
     Compiler compiler(true);
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(s), cache, compiler, 1);
-    const Value result = transfer_bound(s, fields(g), "start", "goal", fields(motion), gate, {});
+    const Value result = transfer_bound(s, g, "start", "goal", motion, gate, {});
     const Value summary = compiler.summary();
     const Value* calls = get(fields(key(summary, "calls")), "compile");
     return {result, calls ? std::get<std::int64_t>(calls->data) : 0};
@@ -173,7 +176,8 @@ TEST(TransferTimeBoundTests, ReachableCeilingDisablesClockFarCeilingReusesShared
     for (const auto& [x, expected] : std::vector<std::pair<double, std::int64_t>>{{0., 0}, {15., 12}}) {
         SCOPED_TRACE(x);
         const auto [s, g] = transfer_ceiling_scene(x);
-        const Bound b = bound_with_gate(s, g, json(R"({"storedSpeedNorm": 0.4, "movementAfterSupportCheck": 0.8})"));
+        const Bound b =
+            bound_with_gate(s, g, test::motion(json(R"({"storedSpeedNorm": 0.4, "movementAfterSupportCheck": 0.8})")));
         EXPECT_TRUE(json_eq(integer_value(expected), key(b.result, "ticks")));
         EXPECT_TRUE(is_truthy(key(b.result, "ceilings")));
         EXPECT_EQ(1, b.compile_calls);
@@ -185,13 +189,13 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
     Compiler compiler(true);
     GateCache cache;
     Gate service(std::make_shared<InteractionGate>(s), cache, compiler, 1);
-    EXPECT_TRUE(json_eq(json("0"), key(transfer_bound(s, fields(g), "start", "goal", {}, service, {}), "ticks")));
+    EXPECT_TRUE(json_eq(json("0"), key(transfer_bound(s, g, "start", "goal", {}, service, {}), "ticks")));
     for (Support& b : s.blocks)
         if (b.id == "goal") {
             b.top = flt(4.);
             break;
         }
-    const Value r = transfer_bound(s, fields(g), "start", "goal", {}, service, {});
+    const Value r = transfer_bound(s, g, "start", "goal", {}, service, {});
     EXPECT_TRUE(json_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
 }
 

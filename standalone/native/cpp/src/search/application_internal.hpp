@@ -314,8 +314,8 @@ Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, 
 // One interaction query without a session or budget; its context is {envelopes}.
 Value query_interaction(const Value& request_value, const Envelopes& envelopes);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
-Value transfer_bound(const Scene& scene, const Object& guides, const std::string& source, const std::string& target,
-                     const Object& motion, Gate& gate, const std::function<void()>& check);
+Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source, const std::string& target,
+                     const MotionBound& motion, Gate& gate, const std::function<void()>& check);
 // The summary of the state's decision observations.
 Value turns_summary(const Value& observations);
 // The checks on a saved route domain.

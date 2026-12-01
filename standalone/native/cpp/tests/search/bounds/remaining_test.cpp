@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -25,7 +26,7 @@ Program program(const std::string& support, bool ground = true) {
 }
 
 Value bound(const Value& guides, std::int64_t span, const Program& p, const Value& motion) {
-    return remaining_bound(guides, span, p, motion, kNull, kNull);
+    return remaining_bound(test::guide_plan(guides), span, p, test::motion(motion), kNull, kNull);
 }
 
 TEST(AnchorTimeBoundTests, WideRegionsRelaxGuidesAndKeepMomentumSpeed) {

@@ -19,22 +19,17 @@ double n(const Value& v) { return num(v).value; }
 
 }  // namespace
 
-std::vector<Cover> state_covers(const Value& guides_value, const std::string& name, const Value& motion) {
-    const Object& guides = fields(guides_value);
-    const Value* covers = get(fields(at(guides, "covers")), name);
-    if (!covers || items(*covers).empty()) return {};
+std::vector<Cover> state_covers(const GuidePlan& guides, const std::string& name, const MotionBound& motion) {
+    const std::vector<NumBox>* covers = guides.covers.find(name);
+    if (!covers || covers->empty()) return {};
     double pad = 0.;
-    const Value* phase = get(guides, "coverPhase");
-    if (phase && as_text(*phase) != "post") {
-        const Value* m = get(fields(motion), "movementAfterSupportCheck");
-        pad = m ? n(*m) : 0.;
+    if (guides.cover_phase != "post") {  // a cover taken before the support check grows by the movement after it
+        pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
         if (!std::isfinite(pad) || pad <= 0) return {};
     }
     std::vector<Cover> out;
-    for (const auto& bv : items(*covers)) {
-        const Array& b = items(bv);
-        out.push_back({n(b[0]) - pad, n(b[1]), n(b[2]) - pad, n(b[3]) + pad, n(b[4]), n(b[5]) + pad});
-    }
+    for (const NumBox& b : *covers)
+        out.push_back({b[0].value - pad, b[1].value, b[2].value - pad, b[3].value + pad, b[4].value, b[5].value + pad});
     return out;
 }
 
@@ -60,14 +55,14 @@ bool same_box(const Value& a, const Value& b) {
 
 }  // namespace
 
-Value remaining_bound(const Value& guides_value, std::int64_t span, const Program& program, const Value& motion,
+Value remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program, const MotionBound& motion,
                       const Value& transfers_value, const Value& hard_latches_value) {
-    const Object& guides = fields(guides_value);
-    const Array& names = items(at(guides, "anchors"));
+    const std::vector<std::string>& names = guides.anchors;
     const Profile& p = program.profile;
     const std::int64_t target = span + 1, count = static_cast<std::int64_t>(names.size());
     auto supported_by = [&](std::int64_t i) {
-        return program.terminal_support.value && *program.terminal_support.value == as_text(names.at(i));
+        const std::optional<std::string>& support = program.terminal_support.value;
+        return support && *support == names.at(static_cast<std::size_t>(i));
     };
     const bool reached = supported_by(target) && p.grounded.back();
     std::int64_t first = reached ? target : target - 1;
@@ -76,8 +71,8 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     bool unknown = false;
     std::vector<double> distances;
     for (std::int64_t i = first; i < count - 1; ++i) {
-        const std::string a = as_text(names[i]), b = as_text(names[i + 1]);
-        const auto left = state_covers(guides_value, a, motion), right = state_covers(guides_value, b, motion);
+        const std::string &a = names[static_cast<std::size_t>(i)], &b = names[static_cast<std::size_t>(i + 1)];
+        const auto left = state_covers(guides, a, motion), right = state_covers(guides, b, motion);
         if (left.empty() || right.empty()) {
             unknown = true;
             continue;
@@ -87,9 +82,8 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
         segments.push_back(object({{"source", text(a)}, {"target", text(b)}, {"distance", real(distance)}}));
     }
     const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // an integer 0 when empty
-    const Value* speed_value = get(fields(motion), "movementAfterSupportCheck");
-    const Value speed = speed_value ? *speed_value : real(0.);
-    const double s = n(speed);
+    const Num speed = motion.movement_after_support_check.value_or(flt(0.));
+    const double s = speed.value;
     const std::int64_t horizontal =
         std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap.value - 1e-7) / s))) : 0;
     // _vertical_remaining
@@ -100,7 +94,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
     Array terms;
     std::int64_t vertical = 0;
     for (std::int64_t i = span + (vertical_reached ? 1 : 0); i < count - 1; ++i) {
-        const std::string key = as_text(names[i]) + "→" + as_text(names[i + 1]);
+        const std::string key = names[static_cast<std::size_t>(i)] + "→" + names[static_cast<std::size_t>(i + 1)];
         const Value* record = get(transfers, key);
         if (!get(latches, key) || !record || !is_truthy(get_or_null(fields(*record), "ticks"))) continue;
         const Object& r = fields(*record);
@@ -142,17 +136,19 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
             }
         }
         vertical += ticks;
-        terms.push_back(object({{"source", names[i]}, {"target", names[i + 1]}, {"ticks", integer_value(ticks)},
+        terms.push_back(object({{"source", text(names[static_cast<std::size_t>(i)])},
+                                {"target", text(names[static_cast<std::size_t>(i + 1)])},
+                                {"ticks", integer_value(ticks)},
                                 {"reason", text(reason)}, {"proof", get_or_null(r, "id")}}));
     }
     Array proofs;
     for (const auto& t : terms)
         if (is_truthy(at(fields(t), "proof"))) proofs.push_back(at(fields(t), "proof"));
     std::vector<double> legs;
-    const Array& points = items(at(guides, "points"));
     for (std::int64_t i = first; i < count - 1; ++i) {
-        const Array &a = items(points.at(i)), &b = items(points.at(i + 1));
-        legs.push_back(std::hypot(n(b[0]) - n(a[0]), n(b[2]) - n(a[2])));
+        const GuidePoint& a = guides.points.at(static_cast<std::size_t>(i));
+        const GuidePoint& b = guides.points.at(static_cast<std::size_t>(i + 1));
+        legs.push_back(std::hypot(b[0].value - a[0].value, b[2].value - a[2].value));
     }
     const Num estimate = legs.empty() ? whole(0) : flt(std::accumulate(legs.begin(), legs.end(), 0.));
     return object({{"remainingTicks", integer_value(std::max(horizontal, vertical))},
@@ -162,7 +158,7 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
                    {"proofIds", array(std::move(proofs))},
                    {"reason", text(unknown ? "partial_unknown_landing_enclosure" : "relaxed_remaining_time")},
                    {"distanceLowerBound", value(gap)},
-                   {"movementUpperBound", speed},
+                   {"movementUpperBound", value(speed)},
                    {"segments", array(std::move(segments))},
                    {"guideDistanceEstimate", value(estimate)}});
 }

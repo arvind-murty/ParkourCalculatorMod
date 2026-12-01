@@ -186,7 +186,7 @@ struct Tree {
     std::int64_t calls = 20;
     double seconds = 30;
     bool minimum_run_pruning = false;
-    Value motion = json("{}");
+    MotionBound motion;
     std::int64_t requests_per_evaluation = 1;
     std::shared_ptr<double> clock;  // a fake clock; null: the real clock
     double advance = 0;
@@ -420,7 +420,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                                    : kNull;
         return test::solve_result(stub(frame, program, options, node));
     };
-    h.transfer_bounds = [&t, scene, guide_plan = codec::encode(session.guide_plan)](const Value& saved) {
+    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
     h.frame_source = t.frame_source;
@@ -2097,7 +2097,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[2, 0, 0, 3, 2, 1]]},
         {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
     t.anchor_search = json(R"({"anchors": ["mid"]})");
-    t.motion = json(R"({"movementAfterSupportCheck": 0.5})");
+    t.motion = test::motion(json(R"({"movementAfterSupportCheck": 0.5})"));
     t.seconds = 2;
     t.calls = 100;
     t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork& work,

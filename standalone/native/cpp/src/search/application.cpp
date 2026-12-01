@@ -117,7 +117,7 @@ ScalarState scalar_state(const Value& program) {
 }
 
 // The scene's motion bound, from a sampled coefficient compile.
-Value motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
+MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
     const Value sample_value = compiler.compile(
         object(with(fields(to_value(scene)), "sharedMovement", boolean(true))),
         object({{"grounded", array({boolean(true), boolean(true), boolean(false)})},
@@ -133,9 +133,7 @@ Value motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
     }
     for (const Value& m : magnitude) largest = std::max(largest, num(m).value);
     const double speed = std::max(std::hypot(velocity[0].value, velocity[2].value), carried);
-    return object({{"storedSpeedNorm", real(speed + 1e-8)},
-                   {"movementAfterSupportCheck", real(speed + largest + 1e-8)},
-                   {"groundMagnitude", magnitude.at(0)}});
+    return {flt(speed + 1e-8), flt(speed + largest + 1e-8), num(magnitude.at(0))};
 }
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
@@ -277,33 +275,28 @@ Value query_interaction(const Value& request_value, const Envelopes& envelopes) 
 
 namespace {
 
-// The flight bound's state covers of guide `name`.
-Array state_covers(const Object& guides, const std::string& name, const Object& motion) {
-    const Value* covers = get(fields(at(guides, "covers")), name);
-    if (!covers || items(*covers).empty()) return {};
+// The flight bound's state covers of guide `name`: its landing covers, grown by the movement after a support check
+// when they were taken before it.
+std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& name, const MotionBound& motion) {
+    const std::vector<NumBox>* covers = guides.covers.find(name);
+    if (!covers || covers->empty()) return {};
     double pad = 0.;
-    const Value* phase = get(guides, "coverPhase");
-    if (!phase || as_text(*phase) != "post") {
-        if (phase) {
-            const Value* after = get(motion, "movementAfterSupportCheck");
-            pad = after ? num(*after).value : 0.;
-            if (!std::isfinite(pad) || pad <= 0) return {};
-        }
+    if (guides.cover_phase != "post") {
+        pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
+        if (!std::isfinite(pad) || pad <= 0) return {};
     }
-    Array out;
-    for (const Value& b : items(*covers)) {
-        const Array& box = items(b);
-        out.push_back(array({real(num(box[0]).value - pad), box[1], real(num(box[2]).value - pad),
-                             real(num(box[3]).value + pad), box[4], real(num(box[5]).value + pad)}));
-    }
+    std::vector<NumBox> out;
+    for (const NumBox& box : *covers)
+        out.push_back({flt(box[0].value - pad), box[1], flt(box[2].value - pad), flt(box[3].value + pad), box[4],
+                       flt(box[5].value + pad)});
     return out;
 }
 
 }  // namespace
 
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
-Value transfer_bound(const Scene& scene, const Object& guides, const std::string& source, const std::string& target,
-                     const Object& motion, Gate& gate, const std::function<void()>& check) {
+Value transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source, const std::string& target,
+                     const MotionBound& motion, Gate& gate, const std::function<void()>& check) {
     const Support* a = nullptr;
     const Support* b = nullptr;
     for (const Support& block : scene.blocks) {  // the last block of each id
@@ -361,15 +354,13 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         put(record, "status", text("bounded"));
         return with_reason("no_shortening_ceiling_height_window");
     }
-    const Array covers = state_covers(guides, source, motion);
-    const Value* speed_value = get(motion, "storedSpeedNorm");
-    if (covers.empty() || !speed_value || is_null(*speed_value) || !std::isfinite(num(*speed_value).value))
+    const std::vector<NumBox> covers = state_covers(guides, source, motion);
+    if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(motion.stored_speed_norm->value))
         return with_reason("unknown_launch_enclosure");
-    const double speed = num(*speed_value).value;
+    const double speed = motion.stored_speed_norm->value;
     Array ceiling_records, proof_ids;
-    for (const Value& cover_value : covers) {
+    for (const NumBox& cover : covers) {
         if (check) check();
-        const Array& cover = items(cover_value);
         const Region& bounds = from.bounds;
         Scene family_scene = scene;
         family_scene.initial.position = {flt((bounds[0].value + bounds[1].value) / 2), from.top,
@@ -391,8 +382,8 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
         const std::shared_ptr<const Preparation> prepared = gate.prepare(*program, family_scene, false);
         if (!prepared) return with_reason("unknown_scalar_approach");
-        const auto analysis = gate.analyze_open(*prepared, {{{num(cover[0]), num(cover[2])},
-                                                             {num(cover[3]), num(cover[5])},
+        const auto analysis = gate.analyze_open(*prepared, {{{cover[0], cover[2]},
+                                                             {cover[3], cover[5]},
                                                              {flt(-speed), flt(-speed)},
                                                              {flt(speed), flt(speed)}}});
         for (const Possible& c : possible) {
@@ -424,17 +415,16 @@ Value transfer_bound(const Scene& scene, const Object& guides, const std::string
 namespace {
 
 // The transfer-time bounds of the guide plan, continuing from the `saved` records (threshold 0).
-Value transfer_bounds(const Scene& scene, const Value& guides_value, const Value& motion, Gate& gate, const Value& saved,
-                      const std::function<void()>& check) {
+Value transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, Gate& gate,
+                      const Value& saved, const std::function<void()>& check) {
     Object out = is_null(saved) ? Object{} : fields(saved);
-    const Object& guides = fields(guides_value);
-    const Array& anchors = items(at(guides, "anchors"));
+    const std::vector<std::string>& anchors = guides.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i) {
-        const std::string &source = as_text(anchors[i]), &target = as_text(anchors[i + 1]);
+        const std::string &source = anchors[i], &target = anchors[i + 1];
         const std::string key = source + "→" + target;
         if (get(out, key)) continue;
         if (check) check();
-        Object result = fields(transfer_bound(scene, guides, source, target, fields(motion), gate, check));
+        Object result = fields(transfer_bound(scene, guides, source, target, motion, gate, check));
         put(result, "id", text("transfer-time:" + digest(object(result))));
         out.emplace_back(key, object(std::move(result)));
     }
@@ -605,7 +595,8 @@ Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that o
 
 struct Session {
     Scene scene;
-    Value cfg, motion, checkpoint_identity, initial_jump_inputs;
+    Value cfg, checkpoint_identity, initial_jump_inputs;
+    MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
     RouteDomain data;
@@ -696,7 +687,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
         {"terminal", kNull},
         {"corridor", corridor},
         {"filter", s.checkpoint_identity},
-        {"physics", s.motion},
+        {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
         {"anchorPolicy", policy_settings},
         {"guidePlan", text(s.guide_plan.id)},
@@ -775,7 +766,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.accepted = [work] { work->accepted(); };
     h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
     h.transfer_bounds = [&s, &gate, work](const Value& saved) {
-        return transfer_bounds(s.scene, codec::encode(s.guide_plan), s.motion, gate, saved, [work] { work->check(); });
+        return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };
     h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
     h.prepare_leg = [&gate, scene_value](const Program& program, const std::string& landing) {
@@ -995,11 +986,13 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
             put(state, "best", saved_best);
         }
     }
-    Value motion = get_or_null(state, "motion");
-    if (is_null(motion)) {
+    MotionBound motion;
+    if (const Value& saved_motion = get_or_null(state, "motion"); !is_null(saved_motion)) {
+        motion = codec::from_value<MotionBound>(saved_motion, "motion");
+    } else {
         motion = motion_bound(scene, run.counted,
                               std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
-        put(state, "motion", motion);
+        put(state, "motion", codec::encode(motion));
     }
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
     GuidePlan guide_plan = build_guides(data, anchor_policy);
@@ -1267,7 +1260,7 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
     }
 }
 
-Value transfer_bounds(const Scene& scene, const Value& guides, const Value& motion, const Value& saved) {
+Value transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, const Value& saved) {
     Compiler compiler(true);
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(scene), cache, compiler, 1);

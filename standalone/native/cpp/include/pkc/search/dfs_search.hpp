@@ -20,6 +20,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/node.hpp"
@@ -100,7 +101,8 @@ struct DfsHooks {
 
 struct DfsOptions {
     Scene scene;
-    Value cfg, motion;
+    Value cfg;
+    MotionBound motion;
     AnchorPolicy anchor_policy;  // the adapter's
     GuidePlan guide_plan;
     Value policy_settings;         // the anchor policy's semantic settings

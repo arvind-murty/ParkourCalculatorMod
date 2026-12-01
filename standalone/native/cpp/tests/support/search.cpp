@@ -6,6 +6,7 @@
 #include <string>
 
 #include "pkc/canonical.hpp"
+#include "search/anchors/guide_records.hpp"
 #include "pkc/movement/settings.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -77,7 +78,7 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.anchors = {scene.start_block, f.goal_block};
     f.guide_plan.points = guide_points;
     f.turnaround_margin = flt(.3);
-    f.motion = json("{}");
+    f.motion = MotionBound{};
     f.request = caps;
     f.max_inputs = as_int(key(movement_settings(scene), "maxInputs"));
     for (const Value& t : items(key(movement_settings(scene), "types"))) f.types.push_back(as_text(t));
@@ -144,5 +145,23 @@ Value flight(const Scene& base, std::int64_t runs) {
     for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
     return to_value(step(p, true, "goal"));
 }
+
+GuidePlan guide_plan(const Value& stub) {
+    Object completed = fields(codec::encode(GuidePlan{}));
+    put(completed, "coverPhase", text("post"));
+    for (const auto& [k, v] : fields(stub)) put(completed, k, v);
+    if (const Value* turns = get(completed, "turns")) {
+        Array filled;
+        for (const Value& t : items(*turns)) {
+            Object turn = fields(codec::encode(GuideTurn{}));
+            for (const auto& [k, v] : fields(t)) put(turn, k, v);
+            filled.push_back(object(std::move(turn)));
+        }
+        put(completed, "turns", array(std::move(filled)));
+    }
+    return codec::from_value<GuidePlan>(object(std::move(completed)), "guide plan");
+}
+
+MotionBound motion(const Value& stub) { return codec::from_value<MotionBound>(stub, "motion"); }
 
 }  // namespace pkc::test

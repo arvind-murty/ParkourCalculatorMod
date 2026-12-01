@@ -101,7 +101,7 @@ Value NodeSearch::time_bound(const Program& program) const {
     if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
     const Value proof =
-        remaining_bound(codec::encode(f.guide_plan), span, program, f.motion, f.transfers, f.hard_latches);
+        remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
     const Value* ids = get(fields(proof), "proofIds");
     const Value label = object({{"T", integer_value(T)},
                                 {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},

@@ -35,8 +35,11 @@ using test::key;
 // reach, and one it cannot) and the archived Real11 anchor contexts.
 TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
-    for (const Value& row : items(key(g, "cases")))
-        EXPECT_TRUE(identical(key(row, "expected"), transfer_bounds(scene_from_value(key(row, "scene")), key(row, "guides"), key(row, "motion"), kNull)));
+    for (const Value& row : items(key(g, "cases"))) {
+        const Value bounds = transfer_bounds(scene_from_value(key(row, "scene")), test::guide_plan(key(row, "guides")),
+                                             test::motion(key(row, "motion")), kNull);
+        EXPECT_TRUE(identical(key(row, "expected"), bounds));
+    }
     EXPECT_EQ(3u, items(key(g, "cases")).size());
 }
 

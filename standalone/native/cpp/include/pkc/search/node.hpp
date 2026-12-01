@@ -14,6 +14,7 @@
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/bounds/remaining.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -38,7 +39,7 @@ struct NodeFrame {
     std::int64_t latch_revision = 0;
     bool minimum_run_pruning = false;
     GuidePlan guide_plan;
-    Value motion;
+    MotionBound motion;
     Num turnaround_margin;
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_block;

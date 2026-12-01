@@ -10,6 +10,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
@@ -29,6 +30,11 @@ struct Counts {  // a program's local T, J, R and A counts
 };
 Counts local_counts(const Program& program);
 Counts local_counts(const Value& program);
+
+// A guide plan from a test's partial guide JSON, the fields it leaves out at their defaults. A stub without a
+// coverPhase has covers taken after the support check ("post"), which the bounds do not pad.
+GuidePlan guide_plan(const Value& stub);
+MotionBound motion(const Value& stub);  // a motion bound from its JSON
 
 // The Frontier over `scene` (threshold 0) with a real InteractionGate and AnchorScene. The screen is the NodeSearch
 // screen, the program filter the frame's caps and hard latch (NodeSearch::eligible at proposal time) plus `eligible` at

@@ -59,6 +59,6 @@ Value replay_witness(const Scene& scene, const Value& best);
 
 // The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
 // searches compute them.
-Value transfer_bounds(const Scene& scene, const Value& guides, const Value& motion, const Value& saved);
+Value transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, const Value& saved);
 
 }  // namespace pkc

@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "anchors/guide_records.hpp"
 #include "result_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/disk.hpp"
@@ -247,8 +248,10 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
     const EventCursor cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(parents);
     Array keys;
     for (const Program& p : parents) keys.push_back(text(candidate_key(p)));
-    const std::string owner = digest(object({{"parents", array(std::move(keys))}, {"cursor", to_value(cursor)},
-                                             {"physics", options_.motion}, {"domain", options_.domain_id}}));
+    const std::string owner = digest(object({{"parents", array(std::move(keys))},
+                                             {"cursor", to_value(cursor)},
+                                             {"physics", codec::encode(options_.motion)},
+                                             {"domain", options_.domain_id}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
     state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, Value{nullptr}, false};
     state_.goal_owners[owner] = {};

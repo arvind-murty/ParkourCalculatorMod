@@ -1,13 +1,22 @@
-// The codec descriptions of the anchor policy, the guide plan and its point classifications.
+// The codec descriptions of the anchor policy, the guide plan, its point classifications and the motion bound.
 #pragma once
 
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/bounds/remaining.hpp"
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
 
 namespace pkc::codec {
 
+PKC_RECORD(MotionBound);
 PKC_RECORD(TurnaroundSettings);
+
+template <class R, class V>
+void describe(R& m, V& v, MotionBound*) {
+    v.opt("storedSpeedNorm", m.stored_speed_norm);
+    v.opt("movementAfterSupportCheck", m.movement_after_support_check);
+    v.opt("groundMagnitude", m.ground_magnitude);
+}
 PKC_RECORD(AnchorPolicy);
 PKC_RECORD(GuideTurn);
 
