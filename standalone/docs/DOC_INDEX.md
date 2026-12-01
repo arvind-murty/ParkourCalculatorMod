@@ -6,6 +6,9 @@ current revision; files under `research/` are dated evidence.
 
 | Document | Status / purpose |
 | --- | --- |
+| [.claude/rules/numerics.md](../.claude/rules/numerics.md) | Current navigation / implementation or evidence record: numerics.md |
+| [.claude/rules/research.md](../.claude/rules/research.md) | Current navigation / implementation or evidence record: research.md |
+| [.claude/rules/search.md](../.claude/rules/search.md) | Current navigation / implementation or evidence record: search.md |
 | [AGENTS.md](../AGENTS.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |

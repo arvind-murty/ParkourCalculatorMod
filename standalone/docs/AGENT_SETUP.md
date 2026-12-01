@@ -27,6 +27,12 @@ at the repository root still loads the mod guidance. Read the root `AGENTS.md`
 deliberately when a task touches the mod. See
 [Claude discovery](https://code.claude.com/docs/en/memory).
 
+`standalone/.claude/rules/` holds path-scoped rules (`search.md`, `numerics.md`, `research.md`): each loads into a
+Claude session when it reads, or writes, a file its `paths:` match, and points to the contracts agents must not
+break there. They link docs rather than restate them; the code-to-doc table in `AGENTS.md` stays the owner, since
+Codex does not read these rules. Compaction drops a loaded rule; it loads again the next time the session reads a
+matching file (measured with Claude Code 2.1.311 in headless sessions).
+
 ## Branches and worktrees
 
 - The base branch is the fork's `main`. Each workstream gets its own branch and a
