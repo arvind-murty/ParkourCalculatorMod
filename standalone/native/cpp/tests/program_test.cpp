@@ -1,5 +1,7 @@
 #include "pkc/program.hpp"
 
+#include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -175,6 +177,31 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
     }
     EXPECT_GT(compared, 40);
     EXPECT_FALSE(kinds.empty());
+}
+
+// A step onto a raised corner block can enter it across either of its sides: one move, two variants.
+TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
+    Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 3]")}, {"floor", json("[1, 0, -2, 3, 1, 1]")},
+                                           {"step", json("[1, 0, 1, 3, 1.5, 3]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
+    put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
+    const Value scene = prepare_scene(object(request));
+    GenerationContext context;
+    const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
+    context.program = std::make_shared<const Program>(start);
+    context.state = boundary_state(start);
+    context.max_inputs = 30;
+    context.threshold = Num{0., false};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
+    for (const MovementChoice& choice : generate_choices("stepping", context)) {
+        const std::optional<Program> child = append_choice(start, choice);
+        if (!child) continue;
+        const std::string key = move_key(start, *child);
+        EXPECT_EQ(key, move_key(start, *append_choice(start, choice)));
+        variants[key.substr(0, key.find("|row:"))].insert(key);
+    }
+    EXPECT_TRUE(std::any_of(variants.begin(), variants.end(), [](const auto& v) { return v.second.size() > 1; }));
 }
 
 }  // namespace
