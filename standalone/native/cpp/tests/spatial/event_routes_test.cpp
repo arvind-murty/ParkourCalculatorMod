@@ -41,7 +41,7 @@ Scene task_scene(const Value& solids_value, const std::vector<std::string>& owne
 }
 
 Value domain_of(const Scene& scene, const Value& task) {
-    return build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes);
+    return to_value(build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes));
 }
 
 using test::decomposed;
@@ -157,25 +157,33 @@ TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
 
 TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvive) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
-    const Value domain = domain_of(scene, kNull);
-    const Value collision = to_value(scene.collision_scene.value());
-    const Value boxes = array({items(key(collision, "solids")).at(0)});
-    Array contact_events;
-    for (std::int64_t i : {0, 2, 3})
-        contact_events.push_back(object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"boxes", boxes},
-                                         {"offset", integer_value(i)}}));
-    const Value profile = object(
-        {{"duration", integer_value(4)}, {"position", json("[1, 1, 1, 1, 1]")},
-         {"grounded", json("[true, true, false, true, true]")}, {"jump", json("[false, true, false, false]")},
-         {"contactEvents", array(contact_events)},
-         {"caseEvents", array({object({{"input", integer_value(3)}, {"case", text("blip")}, {"boxes", boxes}})})}});
-    const Value episodes = support_episodes(domain, profile);
-    Array kinds;
-    for (const Value& e : items(episodes)) kinds.push_back(key(e, "kind"));
-    EXPECT_TRUE(json_eq(json(R"(["support_visit", "named_contact"])"), array(kinds)));
-    ASSERT_FALSE(items(episodes).empty());
-    EXPECT_TRUE(json_eq(json("3"), key(items(episodes).at(0), "tick")));
-    EXPECT_EQ(4u, items(support_episodes(domain, profile, {"0"})).size());
+    const RouteDomain domain = build_route_domain(scene, kNull, std::nullopt, 20000, kMovementTypes);
+    const Box solid = scene.collision_scene.value().solids.at(0);
+    Profile profile;
+    profile.duration = 4;
+    profile.position = std::vector<Num>(5, whole(1));
+    profile.grounded = {true, true, false, true, true};
+    profile.jump = {false, true, false, false};
+    for (std::int64_t i : {0, 2, 3}) {
+        ContactEvent e;
+        e.axis = "Y";
+        e.direction = -1;
+        e.offset = i;
+        e.boxes = std::vector<Box>{solid};
+        profile.contact_events.push_back(e);
+    }
+    CaseEvent blip;
+    blip.movement_case = "blip";
+    blip.input = 3;
+    blip.boxes = {solid};
+    profile.case_events.push_back(blip);
+    const std::vector<SupportEpisode> episodes = support_episodes(domain, profile);
+    std::vector<std::string> kinds;
+    for (const SupportEpisode& e : episodes) kinds.push_back(e.kind);
+    EXPECT_EQ((std::vector<std::string>{"support_visit", "named_contact"}), kinds);
+    ASSERT_FALSE(episodes.empty());
+    EXPECT_EQ(std::optional<std::int64_t>(3), episodes.at(0).tick);
+    EXPECT_EQ(4u, support_episodes(domain, profile, {"0"}).size());
 }
 
 }  // namespace

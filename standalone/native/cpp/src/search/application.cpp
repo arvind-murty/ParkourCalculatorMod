@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../spatial/event_route_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -604,7 +605,9 @@ Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that o
 
 struct Session {
     Scene scene;
-    Value cfg, motion, data, graph, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
+    Value cfg, motion, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
+    RouteDomain data;
+    EventGraph graph;
     Object caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
@@ -670,7 +673,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     }
     const Value corridor = object({{"kind", text("event_guidance")},
                                    {"schema", integer_value(1)},
-                                   {"domainId", at(fields(s.data), "domainId")},
+                                   {"domainId", text(s.data.domain_id.value())},
                                    {"request", text("")},
                                    {"guide", text("")}});
     Object domain = fields(s.cfg);
@@ -794,9 +797,9 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.guide_plan = s.guide_plan;
     o.anchor_policy = s.anchor_policy;
     o.policy_settings = policy_settings;
-    o.domain_id = at(fields(s.data), "domainId");
+    o.domain_id = text(s.data.domain_id.value());
     for (const Value& p : roots) o.roots.push_back(program_from_value(p));
-    o.task_block = as_text(at(fields(at(fields(s.data), "task")), "block"));
+    o.task_block = as_text(at(fields(s.data.task), "block"));
     o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
@@ -829,9 +832,9 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     Object adapter_summary{{"eventAudits", integer_value(s.event_audits)},
                            {"requiredEventRejections", integer_value(s.required_event_rejections)},
                            {"backend", text("anchor_goals_v1")},
-                           {"domainId", at(fields(s.data), "domainId")},
+                           {"domainId", text(s.data.domain_id.value())},
                            {"filtering", text("physical_constraints_and_required_events")},
-                           {"coverage", at(fields(s.data), "coverage")},
+                           {"coverage", codec::encode(s.data.coverage)},
                            {"anchorPolicy", s.anchor_policy},
                            {"guidePlan", s.guide_plan},
                            {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
@@ -956,12 +959,12 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
-    Value data;
+    RouteDomain data;
     Object state;
     if (!is_null(saved)) {
         state = fields(saved);
-        data = at(state, "domain");
-        check_route_domain(data);
+        check_route_domain(at(state, "domain"));
+        data = route_domain_from_value(at(state, "domain"));
         request_value = at(state, "effectiveRequest");
         scene = prepare_scene(request_value);
         scene.movement_search = cfg_value;
@@ -970,8 +973,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         state = Object{{"schema", integer_value(2)},
                        {"kind", text("event_route_search")},
                        {"context", text(context)},
-                       {"domain", data},
-                       {"graph", build_event_graph(data)},
+                       {"domain", to_value(data)},
+                       {"graph", to_value(build_event_graph(data))},
                        {"dfs", kNull},
                        {"initialRoots", kNull},
                        {"effectiveRequest", request_value},
@@ -999,7 +1002,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
     Object guide_plan = fields(build_guides(data, anchor_policy));
     {
-        const Scene domain_scene = scene_from_value(at(fields(data), "scene"));
+        const Scene& domain_scene = data.scene;
         InteractionGate tables(domain_scene);  // its face tables only
         std::vector<std::string> names;
         for (const Value& n : items(at(guide_plan, "anchors"))) names.push_back(as_text(n));
@@ -1013,7 +1016,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.scene = scene;
     s.motion = motion;
     s.data = data;
-    s.graph = at(state, "graph");
+    s.graph = event_graph_from_value(at(state, "graph"));
     s.anchor_policy = anchor_policy;
     s.guide_plan = guide_plan_value;
     s.checkpoint_identity = checkpoint_identity;
@@ -1115,12 +1118,11 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     put(report, "elapsedSeconds", real(seconds_now() - started));
     put(report, "compiler", run.counted.summary());
     put(report, "backend", text("event_goals_v1"));
-    const Object& domain = fields(data);
     Object route_generation{{"backend", text("event_goals_v1")},
-                            {"events", integer_value(static_cast<std::int64_t>(items(at(fields(s.graph), "events")).size()))},
+                            {"events", integer_value(static_cast<std::int64_t>(s.graph.events.size()))},
                             {"expansions", integer_value(used_expansions)},
                             {"materializations", integer_value(used_materializations)},
-                            {"coverage", at(domain, "coverage")},
+                            {"coverage", codec::encode(data.coverage)},
                             {"completeEnumeration", boolean(false)}};
     put(report, "routeAttempts", array(allocations));
     const Value& dfs_value = at(state, "dfs");

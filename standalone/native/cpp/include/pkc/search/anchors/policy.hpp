@@ -15,6 +15,7 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/reachability/service.hpp"
+#include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -98,7 +99,7 @@ struct LegClass {
 LegClass leg_class(double dx, double dz);
 
 // The guide plan over the start, the anchors and the task.
-Value build_guides(const Value& data, const Value& policy);
+Value build_guides(const RouteDomain& data, const Value& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
 Value anchor_settings(const Value& value, const Scene& scene);

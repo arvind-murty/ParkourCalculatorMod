@@ -83,53 +83,10 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
 #include <set>
 
 #include "../codec.hpp"
+#include "region_records.hpp"
 #include "../schema.hpp"
 #include "pkc/vertical.hpp"
 
-namespace pkc::codec {
-
-PKC_RECORD(SupportComponent);
-PKC_RECORD(GeometryRegion);
-PKC_RECORD(GeometryTransition);
-
-template <class R, class V>
-void describe(R& s, V& v, SupportComponent*) {
-    v.req("key", s.key);
-    v.req("owner", s.owner);
-    v.req("height", s.height);
-    v.req("cover", s.cover);
-    v.req("cells", s.cells);
-    v.req("solids", s.solids);
-    v.req("patches", s.patches);
-}
-
-template <class R, class V>
-void describe(R& r, V& v, GeometryRegion*) {
-    v.req("key", r.key);
-    v.req("kind", r.kind);
-    v.req("cover", r.cover);
-    v.req("cells", r.cells);
-    v.req("owners", r.owners);
-    v.req("solids", r.solids);
-    v.req("predicate", r.predicate);
-    v.req("transit_key", r.transit_key);
-}
-
-template <class R, class V>
-void describe(R& t, V& v, GeometryTransition*) {
-    v.req("key", t.key);
-    v.req("source", t.source);
-    v.req("target", t.target);
-    v.req("kind", t.kind);
-    v.req("cover", t.cover);
-    v.req("portals", t.portals);
-    v.req("patches", t.patches);
-    v.req("movement_families", t.movement_families);
-    v.req("capability", t.capability);
-    v.req("evidence", t.evidence);
-}
-
-}  // namespace pkc::codec
 
 namespace pkc {
 namespace {

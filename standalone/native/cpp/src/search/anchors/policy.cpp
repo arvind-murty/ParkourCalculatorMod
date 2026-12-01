@@ -8,6 +8,8 @@
 
 #include "../../angles.hpp"
 #include "../../schema.hpp"
+#include "../../codec.hpp"
+#include "../../scene/records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/comparison.hpp"
 
@@ -465,35 +467,37 @@ Value nearest(const Array& cover, const Value& point_value) {
 
 namespace {
 
-const Object& block_named(const Object& scene, const Value& id) {
-    for (const auto& b : items(at(scene, "blocks")))
-        if (json_equal(at(fields(b), "id"), id)) return fields(b);
-    throw std::runtime_error("No block " + dumps(id, false, true));
+const Support& block_named(const Scene& scene, const std::string& id) {
+    for (const Support& b : scene.blocks)
+        if (b.id == id) return b;
+    throw std::runtime_error("No block " + dumps(text(id), false, true));
 }
 
-Value landing_cover(const Object& data, const Value& block) {
-    const Object& b = block_named(fields(at(data, "scene")), block);
+const Box& solid_of(const Scene& scene, const Support& block) {
+    return scene.collision_scene.value().solids.at(static_cast<std::size_t>(block.solid_index.value()));
+}
+
+Value landing_cover(const RouteDomain& data, const std::string& block) {
+    const Support& b = block_named(data.scene, block);
     Array out;
-    for (const auto& s : items(at(fields(at(data, "geometry")), "supports")))
-        if (contains(items(at(fields(s), "solids")), at(b, "solidIndex")) &&
-            json_equal(at(fields(s), "height"), at(b, "top")))
-            for (const auto& box : items(at(fields(s), "cover"))) out.push_back(box);
+    for (const SupportComponent& s : data.geometry.supports)
+        if (std::find(s.solids.begin(), s.solids.end(), b.solid_index.value()) != s.solids.end() &&
+            s.height.value == b.top.value)
+            for (const NumBox& box : s.cover) out.push_back(codec::encode(box));
     return array(std::move(out));
 }
 
-Value terminal_point(const Object& data) {
-    const Object& scene = fields(at(data, "scene"));
-    const Object& task = fields(at(data, "task"));
+Value terminal_point(const RouteDomain& data) {
+    const Scene& scene = data.scene;
+    const Object& task = fields(data.task);
     if (as_text(at(task, "kind")) != "landing") fail("Anchor search requires a finite physical landing task");
-    const Object& b = block_named(scene, at(task, "block"));
-    const Array& box = items(items(at(fields(at(scene, "collisionScene")), "solids")).at(
-        static_cast<std::size_t>(as_int(at(b, "solidIndex")))));
-    const Object& objective = fields(at(scene, "objective"));
-    const std::size_t axis = as_text(at(objective, "axis")) == "X" ? 0 : 2, other = 2 - axis;
-    const bool high = as_text(at(objective, "sense")) == "MAX";
-    Array point = {real(0.), at(b, "top"), real(0.)};
-    point[axis] = box[high ? axis + 3 : axis];
-    point[other] = real((num(box[other]).value + num(box[other + 3]).value) / 2);
+    const Support& b = block_named(scene, as_text(at(task, "block")));
+    const Box& box = solid_of(scene, b);
+    const std::size_t axis = scene.objective.axis == "X" ? 0 : 2, other = 2 - axis;
+    const bool high = scene.objective.sense == "MAX";
+    Array point = {real(0.), value(b.top), real(0.)};
+    point[axis] = value(box[high ? axis + 3 : axis]);
+    point[other] = real((box[other].value + box[other + 3].value) / 2);
     return array(std::move(point));
 }
 
@@ -506,26 +510,24 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 
 }  // namespace
 
-Value build_guides(const Value& data_value, const Value& policy_value) {
-    const Object& data = fields(data_value);
-    const Object& scene = fields(at(data, "scene"));
+Value build_guides(const RouteDomain& data, const Value& policy_value) {
+    const Scene& scene = data.scene;
     const Object& policy = fields(policy_value);
-    Array names = {at(scene, "startBlock")};
+    Array names = {text(scene.start_block)};
     for (const auto& a : items(at(policy, "anchors"))) names.push_back(a);
-    names.push_back(at(fields(at(data, "task")), "block"));
+    names.push_back(at(fields(data.task), "block"));
     const std::size_t n = names.size();
     std::vector<Value> points(n);
     points[n - 1] = terminal_point(data);
     Object covers;
-    for (const auto& name : names) put(covers, as_text(name), landing_cover(data, name));
+    for (const auto& name : names) put(covers, as_text(name), landing_cover(data, as_text(name)));
     for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(items(at(covers, as_text(names[i]))), points[i + 1]);
-    points[0] = at(fields(at(scene, "initial")), "position");
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
+    points[0] = codec::encode(scene.initial.position);
     Object footprints;
     for (const auto& name : names) {
         Array boxes;
-        for (const auto& b : items(at(scene, "blocks")))
-            if (json_equal(at(fields(b), "id"), name)) boxes.push_back(solids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))));
+        for (const Support& b : scene.blocks)
+            if (b.id == as_text(name)) boxes.push_back(codec::encode(solid_of(scene, b)));
         put(footprints, as_text(name), array(std::move(boxes)));
     }
     const Object& turnaround = fields(at(policy, "turnaround"));
@@ -540,8 +542,8 @@ Value build_guides(const Value& data_value, const Value& policy_value) {
         if (angle <= num(at(turnaround, "degrees")).value) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
         if (!normal) continue;
-        const Object& b = block_named(scene, names[i]);
-        const Array& box = items(solids.at(static_cast<std::size_t>(as_int(at(b, "solidIndex")))));
+        const Value box_value = codec::encode(solid_of(scene, block_named(scene, as_text(names[i]))));
+        const Array& box = items(box_value);
         Array footprint;
         double offset = 0.;
         bool first = true;

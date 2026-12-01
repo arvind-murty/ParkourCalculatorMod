@@ -124,9 +124,9 @@ private:
     // search_goals' closures, in its order.
     void transition(const std::string& kind, const Frame& f, Object fields);
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
-                   const std::optional<Value>& cursor);
+                   const std::optional<EventCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
-                        const Value& goal, const Value& goal_request, const Value& semantic_cursor,
+                        const Value& goal, const Value& goal_request, const EventCursor& semantic_cursor,
                         const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);

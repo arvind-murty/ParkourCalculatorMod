@@ -75,11 +75,6 @@ Value node_of(const Program& program) {
 }
 
 // The JSON of each program, for the units (the anchor adapter) that read programs as JSON.
-Array programs_value(const std::vector<Program>& programs) {
-    Array out;
-    for (const Program& p : programs) out.push_back(to_value(p));
-    return out;
-}
 
 Value frame_parent(const Nullable<FrameParent>& parent) {
     if (!parent.value) return Value{nullptr};
@@ -263,11 +258,11 @@ void DfsSearch::transition(const std::string& kind, const Frame& f, Object field
 // ---- frames and discovery
 
 DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Program>& parents,
-                                     const Nullable<FrameParent>& parent, const std::optional<Value>& cursor_in) {
-    const Value cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(programs_value(parents));
+                                     const Nullable<FrameParent>& parent, const std::optional<EventCursor>& cursor_in) {
+    const EventCursor cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(parents);
     Array keys;
     for (const Program& p : parents) keys.push_back(text(candidate_key(p)));
-    const std::string owner = digest(object({{"parents", array(std::move(keys))}, {"cursor", cursor},
+    const std::string owner = digest(object({{"parents", array(std::move(keys))}, {"cursor", to_value(cursor)},
                                              {"physics", options_.motion}, {"domain", options_.domain_id}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
     state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, Value{nullptr}, false};
@@ -290,7 +285,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
 
 DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<Program>& parents,
                                           const Nullable<FrameParent>& parent, const Value& goal,
-                                          const Value& goal_request, const Value& semantic_cursor,
+                                          const Value& goal_request, const EventCursor& semantic_cursor,
                                           const std::string& owner) {
     auto f = std::make_shared<Frame>();
     f->id = state_.next_frame;
@@ -311,7 +306,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 void DfsSearch::expand_discovery(Discovery& discovery) {
     DiscoveryWork& used = *state_.discovery_work;
     const Value reply = adapter_->next_goals(
-        discovery.cursor, programs_value(discovery.parents), discovery.continuation,
+        discovery.cursor, discovery.parents, discovery.continuation,
         hooks_.check);
     const Object& r = fields(reply);
     const Object& report = fields(at(r, "report"));
@@ -764,7 +759,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Program& program, const Value& arg
     NodeSolve solve = hooks_.begin_leg(program, as_text(at(fields(policy), "numerical")), seconds, own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
-    evaluate.candidate = adapter_->candidate(to_value(program), f.goal_request, f.semantic_cursor, false);
+    evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
     if (is_truthy(at(a, "progress"))) evaluate.on_progress = [this](const Value& repair) { score_progress(repair); };
     EvaluateOptions eo;
     eo.seconds = seconds;
@@ -1247,7 +1242,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<Value>& nod
         NodeSolve solve = hooks_.begin_solve(program);
         solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
         solve.adapter_identity = stage(f).corridor;
-        solve.hooks.candidate = adapter_->candidate(to_value(program), f.goal_request, f.semantic_cursor, true);
+        solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         return solve;
     };
     h.assign = [&](const Value& repair) { program.repair_state = repair; };
@@ -1635,8 +1630,8 @@ std::string DfsSearch::run() {
                 window.generation = f->generation;
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
-                const Value cursor =
-                    adapter_->advance(f->semantic_cursor, to_value(**chosen->child), *chosen->witness, f->goal_request);
+                const EventCursor cursor =
+                    adapter_->advance(f->semantic_cursor, **chosen->child, *chosen->witness, f->goal_request);
                 frame(f->index + 1, {**chosen->child}, Nullable<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }

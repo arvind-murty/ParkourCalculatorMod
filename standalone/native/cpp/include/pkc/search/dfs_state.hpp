@@ -1,5 +1,5 @@
 // The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (solver results
-// and witnesses, adapter goals and cursors) stay Values. Some objects sit in two places (a closed frame
+// and witnesses, adapter goals) stay Values. Some objects sit in two places (a closed frame
 // in `frames` and `suspended`, a final record in a frame's records and `finalAttempts`, a record's child in the
 // incumbent) and are mutated through either path; shared_ptr members keep that sharing within a session. Decoding,
 // like a JSON round trip, shares nothing.
@@ -14,6 +14,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/frontier.hpp"
+#include "pkc/spatial/event_routes.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -74,7 +75,8 @@ struct Frame {  // make_frame
     Nullable<InFlight> in_flight;
     bool source_exhausted = false;
     std::int64_t batches = 0;
-    Value goal_request, semantic_cursor;
+    Value goal_request;
+    EventCursor semantic_cursor;
     std::string owner;
     std::optional<Value> guide, score_context_key;
     std::optional<std::string> comparison_context_id;
@@ -196,7 +198,8 @@ struct Discovery {  // the state's discovery of one owner
     std::int64_t index = 0;
     std::vector<Program> parents;
     Nullable<FrameParent> parent;
-    Value cursor, continuation;
+    EventCursor cursor;
+    Value continuation;
     bool exhausted = false;
 };
 

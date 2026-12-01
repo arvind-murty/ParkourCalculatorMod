@@ -6,6 +6,7 @@
 
 #include "../../schema.hpp"
 #include "../../value_ops.hpp"
+#include "../../spatial/event_route_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/program.hpp"
 #include "pkc/spatial/event_routes.hpp"
@@ -32,7 +33,8 @@ Value goal_blocks(const Object& goal) {  // the goal's blocks, else its one bloc
 
 }  // namespace
 
-AnchorAdapter::AnchorAdapter(Value data, Value graph, Value anchor_policy, Value guide_plan, Value policy_settings,
+AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, Value anchor_policy, Value guide_plan,
+                             Value policy_settings,
                              std::shared_ptr<AnchorScene> scene)
     : data_(std::move(data)),
       graph_(std::move(graph)),
@@ -51,56 +53,52 @@ std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
     throw std::runtime_error("No encounter group holds pair " + std::to_string(index));
 }
 
-Value AnchorAdapter::initial_cursor(const Array& roots) const {
-    Object cursor = fields(pkc::initial_cursor(data_, roots));
+EventCursor AnchorAdapter::initial_cursor(const std::vector<Program>& roots) const {
+    EventCursor cursor = pkc::initial_cursor(data_, roots);
     std::vector<Audit> checks;
-    for (const auto& p : roots) checks.push_back(scene_->audit(program_from_value(p), anchors_));
+    for (const Program& p : roots) checks.push_back(scene_->audit(p, anchors_));
     bool same = true;
     for (const auto& a : checks) same = same && a.reached == checks.front().reached;
     if (std::any_of(checks.begin(), checks.end(), [](const Audit& a) { return a.reason.has_value(); }) || !same ||
         checks.empty())
         throw std::invalid_argument("Anchor roots violate ordered/no-return domain");
     const std::int64_t index = checks.front().reached;
-    put(cursor, "anchorIndex", integer_value(index));
-    put(cursor, "groupEnd", integer_value(group_end(index)));
-    put(cursor, "spanStart", integer_value(index ? checks.front().ticks.back() : 0));
-    return object(std::move(cursor));
+    cursor.anchor_index = index;
+    cursor.group_end = group_end(index);
+    cursor.span_start = index ? checks.front().ticks.back() : 0;
+    return cursor;
 }
 
-Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents, const Value& continuation,
-                                const std::function<void()>& check) const {
+Value AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector<Program>& parents,
+                                const Value& continuation, const std::function<void()>& check) const {
     if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted")))
         return object({{"requests", array({})}, {"continuation", continuation},
                        {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(0)}})}});
     check();
-    const Object& cursor = fields(cursor_value);
-    const Object& data = fields(data_);
-    const std::int64_t end = as_int(at(cursor, "groupEnd"));
+    const std::int64_t end = cursor.group_end.value();
     const bool terminal = end == static_cast<std::int64_t>(anchors_.size());
     const std::string target = end < static_cast<std::int64_t>(anchors_.size())
                                    ? anchors_[static_cast<std::size_t>(end)]
-                                   : as_text(at(fields(at(data, "task")), "block"));
-    Value after = at(fields(at(fields(parents.front()), "profile")), "duration");
-    for (const auto& p : parents) {
-        const Value& duration = at(fields(at(fields(p), "profile")), "duration");
-        if (num(duration).value < num(after).value) after = duration;
-    }
+                                   : as_text(at(fields(data_.task), "block"));
+    std::int64_t after = parents.front().profile.duration;
+    for (const Program& p : parents) after = std::min(after, p.profile.duration);
+    const Value cursor_value = to_value(cursor);
     Array requests;
-    for (const auto& event_value : items(at(fields(graph_), "events"))) {
-        const Object& event = fields(event_value);
-        if (is_truthy(at(event, "terminal")) != terminal) continue;
-        const Object& goal = fields(at(event, "goal"));
+    for (const RouteEvent& event : graph_.events) {
+        if (event.terminal != terminal) continue;
+        const Object& goal = fields(event.goal);
         if (as_text(at(goal, "kind")) != "landing" || !contains(items(goal_blocks(goal)), text(target))) continue;
         requests.push_back(object(
             {{"schema", integer_value(1)},
-             {"id", text("anchor-request:" + digest(array({cursor_value, at(event, "id"), text(target)})))},
-             {"event", at(event, "id")},
+             {"id", text("anchor-request:" + digest(array({cursor_value, text(event.id), text(target)})))},
+             {"event", text(event.id)},
              {"goal", object(with(with(goal, "block", text(target)), "blocks", array({text(target)})))},
              {"terminal", boolean(terminal)},
              {"commitments", array({})},
              {"semanticPrefix", array({})},
-             {"afterTick", after},
-             {"connector", object({{"entry", at(cursor, "attachments")}, {"exit", at(event, "attachments")}})}}));
+             {"afterTick", integer_value(after)},
+             {"connector", object({{"entry", codec::encode(cursor.attachments)},
+                                   {"exit", codec::encode(event.attachments)}})}}));
     }
     if (requests.empty()) throw std::invalid_argument("Required anchor has no exposed contact event: " + target);
     const auto materialized = static_cast<std::int64_t>(requests.size());
@@ -108,10 +106,9 @@ Value AnchorAdapter::next_goals(const Value& cursor_value, const Array& parents,
                    {"report", object({{"expansions", integer_value(0)}, {"materializations", integer_value(materialized)}})}});
 }
 
-Value AnchorAdapter::stage(const Value& request, const Value& cursor_value) const {
-    const Object& cursor = fields(cursor_value);
+Value AnchorAdapter::stage(const Value& request, const EventCursor& cursor) const {
     const Object& plan = fields(guide_plan_);
-    const std::int64_t span = as_int(at(cursor, "anchorIndex")), end = as_int(at(cursor, "groupEnd"));
+    const std::int64_t span = cursor.anchor_index.value(), end = cursor.group_end.value();
     const Array& points = items(at(plan, "points"));
     const auto size = static_cast<std::int64_t>(points.size());
     if (end + 1 >= size) throw std::out_of_range("The cursor's group ends past the guide points");
@@ -121,36 +118,34 @@ Value AnchorAdapter::stage(const Value& request, const Value& cursor_value) cons
                                 {"points", array(Array(points.begin() + first, points.begin() + last))},
                                 {"target", points[static_cast<std::size_t>(end + 1)]},
                                 {"hardConstraints", boolean(false)}});
-    const Object& data = fields(data_);
-    const Value objective = onward_objective(guide_plan_, end, at(fields(at(data, "scene")), "objective"));
+    const Value objective = onward_objective(guide_plan_, end, to_value(data_.scene.objective));
     const Value score_context = text(digest(
         object({{"request", request}, {"guide", guide}, {"objective", objective}, {"policy", policy_settings_}})));
     const Value corridor = object({{"kind", text("event_guidance")}, {"schema", integer_value(1)},
-                                   {"domainId", at(data, "domainId")}, {"request", at(fields(request), "id")},
+                                   {"domainId", text(data_.domain_id.value())}, {"request", at(fields(request), "id")},
                                    {"guide", text(id)}});
-    return object({{"guide", guide}, {"scoreContext", score_context}, {"cursor", cursor_value},
+    return object({{"guide", guide}, {"scoreContext", score_context}, {"cursor", to_value(cursor)},
                    {"objective", objective}, {"corridor", corridor}});
 }
 
-Value AnchorAdapter::advance(const Value& cursor, const Value& child, const Value& witness, const Value& request) const {
-    const Value& profile = at(fields(child), "profile");
-    const Value observed = observed_route(data_, profile, witness, at(fields(request), "afterTick"));
-    Object result = fields(advance_cursor(data_, graph_, cursor, request, observed));
-    const std::int64_t index = as_int(at(result, "groupEnd")) + 1;
-    put(result, "anchorIndex", integer_value(index));
-    put(result, "groupEnd", integer_value(group_end(index)));
-    put(result, "spanStart", at(fields(profile), "duration"));
-    return object(std::move(result));
+EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& child, const Value& witness,
+                                   const Value& request) const {
+    ObservedRoute observed = observed_route(data_, child.profile, witness, as_int(at(fields(request), "afterTick")));
+    EventCursor result = advance_cursor(data_, graph_, cursor, request, std::move(observed));
+    const std::int64_t index = result.group_end.value() + 1;
+    result.anchor_index = index;
+    result.group_end = group_end(index);
+    result.span_start = child.profile.duration;
+    return result;
 }
 
-AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Value& request_value,
-                                                   const Value& cursor_value, bool node_query) {
-    const Object& cursor = fields(cursor_value);
+AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const Value& request_value,
+                                                   const EventCursor& cursor, bool node_query) {
     const auto anchors = static_cast<std::int64_t>(anchors_.size());
     // A group-end arrival must have visited every anchor inside the group.
     const std::int64_t required =
-        node_query ? as_int(at(cursor, "anchorIndex")) : std::min(as_int(at(cursor, "groupEnd")) + 1, anchors);
-    const Audit prior = scene_->audit(program_from_value(program), anchors_, required);
+        node_query ? cursor.anchor_index.value() : std::min(cursor.group_end.value() + 1, anchors);
+    const Audit prior = scene_->audit(program, anchors_, required);
     if (prior.reason) {
         const Value verdict = object(with(fields(audit_value(prior)), "alternatives", array({})));
         return [verdict](const Value&, const Value&, const Value&, const Value&) { return verdict; };
@@ -166,36 +161,34 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
     const Object& goal = fields(at(request, "goal"));
     const Value blocks = goal_blocks(goal);
     const Array& names = items(blocks);
-    const Object& data = fields(data_);
     std::vector<std::string> target_owners;
-    std::vector<Value> solids;
-    for (const auto& b_value : items(at(fields(at(data, "scene")), "blocks"))) {
-        const Object& b = fields(b_value);
-        if (!contains(names, at(b, "id"))) continue;
-        const Value* source = get(b, "sourceBlock");
-        target_owners.push_back(as_text(source ? *source : at(b, "id")));
-        solids.push_back(at(b, "solidIndex"));
+    std::vector<std::int64_t> solids;
+    for (const Support& b : data_.scene.blocks) {
+        if (!contains(names, text(b.id))) continue;
+        target_owners.push_back(b.source_block ? *b.source_block : b.id);
+        solids.push_back(b.solid_index.value());
     }
-    const Value episodes = support_episodes(data_, at(fields(program), "profile"), target_owners);
-    const Value& after = at(request, "afterTick");
+    const std::vector<SupportEpisode> episode_list = support_episodes(data_, program.profile, target_owners);
+    const Value episodes = codec::encode(episode_list);
+    const std::int64_t after = as_int(at(request, "afterTick"));
     bool observed = false;
     std::vector<std::int64_t> states;  // the ticks a goal-surface check reads
-    for (const auto& e_value : items(episodes)) {
-        const Object& e = fields(e_value);
-        const bool touched = std::any_of(items(at(e, "solids")).begin(), items(at(e, "solids")).end(),
-                                         [&](const Value& s) { return contains(Array(solids.begin(), solids.end()), s); });
-        if (!touched || num(at(e, "input")).value < num(after).value) continue;
+    for (const SupportEpisode& e : episode_list) {
+        const bool touched = std::any_of(e.solids.begin(), e.solids.end(), [&](std::int64_t s) {
+            return std::find(solids.begin(), solids.end(), s) != solids.end();
+        });
+        if (!touched || e.input < after) continue;
         observed = true;
-        states.push_back(as_int(at(e, "input")) + (as_text(at(e, "kind")) == "named_contact"));
+        states.push_back(e.input + (e.kind == "named_contact"));
     }
-    Value surface{nullptr};
+    std::optional<SurfaceGroup> surface;
     if (const Value* id = get(goal, "surface"); id && observed) {
-        for (const auto& s : items(at(data, "surfaces")))
-            if (json_equal(at(fields(s), "id"), *id)) {
+        for (const SurfaceGroup& s : data_.surfaces)
+            if (s.id == as_text(*id)) {
                 surface = s;
                 break;
             }
-        if (is_null(surface)) throw std::runtime_error("The goal's surface is not in the domain");
+        if (!surface) throw std::runtime_error("The goal's surface is not in the domain");
     }
     const Value terminal = at(request, "terminal");
     return [this, episodes, observed, states, surface, terminal](const Value&, const Value& candidate, const Value&,
@@ -206,19 +199,17 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
                            {"validation", text("preliminary_required_event_omitted")}, {"alternatives", array({})}});
         ++event_audits_;
         bool required = observed;
-        if (required && !is_null(surface)) {
-            const Object& s = fields(surface);
-            const double height = num(at(s, "height")).value;
+        if (required && surface) {
+            const double height = surface->height.value;
             const Array& positions = items(at(fields(candidate), "positions"));
             required = false;
             for (std::int64_t t : states) {
                 const Array& p = items(positions[static_cast<std::size_t>(t)]);
                 const double point[3] = {num(p[0]).value, height, num(p[1]).value};
-                for (const auto& box_value : items(at(s, "cover"))) {
-                    const Array& box = items(box_value);
+                for (const NumBox& box : surface->cover) {
                     bool in = true;
                     for (std::size_t a = 0; a < 3; ++a)
-                        in = in && num(box[a]).value - 1e-7 <= point[a] && point[a] <= num(box[a + 3]).value + 1e-7;
+                        in = in && box[a].value - 1e-7 <= point[a] && point[a] <= box[a + 3].value + 1e-7;
                     required = required || in;
                 }
             }

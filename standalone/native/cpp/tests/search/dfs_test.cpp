@@ -273,7 +273,9 @@ std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared
 // types, the route domain and graph, and the guide plan with its encounter groups.
 struct Session {
     Scene scene;
-    Value data, graph, policy, guide_plan;
+    RouteDomain data;
+    EventGraph graph;
+    Value policy, guide_plan;
 };
 
 Session session_of(const Value& request, const Value& anchor_search, double seconds) {
@@ -291,7 +293,7 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     s.data = build_route_domain(s.scene, task, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     Object guides = fields(build_guides(s.data, s.policy));
-    const Scene domain_scene = scene_from_value(key(s.data, "scene"));
+    const Scene& domain_scene = s.data.scene;
     InteractionGate tables(domain_scene);
     std::vector<std::string> names;
     for (const Value& n : items(at(guides, "anchors"))) names.push_back(as_text(n));
@@ -309,7 +311,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     auto adapter = std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan,
                                                    settings, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_block = as_text(key(key(session.data, "task"), "block"));
+    out.task_block = as_text(key(session.data.task, "block"));
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
     Object seed = fields(empty_program(to_value(scene.initial), 0.));
@@ -421,7 +423,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
     o.policy_settings = settings;
-    o.domain_id = key(session.data, "domainId");
+    o.domain_id = text(session.data.domain_id.value());
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_block = out.task_block;
     o.initial_jump_inputs = kNull;
