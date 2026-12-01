@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
+#include "pkc/constraints/passage.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
@@ -46,6 +47,30 @@ VariantProfile variant_profile(const Profile& profile);
 // The generator's view of a compiled route profile: a program profile's fields beside its route labels.
 VariantProfile variant_profile(const Value& compiled);
 
+// The decision a variant records for one item: a closed obstacle segment's side family (kind "cluster"), or a contact
+// region's, walk-off's or contact check's exact rows by their digest (kinds "region", "walk_off", "contact").
+struct BranchChoice {
+    std::string kind;
+    std::optional<std::int64_t> cluster_id, begin, end;
+    std::optional<std::vector<SideKey>> sides;
+    std::optional<std::string> surface;
+    std::optional<std::vector<std::int64_t>> solids;
+    std::optional<std::int64_t> solid, offset;
+    std::optional<std::string> rows;
+};
+
+// One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
+// emitted variants, its family digest and switch ticks, and its decisions with their key.
+struct Variant {
+    std::vector<ConstraintRow> rows;
+    std::vector<Passage> selected_passages, semantic_observations;
+    std::int64_t score = 0;
+    std::string family;
+    std::vector<std::int64_t> switches;
+    std::vector<BranchChoice> branch_choices;
+    std::string branch_key;
+};
+
 // The constructor's inputs.
 struct VariantInputs {
     Route route;
@@ -75,7 +100,7 @@ public:
     ~ConstraintVariants();
 
     // The next variant, or nullopt once exhausted. A check that throws leaves the state resumable.
-    std::optional<Value> next();
+    std::optional<Variant> next();
     Value state() const;
     bool conflict_driven() const { return obstacles_.has_value(); }
     bool exhausted() const;  // the state's exhausted flag
@@ -108,8 +133,9 @@ private:
     void excluded(const std::vector<ConstraintRow>& rows, const Value& proof, const std::int64_t* item = nullptr,
                   const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    Value branch_choice(const VariantItem& item, const VariantOption& option, const Object& choice) const;
-    std::optional<Value> next_variant();
+    std::optional<BranchChoice> branch_choice(const VariantItem& item, const VariantOption& option,
+                                              const std::optional<std::vector<SideKey>>& sides) const;
+    std::optional<Variant> next_variant();
 
     VariantInputs inputs_;
     std::optional<Obstacles> obstacles_;

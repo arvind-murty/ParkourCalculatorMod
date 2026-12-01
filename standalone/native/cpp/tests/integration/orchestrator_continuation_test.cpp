@@ -30,6 +30,7 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "constraints/variant_records.hpp"
 #include "movement/settings_records.hpp"
 #include "schema.hpp"
 #include "support/numerics.hpp"
@@ -479,7 +480,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
 std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n variants
     std::vector<Value> out;
     while (out.size() < n)
-        if (std::optional<Value> next = source.next()) out.push_back(*next);
+        if (std::optional<Variant> next = source.next()) out.push_back(codec::encode(*next));
         else break;
     return out;
 }
@@ -495,8 +496,9 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     inputs.through = 4;
     inputs.solid_indices = {0};
     ConstraintVariants source(inputs, std::nullopt, kNull);
-    const std::optional<Value> first = source.next();
-    ASSERT_TRUE(first.has_value());
+    const std::optional<Variant> first_variant = source.next();
+    ASSERT_TRUE(first_variant.has_value());
+    const std::optional<Value> first = codec::encode(*first_variant);
     const Value saved = loads(dumps(source.state(), false, false));
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;

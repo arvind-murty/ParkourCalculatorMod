@@ -98,7 +98,7 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
         });
         std::vector<Value> actual;
         try {
-            while (auto v = owner->next()) actual.push_back(*v);
+            while (auto v = owner->next()) actual.push_back(codec::encode(*v));
         } catch (const Timeout&) {
         }
         for (const Value& v : drain(*option_source(4, round_trip(owner->state())))) actual.push_back(v);
@@ -320,7 +320,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
             for (int i = 0; i < 12; ++i) {
                 auto v = current->next();
                 if (!v) throw std::logic_error("not found");  // the owner is exhausted
-                actual.push_back(*v);
+                actual.push_back(codec::encode(*v));
             }
         } catch (const Timeout&) {
         }

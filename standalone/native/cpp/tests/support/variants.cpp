@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "pkc/envelopes.hpp"
-#include "codec.hpp"
+#include "constraints/variant_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -18,7 +18,7 @@ Value reals(const std::vector<double>& values) {
 std::vector<Value> drain(ConstraintVariants& owner, std::size_t limit) {
     std::vector<Value> out;
     while (out.size() < limit)
-        if (auto v = owner.next()) out.push_back(*v);
+        if (auto v = owner.next()) out.push_back(codec::encode(*v));
         else break;
     return out;
 }

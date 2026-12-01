@@ -6,6 +6,7 @@
 #include "../codec.hpp"
 #include "../constraints/contact_records.hpp"
 #include "../constraints/passage_records.hpp"
+#include "../constraints/variant_records.hpp"
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"

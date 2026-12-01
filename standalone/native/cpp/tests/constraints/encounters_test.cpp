@@ -467,7 +467,7 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
         Source owner = source(paused);
         std::vector<Value> actual;
         try {
-            while (auto v = owner.owner->next()) actual.push_back(*v);
+            while (auto v = owner.owner->next()) actual.push_back(codec::encode(*v));
         } catch (const Timeout&) {
         }
         Args resumed = a;

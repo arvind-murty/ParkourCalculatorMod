@@ -16,6 +16,7 @@
 #include "../program_records.hpp"
 #include "contact_records.hpp"
 #include "passage_records.hpp"
+#include "variant_records.hpp"
 
 namespace pkc {
 
@@ -85,12 +86,22 @@ struct VariantCursor {
     std::optional<std::int64_t> index;
 };
 
+// The option a node chose for an item: an encounter's side keys and switch ticks, else its rows' effective key, with
+// the decision the branch records when it has one.
+struct VariantChoice {
+    std::int64_t item = 0;
+    std::optional<std::vector<SideKey>> sides;
+    std::optional<std::vector<std::int64_t>> switches;
+    std::optional<std::string> key;
+    std::optional<BranchChoice> branch;
+};
+
 struct VariantNode {
     std::int64_t item = 0;
     std::optional<std::vector<std::int64_t>> remaining;
     std::vector<ConstraintRow> rows;
     std::vector<Passage> passages;
-    Array choices;
+    std::vector<VariantChoice> choices;
     std::optional<std::int64_t> chosen_item;
     std::optional<VariantItem> prepared;
     std::optional<VariantCursor> cursor;
@@ -142,6 +153,7 @@ PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
 PKC_RECORD(CheckIdentity);
 PKC_RECORD(VariantItem);
+PKC_RECORD(VariantChoice);
 PKC_RECORD(VariantOption);
 PKC_RECORD(EncounterWalk);
 PKC_RECORD(VariantCursor);
@@ -174,6 +186,15 @@ template <class R, class V>
 void describe(R& c, V& v, CheckIdentity*) {
     v.req("solid", c.solid);
     v.req("offset", c.offset);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, VariantChoice*) {
+    v.req("item", c.item);
+    v.opt("sides", c.sides);
+    v.opt("switches", c.switches);
+    v.opt("key", c.key);
+    v.opt("branch", c.branch);
 }
 
 template <class R, class V>

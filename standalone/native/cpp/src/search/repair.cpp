@@ -376,6 +376,14 @@ namespace {
 
 std::optional<Value> meta_of(const Value& meta) { return is_null(meta) ? std::nullopt : std::optional<Value>(meta); }
 
+// A generated branch's meta: the variant's family (as `family`), switch ticks and decisions with their key.
+Value variant_meta(const Variant& v, const std::string& family) {
+    return object({{"family", text(family)},
+                   {"switches", codec::encode(v.switches)},
+                   {"branchChoices", codec::encode(v.branch_choices)},
+                   {"branchKey", text(v.branch_key)}});
+}
+
 // The branch with its warm-start yaw, and why it ended without a verdict when `cause` is not null.
 RepairBranch with_yaw(RepairBranch branch, const Value& warm_yaw, const Value& cause = Value{nullptr}) {
     branch.warm_yaw = warm_yaw;
@@ -1348,7 +1356,7 @@ SolveResult RepairLoop::run() {
         }
         if (!repair_sources_.empty() && queue_.empty()) {
             Source& record = repair_sources_.back();
-            std::optional<Value> variant;
+            std::optional<Variant> variant;
             try {
                 if (!record.instance) record.instance = for_plan(record.record, remaining);
                 variant = record.instance->next();
@@ -1375,7 +1383,7 @@ SolveResult RepairLoop::run() {
                 advance_all();
                 continue;
             }
-            const Object& v = fields(*variant);
+            const Variant& v = *variant;
             const Array& events = items(at(fields(record.record.plan), "events"));
             auto leg_of = [&](std::int64_t tick) {
                 std::int64_t leg = -1;
@@ -1384,42 +1392,33 @@ SolveResult RepairLoop::run() {
                 if (leg < 0) fail("No event has landed by tick " + std::to_string(tick));
                 return leg;
             };
-            std::vector<ConstraintRow> converted = constraint_rows_from_value(at(v, "rows"));
+            std::vector<ConstraintRow> converted = v.rows;
             for (ConstraintRow& row : converted) {
                 const std::int64_t tick = row.offset.value();
                 const std::int64_t leg = leg_of(tick);
                 row.leg = leg;
                 row.offset = tick - as_int(at(fields(events[leg]), "jump"));
             }
-            Array selected;
-            for (const auto& p_value : listed(v, "selectedPassages")) {
-                Object passage = fields(p_value);
-                Array references;
-                for (const auto& a : items(at(passage, "switchPhases"))) {
-                    const std::int64_t at_phase = as_int(a);
+            std::vector<Passage> selected = v.selected_passages;
+            for (Passage& passage : selected) {
+                std::vector<PhaseReference>& references = passage.phase_references.emplace();
+                for (const std::int64_t at_phase : passage.switch_phases) {
                     const std::int64_t leg = leg_of(at_phase / 3);
-                    references.push_back(object({{"leg", integer_value(leg)},
-                                                 {"offset", integer_value(at_phase / 3 - as_int(at(fields(events[leg]), "jump")))},
-                                                 {"phase", integer_value(at_phase % 3)}}));
+                    const std::int64_t jump = as_int(at(fields(events[leg]), "jump"));
+                    references.push_back({leg, at_phase / 3 - jump, at_phase % 3});
                 }
-                put(passage, "phaseReferences", array(std::move(references)));
-                selected.push_back(object(std::move(passage)));
             }
             const RepairSource& r = record.record;
             const std::string source_key = branch_key(r.rows, r.passages, r.hits);
-            Value meta{nullptr};
-            if (get(v, "family"))
-                meta = object({{"family", text(digest(array({text(source_key), at(v, "family")})))},
-                               {"switches", at(v, "switches")}, {"branchChoices", at(v, "branchChoices")},
-                               {"branchKey", at(v, "branchKey")}});
-            const Value score = value(add(any_num(r.score), mul(any_num(at(v, "score")), flt(1e-9))));
+            const Value meta = variant_meta(v, digest(array({text(source_key), text(v.family)})));
+            const Value score = value(add(any_num(r.score), mul(whole(v.score), flt(1e-9))));
             arrive(RepairBranch{score, joined_rows(r.rows, converted), r.passages, r.hits,
-                                at(fields(r.candidate), "yaw"), meta_of(meta)},
-                   array(std::move(selected)), text(source_key));
+                                at(fields(r.candidate), "yaw"), meta},
+                   codec::encode(selected), text(source_key));
             continue;
         }
         if (source() && !source_exhausted_ && queue_.empty()) {
-            std::optional<Value> variant;
+            std::optional<Variant> variant;
             try {
                 variant = source()->next();
             } catch (const Timeout& error) {
@@ -1430,18 +1429,13 @@ SolveResult RepairLoop::run() {
                 source_exhausted_ = true;
                 advance_all();
             } else {
-                const Object& v = fields(*variant);
-                Value meta{nullptr};
-                if (get(v, "family"))
-                    meta = object({{"family", at(v, "family")}, {"switches", at(v, "switches")},
-                                   {"branchChoices", at(v, "branchChoices")}, {"branchKey", at(v, "branchKey")}});
-                const std::vector<ConstraintRow> rows = constraint_rows_from_value(at(v, "rows"));
-                const Array passages = listed(v, "passages");
-                generated_.insert(branch_key(rows, passages, route_hits));
-                arrive(RepairBranch{min_score_less_one(), rows, passages, route_hits,
+                const Variant& v = *variant;
+                const Array passages;  // the generator selects passages, it never adds route passages
+                generated_.insert(branch_key(v.rows, passages, route_hits));
+                arrive(RepairBranch{min_score_less_one(), v.rows, passages, route_hits,
                                     is_truthy(reference_yaw_) ? reference_yaw_ : get_or_null(route_, "warmYaw"),
-                                    meta_of(meta)},
-                       array(listed(v, "selectedPassages")), Value{nullptr});
+                                    variant_meta(v, v.family)},
+                       codec::encode(v.selected_passages), Value{nullptr});
             }
             if (queue_.empty()) continue;
         }

@@ -399,35 +399,42 @@ void ConstraintVariants::choose_item(VariantNode& node) {
     node.prepared = *std::get<2>(*best);
 }
 
-Value ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
-                                        const Object& choice) const {
+std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
+                                                              const std::optional<std::vector<SideKey>>& sides) const {
     // The intermediate choice a decision check makes for this item: a closed obstacle segment's side family, or a
     // contact region's or contact check's exact rows. Open segments stay undecided.
+    BranchChoice b;
     if (item.cluster_id) {
         const std::vector<bool>& ground = profile().grounded;
         const bool landed = through_ < static_cast<std::int64_t>(ground.size()) && ground[through_];
-        if (*item.end < through_ || landed) {
-            const Value* sides = get(choice, "sides");
-            return object({{"kind", text("cluster")}, {"clusterId", integer_value(*item.cluster_id)},
-                           {"begin", integer_value(*item.begin)}, {"end", integer_value(*item.end)},
-                           {"sides", sides ? *sides : array({})}});
-        }
-        return Value{nullptr};
+        if (*item.end >= through_ && !landed) return std::nullopt;
+        b.kind = "cluster";
+        b.cluster_id = *item.cluster_id;
+        b.begin = *item.begin;
+        b.end = *item.end;
+        b.sides = sides.value_or(std::vector<SideKey>{});
+        return b;
     }
-    const Value rows = text(digest(to_value(canonical_rows(option.rows))));
-    if (item.role == "contact_region")
-        return object({{"kind", text("region")}, {"surface", text(*item.surface)},
-                       {"offset", integer_value(*item.offset)}, {"rows", rows}});
-    if (item.role == "walk_off")
-        return object({{"kind", text("walk_off")}, {"solids", codec::encode(*item.solids)},
-                       {"offset", integer_value(*item.offset)}, {"rows", rows}});
-    if (item.identity)
-        return object({{"kind", text("contact")}, {"solid", integer_value(item.identity->solid)},
-                       {"offset", integer_value(item.identity->offset)}, {"rows", rows}});
-    return Value{nullptr};
+    b.rows = digest(to_value(canonical_rows(option.rows)));
+    if (item.role == "contact_region") {
+        b.kind = "region";
+        b.surface = *item.surface;
+        b.offset = *item.offset;
+    } else if (item.role == "walk_off") {
+        b.kind = "walk_off";
+        b.solids = *item.solids;
+        b.offset = *item.offset;
+    } else if (item.identity) {
+        b.kind = "contact";
+        b.solid = item.identity->solid;
+        b.offset = item.identity->offset;
+    } else {
+        return std::nullopt;
+    }
+    return b;
 }
 
-std::optional<Value> ConstraintVariants::next() {
+std::optional<Variant> ConstraintVariants::next() {
     struct Reset {
         std::shared_ptr<const ConditionedEnvelopes>& active;
         ~Reset() { active.reset(); }
@@ -436,7 +443,7 @@ std::optional<Value> ConstraintVariants::next() {
     return next_variant();
 }
 
-std::optional<Value> ConstraintVariants::next_variant() {
+std::optional<Variant> ConstraintVariants::next_variant() {
     State& s = *state_;
     while (!s.pending.empty()) {
         check();
@@ -457,48 +464,42 @@ std::optional<Value> ConstraintVariants::next_variant() {
             const std::string key = effective_key(rows);
             const VariantNode done = std::move(s.pending.back());
             s.pending.pop_back();
-            std::vector<Value> ordered(done.choices.begin(), done.choices.end());
-            std::stable_sort(ordered.begin(), ordered.end(), [](const Value& a, const Value& b) {
-                return i64(at(fields(a), "item")) < i64(at(fields(b), "item"));
-            });
-            std::vector<std::pair<std::string, Value>> branches;
-            for (const auto& c : ordered)
-                if (const Value* branch = get(fields(c), "branch")) branches.emplace_back(dumps(*branch, true, false), *branch);
+            std::vector<VariantChoice> ordered = done.choices;
+            std::stable_sort(ordered.begin(), ordered.end(),
+                             [](const VariantChoice& a, const VariantChoice& b) { return a.item < b.item; });
+            std::vector<std::pair<std::string, BranchChoice>> branches;
+            for (const VariantChoice& c : ordered)
+                if (c.branch) branches.emplace_back(dumps(codec::encode(*c.branch), true, false), *c.branch);
             std::stable_sort(branches.begin(), branches.end(),
                              [](const auto& a, const auto& b) { return a.first < b.first; });
-            Array choices;
-            for (auto& [_, branch] : branches) choices.push_back(std::move(branch));
-            const std::string choices_key = digest(array(choices));
+            Variant variant;
+            for (auto& [_, branch] : branches) variant.branch_choices.push_back(std::move(branch));
+            variant.branch_key = digest(codec::encode(variant.branch_choices));
             if (std::find(s.seen.begin(), s.seen.end(), key) != s.seen.end()) {
                 ++s.duplicate_variants;
                 continue;
             }
             s.seen.push_back(key);
             ++s.emitted;
-            Array out_rows, observations, family, switches;
             for (ConstraintRow row : rows) {
                 row.t1.reset();
-                out_rows.push_back(to_value(row));
+                variant.rows.push_back(std::move(row));
             }
+            variant.selected_passages = done.passages;
             for (Passage observed : done.passages) {
                 observed.kind = "passage";
-                observations.push_back(codec::encode(observed));
+                variant.semantic_observations.push_back(std::move(observed));
             }
-            for (const auto& c_value : ordered) {
-                const Object& c = fields(c_value);
-                const Value* sides = get(c, "sides");
-                family.push_back(array({at(c, "item"), sides ? *sides : get_or_null(c, "key")}));
-                for (const auto& t : listed(c, "switches")) switches.push_back(t);
+            Array family;
+            for (const VariantChoice& c : ordered) {
+                family.push_back(array({integer_value(c.item), c.sides ? codec::encode(*c.sides)
+                                                               : c.key   ? text(*c.key)
+                                                                         : Value{nullptr}}));
+                if (c.switches) variant.switches.insert(variant.switches.end(), c.switches->begin(), c.switches->end());
             }
-            return object({{"rows", array(std::move(out_rows))},
-                           {"passages", array({})},
-                           {"selectedPassages", codec::encode(done.passages)},
-                           {"semanticObservations", array(std::move(observations))},
-                           {"score", integer_value(s.emitted)},
-                           {"family", text(digest(array(std::move(family))))},
-                           {"switches", array(std::move(switches))},
-                           {"branchChoices", array(choices)},
-                           {"branchKey", text(choices_key)}});
+            variant.score = s.emitted;
+            variant.family = digest(array(std::move(family)));
+            return variant;
         }
         choose_item(node);
         // No node joins or leaves `pending` until the child below, so the item stays in place while it is read.
@@ -542,18 +543,17 @@ std::optional<Value> ConstraintVariants::next_variant() {
             current.selected.reset();
             continue;
         }
-        Object choice;
+        VariantChoice choice;
+        choice.item = *current.chosen_item;
         if (option.passage) {
-            Array sides, switches;
-            for (const EncounterSide& side : option.passage->faces) sides.push_back(codec::encode(side.key));
-            for (std::int64_t a : option.passage->switch_phases) switches.push_back(integer_value(a / 3));
-            choice = {{"item", integer_value(*current.chosen_item)}, {"sides", array(std::move(sides))},
-                      {"switches", array(std::move(switches))}};
+            choice.sides.emplace();
+            for (const EncounterSide& side : option.passage->faces) choice.sides->push_back(side.key);
+            choice.switches.emplace();
+            for (std::int64_t a : option.passage->switch_phases) choice.switches->push_back(a / 3);
         } else {
-            choice = {{"item", integer_value(*current.chosen_item)}, {"key", text(effective_key(option.rows))}};
+            choice.key = effective_key(option.rows);
         }
-        const Value branch = branch_choice(item, option, choice);
-        if (!is_null(branch)) choice.emplace_back("branch", branch);
+        choice.branch = branch_choice(item, option, choice.sides);
         VariantNode child;
         child.item = 0;
         child.remaining.emplace();
@@ -563,7 +563,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
         child.passages = current.passages;
         if (option.passage) child.passages.push_back(*option.passage);
         child.choices = current.choices;
-        child.choices.push_back(object(std::move(choice)));
+        child.choices.push_back(std::move(choice));
         // Counts and nominal face histories have no remaining resource capability once an encounter is assigned; the
         // unassigned item set and exact original model are part of this iterator's context.
         const std::string partial_key = digest(array({ints(*child.remaining), text(effective_key(rows))}));

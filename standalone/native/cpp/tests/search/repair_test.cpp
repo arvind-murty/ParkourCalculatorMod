@@ -106,8 +106,8 @@ struct Twin {
 
     explicit Twin(std::unique_ptr<ConstraintVariants> source) {
         while (auto v = source->next()) {
-            keys.push_back(dumps(key(*v, "rows"), true, true));
-            variants.push_back(*v);
+            keys.push_back(dumps(codec::encode(v->rows), true, true));
+            variants.push_back(codec::encode(*v));
         }
     }
     std::size_t of(const Value& request) const {  // the variant a request solves, failing on none
