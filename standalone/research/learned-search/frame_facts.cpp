@@ -14,6 +14,7 @@
 #include <set>
 #include <sstream>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <tuple>
@@ -188,9 +189,9 @@ Array strat_facts(const frame::HeldStrat& held, const Array& sides) {
 }
 
 // frame_facts sequence CASE MOVES OUT SECONDS: builds one program from the case's initial state by the moves named in
-// MOVES ('|'-separated, each as frame::describe names a choice, "grind z+ 1t onto air"), taking at each step the first
-// choice the generators build with that description whose program the search's screen does not rule out (several
-// choices share a description), and solves it once with solve_program for SECONDS,
+// MOVES ('|'-separated, each as frame::describe names a choice, "grind z+ 1t onto air"), from the first choices the
+// generators build with those descriptions whose programs the search's screen does not rule out (several choices
+// share a description, so their variants are searched in turn), and solves it once with solve_program for SECONDS,
 // writing one JSON line: the moves, the status, the witness's facts and the obstacle sides the solve tried.
 int sequence(const std::string& case_path, const std::string& moves_text, const std::string& out_path, double seconds) {
     std::ifstream in(case_path);
@@ -202,37 +203,45 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
     base.threshold = Num{0., false};
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
     InteractionGate gate(scene);
-    Program program = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
-    Array moves;
+    std::vector<std::string> wanted;
     std::stringstream list(moves_text);
-    for (std::string wanted; std::getline(list, wanted, '|');) {
+    for (std::string move; std::getline(list, move, '|');) wanted.push_back(move);
+    // Several choices share a description (a slab boost names its entry side, not the face it steps onto), so the
+    // variants are searched depth first until every move in turn composes and passes the screen.
+    std::size_t deepest = 0;
+    std::set<std::string> offered_there;
+    std::function<std::optional<Program>(const Program&, std::size_t)> build = [&](const Program& program,
+                                                                                std::size_t i) -> std::optional<Program> {
+        if (i == wanted.size()) return program;
         GenerationContext context = base;
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = base.max_inputs - program.profile.duration;
-        std::optional<Program> next;
         std::set<std::string> offered;
-        for (const char* kind : {"normal", "stepping", "ceiling"}) {
+        for (const char* kind : {"normal", "stepping", "ceiling"})
             for (const MovementChoice& choice : generate_choices(kind, context)) {
                 const std::string name = frame::describe(choice);
                 offered.insert(name);
-                if (name != wanted) continue;
+                if (name != wanted[i]) continue;
                 std::optional<Program> child = append_choice(program, choice);
-                if (child && is_null(gate.check_program(std::make_shared<const Program>(*child), kNull).first)) {
-                    next = std::move(child);
-                    break;
-                }
+                // FRAME_FACTS_UNSCREENED skips the search's screen.
+                if (!child || (!std::getenv("FRAME_FACTS_UNSCREENED") &&
+                               !is_null(gate.check_program(std::make_shared<const Program>(*child), kNull).first)))
+                    continue;
+                if (std::optional<Program> done = build(*child, i + 1)) return done;
             }
-            if (next) break;
-        }
-        if (!next) {
-            std::cerr << "no choice '" << wanted << "' the screen allows after " << dumps(array(moves), false, true) << "; offered:\n";
-            for (const std::string& name : offered) std::cerr << "  " << name << '\n';
-            return 1;
-        }
-        program = std::move(*next);
-        moves.push_back(text(wanted));
+        if (i >= deepest) deepest = i, offered_there = offered;
+        return std::nullopt;
+    };
+    const std::optional<Program> built = build(program_from_value(empty_program(at(fields(scene), "initial"), 0.)), 0);
+    if (!built) {
+        std::cerr << "no variant of '" << wanted[deepest] << "' (move " << deepest << ") composes and passes the screen; offered:\n";
+        for (const std::string& name : offered_there) std::cerr << "  " << name << '\n';
+        return 1;
     }
+    const Program& program = *built;
+    Array moves;
+    for (const std::string& move : wanted) moves.push_back(text(move));
     Object line{{"moves", array(std::move(moves))}, {"ticks", integer_value(program.profile.duration)},
                 {"program", to_value(program)}};
     // The search's screen on the whole program: a proof here means the node solve stops before solving.
