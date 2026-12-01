@@ -1,6 +1,6 @@
 # Obstacles, contacts and directed blockages
 
-Physics reference for finite obstacles, contacts and blockage timing, investigated 2026-10-26 against the mod's 1.8.9 movement code. Sections 1 to 3 and 6 describe the physics and remain current. Sections 4 and 5 record the original generation plan; its per-block caps and lazy repair branching were replaced by [geometry-driven avoidance passages](AVOIDANCE_PASSAGES.md), so read them only as rationale.
+Physics reference for finite obstacles, contacts and blockage timing, from the mod's 1.8.9 movement code. How the search generates avoidance is in [geometry-driven avoidance passages](AVOIDANCE_PASSAGES.md).
 
 ## Findings grounded in code
 
@@ -23,7 +23,7 @@ Here the updated coordinates are the resolved ones, including any earlier clippi
 | X | New Y and old Z |
 | Z | New Y and new X |
 
-The current standalone numerical API can prescribe X/Z contacts and scalar floor/ceiling contacts. It anchors the contacted coordinate and clears normal carry, but does not establish the finite face's tangential overlap or choose which obstacle is first. Those conditions belong to orchestration. `ConstraintDeriver.deriveWall` supplies the horizontal player-center boundary; its click/facing-based footprint clipping selects one region, not every possible avoidance branch.
+The standalone numerical API can prescribe X/Z contacts and scalar floor/ceiling contacts. It anchors the contacted coordinate and clears normal carry, but does not establish the finite face's tangential overlap or choose which obstacle is first. Those conditions belong to orchestration. `ConstraintDeriver.deriveWall` supplies the horizontal player-center boundary; its click/facing-based footprint clipping selects one region, not every possible avoidance branch.
 
 The old `SweptCollision` is recoverable from `538c92b^`. It gets the ordinary Y-X-Z sweep and first blocking box, but excludes step-assist and prioritizes a horizontal failure in its result. Its old acceptance allowed Y hits under recorded Y. It is a reference, not the new acceptance oracle. [The post-mortem](../../../docs/research/block-solver.md) records that limitation; [PR #379](https://github.com/Leg0shii/ParkourCalculatorMod/pull/379) confirms the unused implementation's removal.
 
@@ -158,49 +158,7 @@ Repeated hits and other input conditions alter that timeline. The shared input/c
 
 After a run-off, include its departure source as an ordinary obstacle throughout relevant Y-overlap intervals. Being clear at departure does not permit later side penetration. Once the player's full vertical box clears above or below a sub-box, its horizontal footprint does not require avoidance. Reactivate checks if vertical overlap returns. The source uses the same blockage/contact machinery as other boxes; see [OBSTACLES_AND_BLOCKAGES.md](OBSTACLES_AND_BLOCKAGES.md).
 
-## 4. Search and optimality
-
-Extend the existing shared queue entry from support route plus profile IDs to include selected contact events, directed blockages and pass-time choices. Store choices relative to transition events, not absolute global ticks; inserting runs retimes their rows, contact states and movement arrays together. Every numerical evaluation starts from the original initial state and can change all earlier facings, run allocations and eligible profile choices. Do not freeze one arrival velocity or deduplicate all paths reaching the same support.
-
-Candidate generation:
-
-1. Query actual sub-boxes intersecting a conservative swept reach envelope, including player dimensions and allowed incoming momentum. Use Y ranges to remove irrelevant geometry for that profile. A center-line ray or current witness alone is not a sound scene filter.
-2. Apply the binary maximum-jump-height filter and the under/ceiling height bands. Generate only remaining landing tops and allowed Y contacts, including ceiling/step alternatives that change air time. Restrict their passage/contact windows and horizontal reach using the existing Y trace.
-3. For each vertical skeleton, generate the relevant left/right one- and two-blockage chains rather than every signed edge. Propagate their pass windows and screen each required gate. Try the preferred side first, and retain a no-new-contact branch and plausible intentional wall-hit branches. A locally feasible avoidance path does not prove that a wall hit cannot improve an equal-time objective.
-4. Solve the relaxed/selected branch, inspect the first unselected collision or invalid contact with the shared scene helper, and lazily branch over local avoid/hit/land/ceiling/step explanations. A diagnosis can add a new obstacle, edge, contact or pass tick to the existing candidate pool.
-5. Recompile the full chosen event/input schedule with the shared movement compiler and solve again. An accepted branch must meet its contact reach, finite geometry, support, Y schedule and movement-state assumptions. A changed event is a new branch, not a success under stale coefficients.
-
-Lazy repair alone is insufficient for tick optimality. For example, a collision-free ordinary jump can be slower than a deliberately ceiling-cancelled jump that the nominal path never hit. Generate possible shorter Y-contact families proactively within the broad envelope, rather than discovering contacts only on failed incumbents. Keep unresolved branches separate from proven reach contradictions.
-
-Retain the user's lexicographic rank:
-
-```text
-(total elapsed inputs, negative objective for MAX / objective for MIN)
-```
-
-For a fixed contact/profile schedule, the current run-ticks allocator still supplies the added runs. Across schedules, every elapsed input counts, including run-offs and contact-producing inputs. Contact count and route simplicity are evaluation-order hints, not primary objectives.
-
-The current graph's ordinary-flight duration is not an admissible time bound once a ceiling can create a shorter profile. Rebuild bounds over the supported contact families; where that set is incomplete, use an explicitly optimistic floor such as one input per possible transition rather than an overestimate. Similarly, broaden reach bounds to include all allowed input/contact regimes. Known normal-velocity resets can tighten a selected branch, but a generic free-flight failure must not remove every differently timed contact family.
-
-Once T inputs is best, prune only a valid completion lower bound greater than T. Retain equal-T branches for objective improvement. Do not prune them by an unproved objective estimate. Queue/contact/profile/event caps and local numerical timeouts remain explicit heuristic limits, so results are best found unless a valid bound is reached. Neither local IPOPT failures nor a bounded blockage search establish global infeasibility or objective optimality.
-
-The original caps (two horizontal, two vertical, three combined per physical block) are removed. Different blocks' chains still share one timeline: A -> B -> A is legal, and intervening B events do not reset A.
-
-## 5. Implementation slices and acceptance
-
-1. **Shared geometry, height classification and collision diagnostics.** Import the common scene helper, accept actual collision sub-boxes with provenance, apply the cheap 1.24919 normal-jump height split, then derive under/over/contact windows and conservative reach intervals with the shared Y model. Add a diagnostic view of resolved collision stages/box IDs in that shared helper if needed, without another collision engine.
-2. **Avoidance blockages.** Compile all six timing templates, but generate only the height-compatible left/right one- and two-blockage chains, with propagated finite approach/exit/pass windows. Integrate lazy passage branching and source run-off checks using fixed ordinary Y profiles first. Validate that a nearer side exit can be attempted without requiring the old four forward run inputs. Permit mixed three-transition chains under the two-horizontal/two-vertical/three-total per-block caps.
-3. **Intentional X/Z hits and shared movement compilation.** Bring in the existing compiler and dependencies unchanged, wire the orchestration adapter to it, then generate finite hit guards and coefficient assumptions. Keep .005 inertia independent of collision reset. Include paired hit/avoid cases that exercise sprint loss and air-factor lag.
-4. **Y hits and step choices.** Generate top/underside contacts, recompute Y/air time, retain legal step/cancel alternatives and refresh timing lower bounds. Cover Y->X/Y->Z versus X->Y/Z->Y handoffs and interactions with subsequent horizontal clipping.
-5. **Joint search.** Retain route/profile/contact/blockage/time alternatives under total-input ranking. Compare a small explicit family with exhaustive enumeration, and test that a faster deliberate contact can beat a longer collision-free route. Acceptance stays within the continuous model; the integration agent retains replay/export work.
-
-Regression gates include all six signed blockage families; clear endpoints with an obstructed intermediate stage; finite face height/span; passing below after head clearance; multipart and overlapping boxes; two contacts in one input; normal reset with tangential carry; held sprint across hit/recovery; ceiling-shortened air time; step-distance competition; run insertion retiming; source run-off side/corner passage; and a valid lower bound that never removes a faster contact profile.
-
-Pruning regressions cover tops just below/above the derived jump-height limit, a tall obstruction with horizontal options only, a ceiling retaining both under/hit and side options, a reachable top retaining both land/over and side options, short Y windows excluding unreachable gates, one-blockage crossing versus two-blockage wraparound, both left/right approaches, and a locally longer side retained because it improves or enables continuation. Per-block horizontal/vertical/combined caps must be visible in the reported candidate family, including shared accounting across multipart geometry and interleaved events.
-
-Current evidence is 24 signed Minecraft-method corner cases plus their outside-both controls. The imported scene tests cover wall normal reset, strict tangential overlap, Y-before-horizontal landing, step/ceiling competition, sneak carry, ladder-triggered carry and scene coverage. These verify building blocks, not a completed autonomous obstacle solver.
-
-## 6. Run-off sources and one-input contacts
+## 4. Run-off sources and one-input contacts
 
 **Run-off departure.** With positions as pre-input states, the player overlaps the
 actual source support at state d-1 (giving the grounded flag) and is outside its

@@ -34,18 +34,14 @@ current revision; files under `research/` are dated evidence.
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | Design contract: Anchor search decisions: DFS, binary turns and observability |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | Design contract: Geometry-driven avoidance passages |
 | [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | Design contract: Concrete solver-orchestration improvements |
-| [docs/design/CONTACT_COMBINATIONS.md](design/CONTACT_COMBINATIONS.md) | Design contract: Contact combination implementation |
 | [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | Design contract: Generation follow-ups: implementation plan |
 | [docs/design/GENERATION_RELEVANCE_PLAN.md](design/GENERATION_RELEVANCE_PLAN.md) | Design contract: Preliminary plan: generate only relevant, distinct interaction models |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | Design contract: Generic movement programs |
 | [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | Design contract: Hard-jump comparisons, proposal reachability and transfer-time bounds |
 | [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | Design contract: Ladder and vine strategy search |
-| [docs/design/MIXED_MOVEMENT_CONTACTS.md](design/MIXED_MOVEMENT_CONTACTS.md) | Design contract: Generated contacts across movement units |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | Design contract: Movement units and airborne composition |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | Design contract: Obstacles, contacts and directed blockages |
 | [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | Design contract: Shared block-interaction reachability |
-| [docs/design/OBSTACLE_SEARCH.md](design/OBSTACLE_SEARCH.md) | Design contract: Collision-box obstacle avoidance |
-| [docs/design/ORCHESTRATOR_CONTRACT.md](design/ORCHESTRATOR_CONTRACT.md) | Design contract: Fixed-decision continuous-solve contract |
 | [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | Design contract: Deferred pruning and orchestration improvements |
 | [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | Design contract: Deferred plan: physical block revisits and momentum preparation |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract: Route event evaluation (deprecated) |
@@ -87,6 +83,8 @@ current revision; files under `research/` are dated evidence.
 | [research/checkpoint-guidance/README.md](../research/checkpoint-guidance/README.md) | Frozen source-era evidence; use research guide for reproduction: Geometric checkpoint guidance |
 | [research/checkpoint-guidance/RESULTS.md](../research/checkpoint-guidance/RESULTS.md) | Frozen source-era evidence; use research guide for reproduction: Checkpoint guidance results |
 | [research/clarabel-refinement/README.md](../research/clarabel-refinement/README.md) | Frozen source-era evidence; use research guide for reproduction: Clarabel iterative refinement off in the disk solve |
+| [research/contact-combinations/CONTACT_COMBINATIONS.md](../research/contact-combinations/CONTACT_COMBINATIONS.md) | Frozen source-era evidence; use research guide for reproduction: Contact combination implementation |
+| [research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md](../research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md) | Frozen source-era evidence; use research guide for reproduction: Generated contacts across movement units |
 | [research/contact-combinations/README.md](../research/contact-combinations/README.md) | Frozen source-era evidence; use research guide for reproduction: Coupled contact and ladder evidence |
 | [research/cpp-pruning-pilot/README.md](../research/cpp-pruning-pilot/README.md) | Frozen source-era evidence; use research guide for reproduction: C++ pruning pilot |
 | [research/decision-windows/README.md](../research/decision-windows/README.md) | Frozen source-era evidence; use research guide for reproduction: Joint decision windows and objective bands |
@@ -112,6 +110,7 @@ current revision; files under `research/` are dated evidence.
 | [research/hard-jump-comparisons/README.md](../research/hard-jump-comparisons/README.md) | Frozen source-era evidence; use research guide for reproduction: Shared hard-jump comparisons and proposal reachability |
 | [research/height-and-stairs/README.md](../research/height-and-stairs/README.md) | Frozen source-era evidence; use research guide for reproduction: Different heights and short stair profiles |
 | [research/initial-domain-selection/README.md](../research/initial-domain-selection/README.md) | Frozen source-era evidence; use research guide for reproduction: Initial-delay selection without a fixture whitelist |
+| [research/interleaved-blockages/OBSTACLE_SEARCH.md](../research/interleaved-blockages/OBSTACLE_SEARCH.md) | Frozen source-era evidence; use research guide for reproduction: Collision-box obstacle avoidance |
 | [research/interleaved-blockages/README.md](../research/interleaved-blockages/README.md) | Frozen source-era evidence; use research guide for reproduction: Interleaved wall and ceiling blockages |
 | [research/jvm-free-bridge/README.md](../research/jvm-free-bridge/README.md) | Frozen source-era evidence; use research guide for reproduction: JVM-free movement bridge |
 | [research/ladder-climbing-ceiling/README.md](../research/ladder-climbing-ceiling/README.md) | Frozen source-era evidence; use research guide for reproduction: Climbing with ceiling contacts and endpoint stops |
@@ -141,6 +140,7 @@ current revision; files under `research/` are dated evidence.
 | [research/obstacle-clusters/README.md](../research/obstacle-clusters/README.md) | Frozen source-era evidence; use research guide for reproduction: Avoidance on obstacle clusters |
 | [research/one-tick-contacts/README.md](../research/one-tick-contacts/README.md) | Frozen source-era evidence; use research guide for reproduction: One-input contact checkpoints |
 | [research/orchestrator-fixes/LEGACY_RESULTS.md](../research/orchestrator-fixes/LEGACY_RESULTS.md) | Frozen source-era evidence; use research guide for reproduction: Orchestrator coverage and continuation-state fixes |
+| [research/orchestrator-fixes/ORCHESTRATOR_CONTRACT.md](../research/orchestrator-fixes/ORCHESTRATOR_CONTRACT.md) | Frozen source-era evidence; use research guide for reproduction: Fixed-decision continuous-solve contract |
 | [research/orchestrator-fixes/README.md](../research/orchestrator-fixes/README.md) | Frozen source-era evidence; use research guide for reproduction: Orchestrator fixes and regression results |
 | [research/orchestrator-fixes/audit/CANDIDATE_AUDIT.md](../research/orchestrator-fixes/audit/CANDIDATE_AUDIT.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate and numerical-request audit |
 | [research/orchestrator-fixes/audit/CANDIDATE_QUESTIONS.md](../research/orchestrator-fixes/audit/CANDIDATE_QUESTIONS.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate questions, answered in order |

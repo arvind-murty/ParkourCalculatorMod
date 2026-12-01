@@ -51,7 +51,7 @@
     },
     {
       "old": "autonomy/CONTACT_COMBINATIONS.md",
-      "new": "docs/design/CONTACT_COMBINATIONS.md",
+      "new": "research/contact-combinations/CONTACT_COMBINATIONS.md",
       "originalSha256": "0bc3568c5b3c30736136ebdfffba5948066eb3f9584fff0b936c09c3f73d3fba",
       "immutable": false
     },
@@ -184,7 +184,7 @@
     },
     {
       "old": "autonomy/MIXED_MOVEMENT_CONTACTS.md",
-      "new": "docs/design/MIXED_MOVEMENT_CONTACTS.md",
+      "new": "research/contact-combinations/MIXED_MOVEMENT_CONTACTS.md",
       "originalSha256": "407e813d7e23461aede9841f9bb8dd41077fd070423a3d3fad8b64e5039e1116",
       "immutable": false
     },
@@ -229,7 +229,7 @@
     },
     {
       "old": "autonomy/OBSTACLE_SEARCH.md",
-      "new": "docs/design/OBSTACLE_SEARCH.md",
+      "new": "research/interleaved-blockages/OBSTACLE_SEARCH.md",
       "originalSha256": "87ffcbddf293d01f86b6302e75f9214488728812a8a2400df515a62b36ee3e56",
       "immutable": false
     },
@@ -472,7 +472,7 @@
     },
     {
       "old": "autonomy/cell_routes/ORCHESTRATOR_CONTRACT.md",
-      "new": "docs/design/ORCHESTRATOR_CONTRACT.md",
+      "new": "research/orchestrator-fixes/ORCHESTRATOR_CONTRACT.md",
       "originalSha256": "eca74d97083691288146862a80c42881b5128feb153338243a7f3934528ec03c",
       "immutable": false
     },

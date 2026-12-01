@@ -1,6 +1,6 @@
 # Generic movement programs
 
-2026-10-30. Normal, stepping, ceiling and ladder climb/fall choices share one open-program contract. This replaces the one-stepping-event-per-support-leg restriction in the new orchestration path. Existing support-profile generation remains a compatibility adapter.
+Normal, stepping, ceiling and ladder climb/fall choices share one open-program contract, with any number of stepping events per support leg.
 
 ## Boundary and composition
 
@@ -36,7 +36,7 @@ Normal air leading to an event can be included in a choice. The same existing Y 
 
 ## Entry point
 
-The anchor search drives composition through `search/frontier` `persistent_programs`; the blocks CLI that once selected it was removed (2026-11-21).
+The anchor search drives composition through `search/frontier`.
 
 `movementSearch` accepts `maxInputs` (default 200), `maxPrefixes` (256), `maxQueuedPrefixes` (512), `maxChoicesPerType` (64), `maxInteractions` (200), `maxEntryInputs` (14) and `types` (all registered types by default). These are reported work bounds. They impose no one-event or fixed type-order restriction. Incomplete numerical attempts, queue drops and generation caps do not establish global time or objective optimality.
 
