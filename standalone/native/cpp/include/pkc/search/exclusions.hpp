@@ -6,6 +6,7 @@
 #include <string>
 
 #include "pkc/program.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/value.hpp"
@@ -24,7 +25,7 @@ struct ExclusionProof {
     std::optional<RemainingBound> remaining_bound;
     std::optional<std::string> span;
     std::optional<std::int64_t> revision;
-    std::optional<Value> transfer;
+    std::optional<TransferStructure> transfer;
     std::optional<bool> heuristic;
     std::optional<ComparisonDecision> comparison;
 };

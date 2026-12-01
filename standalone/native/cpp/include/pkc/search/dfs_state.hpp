@@ -64,7 +64,8 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<RouteBest> witness;
     std::optional<SharedProgram> child;
     std::optional<RouteBest> guidance_witness;
-    std::optional<Value> transfer_structure, earlier_transfers;
+    std::optional<TransferStructure> transfer_structure;
+    std::optional<OrderedMap<TransferStructure>> earlier_transfers;  // the group's other pairs
     std::optional<Nullable<std::int64_t>> refinement_session;
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
@@ -138,7 +139,7 @@ struct HardLatch {  // the state's hard latch of one pair
     std::int64_t frame = 0;
     Value model;
     std::int64_t inputs = 0;
-    Value transfer_structure;
+    TransferStructure transfer_structure;
 };
 
 struct NodeResult {  // a decision node's verdict with its parent, depth and kind

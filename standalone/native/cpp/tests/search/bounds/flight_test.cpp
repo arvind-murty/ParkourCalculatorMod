@@ -1,5 +1,6 @@
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,7 +47,11 @@ struct Real11 {
     Scene s;
     GuidePlan g;
     TransferBounds table;
-    Value latches() const { return codec::encode(table); }  // every pair latched
+    std::set<std::string> latches() const {  // every pair latched
+        std::set<std::string> out;
+        for (const auto& [key, _] : table.items) out.insert(key);
+        return out;
+    }
 };
 
 // TransferTimeBoundTests.real11: the native transfer_bounds builds its own gate over its own compiler, so the test
@@ -102,7 +107,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     EXPECT_EQ(34, b.vertical_ticks);
     EXPECT_EQ(34, b.remaining_ticks);
     EXPECT_EQ(72, 38 + b.remaining_ticks);
-    EXPECT_EQ(0, remaining_bound(r.g, 2, p, m, r.table, kNull).vertical_ticks);
+    EXPECT_EQ(0, remaining_bound(r.g, 2, p, m, r.table, {}).vertical_ticks);
     p.terminal_support.value = "b4";
     p.profile.position = {flt(7.5)};
     EXPECT_EQ(24, remaining_bound(r.g, 2, p, m, r.table, r.latches()).vertical_ticks);

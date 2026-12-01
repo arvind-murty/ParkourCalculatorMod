@@ -32,6 +32,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "envelopes_internal.hpp"
 #include "search/anchors/policy_internal.hpp"
+#include "search/anchors/guide_records.hpp"
 #include "search/comparison_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
@@ -151,7 +152,7 @@ Value head(const Value& list, std::size_t n) {
 
 Value transfer(const Scene& s, const Program& p, std::int64_t start, const std::string& source, const std::string& target,
                bool complete = false, bool until_arrival = false) {
-    return AnchorScene(s).transfer_structure(p, start, source, target, complete, until_arrival);
+    return codec::encode(AnchorScene(s).transfer_structure(p, start, source, target, complete, until_arrival));
 }
 
 bool valid(const Value& structure) { return is_truthy(key(structure, "valid")); }

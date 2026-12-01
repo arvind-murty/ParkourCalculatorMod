@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,9 +74,9 @@ struct RemainingBound {
     Num guide_distance_estimate;  // the guide points' straight-line distance, for reports
 };
 
-// The optimistic remaining time of `program` from guide span `span`; `hard_latches` may be null and is read for its
-// keys.
+// The optimistic remaining time of `program` from guide span `span`; `hard_latches` holds the latched anchor pairs.
 RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program,
-                               const MotionBound& motion, const TransferBounds& transfers, const Value& hard_latches);
+                               const MotionBound& motion, const TransferBounds& transfers,
+                               const std::set<std::string>& hard_latches);
 
 }  // namespace pkc

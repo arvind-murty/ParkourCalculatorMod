@@ -40,6 +40,20 @@ struct Audit {
     std::vector<std::int64_t> ticks;
 };
 
+// The jumps of a hard transfer between two anchors: valid when one transfer jump leaves the source and reaches the
+// target without stepping, intermediate support or a later return or jump; `reason` names what broke it.
+struct TransferStructure {
+    std::int64_t version = kHardJumpPolicyVersion;
+    bool valid = false;
+    Nullable<std::string> reason;
+    std::string source, target;  // owner faces
+    std::int64_t span_start = 0, preparation_through = 0;
+    std::vector<std::int64_t> preparation_jumps, transfer_jumps;
+    Nullable<std::int64_t> arrival;
+    std::vector<std::int64_t> transfer_stepping_inputs;
+    std::string assumption = "hard_transfer_without_stepping";
+};
+
 // The turn a guide must make at an anchor to be a turnaround, and the margin a route takes inside it.
 struct TurnaroundSettings {
     Num degrees{110., false}, spatial_margin{.3, false};
@@ -122,7 +136,7 @@ public:
     std::string next_anchor(const Program& program, const std::vector<std::string>& anchors,
                             const std::string& task) const;
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
-    Value transfer_structure(const Program& program, std::int64_t start, const std::string& source,
+    TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                              const std::string& target, bool complete, bool until_arrival) const;
     // within_caps(request, program): the request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
     bool within_caps(const Object& request, const Program& program) const;

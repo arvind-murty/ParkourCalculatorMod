@@ -14,6 +14,23 @@ PKC_RECORD(TransferBound);
 PKC_RECORD(TransferTerm);
 PKC_RECORD(CoverSegment);
 PKC_RECORD(RemainingBound);
+PKC_RECORD(TransferStructure);
+
+template <class R, class V>
+void describe(R& t, V& v, TransferStructure*) {
+    v.req("version", t.version);
+    v.req("valid", t.valid);
+    v.req("reason", t.reason);
+    v.req("source", t.source);
+    v.req("target", t.target);
+    v.req("spanStart", t.span_start);
+    v.req("preparationThrough", t.preparation_through);
+    v.req("preparationJumps", t.preparation_jumps);
+    v.req("transferJumps", t.transfer_jumps);
+    v.req("arrival", t.arrival);
+    v.req("transferSteppingInputs", t.transfer_stepping_inputs);
+    v.req("assumption", t.assumption);
+}
 
 template <class R, class V>
 void describe(R& t, V& v, TransferTerm*) {

@@ -46,7 +46,7 @@ std::string pair_key(const NodeFrame& f, std::int64_t k) {
     return names.at(static_cast<std::size_t>(k)) + "→" + names.at(static_cast<std::size_t>(k + 1));
 }
 
-bool latched(const NodeFrame& f, std::int64_t k) { return get(fields(f.hard_latches), pair_key(f, k)) != nullptr; }
+bool latched(const NodeFrame& f, std::int64_t k) { return f.hard_latches.count(pair_key(f, k)) > 0; }
 
 ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t T,
                                std::optional<RemainingBound> bound = std::nullopt) {
@@ -119,15 +119,16 @@ std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) con
     for (std::int64_t k = first; k <= std::min(arrivals.reached, last); ++k) {
         if (!latched(f, k)) continue;
         const std::int64_t start = k == first ? f.span_start : arrivals.ticks.at(k - 1);
-        const Value transfer = anchors->transfer_structure(program, start, names[static_cast<std::size_t>(k)],
-                                                             names[static_cast<std::size_t>(k + 1)],
-                                                           k == last ? completed : k < arrivals.reached, k < last);
-        if (!is_truthy(at(fields(transfer), "valid"))) {
+        TransferStructure transfer =
+            anchors->transfer_structure(program, start, names[static_cast<std::size_t>(k)],
+                                        names[static_cast<std::size_t>(k + 1)],
+                                        k == last ? completed : k < arrivals.reached, k < last);
+        if (!transfer.valid) {
             ExclusionProof proof;
             proof.reason = "global_single_jump_latch";
             proof.span = pair_key(f, k);
             proof.revision = f.latch_revision;
-            proof.transfer = transfer;
+            proof.transfer = std::move(transfer);
             return proof;
         }
     }

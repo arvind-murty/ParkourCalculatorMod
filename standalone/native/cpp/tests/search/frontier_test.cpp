@@ -421,7 +421,7 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     }
     AnchorFrontier resumed(evaluate, saved, 30, true);
     // The resumed run applies the latch: its frame holds it and its filter rejects more children.
-    ASSERT_NE(nullptr, get(fields(resumed.run.node_search().frame.hard_latches), "start→goal"));
+    ASSERT_EQ(1u, resumed.run.node_search().frame.hard_latches.count("start→goal"));
     const std::vector<Program> emitted = resumed.list();
     EXPECT_GT(resumed.state().policy_rejections, first_rejections);
     bool hop = false;

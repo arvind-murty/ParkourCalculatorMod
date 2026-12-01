@@ -107,12 +107,6 @@ DfsSearch::DfsSearch(DfsState state, DfsOptions options, DfsHooks hooks, std::sh
     for (const auto& r : state_.minimum_run_exclusions) excluded_runs_.insert({r.frame, r.candidate});
 }
 
-Value DfsSearch::latches_value() const {
-    Object latches;
-    for (const auto& [key, latch] : state_.hard_latches.items) latches.emplace_back(key, to_value(latch));
-    return object(std::move(latches));
-}
-
 Value DfsSearch::state() const { return to_value(state_); }
 
 Frame& DfsSearch::current() {
@@ -386,7 +380,8 @@ bool DfsSearch::group_latched(Frame& f) {
     return true;
 }
 
-Value DfsSearch::pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals, bool complete) {
+TransferStructure DfsSearch::pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals,
+                                           bool complete) {
     const auto [first, last, start] = group_span(f);
     const std::vector<std::string>& names = options_.guide_plan.anchors;
     return anchors_->transfer_structure(program, k == first ? start : arrivals.ticks.at(k - 1),
@@ -424,7 +419,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value
     n.tick_peers = f.tick_peers.value_or(TickPeers{});
     n.tick_peer_revision = f.tick_peer_revision.value_or(0);
     if (state_.best.value) n.incumbent = state_.best.value->witness.plan.ticks;
-    n.hard_latches = latches_value();
+    for (const auto& [key, _] : state_.hard_latches.items) n.hard_latches.insert(key);
     n.transfers = state_.transfer_time_bounds.value_or(TransferBounds{});
     n.latch_revision = state_.latch_revision;
     n.minimum_run_pruning = options_.minimum_run_pruning;
@@ -897,21 +892,19 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (record->witness && final_validated) {
         const auto [first, last, group_start] = group_span(f);
         const Audit arrivals = visited(*program);
-        OrderedMap<Value> transfers;
+        OrderedMap<TransferStructure> transfers;
         for (std::int64_t k = first; k <= last; ++k) transfers[pair_key(k)] = pair_transfer(*program, f, k, arrivals, true);
         record->transfer_structure = *transfers.find(pair_key(last));
         if (last > first) {
-            Object earlier;
+            OrderedMap<TransferStructure>& earlier = record->earlier_transfers.emplace();
             for (const auto& [k, v] : transfers.items)
-                if (k != pair_key(last)) earlier.emplace_back(k, v);
-            record->earlier_transfers = object(std::move(earlier));
+                if (k != pair_key(last)) earlier.items.emplace_back(k, v);
         }
         for (const auto& [key, transfer] : transfers.items) {
-            if (is_truthy(at(fields(transfer), "valid")) && !state_.hard_latches.contains(key)) {
+            if (transfer.valid && !state_.hard_latches.contains(key)) {
                 ++state_.latch_revision;
-                state_.hard_latches[key] =
-                    HardLatch{as_int(at(fields(transfer), "version")), state_.latch_revision, identity, f.id,
-                              solve_identity, program->profile.duration, transfer};
+                state_.hard_latches[key] = HardLatch{transfer.version, state_.latch_revision, identity, f.id,
+                                                     solve_identity, program->profile.duration, transfer};
                 Transition latched;
                 latched.span = key;
                 latched.revision = state_.latch_revision;
@@ -920,9 +913,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         }
     }
     if (options_.minimum_run_pruning && record->witness && final_validated) {
-        bool valid = record->transfer_structure && is_truthy(at(fields(*record->transfer_structure), "valid"));
+        bool valid = record->transfer_structure && record->transfer_structure->valid;
         if (record->earlier_transfers)
-            for (const auto& [_, t] : fields(*record->earlier_transfers)) valid = valid && is_truthy(at(fields(t), "valid"));
+            for (const auto& [_, t] : record->earlier_transfers->items) valid = valid && t.valid;
         if (valid) {
             if (!f.tick_peers) f.tick_peers.emplace();
             if (remember_peer(*f.tick_peers, tick_label(**record->child, f, identity, true)))

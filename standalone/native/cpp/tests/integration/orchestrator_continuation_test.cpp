@@ -303,7 +303,6 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const V
         f.goal_block = scene.goal_block;
         f.goal_blocks = {f.goal_block};
         f.task_block = f.goal_block;
-        f.hard_latches = json("{}");
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
         f.max_inputs = as_int(key(settings, "maxInputs"));

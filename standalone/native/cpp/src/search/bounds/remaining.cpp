@@ -53,7 +53,7 @@ bool same_box(const Box& a, const Box& b) {
 
 RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const Program& program,
                                const MotionBound& motion, const TransferBounds& transfers,
-                               const Value& hard_latches_value) {
+                               const std::set<std::string>& hard_latches) {
     const std::vector<std::string>& names = guides.anchors;
     const Profile& p = program.profile;
     const std::int64_t target = span + 1, count = static_cast<std::int64_t>(names.size());
@@ -84,7 +84,6 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
     const std::int64_t horizontal =
         std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap.value - 1e-7) / s))) : 0;
     // The latched transfers' ticks still to pay.
-    const Object latches = is_null(hard_latches_value) ? Object{} : fields(hard_latches_value);
     const std::int64_t n_ticks = p.duration;
     const bool vertical_reached = reached;
     std::vector<TransferTerm> terms;
@@ -92,7 +91,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
     for (std::int64_t i = span + (vertical_reached ? 1 : 0); i < count - 1; ++i) {
         const std::string key = names[static_cast<std::size_t>(i)] + "→" + names[static_cast<std::size_t>(i + 1)];
         const TransferBound* r = transfers.find(key);
-        if (!get(latches, key) || !r || r->ticks == 0) continue;
+        if (!hard_latches.count(key) || !r || r->ticks == 0) continue;
         std::int64_t ticks = r->ticks;
         std::string reason = "future_transfer";
         if (i == span && !vertical_reached) {

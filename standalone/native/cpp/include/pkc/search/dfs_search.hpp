@@ -156,7 +156,8 @@ private:
     Audit visited(const Program& program) const;
     std::int64_t pair_of(const Program& program, Frame& f);
     bool group_latched(Frame& f);
-    Value pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals, bool complete);
+    TransferStructure pair_transfer(const Program& program, Frame& f, std::int64_t k, const Audit& arrivals,
+                                    bool complete);
     std::optional<ExclusionProof> hard_bound(const Program& program, Frame& f);
     std::string score_key(const Program& program, Frame& f);
     std::optional<ExclusionProof> time_bound(const Program& program, Frame& f);
@@ -199,7 +200,6 @@ private:
     std::vector<Array> program_paths(const SharedProgram& program) const;
     RepairTargets active_targets();
     std::vector<Program> live_programs(Frame& f);
-    Value latches_value() const;
     void apply(const NodeEffects& effects, Frame& f, const std::string& context_id);
     Frame& current();
 

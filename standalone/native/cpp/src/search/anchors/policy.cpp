@@ -226,8 +226,9 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
     return keys;
 }
 
-Value AnchorScene::transfer_structure(const Program& program, std::int64_t start, const std::string& source_block,
-                                      const std::string& target_block, bool complete, bool until_arrival) const {
+TransferStructure AnchorScene::transfer_structure(const Program& program, std::int64_t start,
+                                                  const std::string& source_block, const std::string& target_block,
+                                                  bool complete, bool until_arrival) const {
     const Profile& p = program.profile;
     const std::int64_t n = p.duration;
     std::vector<std::int64_t> launches;
@@ -272,23 +273,18 @@ Value AnchorScene::transfer_structure(const Program& program, std::int64_t start
     } else if (complete && (!arrival || transfer.size() != 1)) {
         reason = "missing_transfer_jump";
     }
-    auto ints = [](const std::vector<std::int64_t>& v) {
-        Array out;
-        for (auto x : v) out.push_back(integer_value(x));
-        return array(std::move(out));
-    };
-    return object({{"version", integer_value(kHardJumpPolicyVersion)},
-                   {"valid", boolean(!reason)},
-                   {"reason", reason ? text(*reason) : Value{nullptr}},
-                   {"source", text(source)},
-                   {"target", text(target)},
-                   {"spanStart", integer_value(start)},
-                   {"preparationThrough", integer_value(boundary)},
-                   {"preparationJumps", ints(preparation)},
-                   {"transferJumps", ints(transfer)},
-                   {"arrival", arrival ? integer_value(*arrival) : Value{nullptr}},
-                   {"transferSteppingInputs", ints(stepping)},
-                   {"assumption", text("hard_transfer_without_stepping")}});
+    TransferStructure out;
+    out.valid = !reason;
+    out.reason.value = reason;
+    out.source = source;
+    out.target = target;
+    out.span_start = start;
+    out.preparation_through = boundary;
+    out.preparation_jumps = preparation;
+    out.transfer_jumps = transfer;
+    out.arrival.value = arrival;
+    out.transfer_stepping_inputs = stepping;
+    return out;
 }
 
 bool AnchorScene::within_caps(const Object& request, const Program& program) const {

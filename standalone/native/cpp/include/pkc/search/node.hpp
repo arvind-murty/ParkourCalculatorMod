@@ -38,7 +38,7 @@ struct NodeFrame {
     std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
     Value expanding_node;                    // the decision node of the program the frontier is expanding, or null
-    Value hard_latches;
+    std::set<std::string> hard_latches;  // the latched anchor pairs, "source→target"
     TransferBounds transfers;
     std::int64_t latch_revision = 0;
     bool minimum_run_pruning = false;
