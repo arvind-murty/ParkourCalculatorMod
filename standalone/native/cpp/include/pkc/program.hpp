@@ -332,6 +332,9 @@ struct SearchNotes {
     std::optional<RestoredRun> restored_run;
 };
 
+// A program's hash chain over its states through `state`: [state, hex sha256].
+using ChainAnchor = std::tuple<std::int64_t, std::string>;
+
 struct Program {
     ScalarState initial;
     Profile profile;
@@ -348,9 +351,9 @@ struct Program {
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     std::optional<ScopeRequest> solve_scope;
-    // Keys append_choice sets: the parent's duration and its prefix chain ([state, hex], or null).
+    // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
-    std::optional<Value> prefix_chain;
+    std::optional<Nullable<ChainAnchor>> prefix_chain;
     SearchNotes notes;
 };
 

@@ -482,14 +482,13 @@ std::string raw(const std::array<std::uint8_t, 32>& bytes) { return std::string(
 
 // _chain: sha256 chain over states start..through, resumed from anchor = [state, hex]
 // when given; returns the raw hashes at through-1 and through.
-std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t through, const Value* anchor) {
+std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t through, const ChainAnchor* anchor) {
     static const std::string kSeed = raw(sha256("pkc-program-v1"));
     std::int64_t start = 0;
     std::string h = kSeed;
-    if (anchor && !is_null(*anchor)) {
-        const Array& pair = items(*anchor);
-        start = std::get<std::int64_t>(pair.at(0).data) + 1;
-        h = unhex(as_text(pair.at(1)));
+    if (anchor) {
+        start = std::get<0>(*anchor) + 1;
+        h = unhex(std::get<1>(*anchor));
     }
     const std::int64_t n = profile.duration;
     if (through < start) return {h, h};
@@ -546,15 +545,19 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
     return {before, h};
 }
 
-// prefix_chain: [n-1, hex] over a program's states before its last; null for an empty one.
-Value prefix_chain(const Program& program) {
+// The program's own prefix chain anchor, if it has one.
+const ChainAnchor* anchor_of(const Program& program) {
+    return program.prefix_chain && program.prefix_chain->value ? &*program.prefix_chain->value : nullptr;
+}
+
+// prefix_chain: the chain over a program's states before its last; null for an empty one.
+Nullable<ChainAnchor> prefix_chain(const Program& program) {
     const std::int64_t n = program.profile.duration;
-    if (!n) return kNull;
-    const Value* anchor = program.prefix_chain ? &*program.prefix_chain : nullptr;
-    std::string hash = chain(program.profile, n - 1, anchor).second;
+    if (!n) return {};
+    std::string hash = chain(program.profile, n - 1, anchor_of(program)).second;
     std::array<std::uint8_t, 32> bytes{};
     std::copy(hash.begin(), hash.end(), bytes.begin());
-    return array({integer_value(n - 1), text(hex(bytes))});
+    return {ChainAnchor{n - 1, hex(bytes)}};
 }
 
 std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
@@ -622,8 +625,7 @@ std::optional<Program> append_choice_rebuilt(const Program& program, const Movem
 
 std::string program_physics_key(const Program& program) {
     const Profile& profile = program.profile;
-    const Value* anchor = program.prefix_chain ? &*program.prefix_chain : nullptr;
-    std::string h = chain(profile, profile.duration, anchor).second;
+    std::string h = chain(profile, profile.duration, anchor_of(program)).second;
     Object rest{{"duration", integer_value(profile.duration)},
                 {"composition", text(profile.composition)},
                 {"landingPhase", text(profile.landing_phase)}};
