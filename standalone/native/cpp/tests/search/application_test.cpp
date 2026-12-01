@@ -15,7 +15,6 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
-#include "pkc/frame/held_strats.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -455,13 +454,16 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
                                     {"id": "goal", "boxes": [[4, 0, -1, 5, 1, 1]]}])"));
     const Value scene = prepare_scene(object(request));
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    GenerationContext base;
-    base.scene = std::make_shared<const GenerationScene>(scene);
-    base.threshold = Num{0., false};
-    base.max_inputs = 30;
+    GenerationContext context;
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    context.threshold = Num{0., false};
+    context.max_inputs = 30;
+    context.program = std::make_shared<const Program>(start);
+    context.state = boundary_state(start);
     std::optional<Program> program;
-    for (const frame::HeldStrat& landing : frame::landings(base, frame::HeldStrat{start, {}, 0, 0, 0}, "goal", "jump"))
-        if (!program) program = landing.program;
+    for (const MovementChoice& choice : generate_choices("normal", context))
+        if (!program && choice.profile.jump.front() && choice.terminal_support.value == "goal")
+            program = append_choice(start, choice);
     ASSERT_TRUE(program);
     SolveCaseOptions options;
     options.worker = worker();

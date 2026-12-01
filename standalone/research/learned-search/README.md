@@ -13,7 +13,7 @@ distinguish `1` from `1.0`.
 ## Legacy
 
 Not in the current flow (generated maps, auto anchors, oracle reruns with records, `labels.py`, `moves_dataset.py`
-and `frame_facts moves`, `move_ranker.py`, `move_beam.py`). Frozen: kept for reference, never modified or reused.
+and `frame_facts moves`). Frozen: kept for reference, never modified or reused.
 - The natural-jump chain: `guide_points.{hpp,cpp}`, `guide_points_main.cpp`, `guide_points_test.cpp`,
   `chain_eval.py`, `plan_check.py` (section "Guide points (direction of progress)", `results/chain-validation-p2.md`).
   The current guide-point code is the core's `pkc/frame/guide_points.hpp`, not this.
@@ -71,7 +71,9 @@ A probe that ends at the deadline counts as failing, so the edge is the solver's
 The placed hop's witness must use the technique (read from `routes.json`: a ceiling hit on the hop's ceiling, a
 passage or side row at the wall, a stepping case on the landing, three ticks on a momentum runway or two jumps from it);
 otherwise the widest passing probe whose witness did is placed, else the template is redrawn (up to four times, then
-the course ends). Per seed: `map.json` (anchored), `map-open.json`, `proposals.jsonl` (every probe) and `solves/`.
+the course ends). `turnaround` has no check (`launchpad_generator.cpp`, `technique_used` accepts any witness), and its
+hops do not make search turnarounds: the automatic anchors need not land on the turn (seed 51 turns from b5 to b6,
+anchors b2 and b3), and of the 467 labelled oracle runs only archive map i301 has one. Per seed: `map.json` (anchored), `map-open.json`, `proposals.jsonl` (every probe) and `solves/`.
 
 `launchpad_batch.sh OUT FIRST LAST [JOBS] [ORACLE_SECONDS]` generates a seed range in parallel, then for each map
 writes `map-auto.json` with `auto_anchors` and runs that oracle one solve at a time, and writes `report.md` with
@@ -80,8 +82,8 @@ writes `map-auto.json` with `auto_anchors` and runs that oracle one solve at a t
 ### Results: seeds 1 to 50
 
 [results/launchpad-seeds-1-50.md](results/launchpad-seeds-1-50.md): 37 complete, 6 ended early, 7 too short. Placed
-hops whose witness uses the technique: jump 69, neo 48, momentum 36, slab 30, turnaround 27, head hitter 25, stepping
-4; no bisection was non-monotone. Stepping fails its check 38 times: the solver finds slab boosts onto the step, but
+hops whose witness uses the technique: jump 69, neo 48, momentum 36, slab 30, turnaround 27 (unchecked, see above),
+head hitter 25, stepping 4; no bisection was non-monotone. Stepping fails its check 38 times: the solver finds slab boosts onto the step, but
 once a plain jump onto it finishes first, the solve-wide single-jump hard latch drops every stepping finish
 (`stepping_during_hard_transfer`), so the witness jumps. Head hitters account for 96 of the 220 probe deadlines: a
 head-hitter frame that is not the final one has no frame-best bound and keeps chaining hops under the ceiling.
@@ -102,7 +104,7 @@ the way to the next one, a `shortcut` past the next one. Each iteration mutates 
 verifies the anchored witness (route landings anchored, distractors never; an added distractor may not slow it) and
 scores the auto-anchored oracle. Fitness is the oracle's solver calls when it ends `exhausted` with a route, so the
 archive keeps the maps the current search finds hardest; others go to an unsolved pool and are never scored. Cells:
-distinct techniques, route landings (3-4, 5-6, 7-8, 9+) and turnaround hops (0, 1, 2+). `archive_compare.py` builds
+distinct techniques, route landings (3-4, 5-6, 7-8, 9+) and turnaround template hops (0, 1, 2+), not search turnarounds. `archive_compare.py` builds
 the same cells from random maps generated for the same wall time and compares the two.
 
 ### Results: 120 iterations
@@ -125,8 +127,10 @@ user's convention, the next block every route is guaranteed to land on: the domi
 block jump graph. An edge A to B exists when the gap between their tops (wiki form,
 sqrt(max(0, dx - 0.6)^2 + max(0, dz - 0.6)^2)) is within the longest jump for that height from A's launch-speed
 bound, plus a margin (default 0.25). Distances and speeds come from the wiki's closed forms
-(`docs/reference/mcpk/01-movement-formulas.md`, largest jump bonus and multiplier), which reproduce the
-longest-jump-per-tier table at flat momentum to within 0.001; past 17 ticks each tick adds 0.4.
+(`docs/reference/mcpk/01-movement-formulas.md`, largest jump bonus and multiplier), which fall 0.00006 to
+0.00017 short of the longest jump per tier at flat momentum (`docs/reference/mcpk/05-status-effects-tiers-jumps.md`),
+so the margin, not the formulas, keeps the graph sound; past 17 ticks each tick adds 0.4, enough while speed stays
+under 1.09.
 
 A node's speed bound is the speed limit of hopping on it or the speed a jump carries in, whichever is larger:
 - hopping: every 12 ticks on open ground; under a ceiling, the shortened hop (every 3 ticks under a ceiling 2 above);
@@ -148,6 +152,9 @@ ceiling, so it does not.
 - Momentum-aware graph: 2839 cases, 20,180 routes, 81,125 block-to-block steps, 0 off the graph.
 - The previous flat-momentum table: 11 steps off the graph in 4 solves, all head-hitter maps.
 - 14 probe cases have their goal out of reach; none of those probes found a route.
+- Rerun on every saved solve on 2026-12-01 (5,150 cases, 36,759 routes, 139,637 steps): 1 step off the graph, a
+  generation probe (`p2-batch2/seed65/solves/h3-try0-p0`) that jumps from b3 with head-hitter momentum under b4 over
+  b5 and blips onto b6, 4.65 blocks. A head hitter plus a blip can beat the graph's speed bound.
 
 Anchors against the previous table: identical on all 50 P1 maps and 47 P2 maps; P2 seeds 6, 17 and 26 (one head
 hitter each) go from "goal out of reach" to anchor b2.
@@ -237,28 +244,14 @@ bounds: the ends of the binding face the player is at or past, or reaches before
 its block's forward edge, and the tight corners of each obstacle pass (a jump past a cluster). A take-off is the last ground contact before an airborne tick; its forward edge is
 on the axis and side toward the next ground contact. The counts cover every record and each frame's chosen arrival.
 
-## Probing a frame's held strats
+## Solving a named sequence
 
-These commands check one frame by hand (a strat list, one named route and its solve); they are debugging tools, not
-part of the model pipeline, whose candidates come from the model's per-move proposals.
-
-`frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over the held SET
-(comma list of faces held as one, register S12) from the case's initial state with `pkc/frame/held_strats.hpp`: it
-lands on ENTRY (`move:face` or `face`) by an ordinary move, tries run ticks on the set only while no jump onto a face
-of the set fits, then run ticks followed by one, two, ... such jumps, all run ticks first (register S15), and keeps
-the strats grounded on TAKEOFF. A slab boost between two faces of the set is one of those jumps. The jumps come from
-the core's own generators, including grinds and ceiling hops, with the search's interaction gate screening every
-program.
-Each strat is followed by every way to land on TARGET, and the first LIMIT are each solved once with `solve_program`
-(`search/application.hpp`, the production node solve) and their witness's guide points written. `frame_facts choices
-CASE` lists every choice the generators build from the case's initial state. `frame_facts sequence CASE MOVES OUT
-SECONDS` builds one program by the moves named in MOVES (`|`-separated, as the probe describes them, such as
-`grind z+ 1t onto air`) and solves it once with `solve_program`. Each move names the sides its outside rows enter from (`grind x+`), so variants that differ in parkour terms are
-separate strats. The solved strats' obstacle sides (`obstacleSides`: each avoidance branch row on the obstacle's
-cluster face, with the side's corners) are shared by the frame, and every line gets `facts` per side: the side's
-corner nearest the take-off face, the take-off guide point (that face's point nearest the corner), the direction of
-progress between them, and per held move its ticks, its offset (how far its rows hold the player off the line of
-progress) and its distance from the guide point.
+`frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
+MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`), and solves it once with
+`solve_program` (`search/application.hpp`). It writes the status, the witness's guide points and the obstacle sides
+the solve tried (`obstacleSides`). Two limits: several choices share a description, and the first variant that passes
+the screen is the one built, so an obstacle side or entry side can differ from the one meant; and the solve runs
+without the search's guide objective, so a failed solve is not an infeasibility result.
 
 ## Training labels
 
@@ -280,13 +273,8 @@ them on a hand-built run.
 steps" 1): `frame_facts moves REPORT OUT` walks each feasible anchor arrival's program from its frame's start, and at
 every decision state lists every move the core's generators build there (unscreened) and the one the arrival took
 (the move whose jumps, grounded ticks, case events and contacts agree with the arrival's). Each move carries its
-facts against the frame's anchor guide point (`pkc/frame/moves.hpp`: kind, ticks, whether it jumps, the face it
-lands on, the sides it enters across with whether the departure face reaches past them and their heading against
-the direction of progress, its end region, its progress toward the guide point, its offset from the line to it and
-its progress along the frame's guide points) and the reason the search's screen rules it out, if it does. Each state
-carries its own facts (`state_facts`: its ticks, its trailing grounded and the airborne ticks before them, its face's
-depth toward the guide point, its distance to it and the route left). `moves_dataset.py
-summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
+description (`frame::describe`), its generator and the reason the search's screen rules it out, if it does; it
+carries no facts yet. `moves_dataset.py summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
 choice.
 
 `oracle_rerun.py run LABEL_DIR OUT_DIR` reruns every labelled oracle run on the current solver in work-only mode with
@@ -294,23 +282,9 @@ search records (`tools.profiling.run --records`, `docs/design/SEARCH_RECORDS.md`
 counts the reruns that ended exhausted and found a route of the original's ticks. `frame_facts moves REPORT OUT
 RECORDS` then adds each move's record: what the search did with it (`solved_feasible`, `solved_infeasible`,
 `solved_unknown`, `physics_impossible`, or `policy` when it was never solved), matched by `move_key` and the parent's
-duration. Only the physics classes may label a move; `policy` and unrecorded moves are censored. `frame_facts moves
-REPORT OUT RECORDS SOLVE_STATES SECONDS` also solves the states listed in SOLVE_STATES (`{frame, tick}` lines) as the
-search solves a node and adds the witness's velocity at the state's end (the node's decision velocity) to their facts.
-
-`move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]` (training environment) ranks each decision state's allowed moves
-(plan "Next steps" 3): positives are moves taken toward a useful arrival, negatives the other moves the search itself
-generated there (the recorded ones with search records, else the rebuilt `offered` flag); it reports top-1, recall at
-2 and 3 and mean reciprocal rank for the generators' order, most progress first, and a LightGBM lambdarank model on
-the move's and the state's facts with one map family held out per fold (plus two variants: every allowed move a
-negative, no state facts), among every allowed move, among the generated ones, and among the exact negatives.
-`move_beam.py LABEL_DIR MOVES_DIR CASE PREFIX STAGES OUT_MD WIDTH DEPTH [REFERENCE]` trains that model
-on every state and runs a beam over the moves the generators build after PREFIX on a case (`frame_facts expand`: the
-end state's moves with their facts and the screen's verdict, no solves), against the route of the frame each state is
-in (STAGES: the anchors ahead with their guide points, as the search's guide plan gives them), each variant scored by
-its moves'
-log-probabilities under the model, with a REFERENCE sequence scored along its own states; `move_beam_test.py` checks
-the per-state distribution. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
+duration. A `solved_feasible` move is a feasible alternative, not a wrong one, and `policy` and unrecorded moves are
+censored. The lookup matches the parent's duration, not its node, so a key shared by two parents at one tick can
+return the other parent's fate.
 
 `features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
 hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
