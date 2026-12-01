@@ -1521,6 +1521,9 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"alternativeRows", array({row})},
                        {"alternativeBranchKey", text(branch)}})));
     };
+    const auto accepted = [](const std::string& branch, const Value& best) {
+        return to_value(AcceptedVariant{branch, route_best_from_value(best), kNull, array({}), RepairBranch{}, {}});
+    };
     NodeCheck check;
     check.node_best = [&](std::int64_t n) {
         const Value winner = choice(n, .25, "a", 1.), other = choice(n, .5, "b", .5);
@@ -1530,8 +1533,8 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"alternativeBranchKey", text("a")},
                        {"repairState", object({{"incumbent", to_value(RepairBranch{})},
                                                {"acceptedVariants",
-                                                array({object({{"branch", text(branch_key({}, {}, {}))}, {"best", winner}}),
-                                                       object({{"branch", text("other")}, {"best", other}})})}})}});
+                                                array({accepted(branch_key({}, {}, {}), winner),
+                                                       accepted("other", other)})}})}});
     };
     const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));

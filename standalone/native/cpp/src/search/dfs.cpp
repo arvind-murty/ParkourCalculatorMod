@@ -275,9 +275,15 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         const Object& held_repair = fields(record_repair);
         std::vector<std::string> known{candidate_key(updated)};
         const Value objective = at(fields(best->route.value()), "objective");
-        for (const auto& variant : node_alternatives(items(get_or(held_repair, "acceptedVariants", array({}))),
-                                                     get_or_null(held_repair, "incumbent"), objective)) {
-            Program held = branch_program(route_best_from_value(at(fields(variant), "best")));
+        std::vector<AcceptedVariant> accepted;
+        if (const Value* listed = get(held_repair, "acceptedVariants"))
+            for (const Value& v : items(*listed)) accepted.push_back(accepted_variant_from_value(v));
+        const Value& incumbent_value = get_or_null(held_repair, "incumbent");
+        const std::optional<RepairBranch> incumbent =
+            is_truthy(incumbent_value) ? std::optional<RepairBranch>(repair_branch_from_value(incumbent_value))
+                                       : std::nullopt;
+        for (const AcceptedVariant& variant : node_alternatives(accepted, incumbent, objective)) {
+            Program held = branch_program(variant.best);
             std::string key = candidate_key(held);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));

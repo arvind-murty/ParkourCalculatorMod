@@ -43,9 +43,6 @@ SolveResult solve_contact_branches(const Value& route, const Value& profiles, co
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants);
 
-// A decision check's held alternatives, best first. `incumbent` may be null.
-Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective);
-
 // A contact branch: the rows a solve adds to the route and the route's hits, with its queue score, the yaw it
 // warm-starts from, its family meta, why it ended unresolved (`cause`) and a held branch's selected passages.
 struct RepairBranch {
@@ -61,5 +58,23 @@ RepairBranch repair_branch_from_value(const Value& value);
 
 // The key of a contact branch.
 std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& passages, const Array& hits);
+
+// A branch whose solve the repair loop accepted: its witness, branch family (null outside one), the alarm ticks a
+// confirmation walk re-solves, and the branch itself. The walk adds the confirmed point (a RouteBest's JSON) or
+// "rejected".
+struct AcceptedVariant {
+    std::string branch;
+    RouteBest best;
+    Value family, alarm_ticks;
+    RepairBranch state;
+    std::optional<Value> confirmation;
+};
+
+Value to_value(const AcceptedVariant& variant);
+AcceptedVariant accepted_variant_from_value(const Value& value);
+
+// A decision check's held alternatives, best first.
+std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
+                                               const std::optional<RepairBranch>& incumbent, const Value& objective);
 
 }  // namespace pkc

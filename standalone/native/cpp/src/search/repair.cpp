@@ -28,6 +28,8 @@ namespace pkc::codec {
 
 PKC_RECORD(RepairBranch);
 
+PKC_RECORD(AcceptedVariant);
+
 template <class R, class V>
 void describe(R& b, V& v, RepairBranch*) {
     v.req("score", b.score);
@@ -40,10 +42,24 @@ void describe(R& b, V& v, RepairBranch*) {
     v.opt("selected", b.selected);
 }
 
+template <class R, class V>
+void describe(R& a, V& v, AcceptedVariant*) {
+    v.req("branch", a.branch);
+    v.req("best", a.best);
+    v.req("family", a.family);
+    v.req("alarmTicks", a.alarm_ticks);
+    v.req("state", a.state);
+    v.opt("confirmation", a.confirmation);
+}
+
 }  // namespace pkc::codec
 
 namespace pkc {
 
+Value to_value(const AcceptedVariant& variant) { return codec::encode(variant); }
+AcceptedVariant accepted_variant_from_value(const Value& value) {
+    return codec::from_value<AcceptedVariant>(value, "acceptedVariant");
+}
 Value to_value(const RepairBranch& branch) { return codec::encode(branch); }
 RepairBranch repair_branch_from_value(const Value& value) { return codec::from_value<RepairBranch>(value, "branch"); }
 
@@ -547,12 +563,12 @@ using Family = RepairFamily;
 std::string switches_name(const Value& switches) { return dumps(switches, false, false); }
 
 // The accepted results a repair can use.
-std::vector<Value> usable(const std::vector<Object>& accepted) {
-    std::vector<Value> out;
-    for (const auto& v : accepted) {
-        const Value& confirmation = get_or_null(v, "confirmation");
-        if (json_equal(confirmation, text("rejected"))) continue;
-        out.push_back(is_object(confirmation) ? object(with(v, "best", confirmation)) : object(v));
+std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted) {
+    std::vector<AcceptedVariant> out;
+    for (const AcceptedVariant& v : accepted) {
+        if (v.confirmation && json_equal(*v.confirmation, text("rejected"))) continue;
+        out.push_back(v);
+        if (v.confirmation && is_object(*v.confirmation)) out.back().best = route_best_from_value(*v.confirmation);
     }
     return out;
 }
@@ -655,7 +671,7 @@ private:
     bool best_aliased_ = false;  // best_result's attempts and contactAttempts are the live lists
     std::optional<RepairBranch> best_branch_;
     Array completed_;
-    std::vector<Object> accepted_variants_;
+    std::vector<AcceptedVariant> accepted_variants_;
     std::optional<RepairBranch> in_flight_, walking_, interrupted_;
     Array resume_attempt_log_, resume_contact_log_;
 
@@ -858,8 +874,8 @@ Value RepairLoop::fallbacks() const {
     const Value top = candidate_rank(*best_result_->best.value, objective());
     const std::string chosen = branch_key(best_branch_->rows, best_branch_->passages, best_branch_->hits);
     std::vector<std::pair<Value, Value>> close;
-    for (const auto& v : usable(accepted_variants_))
-        if (as_text(at(fields(v), "branch")) != chosen) close.emplace_back(candidate_rank(at(fields(v), "best"), objective()), v);
+    for (const AcceptedVariant& v : usable(accepted_variants_))
+        if (v.branch != chosen) close.emplace_back(candidate_rank(v.best, objective()), to_value(v));
     std::stable_sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return rank_less(a.first, b.first); });
     Array out;
     for (const auto& [rank, v] : close) {
@@ -894,7 +910,7 @@ Value RepairLoop::snapshot() {
     for (const Entry* e : ordered) pending.push_back(to_value(e->branch));
     Array seen, accepted, choices_out, families;
     for (const auto& k : seen_) seen.push_back(text(k));
-    for (const auto& v : accepted_variants_) accepted.push_back(object(v));
+    for (const auto& v : accepted_variants_) accepted.push_back(to_value(v));
     Object fams, choice_map, alternative_map;
     for (const auto& [k, f] : families_) fams.emplace_back(k, codec::encode(*f));
     for (const auto& [k, v] : choices_) choice_map.emplace_back(k, v);
@@ -1072,15 +1088,14 @@ std::vector<std::size_t> RepairLoop::walk_order() const {
     // Each family's best relaxed candidate and a close second (same ticks, within the fallback gap), best first.
     std::vector<std::pair<Value, std::vector<std::pair<Value, std::size_t>>>> groups;
     for (std::size_t i = 0; i < accepted_variants_.size(); ++i) {
-        const Object& v = accepted_variants_[i];
-        const Value& family = get_or_null(v, "family");
-        const Value key = is_truthy(family) ? family : at(v, "branch");
+        const AcceptedVariant& v = accepted_variants_[i];
+        const Value key = is_truthy(v.family) ? v.family : text(v.branch);
         auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return json_equal(g.first, key); });
         if (found == groups.end()) {
             groups.push_back({key, {}});
             found = groups.end() - 1;
         }
-        found->second.emplace_back(candidate_rank(at(v, "best"), objective()), i);
+        found->second.emplace_back(candidate_rank(v.best, objective()), i);
     }
     std::vector<std::pair<Value, std::size_t>> kept;
     for (auto& [_, members] : groups) {
@@ -1100,7 +1115,7 @@ std::vector<std::size_t> RepairLoop::walk_order() const {
 Value RepairLoop::examine(std::size_t index) {
     // One IPOPT solve of an alarmed candidate's own branch, whose point must pass the same audit: the confirmed
     // point, 'rejected', or null when there was no budget to run it.
-    const RepairBranch saved = repair_branch_from_value(at(accepted_variants_[index], "state"));
+    const RepairBranch saved = accepted_variants_[index].state;
     if (deadline_ - monotonic() <= 0 || hooks_.is_cancelled()) return Value{nullptr};
     if (hooks_.work_check) {
         try {
@@ -1124,9 +1139,9 @@ Value RepairLoop::examine(std::size_t index) {
     const std::string& status = result.status;
     if (status == "cancelled" || status == "error") return Value{nullptr};
     if (!result.best.value) {
-        const Value& branch_key_value = at(accepted_variants_[index], "branch");
+        const std::string& variant_branch = accepted_variants_[index].branch;
         for (auto& c : completed_)
-            if (json_equal(at(fields(c), "branch"), branch_key_value)) {
+            if (as_text(at(fields(c), "branch")) == variant_branch) {
                 c = object(with(fields(c), "oracleRejected", boolean(true)));
                 break;
             }
@@ -1150,38 +1165,37 @@ void RepairLoop::walk() {
     // Confirm the kept candidates once, in relaxed rank order: an unalarmed point is accepted as is, an alarmed one by
     // its IPOPT re-solve. Stops when the best confirmed point ranks at least as well as the next relaxed candidate, or
     // after the walk limit once one is confirmed; with none confirmed it keeps walking.
-    std::optional<std::pair<Value, std::size_t>> incumbent;
+    std::optional<std::pair<RouteBest, std::size_t>> incumbent;
     std::int64_t examined = 0;
     for (std::size_t index : walk_order()) {
-        Object& variant = accepted_variants_[index];
-        if (incumbent && (examined >= kWalkLimit ||
-                          !rank_less(candidate_rank(at(variant, "best"), objective()), candidate_rank(incumbent->first, objective()))))
+        const Value rank = candidate_rank(accepted_variants_[index].best, objective());
+        if (incumbent && (examined >= kWalkLimit || !rank_less(rank, candidate_rank(incumbent->first, objective()))))
             break;
-        Value point = at(variant, "best");
-        if (is_truthy(at(variant, "alarmTicks"))) {
-            if (is_null(get_or_null(variant, "confirmation"))) {
+        std::optional<RouteBest> point = accepted_variants_[index].best;
+        if (is_truthy(accepted_variants_[index].alarm_ticks)) {
+            if (!accepted_variants_[index].confirmation || is_null(*accepted_variants_[index].confirmation)) {
                 const Value outcome = examine(index);
                 if (is_null(outcome)) {
-                    walking_ = repair_branch_from_value(at(accepted_variants_[index], "state"));
+                    walking_ = accepted_variants_[index].state;
                     break;
                 }
-                put(accepted_variants_[index], "confirmation", outcome);
+                accepted_variants_[index].confirmation = outcome;
             }
-            point = at(accepted_variants_[index], "confirmation");
+            const Value& confirmed = *accepted_variants_[index].confirmation;
+            point = is_object(confirmed) ? std::optional<RouteBest>(route_best_from_value(confirmed)) : std::nullopt;
         }
         ++examined;
-        if (!json_equal(point, text("rejected")) &&
-            (!incumbent || rank_less(candidate_rank(point, objective()), candidate_rank(incumbent->first, objective()))))
-            incumbent.emplace(point, index);
+        if (point && (!incumbent || rank_less(candidate_rank(*point, objective()),
+                                              candidate_rank(incumbent->first, objective()))))
+            incumbent.emplace(*point, index);
     }
     if (!incumbent) {
         best_result_.reset();
         best_branch_.reset();
         return;
     }
-    RouteBest point = route_best_from_value(incumbent->first);
-    best_branch_ = with_yaw(repair_branch_from_value(at(accepted_variants_[incumbent->second], "state")),
-                            numbers(point.candidate.yaw));
+    RouteBest point = incumbent->first;
+    best_branch_ = with_yaw(accepted_variants_[incumbent->second].state, numbers(point.candidate.yaw));
     best_result_ = SolveResult{};
     best_result_->status = "feasible";
     best_result_->best.value = std::move(point);
@@ -1393,7 +1407,8 @@ SolveResult RepairLoop::run() {
             best_result_ = solve_result_from_value(at(r, "acceptedResult"));
         if (is_truthy(get_or_null(r, "incumbent"))) best_branch_ = repair_branch_from_value(at(r, "incumbent"));
         completed_ = listed(r, "completed");
-        for (const auto& v : listed(r, "acceptedVariants")) accepted_variants_.push_back(fields(v));
+        for (const auto& v : listed(r, "acceptedVariants"))
+            accepted_variants_.push_back(accepted_variant_from_value(v));
     }
     if (best_result_) {
         const RouteBest& saved_best = *best_result_->best.value;
@@ -1831,13 +1846,10 @@ SolveResult RepairLoop::run() {
             const Value enriched_value = to_value(enriched);
             const Value accepted_yaw = numbers(enriched.candidate.yaw);
             if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
-                             [&](const Object& v) { return as_text(at(v, "branch")) == key; })) {
-                const Value& family_value = is_null(meta) ? Value{nullptr} : get_or_null(fields(meta), "family");
-                accepted_variants_.push_back({{"branch", text(key)},
-                                              {"best", enriched_value},
-                                              {"family", family_value},
-                                              {"alarmTicks", o_.confirm ? alarmed(result) : array({})},
-                                              {"state", to_value(with_yaw(popped, accepted_yaw))}});
+                             [&](const AcceptedVariant& v) { return v.branch == key; })) {
+                const Value family_value = is_null(meta) ? Value{nullptr} : get_or_null(fields(meta), "family");
+                accepted_variants_.push_back({key, enriched, family_value, o_.confirm ? alarmed(result) : array({}),
+                                              with_yaw(popped, accepted_yaw), std::nullopt});
             }
             const Value& yaw = accepted_yaw;
             if (is_null(reference_yaw_)) reference_yaw_ = yaw;
@@ -1912,22 +1924,17 @@ SolveResult solve_contact_branches(const Value& route, const Value& profiles, co
     return loop.run();
 }
 
-Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective) {
+std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
+                                               const std::optional<RepairBranch>& incumbent, const Value& objective) {
     std::optional<std::string> chosen;
-    if (is_truthy(incumbent)) {
-        const RepairBranch i = repair_branch_from_value(incumbent);
-        chosen = branch_key(i.rows, i.passages, i.hits);
-    }
-    std::vector<Object> variants;
-    for (const auto& v : accepted) variants.push_back(fields(v));
-    using Entry = std::pair<Value, Value>;  // (rank, variant)
+    if (incumbent) chosen = branch_key(incumbent->rows, incumbent->passages, incumbent->hits);
+    using Entry = std::pair<Value, AcceptedVariant>;  // (rank, variant)
     std::vector<std::pair<Value, std::vector<Entry>>> classes;  // keyed by alternativeBranchKey, first seen first
-    for (const auto& variant : usable(variants)) {
-        const Value& best = at(fields(variant), "best");
-        const Value& key = get_or_null(fields(best), "alternativeBranchKey");
+    for (const AcceptedVariant& variant : usable(accepted)) {
+        const Value key = variant.best.alternative_branch_key.value_or(Value{nullptr});
         auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return json_equal(c.first, key); });
         if (found == classes.end()) found = classes.insert(classes.end(), {key, {}});
-        found->second.emplace_back(candidate_rank(best, objective), variant);
+        found->second.emplace_back(candidate_rank(variant.best, objective), variant);
     }
     auto by_rank = [](const Entry& a, const Entry& b) { return rank_less(a.first, b.first); };
     std::vector<Entry> kept;
@@ -1944,9 +1951,9 @@ Array node_alternatives(const Array& accepted, const Value& incumbent, const Val
             }
     }
     std::stable_sort(kept.begin(), kept.end(), by_rank);
-    Array out;
+    std::vector<AcceptedVariant> out;
     for (const auto& [rank, variant] : kept)
-        if (!chosen || as_text(at(fields(variant), "branch")) != *chosen) out.push_back(variant);
+        if (!chosen || variant.branch != *chosen) out.push_back(variant);
     return out;
 }
 
