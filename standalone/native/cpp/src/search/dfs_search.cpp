@@ -448,10 +448,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value
 
 // The DFS state changes of native screens and eligibility, in call order.
 void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& context_id) {
-    for (const Value& e : effects.time_bound_exclusions) {
-        const Object& row = fields(e);
-        state_.time_bound_exclusions.push_back(TimeBoundExclusion{as_text(at(row, "id")), at(row, "proof")});
-    }
+    for (const TimeBoundExclusion& e : effects.time_bound_exclusions) state_.time_bound_exclusions.push_back(e);
     if (effects.comparison_context_used) {
         if (!f.comparison_context_id) f.comparison_context_id = context_id;
         if (!state_.comparison_work) state_.comparison_work.emplace();
@@ -463,10 +460,9 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
         if (!state_.comparison_decisions) state_.comparison_decisions.emplace();
         (*state_.comparison_decisions)[key] = decision;
     }
-    for (const Value& e : effects.minimum_run_exclusions) {
-        MinimumRunExclusion exclusion = minimum_run_exclusion_from_value(e);
+    for (const MinimumRunExclusion& exclusion : effects.minimum_run_exclusions) {
         excluded_runs_.insert({f.id, exclusion.candidate});
-        state_.minimum_run_exclusions.push_back(std::move(exclusion));
+        state_.minimum_run_exclusions.push_back(exclusion);
     }
     viability_checked_ += effects.viability_checked;
     viability_excluded_ += effects.viability_excluded;
@@ -474,14 +470,16 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
 
 // ---- bounds and eligibility
 
-Value DfsSearch::hard_bound(const Program& program, Frame& f) { return node_search(f, nullptr).hard_bound(program); }
+std::optional<ExclusionProof> DfsSearch::hard_bound(const Program& program, Frame& f) {
+    return node_search(f, nullptr).hard_bound(program);
+}
 
 std::string DfsSearch::score_key(const Program& program, Frame& f) {
     return digest(array({text(candidate_key(program)), stage(f).score_context}));
 }
 
-Value DfsSearch::time_bound(const Program& program, Frame& f) {
-    if (!state_.best.value) return Value{nullptr};
+std::optional<ExclusionProof> DfsSearch::time_bound(const Program& program, Frame& f) {
+    if (!state_.best.value) return std::nullopt;
     ComparisonLabel elapsed;
     elapsed.T = program.profile.duration;
     const ComparisonDecision decision =
@@ -515,12 +513,13 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
     return label;
 }
 
-Value DfsSearch::run_bound(const SharedProgram& program, Frame& f) {
-    if (!options_.minimum_run_pruning) return Value{nullptr};
+std::optional<ExclusionProof> DfsSearch::run_bound(const SharedProgram& program, Frame& f) {
+    if (!options_.minimum_run_pruning) return std::nullopt;
     std::string context_id;
     NodeSearch search = node_search(f, &context_id);
     NodeEffects effects;
-    const Value proof = search.run_bound(*program, effects);  // keeps its comparison cache token and decision
+    // run_bound keeps its comparison cache token and decision on the program.
+    std::optional<ExclusionProof> proof = search.run_bound(*program, effects);
     apply(effects, f, context_id);
     return proof;
 }
@@ -538,25 +537,24 @@ std::optional<std::int64_t> DfsSearch::best_arrival(const Frame& f) const {
     return best;
 }
 
-Value DfsSearch::reserve_slower(const SharedProgram& program, Frame& f) {
+std::optional<ExclusionProof> DfsSearch::reserve_slower(const SharedProgram& program, Frame& f) {
     std::string context_id;
     NodeSearch search = node_search(f, &context_id);
     NodeEffects effects;
-    const Value proof = search.reserve_slower(*program, effects);
+    std::optional<ExclusionProof> proof = search.reserve_slower(*program, effects);
     apply(effects, f, context_id);
     return proof;
 }
 
-Value DfsSearch::reject_time(const Program& program, Frame& f) {
-    const Value proof = time_bound(program, f);
-    if (!is_null(proof)) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), proof});
+std::optional<ExclusionProof> DfsSearch::reject_time(const Program& program, Frame& f) {
+    std::optional<ExclusionProof> proof = time_bound(program, f);
+    if (proof) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), *proof});
     return proof;
 }
 
 bool DfsSearch::eligible(const SharedProgram& program, Frame& f) {
-    if (!is_null(reject_time(*program, f))) return false;
-    if (is_truthy(hard_bound(*program, f)) || !is_null(reserve_slower(program, f)) || !is_null(run_bound(program, f)))
-        return false;
+    if (reject_time(*program, f)) return false;
+    if (hard_bound(*program, f) || reserve_slower(program, f) || run_bound(program, f)) return false;
     return node_search(f, nullptr).admitted(*program);
 }
 
@@ -852,8 +850,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         }
     }
     record->candidate_key = candidate_key(*program);
-    if (const std::optional<Value>& restored = notes.restored_run;
-        restored && is_object(*restored) && json_equal(get_or_null(fields(*restored), "frame"), integer_value(f.id)) &&
+    if (notes.restored_run && notes.restored_run->frame == f.id &&
         record->node_feasibility.value && record->node_feasibility.value->status == "oracle_rejected")
         f.recovery_failure = Recovery{"restored_preparation_oracle_rejected", identity};
     record->score_context_key = active.score_context;
@@ -953,13 +950,11 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
 
 void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
     pending->refinement_session = Nullable<std::int64_t>{state_.session};
-    const Value preparation = run_bound(pending->program, f);
-    if (!is_null(preparation)) {
-        pending->preparation_deferral = preparation;
+    if (std::optional<ExclusionProof> preparation = run_bound(pending->program, f)) {
+        pending->preparation_deferral = std::move(preparation);
         return;
     }
-    const Value proof = reject_time(*pending->program, f);
-    if (!is_null(proof)) {
+    if (const std::optional<ExclusionProof> proof = reject_time(*pending->program, f)) {
         pending->refinement_time_exclusion = proof;
         Transition excluded;
         excluded.candidate = pending->id;
@@ -1017,12 +1012,12 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
     bool cached = false;
     for (const auto& [_, i] : ordered) {
         MinimumRunExclusion& saved = state_.minimum_run_exclusions[i];
-        const Value restored_run = object({{"frame", integer_value(f.id)}, {"candidate", text(saved.candidate)}});
+        const RestoredRun restored_run{f.id, saved.candidate};
         Program p = saved.program;
         p.notes.restored_run = restored_run;
-        Value excluded = time_bound(p, f);
-        if (!is_truthy(excluded)) excluded = hard_bound(p, f);
-        if (is_truthy(excluded)) {
+        std::optional<ExclusionProof> excluded = time_bound(p, f);
+        if (!excluded) excluded = hard_bound(p, f);
+        if (excluded) {
             saved.retired = true;
             saved.restoration_exclusion = excluded;
             continue;
@@ -1030,7 +1025,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         Recovery released{"frame_options_failed"};
         if (recovery) {
             released = *recovery;
-        } else if (json_equal(get_or_null(fields(saved.proof), "reason"), text("frame_best_reached"))) {
+        } else if (saved.proof.reason == "frame_best_reached") {
             released = Recovery{"frame_best_failed"};
             released.frame_best_tick.emplace().value = best_arrival(f);
         }
@@ -1057,8 +1052,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
                     // Screened before it was linked: its subtree keeps the node that reserved it from being exhausted.
                     const std::string node =
                         digest(array({text("restoredRun"), integer_value(f.id), text(saved.candidate)}));
-                    const Nullable<std::string> parent{
-                        is_null(saved.decision) ? std::nullopt : std::optional<std::string>(as_text(saved.decision))};
+                    const Nullable<std::string> parent{saved.decision};
                     linked.notes.decision_node = Nullable<std::string>{node};
                     linked.notes.decision_parent = parent;
                     (*continuation->decision_parents)[node] = parent;
@@ -1179,7 +1173,7 @@ std::vector<Program> DfsSearch::live_programs(Frame& f) {
         if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
         if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
-            out.push_back(at_node(r.decision));
+            out.push_back(at_node(text(r.decision)));
     for (const RecordPtr& r : fallback_sources(f)) out.push_back(at_node(node_of(r->child ? **r->child : *r->program)));
     return out;
 }
@@ -1287,7 +1281,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     o.span = span;
     o.solve_interval = options_.anchor_policy.solve_every_decision_levels;
     o.numerical = options_.numerical_backend;
-    o.frame = integer_value(f.id);
+    o.frame = f.id;
     o.candidate_seconds = options_.candidate_seconds;
     NodeEvaluation evaluated = pkc::evaluate_node(options_.scene, program, h, o);
     if (evaluated.input_program) evaluated.program = program;  // the frontier's program, every assign applied
@@ -1435,7 +1429,7 @@ void DfsSearch::confirm_at_budget_end() {
     if (!final_frame(*f)) return;
     std::vector<std::pair<FinishKey, RecordPtr>> options;
     for (const RecordPtr& r : f->records)
-        if (r->witness && !r->tried && !(r->preparation_deferral && is_truthy(*r->preparation_deferral)) && improves(*r))
+        if (r->witness && !r->tried && !r->preparation_deferral && improves(*r))
             options.emplace_back(FinishKey{witness_rank(*r), record_priority(*r, *f)}, r);
     std::stable_sort(options.begin(), options.end(),
                      [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
@@ -1559,8 +1553,8 @@ std::string DfsSearch::run() {
                 continue;
             }
             if (RecordPtr pending = first_record(*f, [&](const Record& r) {
-                    return !(r.refinement_time_exclusion && is_truthy(*r.refinement_time_exclusion)) &&
-                           !(r.preparation_deferral && is_truthy(*r.preparation_deferral)) && numerical_pending(r) &&
+                    return !r.refinement_time_exclusion &&
+                           !r.preparation_deferral && numerical_pending(r) &&
                            refinement_session_differs(r);
                 })) {
                 refine(*f, pending);
@@ -1572,7 +1566,7 @@ std::string DfsSearch::run() {
             }
             std::vector<RecordPtr> options;
             for (const RecordPtr& r : f->records)
-                if (r->witness && !r->tried && !(r->preparation_deferral && is_truthy(*r->preparation_deferral)))
+                if (r->witness && !r->tried && !r->preparation_deferral)
                     options.push_back(r);
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).
@@ -1586,10 +1580,10 @@ std::string DfsSearch::run() {
                     }
                 }
                 chosen->tried = true;
-                const Value preparation = run_bound(*chosen->child, *f);
-                const Value structural = hard_bound(**chosen->child, *f);
-                if (is_truthy(preparation) || is_truthy(structural)) {
-                    const Value proof = is_truthy(preparation) ? preparation : structural;
+                const std::optional<ExclusionProof> preparation = run_bound(*chosen->child, *f);
+                const std::optional<ExclusionProof> structural = hard_bound(**chosen->child, *f);
+                if (preparation || structural) {
+                    const ExclusionProof& proof = preparation ? *preparation : *structural;
                     chosen->preparation_deferral = proof;
                     Transition excluded;
                     excluded.candidate = chosen->id;
@@ -1597,8 +1591,7 @@ std::string DfsSearch::run() {
                     transition("candidate_exclusion", *f, std::move(excluded));
                     continue;
                 }
-                const Value proof = reject_time(**chosen->child, *f);
-                if (!is_null(proof)) {
+                if (const std::optional<ExclusionProof> proof = reject_time(**chosen->child, *f)) {
                     chosen->time_bound_exclusion = proof;
                     Transition excluded;
                     excluded.candidate = chosen->id;
@@ -1671,7 +1664,7 @@ std::string DfsSearch::run() {
                 for (std::size_t i = 0; i < state_.minimum_run_exclusions.size(); ++i) {
                     const MinimumRunExclusion& r = state_.minimum_run_exclusions[i];
                     if (r.frame != f->id || r.restored.value_or(false) || r.retired.value_or(false)) continue;
-                    const bool frame_best = json_equal(get_or_null(fields(r.proof), "reason"), text("frame_best_reached"));
+                    const bool frame_best = r.proof.reason == "frame_best_reached";
                     if (!frame_best || !tick || r.program.profile.duration < *tick) deferred.push_back(i);
                 }
                 if (!deferred.empty() && restore_first(*f, deferred, recovery)) continue;

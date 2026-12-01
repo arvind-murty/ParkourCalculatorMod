@@ -1016,7 +1016,7 @@ TEST(AnchorPolicyTests, DeclaredCapsAreNotWidenedDuringRecovery) {
     EXPECT_TRUE(a.within_caps({}, p));
     EXPECT_TRUE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 11, "maxTotalRunTicks": 11})")), p));
     EXPECT_FALSE(a.within_caps(fields(json(R"({"maxRunTicksPerJump": 10})")), p));
-    p.notes.restored_run = json(R"({"frame": 0, "candidate": "r"})");
+    p.notes.restored_run = RestoredRun{0, "r"};
     EXPECT_FALSE(a.within_caps(fields(json(R"({"maxTotalRunTicks": 10})")), p));
 }
 

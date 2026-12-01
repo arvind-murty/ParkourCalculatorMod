@@ -885,7 +885,7 @@ struct NodeCheck {
         o.span = 0;
         o.solve_interval = 1;
         o.numerical = "relaxed_pipeline";
-        o.frame = integer_value(0);
+        o.frame = 0;
         NodeEvaluation checked = evaluate_node(s, program, h, o);
         if (checked.input_program) checked.program = program;
         return evaluation_value(checked);

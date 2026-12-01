@@ -1,0 +1,62 @@
+// The codec descriptions of exclusion proofs, the reserves they keep and their recoveries.
+#pragma once
+
+#include "pkc/search/exclusions.hpp"
+#include "../codec.hpp"
+#include "../program_records.hpp"
+#include "anchors/guide_records.hpp"
+#include "comparison_records.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(ExclusionProof);
+PKC_RECORD(Recovery);
+PKC_RECORD(TimeBoundExclusion);
+PKC_RECORD(MinimumRunExclusion);
+
+template <class R, class V>
+void describe(R& p, V& v, ExclusionProof*) {
+    v.req("reason", p.reason);
+    v.opt("elapsedInputs", p.elapsed_inputs);
+    v.opt("incumbentTick", p.incumbent_tick);
+    v.opt("frameBestTick", p.frame_best_tick);
+    v.opt("remainingBound", p.remaining_bound);
+    v.opt("span", p.span);
+    v.opt("revision", p.revision);
+    v.opt("transfer", p.transfer);
+    v.opt("heuristic", p.heuristic);
+    v.opt("comparison", p.comparison);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, Recovery*) {
+    v.req("reason", r.reason);
+    v.opt("candidate", r.candidate);
+    v.opt("model", r.model);
+    v.opt("frame", r.frame);
+    v.opt("frameBestTick", r.frame_best_tick);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, TimeBoundExclusion*) {
+    v.req("id", e.id);
+    v.req("proof", e.proof);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, MinimumRunExclusion*) {
+    v.req("frame", e.frame);
+    v.req("candidate", e.candidate);
+    v.req("proof", e.proof);
+    v.req("program", e.program);
+    v.req("span", e.span);
+    v.req("decision", e.decision);
+    v.req("isTurnaround", e.is_turnaround);
+    v.req("latchRevision", e.latch_revision);
+    v.opt("restored", e.restored);
+    v.opt("recovery", e.recovery);
+    v.opt("retired", e.retired);
+    v.opt("restorationExclusion", e.restoration_exclusion);
+}
+
+}  // namespace pkc::codec

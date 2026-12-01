@@ -165,6 +165,12 @@ struct Trace {  // trace_ladder_schedule output
     VerticalTrace vertical;
 };
 
+// The reserve a frame restored: a restored run is never bounded again in its frame.
+struct RestoredRun {
+    std::int64_t frame = 0;
+    std::string candidate;
+};
+
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
 // the search learned about it. The structured entries stay JSON until the search state has records.
 struct SearchNotes {
@@ -181,7 +187,8 @@ struct SearchNotes {
     std::optional<Nullable<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
-    std::optional<Value> minimum_run_search, side_variant, restored_run;
+    std::optional<Value> minimum_run_search, side_variant;
+    std::optional<RestoredRun> restored_run;
 };
 
 struct Program {

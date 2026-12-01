@@ -6,6 +6,7 @@
 #include "anchors/adapter_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"
+#include "exclusion_records.hpp"
 #include "result_records.hpp"
 #include "../work_records.hpp"
 #include "../value_ops.hpp"
@@ -30,7 +31,6 @@ PKC_RECORD(InFlight);
 PKC_RECORD(Evaluation);
 PKC_RECORD(Record);
 PKC_RECORD(Frame);
-PKC_RECORD(Recovery);
 PKC_RECORD(Transition);
 PKC_RECORD(WindowCheckpoint);
 PKC_RECORD(Retention);
@@ -42,8 +42,6 @@ PKC_RECORD(ObservationQuery);
 PKC_RECORD(ObservationReplay);
 PKC_RECORD(ObservationDecision);
 PKC_RECORD(Observations);
-PKC_RECORD(TimeBoundExclusion);
-PKC_RECORD(MinimumRunExclusion);
 PKC_RECORD(Discovery);
 PKC_RECORD(DiscoveryWork);
 PKC_RECORD(ComparisonWork);
@@ -232,15 +230,6 @@ void describe(R& f, V& v, Frame*) {
 }
 
 template <class R, class V>
-void describe(R& r, V& v, Recovery*) {
-    v.req("reason", r.reason);
-    v.opt("candidate", r.candidate);
-    v.opt("model", r.model);
-    v.opt("frame", r.frame);
-    v.opt("frameBestTick", r.frame_best_tick);
-}
-
-template <class R, class V>
 void describe(R& t, V& v, Transition*) {
     v.req("kind", t.kind);
     v.req("frame", t.frame);
@@ -366,28 +355,6 @@ void describe(R& o, V& v, Observations*) {
 }
 
 template <class R, class V>
-void describe(R& e, V& v, TimeBoundExclusion*) {
-    v.req("id", e.id);
-    v.req("proof", e.proof);
-}
-
-template <class R, class V>
-void describe(R& e, V& v, MinimumRunExclusion*) {
-    v.req("frame", e.frame);
-    v.req("candidate", e.candidate);
-    v.req("proof", e.proof);
-    v.req("program", e.program);
-    v.req("span", e.span);
-    v.req("decision", e.decision);
-    v.req("isTurnaround", e.is_turnaround);
-    v.req("latchRevision", e.latch_revision);
-    v.opt("restored", e.restored);
-    v.opt("recovery", e.recovery);
-    v.opt("retired", e.retired);
-    v.opt("restorationExclusion", e.restoration_exclusion);
-}
-
-template <class R, class V>
 void describe(R& d, V& v, Discovery*) {
     v.req("owner", d.owner);
     v.req("index", d.index);
@@ -486,9 +453,6 @@ Value to_value(const DfsState& state) {
 }
 Value to_value(const Incumbent& incumbent) { return codec::encode(incumbent); }
 Value to_value(const HardLatch& latch) { return codec::encode(latch); }
-MinimumRunExclusion minimum_run_exclusion_from_value(const Value& value) {
-    return codec::from_value<MinimumRunExclusion>(value, "minimumRunExclusion");
-}
 Value to_value(const ObservationQuery& query) { return codec::encode(query); }
 Value to_value(const ObservationReplay& replay) { return codec::encode(replay); }
 

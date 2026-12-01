@@ -7,6 +7,7 @@
 namespace pkc::codec {
 
 PKC_RECORD(ScopeRequest);
+PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);
 PKC_RECORD(VerticalContact);
@@ -26,6 +27,12 @@ PKC_MEMOIZED(MovementUnit);
 PKC_MEMOIZED(Profile);
 PKC_MEMOIZED(Trace);
 PKC_MEMOIZED(Program);
+
+template <class R, class V>
+void describe(R& r, V& v, RestoredRun*) {
+    v.req("frame", r.frame);
+    v.req("candidate", r.candidate);
+}
 
 template <class R, class V>
 void describe(R& s, V& v, ScopeRequest*) {

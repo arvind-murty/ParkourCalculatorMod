@@ -9,6 +9,7 @@
 #include "../program_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"
+#include "exclusion_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -28,9 +29,7 @@ namespace {
 
 // Whether a program's restoredRun note names this frame: a restored run is never bounded again in its frame.
 bool restored_here(const Program& p, std::int64_t frame_id) {
-    const std::optional<Value>& restored = p.notes.restored_run;
-    return restored && is_object(*restored) &&
-           json_equal(get_or_null(fields(*restored), "frame"), integer_value(frame_id));
+    return p.notes.restored_run && p.notes.restored_run->frame == frame_id;
 }
 
 Value nullable_text(const std::optional<Nullable<std::string>>& v) {
@@ -49,16 +48,14 @@ std::string pair_key(const NodeFrame& f, std::int64_t k) {
 
 bool latched(const NodeFrame& f, std::int64_t k) { return get(fields(f.hard_latches), pair_key(f, k)) != nullptr; }
 
-Value with_fields(Value base, const Object& extra) {
-    Object out = fields(base);
-    for (const auto& [k, v] : extra) put(out, k, v);
-    return object(std::move(out));
-}
-
-Value incumbent_proof(const ComparisonDecision& decision, std::int64_t T, const RemainingBound* bound = nullptr) {
-    Object extra{{"reason", text(decision.reason.value())}, {"elapsedInputs", integer_value(T)},
-                 {"incumbentTick", integer_value(decision.incumbent_T.value())}};
-    return bound ? with_fields(codec::encode(*bound), extra) : object(std::move(extra));
+ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t T,
+                               std::optional<RemainingBound> bound = std::nullopt) {
+    ExclusionProof proof;
+    proof.reason = decision.reason.value();
+    proof.elapsed_inputs = T;
+    proof.incumbent_tick = decision.incumbent_T.value();
+    proof.remaining_bound = std::move(bound);
+    return proof;
 }
 
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
@@ -95,9 +92,9 @@ std::string NodeSearch::candidate_key(const Program& program) const {
     return digest(text(program_search_key(physical)));
 }
 
-Value NodeSearch::time_bound(const Program& program) const {
+std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
-    if (!f.incumbent) return Value{nullptr};
+    if (!f.incumbent) return std::nullopt;
     ComparisonLabel label;
     label.T = program.profile.duration;
     ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
@@ -106,16 +103,16 @@ Value NodeSearch::time_bound(const Program& program) const {
     const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
     label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
     decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T, &bound);
-    return Value{nullptr};
+    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T, bound);
+    return std::nullopt;
 }
 
-Value NodeSearch::hard_bound(const Program& program) const {
+std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) const {
     const NodeFrame& f = frame;
     const std::int64_t first = f.anchor_index, last = f.group_end;
     bool any = false;
     for (std::int64_t k = first; k <= last; ++k) any = any || latched(f, k);
-    if (!any) return Value{nullptr};
+    if (!any) return std::nullopt;
     const Audit arrivals = anchors->audit(program, f.anchors);
     const bool completed = supported_by(program, f.goal_blocks);
     const std::vector<std::string>& names = f.guide_plan.anchors;
@@ -125,20 +122,25 @@ Value NodeSearch::hard_bound(const Program& program) const {
         const Value transfer = anchors->transfer_structure(program, start, names[static_cast<std::size_t>(k)],
                                                              names[static_cast<std::size_t>(k + 1)],
                                                            k == last ? completed : k < arrivals.reached, k < last);
-        if (!is_truthy(at(fields(transfer), "valid")))
-            return object({{"reason", text("global_single_jump_latch")}, {"span", text(pair_key(f, k))},
-                           {"revision", integer_value(f.latch_revision)}, {"transfer", transfer}});
+        if (!is_truthy(at(fields(transfer), "valid"))) {
+            ExclusionProof proof;
+            proof.reason = "global_single_jump_latch";
+            proof.span = pair_key(f, k);
+            proof.revision = f.latch_revision;
+            proof.transfer = transfer;
+            return proof;
+        }
     }
-    return Value{nullptr};
+    return std::nullopt;
 }
 
-Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
+std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
-    if (!f.minimum_run_pruning) return Value{nullptr};
-    if (restored_here(program, f.frame_id)) return Value{nullptr};
+    if (!f.minimum_run_pruning) return std::nullopt;
+    if (restored_here(program, f.frame_id)) return std::nullopt;
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
-    if (!hard_latched || !supported_by(program, f.goal_blocks)) return Value{nullptr};
+    if (!hard_latched || !supported_by(program, f.goal_blocks)) return std::nullopt;
     ComparisonContext context{"automatic_anchor", true, true, {}};
     if (f.comparison_context_set) context.id.value = f.comparison_context_id;
     // the tick label, which sets the frame's comparisonContextId on first use
@@ -169,14 +171,16 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     }
     const ComparisonDecision& decision = *notes.comparison_decision;
     effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
-    if (decision.action != "defer_preparation") return Value{nullptr};
-    const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")},
-                                {"heuristic", boolean(true)}, {"comparison", codec::encode(decision)}});
+    if (decision.action != "defer_preparation") return std::nullopt;
+    ExclusionProof proof;
+    proof.reason = "higher_ticks_without_structural_advantage";
+    proof.heuristic = true;
+    proof.comparison = decision;
     reserve(program, proof, effects);
     return proof;
 }
 
-void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects& effects) const {
+void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     const std::string identity = candidate_key(program);
     if (frame.excluded_runs.count(identity)) return;
@@ -185,33 +189,38 @@ void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects
     // linked) the node being expanded, else the frame start.
     const Value decision = program.notes.decision_node ? nullable_text(program.notes.decision_node) : f.expanding_node;
     const std::optional<bool>& turnaround = program.notes.priority_turnaround;
-    effects.minimum_run_exclusions.push_back(object(
-        {{"frame", integer_value(f.frame_id)}, {"candidate", text(identity)}, {"proof", proof},
-         {"program", to_value(program)}, {"span", integer_value(f.anchor_index)},
-         {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
-         {"isTurnaround", boolean(turnaround.value_or(false))}, {"latchRevision", integer_value(f.latch_revision)}}));
+    MinimumRunExclusion reserved;
+    reserved.frame = f.frame_id;
+    reserved.candidate = identity;
+    reserved.proof = proof;
+    reserved.program = program;
+    reserved.span = f.anchor_index;
+    reserved.decision = is_truthy(decision) ? as_text(decision) : kFrameStart;
+    reserved.is_turnaround = turnaround.value_or(false);
+    reserved.latch_revision = f.latch_revision;
+    effects.minimum_run_exclusions.push_back(std::move(reserved));
 }
 
-Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
+std::optional<ExclusionProof> NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
     // In the final frame a node already as slow as the best finish cannot beat it: it is a reserve until that finish
     // fails its frame-end re-solve (user, 2026-11-24).
     const NodeFrame& f = frame;
-    if (restored_here(program, f.frame_id)) return Value{nullptr};
-    if (!f.frame_best || program.profile.duration < *f.frame_best) return Value{nullptr};
-    const Value proof = object({{"reason", text("frame_best_reached")}, {"elapsedInputs", integer_value(program.profile.duration)},
-                                {"frameBestTick", integer_value(*f.frame_best)}});
+    if (restored_here(program, f.frame_id)) return std::nullopt;
+    if (!f.frame_best || program.profile.duration < *f.frame_best) return std::nullopt;
+    ExclusionProof proof;
+    proof.reason = "frame_best_reached";
+    proof.elapsed_inputs = program.profile.duration;
+    proof.frame_best_tick = *f.frame_best;
     reserve(program, proof, effects);
     return proof;
 }
 
 bool NodeSearch::eligible(Program& program, NodeEffects& effects) const {
-    const Value proof = time_bound(program);  // reject_time
-    if (!is_null(proof)) {
-        effects.time_bound_exclusions.push_back(object({{"id", text(candidate_key(program))}, {"proof", proof}}));
+    if (const std::optional<ExclusionProof> proof = time_bound(program)) {
+        effects.time_bound_exclusions.push_back({candidate_key(program), *proof});
         return false;
     }
-    if (is_truthy(hard_bound(program)) || !is_null(reserve_slower(program, effects)) || !is_null(run_bound(program, effects)))
-        return false;
+    if (hard_bound(program) || reserve_slower(program, effects) || run_bound(program, effects)) return false;
     return admitted(program);
 }
 
@@ -284,11 +293,11 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
                     projected = std::move(prefix.program);
     }
     Program& bounded = projected ? *projected : program;
-    Value bound = time_bound(bounded);
-    if (!is_truthy(bound)) bound = hard_bound(bounded);
-    if (!is_truthy(bound)) bound = reserve_slower(bounded, effects);
-    if (!is_truthy(bound)) bound = run_bound(bounded, effects);
-    if (!is_null(bound)) return bound;
+    std::optional<ExclusionProof> bound = time_bound(bounded);
+    if (!bound) bound = hard_bound(bounded);
+    if (!bound) bound = reserve_slower(bounded, effects);
+    if (!bound) bound = run_bound(bounded, effects);
+    if (bound) return codec::encode(*bound);
     std::vector<std::string> required;
     if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
     const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);

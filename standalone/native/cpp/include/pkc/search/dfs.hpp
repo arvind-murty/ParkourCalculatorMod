@@ -60,7 +60,7 @@ struct NodeOptions {
     GuidePlan guide_plan;  // the adapter's
     std::int64_t span = 0, solve_interval = 1;
     std::string numerical = "ipopt";
-    Value frame;  // the frame's id
+    std::int64_t frame = 0;  // the frame's id
     double candidate_seconds = 1;
 };
 

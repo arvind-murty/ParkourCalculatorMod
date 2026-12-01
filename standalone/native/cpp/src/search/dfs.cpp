@@ -279,8 +279,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         hooks.assign(result_repair);
     }
     std::optional<Recovery> recovery;
-    const std::optional<Value>& restored = program.notes.restored_run;
-    if (restored && is_truthy(*restored) && json_equal(get_or_null(fields(*restored), "frame"), options.frame) &&
+    if (program.notes.restored_run && program.notes.restored_run->frame == options.frame &&
         (status == "oracle_rejected" || status == "exhausted"))
         recovery = Recovery{"restored_internal_preparation_failed", identity, query.model};
     const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});

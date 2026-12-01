@@ -15,6 +15,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/anchors/adapter.hpp"
+#include "pkc/search/exclusions.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/value.hpp"
@@ -65,18 +66,10 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<RouteBest> guidance_witness;
     std::optional<Value> transfer_structure, earlier_transfers;
     std::optional<Nullable<std::int64_t>> refinement_session;
-    std::optional<Value> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
+    std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::int64_t> restored_fallbacks;
     std::optional<Value> frame_end;  // the frame-end re-solve's record once it ran
-};
-
-// Why a frame's held options were released: the failure that ran its other options out.
-struct Recovery {
-    std::string reason;
-    std::optional<std::string> candidate, model;
-    std::optional<std::int64_t> frame;
-    std::optional<Nullable<std::int64_t>> frame_best_tick;
 };
 
 struct Frame {  // make_frame
@@ -114,7 +107,8 @@ struct Transition {
     std::optional<std::int64_t> count, inputs, revision;
     std::optional<bool> exhausted, refinement, cached_witness;
     std::optional<GoalSpec> goal;
-    std::optional<Value> proof, parent;
+    std::optional<ExclusionProof> proof;
+    std::optional<Value> parent;
     std::optional<PriorityKey> key;
     std::optional<Recovery> recovery;
 };
@@ -200,26 +194,6 @@ struct Observations {
     OrderedMap<ObservationDecision> decisions;
 };
 
-struct TimeBoundExclusion {
-    std::string id;
-    Value proof;
-};
-
-struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
-    std::int64_t frame = 0;
-    std::string candidate;
-    Value proof;
-    Program program;
-    std::int64_t span = 0;
-    Value decision;
-    bool is_turnaround = false;
-    std::int64_t latch_revision = 0;
-    std::optional<bool> restored;
-    std::optional<Recovery> recovery;
-    std::optional<bool> retired;
-    std::optional<Value> restoration_exclusion;
-};
-
 struct Discovery {  // the state's discovery of one owner
     std::string owner;
     std::int64_t index = 0;
@@ -281,7 +255,6 @@ DfsState dfs_state_from_value(const Value& value);
 Value to_value(const DfsState& state);
 Value to_value(const Incumbent& incumbent);
 Value to_value(const HardLatch& latch);
-MinimumRunExclusion minimum_run_exclusion_from_value(const Value& value);
 Value to_value(const ObservationQuery& query);
 Value to_value(const ObservationReplay& replay);
 

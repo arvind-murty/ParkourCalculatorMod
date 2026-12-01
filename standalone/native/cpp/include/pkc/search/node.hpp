@@ -16,6 +16,7 @@
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
+#include "pkc/search/exclusions.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -55,7 +56,8 @@ struct NodeFrame {
 
 // State changes of dfs screens and eligibility, in call order.
 struct NodeEffects {
-    Array time_bound_exclusions, minimum_run_exclusions;
+    std::vector<TimeBoundExclusion> time_bound_exclusions;
+    std::vector<MinimumRunExclusion> minimum_run_exclusions;
     std::vector<std::pair<std::string, ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0, viability_checked = 0, viability_excluded = 0;
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
@@ -73,11 +75,11 @@ struct NodeSearch {
     std::function<Value(Program& program, NodeEffects& effects)> screen_fn;
 
     std::string candidate_key(const Program& program) const;
-    Value time_bound(const Program& program) const;
-    Value hard_bound(const Program& program) const;
-    Value run_bound(Program& program, NodeEffects& effects) const;
-    void reserve(const Program& program, const Value& proof, NodeEffects& effects) const;
-    Value reserve_slower(Program& program, NodeEffects& effects) const;
+    std::optional<ExclusionProof> time_bound(const Program& program) const;
+    std::optional<ExclusionProof> hard_bound(const Program& program) const;
+    std::optional<ExclusionProof> run_bound(Program& program, NodeEffects& effects) const;
+    void reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const;
+    std::optional<ExclusionProof> reserve_slower(Program& program, NodeEffects& effects) const;
     bool eligible(Program& program, NodeEffects& effects) const;
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
     Value screen(Program& program, NodeEffects& effects) const;  // check_program may add a walk-off selection
