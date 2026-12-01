@@ -526,7 +526,7 @@ std::optional<std::int64_t> DfsSearch::best_arrival(const Frame& f) const {
     if (!final_frame(f)) return best;
     for (const auto& r : f.records) {
         if (!r->witness || !r->arrival.value || r->preparation_deferral || r->time_bound_exclusion) continue;
-        if (r->frame_end && json_equal(get_or_null(fields(*r->frame_end), "status"), text("failed"))) continue;
+        if (r->frame_end && r->frame_end->status == "failed") continue;
         best = best ? std::min(*best, *r->arrival.value) : *r->arrival.value;
     }
     return best;
@@ -1314,21 +1314,21 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
         throw Timeout("cancelled");
     }
-    Array attempts;
+    FrameEndCheck check{result.termination};
     if (result.attempts)
         for (const RouteAttempt& a : *result.attempts)
             if (a.diagnostics)
                 for (const NumericalDiagnostic& d : *a.diagnostics)
-                    if (d.frame_end) attempts.push_back(*d.frame_end);
+                    if (d.frame_end) check.attempts.push_back(*d.frame_end);
     const std::int64_t* launches = result.work.value().counts.find("workerLaunches");
-    const std::int64_t ipopt_calls = launches ? *launches : 0;
+    check.ipopt_calls = launches ? *launches : 0;
     hooks_.count("frameEnds", 1);
-    hooks_.count("frameEndIpoptCalls", ipopt_calls);
-    Object record{{"termination", text(result.termination)}, {"attempts", array(std::move(attempts))},
-                  {"ipoptCalls", integer_value(ipopt_calls)}, {"seconds", real(hooks_.monotonic() - began)}};
+    hooks_.count("frameEndIpoptCalls", check.ipopt_calls);
+    check.seconds = flt(hooks_.monotonic() - began);
     const std::optional<RouteBest>& best = result.best.value;
     if (!best || (final_frame(f) && !result.full_scene_validated.value_or(false))) {
-        chosen.frame_end = object(with(record, "status", text("failed")));
+        check.status = "failed";
+        chosen.frame_end = std::move(check);
         hooks_.count("frameEndRejections", 1);
         Transition rejected;
         rejected.candidate = chosen.id;
@@ -1361,7 +1361,8 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     chosen.witness = *best;
     chosen.child = std::make_shared<Program>(std::move(child));
     chosen.value.value = candidate.objective;
-    chosen.frame_end = object(with(record, "status", text("confirmed")));
+    check.status = "confirmed";
+    chosen.frame_end = std::move(check);
     Transition confirmed;
     confirmed.candidate = chosen.id;
     confirmed.objective = candidate.objective;
@@ -1425,8 +1426,7 @@ void DfsSearch::confirm_at_budget_end() {
                      [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
     for (const auto& [_, chosen] : options) {
         chosen->tried = true;
-        const bool confirmed = chosen->frame_end && json_equal(get_or_null(fields(*chosen->frame_end), "status"),
-                                                              text("confirmed"));
+        const bool confirmed = chosen->frame_end && chosen->frame_end->status == "confirmed";
         if (confirmed || frame_end(*f, *chosen)) {
             commit_finish(*f, *chosen);
             return;
@@ -1591,8 +1591,7 @@ std::string DfsSearch::run() {
                 }
                 // A finish that cannot beat the incumbent needs no answer.
                 if (options_.numerical_backend != "ipopt" && (!final_frame(*f) || improves(*chosen)) &&
-                    !(chosen->frame_end &&
-                      json_equal(get_or_null(fields(*chosen->frame_end), "status"), text("confirmed"))) &&
+                    !(chosen->frame_end && chosen->frame_end->status == "confirmed") &&
                     !frame_end(*f, *chosen)) {
                     mark_failed(*f, chosen->id);
                     continue;

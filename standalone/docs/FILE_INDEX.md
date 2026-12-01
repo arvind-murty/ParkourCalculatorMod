@@ -158,8 +158,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/continuation.hpp](../native/cpp/include/pkc/numerics/continuation.hpp) | 1144 |
 | [native/cpp/include/pkc/numerics/disk.hpp](../native/cpp/include/pkc/numerics/disk.hpp) | 10089 |
 | [native/cpp/include/pkc/numerics/model.hpp](../native/cpp/include/pkc/numerics/model.hpp) | 3204 |
-| [native/cpp/include/pkc/numerics/post_alarm.hpp](../native/cpp/include/pkc/numerics/post_alarm.hpp) | 1348 |
-| [native/cpp/include/pkc/numerics/result.hpp](../native/cpp/include/pkc/numerics/result.hpp) | 2007 |
+| [native/cpp/include/pkc/numerics/post_alarm.hpp](../native/cpp/include/pkc/numerics/post_alarm.hpp) | 1327 |
+| [native/cpp/include/pkc/numerics/result.hpp](../native/cpp/include/pkc/numerics/result.hpp) | 3218 |
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 964 |
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 919 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 907 |
@@ -182,7 +182,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/comparison.hpp](../native/cpp/include/pkc/search/comparison.hpp) | 3665 |
 | [native/cpp/include/pkc/search/dfs.hpp](../native/cpp/include/pkc/search/dfs.hpp) | 3541 |
 | [native/cpp/include/pkc/search/dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | 12591 |
-| [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 8903 |
+| [native/cpp/include/pkc/search/dfs_state.hpp](../native/cpp/include/pkc/search/dfs_state.hpp) | 9260 |
 | [native/cpp/include/pkc/search/engine.hpp](../native/cpp/include/pkc/search/engine.hpp) | 3529 |
 | [native/cpp/include/pkc/search/exclusions.hpp](../native/cpp/include/pkc/search/exclusions.hpp) | 2320 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 885 |
@@ -190,7 +190,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/goals.hpp](../native/cpp/include/pkc/search/goals.hpp) | 1250 |
 | [native/cpp/include/pkc/search/identity.hpp](../native/cpp/include/pkc/search/identity.hpp) | 1024 |
 | [native/cpp/include/pkc/search/node.hpp](../native/cpp/include/pkc/search/node.hpp) | 7912 |
-| [native/cpp/include/pkc/search/ordered_route.hpp](../native/cpp/include/pkc/search/ordered_route.hpp) | 11597 |
+| [native/cpp/include/pkc/search/ordered_route.hpp](../native/cpp/include/pkc/search/ordered_route.hpp) | 11638 |
 | [native/cpp/include/pkc/search/repair.hpp](../native/cpp/include/pkc/search/repair.hpp) | 7090 |
 | [native/cpp/include/pkc/spatial/cells.hpp](../native/cpp/include/pkc/spatial/cells.hpp) | 2185 |
 | [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5884 |
@@ -248,10 +248,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/constraints.cpp](../native/cpp/src/numerics/constraints.cpp) | 2707 |
 | [native/cpp/src/numerics/continuation.cpp](../native/cpp/src/numerics/continuation.cpp) | 5221 |
 | [native/cpp/src/numerics/continuation_internal.hpp](../native/cpp/src/numerics/continuation_internal.hpp) | 1841 |
-| [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 35671 |
+| [native/cpp/src/numerics/disk.cpp](../native/cpp/src/numerics/disk.cpp) | 34600 |
 | [native/cpp/src/numerics/model.cpp](../native/cpp/src/numerics/model.cpp) | 17257 |
-| [native/cpp/src/numerics/post_alarm.cpp](../native/cpp/src/numerics/post_alarm.cpp) | 22713 |
-| [native/cpp/src/numerics/records.hpp](../native/cpp/src/numerics/records.hpp) | 4376 |
+| [native/cpp/src/numerics/post_alarm.cpp](../native/cpp/src/numerics/post_alarm.cpp) | 21557 |
+| [native/cpp/src/numerics/records.hpp](../native/cpp/src/numerics/records.hpp) | 5359 |
 | [native/cpp/src/numerics/result.cpp](../native/cpp/src/numerics/result.cpp) | 1606 |
 | [native/cpp/src/numerics/solver.cpp](../native/cpp/src/numerics/solver.cpp) | 18408 |
 | [native/cpp/src/numerics/worker.cpp](../native/cpp/src/numerics/worker.cpp) | 20262 |
@@ -289,10 +289,10 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 6803 |
 | [native/cpp/src/search/comparison_records.hpp](../native/cpp/src/search/comparison_records.hpp) | 2088 |
 | [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 16368 |
-| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 82205 |
+| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 81867 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 1280 |
-| [native/cpp/src/search/dfs_state_records.hpp](../native/cpp/src/search/dfs_state_records.hpp) | 13630 |
-| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 12483 |
+| [native/cpp/src/search/dfs_state_records.hpp](../native/cpp/src/search/dfs_state_records.hpp) | 13912 |
+| [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 12193 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 665 |
 | [native/cpp/src/search/exclusion_records.hpp](../native/cpp/src/search/exclusion_records.hpp) | 1806 |
 | [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5036 |

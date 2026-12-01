@@ -39,6 +39,16 @@ struct Evaluation {  // a record's evaluation row
     Nullable<WorkSummary> work;
 };
 
+// A chosen record's frame-end re-solve: its solve's termination and full-strength records, the IPOPT calls it made,
+// its seconds, and whether it confirmed the record ("confirmed") or failed it ("failed").
+struct FrameEndCheck {
+    std::string termination;
+    std::vector<FrameEndRecord> attempts;
+    std::int64_t ipopt_calls = 0;
+    Num seconds;
+    std::string status;
+};
+
 struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
     SharedProgram program;
@@ -70,7 +80,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::int64_t> restored_fallbacks;
-    std::optional<Value> frame_end;  // the frame-end re-solve's record once it ran
+    std::optional<FrameEndCheck> frame_end;  // once it ran
 };
 
 struct Frame {  // make_frame

@@ -131,7 +131,8 @@ struct NumericalDiagnostic {
     Value worker_status;
     std::optional<std::string> backend, fallback;
     std::optional<DiskRecord> disk;
-    std::optional<Value> confirmation, frame_end;
+    std::optional<Confirmation> confirmation;
+    std::optional<FrameEndRecord> frame_end;
     std::optional<std::vector<SupportFailure>> support_failures;  // set once a feasible answer is checked
 };
 

@@ -24,6 +24,33 @@ struct DiskRecord {
     std::optional<Nullable<Num>> objective;
 };
 
+// An alarmed relaxed point's confirmation: the point's peak deficit and its tick, its disk objective against the
+// confirmed answer's (null without one) and the gap between them, material above the material gap. The post-alarm
+// pipeline adds how it answered; an IPOPT confirmation has none of those keys.
+struct Confirmation {
+    Num peak;
+    Nullable<std::int64_t> tick;
+    bool cached = false;
+    Num disk_objective;
+    Nullable<Num> ipopt_objective, gap;
+    bool material = false;
+    std::optional<std::string> method;
+    std::optional<std::int64_t> push_steps, probes;
+    std::optional<Nullable<std::int64_t>> reversal_tick;
+    std::optional<std::int64_t> raced;
+    std::optional<Nullable<std::string>> quadrant;
+    std::optional<std::int64_t> ipopt_calls, clarabel_solves;
+};
+
+// A full-strength (frame-end) re-solve: how the answer was found (direct, or the post-alarm pipeline's method), its
+// objective before and after the IPOPT polish, and the solves it made.
+struct FrameEndRecord {
+    std::string method;
+    Nullable<Num> push_objective, ipopt_objective;
+    std::int64_t ipopt_calls = 0, clarabel_solves = 0;
+    bool cached = false;
+};
+
 struct NumericalDiagnostics {
     std::int64_t rejected_candidates = 0;
     Value last_rejection;  // the last rejected candidate's failure, or null
@@ -48,7 +75,8 @@ struct NumericalResult {
     std::optional<std::string> backend;  // clarabel or ipopt; absent for a plain IPOPT solve
     std::optional<DiskRecord> disk;      // the relaxed dispatch's
     NumericalDiagnostics diagnostics;
-    std::optional<Value> confirmation, frame_end;
+    std::optional<Confirmation> confirmation;
+    std::optional<FrameEndRecord> frame_end;
     std::optional<std::string> fallback;  // why the relaxed dispatch fell back to IPOPT
 };
 

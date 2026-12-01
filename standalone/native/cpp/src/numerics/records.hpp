@@ -17,6 +17,8 @@ PKC_RECORD(DiskObjective);
 PKC_RECORD(DiskSpec);
 PKC_RECORD(DiskDecision);
 PKC_RECORD(DiskRecord);
+PKC_RECORD(Confirmation);
+PKC_RECORD(FrameEndRecord);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -137,6 +139,35 @@ void describe(R& d, V& v, DiskRecord*) {
     v.opt("peakTick", d.peak_tick);
     v.opt("alarmTicks", d.alarm_ticks);
     v.opt("objective", d.objective);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, Confirmation*) {
+    v.req("peak", c.peak);
+    v.req("tick", c.tick);
+    v.req("cached", c.cached);
+    v.req("diskObjective", c.disk_objective);
+    v.req("ipoptObjective", c.ipopt_objective);
+    v.req("gap", c.gap);
+    v.req("material", c.material);
+    v.opt("method", c.method);
+    v.opt("pushSteps", c.push_steps);
+    v.opt("probes", c.probes);
+    v.opt("reversalTick", c.reversal_tick);
+    v.opt("raced", c.raced);
+    v.opt("quadrant", c.quadrant);
+    v.opt("ipoptCalls", c.ipopt_calls);
+    v.opt("clarabelSolves", c.clarabel_solves);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, FrameEndRecord*) {
+    v.req("method", f.method);
+    v.req("pushObjective", f.push_objective);
+    v.req("ipoptObjective", f.ipopt_objective);
+    v.req("ipoptCalls", f.ipopt_calls);
+    v.req("clarabelSolves", f.clarabel_solves);
+    v.req("cached", f.cached);
 }
 
 }  // namespace pkc::codec

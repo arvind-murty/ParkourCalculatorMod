@@ -30,6 +30,7 @@ PKC_RECORD(GenerationReport);
 PKC_RECORD(FrameParent);
 PKC_RECORD(InFlight);
 PKC_RECORD(Evaluation);
+PKC_RECORD(FrameEndCheck);
 PKC_RECORD(Record);
 PKC_RECORD(Frame);
 PKC_RECORD(Transition);
@@ -163,6 +164,15 @@ template <class R, class V>
 void describe(R& e, V& v, Evaluation*) {
     v.req("session", e.session);
     v.req("work", e.work);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, FrameEndCheck*) {
+    v.req("termination", f.termination);
+    v.req("attempts", f.attempts);
+    v.req("ipoptCalls", f.ipopt_calls);
+    v.req("seconds", f.seconds);
+    v.req("status", f.status);
 }
 
 template <class R, class V>

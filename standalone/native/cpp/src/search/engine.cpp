@@ -68,16 +68,12 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
             bump("feasibleSeedReturns", ipopt && !d.confirmation && !d.worker_launched && feasible);
             bump("conicCandidates", !ipopt && feasible);
             if (d.confirmation) {
-                const Object& c = fields(*d.confirmation);
+                const Confirmation& c = *d.confirmation;
                 bump("confirmations", 1);
                 // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
-                const Value* calls = get(c, "ipoptCalls");
-                bump("confirmationIpoptCalls", calls ? as_int(*calls) : !is_truthy(at(c, "cached")));
-                const Value* solves = get(c, "clarabelSolves");
-                bump("confirmationClarabelSolves", solves ? as_int(*solves) : 0);
-                double material = 0;
-                if (!numeric(at(c, "material"), material)) fail("material must be a number");
-                bump("materialGaps", static_cast<std::int64_t>(material));
+                bump("confirmationIpoptCalls", c.ipopt_calls ? *c.ipopt_calls : !c.cached);
+                bump("confirmationClarabelSolves", c.clarabel_solves.value_or(0));
+                bump("materialGaps", c.material);
             }
             if (d.fallback && !d.fallback->empty()) {
                 bump("relaxedFallbacks", 1);
