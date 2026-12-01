@@ -447,12 +447,23 @@ MovementSettings event_movement_settings(const Scene& scene) {
     return cfg;
 }
 
-// A saved route domain's schema and its content digest.
+namespace {
+
+// Whether the saved object's `key` holds exactly `expected`.
+template <class T>
+bool holds(const Object& saved, const char* key, const T& expected) {
+    const Value* value = get(saved, key);
+    const T* held = value ? std::get_if<T>(&value->data) : nullptr;
+    return held && *held == expected;
+}
+
+}  // namespace
+
+// A saved route domain's schema and its content digest, checked on the saved content itself.
 void check_route_domain(const Value& domain) {
     const Object& d = fields(domain);
-    if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
-    const Value& identity = get_or_null(d, "domainId");
-    if (!json_equal(identity, text(geometry_key(without_key(domain, "domainId")))))
+    if (!holds(d, "schema", std::int64_t{1})) throw std::invalid_argument("Incompatible event domain schema");
+    if (!holds(d, "domainId", geometry_key(without_key(domain, "domainId"))))
         throw std::invalid_argument("Event domain content does not match domainId");
 }
 
@@ -918,9 +929,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const Value& saved = run.options.resume_state;
     if (!is_null(saved)) {
         const Object& s = fields(saved);
-        if (!json_equal(get_or_null(s, "schema"), integer_value(2)) ||
-            !json_equal(get_or_null(s, "kind"), text("event_route_search")) ||
-            !json_equal(get_or_null(s, "context"), text(context)))
+        if (!holds(s, "schema", std::int64_t{2}) || !holds(s, "kind", std::string("event_route_search")) ||
+            !holds(s, "context", context))
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
@@ -1218,11 +1228,12 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const std::int64_t max_inputs = movement_settings(prepare_scene(request)).domain.max_inputs;
     // The initial-jump domain from the fixture's initialJumpInputs.
     std::optional<std::vector<std::int64_t>> inputs;
-    if (const Value& given = get_or_null(fixture, "initialJumpInputs"); !is_null(given)) {
+    if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
         std::vector<std::int64_t>& sorted = inputs.emplace();
-        for (const Value& t : items(given)) {
+        for (const Value& t : items(*given)) {
             const auto* n = std::get_if<std::int64_t>(&t.data);
-            if (!n || *n < 0 || *n >= max_inputs) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+            if (!n || *n < 0 || *n >= max_inputs)
+                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
             if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
         }
         if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
