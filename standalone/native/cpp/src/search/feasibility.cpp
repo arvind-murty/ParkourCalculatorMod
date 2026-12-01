@@ -62,8 +62,8 @@ Value outcome(const Value& result_value, const std::string& model, const Value& 
     std::set<std::string> unresolved;
     if (const Value* listed = get(repair, "unresolved"))
         for (const Value& b : items(*listed)) {
-            const Object& branch = fields(b);
-            unresolved.insert(branch_key(items(at(branch, "rows")), items(at(branch, "passages")), items(at(branch, "hits"))));
+            const RepairBranch branch = repair_branch_from_value(b);
+            unresolved.insert(branch_key(branch.rows, branch.passages, branch.hits));
         }
     const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "repairSources")) &&
                          !is_truthy(get_or_null(repair, "inFlight"));

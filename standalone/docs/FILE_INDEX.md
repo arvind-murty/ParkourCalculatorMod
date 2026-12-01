@@ -57,7 +57,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29279 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 311889 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 312005 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -189,7 +189,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/identity.hpp](../native/cpp/include/pkc/search/identity.hpp) | 864 |
 | [native/cpp/include/pkc/search/node.hpp](../native/cpp/include/pkc/search/node.hpp) | 7469 |
 | [native/cpp/include/pkc/search/ordered_route.hpp](../native/cpp/include/pkc/search/ordered_route.hpp) | 2549 |
-| [native/cpp/include/pkc/search/repair.hpp](../native/cpp/include/pkc/search/repair.hpp) | 2505 |
+| [native/cpp/include/pkc/search/repair.hpp](../native/cpp/include/pkc/search/repair.hpp) | 3089 |
 | [native/cpp/include/pkc/spatial/cells.hpp](../native/cpp/include/pkc/spatial/cells.hpp) | 2185 |
 | [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5613 |
 | [native/cpp/include/pkc/spatial/regions.hpp](../native/cpp/include/pkc/spatial/regions.hpp) | 2389 |
@@ -281,7 +281,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14304 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13792 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 604 |
-| [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5582 |
+| [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 5563 |
 | [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 29103 |
 | [native/cpp/src/search/goals.cpp](../native/cpp/src/search/goals.cpp) | 4295 |
 | [native/cpp/src/search/identity.cpp](../native/cpp/src/search/identity.cpp) | 6918 |
@@ -289,7 +289,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/node_internal.hpp](../native/cpp/src/search/node_internal.hpp) | 1518 |
 | [native/cpp/src/search/ordered_route.cpp](../native/cpp/src/search/ordered_route.cpp) | 24645 |
 | [native/cpp/src/search/ordered_route_internal.hpp](../native/cpp/src/search/ordered_route_internal.hpp) | 893 |
-| [native/cpp/src/search/repair.cpp](../native/cpp/src/search/repair.cpp) | 98060 |
+| [native/cpp/src/search/repair.cpp](../native/cpp/src/search/repair.cpp) | 96880 |
 | [native/cpp/src/search/repair_internal.hpp](../native/cpp/src/search/repair_internal.hpp) | 419 |
 | [native/cpp/src/sha256.cpp](../native/cpp/src/sha256.cpp) | 3234 |
 | [native/cpp/src/spatial/cells.cpp](../native/cpp/src/spatial/cells.cpp) | 15873 |

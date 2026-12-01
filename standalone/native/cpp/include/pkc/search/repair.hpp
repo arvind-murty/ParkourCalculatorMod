@@ -5,8 +5,11 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "pkc/constraints/variants.hpp"
+#include "pkc/program.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
 
@@ -41,7 +44,20 @@ Value solve_contact_branches(const Value& route, const Value& profiles, const Va
 // A decision check's held alternatives, best first. `incumbent` may be null.
 Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective);
 
+// A contact branch: the rows a solve adds to the route and the route's hits, with its queue score, the yaw it
+// warm-starts from, its family meta, why it ended unresolved (`cause`) and a held branch's selected passages.
+struct RepairBranch {
+    Value score;
+    std::vector<ConstraintRow> rows;
+    Array passages, hits;
+    Value warm_yaw;
+    std::optional<Value> meta, cause, selected;
+};
+
+Value to_value(const RepairBranch& branch);
+RepairBranch repair_branch_from_value(const Value& value);
+
 // The key of a contact branch.
-std::string branch_key(const Array& rows, const Array& passages, const Array& hits);
+std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& passages, const Array& hits);
 
 }  // namespace pkc
