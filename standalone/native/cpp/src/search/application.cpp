@@ -1405,7 +1405,7 @@ Value replay_witness(const Value& scene_value, const Value& best_value) {
 }
 
 Value solve_program(const Value& scene_value, const Value& program_value, const SolveCaseOptions& options,
-                    double seconds) {
+                    double seconds, const Value& objective) {
     Run run{options};
     run.core = std::make_shared<InteractionGate>(scene_value);
     Gate gate(run.core, run.gate_cache, run.counted, 1);
@@ -1414,8 +1414,9 @@ Value solve_program(const Value& scene_value, const Value& program_value, const 
     NodeHooks h;
     h.prepare = [&gate, &scene_value](const Value& p) { return gate.prepare(p, scene_value, false); };
     h.begin = [] {};
-    h.begin_solve = [&run, &gate, &work, seconds] {
+    h.begin_solve = [&run, &gate, &work, seconds, &objective] {
         NodeSolve solve = solve_services(run, gate, work, "relaxed_pipeline", seconds);
+        solve.objective = objective;
         // A node query's candidate check accepts once the prior anchors are audited; a probe has no anchors.
         const Value verdict = object({{"accepted", boolean(true)}, {"requiredEventsSatisfied", boolean(true)},
                                       {"taskSatisfied", boolean(false)},
