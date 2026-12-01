@@ -7,6 +7,7 @@
 // frame_facts probe: candidate strats for one frame, each solved once (see probe below).
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -233,7 +234,10 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
         if (i >= deepest) deepest = i, offered_there = offered;
         return std::nullopt;
     };
+    const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    const double started = clock();
     const std::optional<Program> built = build(program_from_value(empty_program(at(fields(scene), "initial"), 0.)), 0);
+    const double built_at = clock();
     if (!built) {
         std::cerr << "no variant of '" << wanted[deepest] << "' (move " << deepest << ") composes and passes the screen; offered:\n";
         for (const std::string& name : offered_there) std::cerr << "  " << name << '\n';
@@ -246,12 +250,16 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
                 {"program", to_value(program)}};
     // The search's screen on the whole program: a proof here means the node solve stops before solving.
     line.emplace_back("screen", gate.check_program(std::make_shared<const Program>(program), kNull).first);
+    const double screened_at = clock();
     SolveCaseOptions options;
     options.worker = PKC_NUMERICS_WORKER;
     try {
         const Value solved = object(with(with(fields(to_value(program)), "decisionNode", text("sequence")),
                                          "decisionDepth", integer_value(1)));
         const Value result = solve_program(scene, solved, options, seconds);
+        const double solved_at = clock();
+        line.emplace_back("seconds", object({{"build", real(built_at - started)}, {"screen", real(screened_at - built_at)},
+                                             {"solve", real(solved_at - screened_at)}}));
         if (const char* dump = std::getenv("FRAME_FACTS_RESULTS"))
             std::ofstream(std::string(dump) + ".json") << dumps(result, false, true);
         const Object& r = fields(result);
