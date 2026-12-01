@@ -4,10 +4,11 @@ python research/learned-search/move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]
 
 Needs LightGBM and numpy (the training environment). A state's candidates are the moves the search's screen allows
 (the others are provably impossible). Its positives are the allowed moves an arrival took toward a useful arrival
-(`labels.py`). With search records (a rerun, `oracle_rerun.py`), its negatives are the other allowed moves the search
-solved or proved impossible, and every other move is unlabelled; without records, the other allowed moves the search
-itself offered there (a move's `offered` flag), or every other allowed move when there is no flag. States without a positive or with
-a single candidate are left out of training and scoring.
+(`labels.py`). Its negatives for training are the other allowed moves the search itself offered there (a move's
+`offered` flag), or every other allowed move when there is no flag; the rest are unlabelled. States without a positive
+or with a single candidate are left out of training and scoring. With search records (a rerun, `oracle_rerun.py`),
+the moves the search solved or proved impossible are exact negatives, too few to train on (the search rarely solves
+an alternative), so they check the scores instead: the `exact negatives` split ranks the positive among them only.
 
 Scores, each ranking a state's candidates:
 - `generator`: the generators' order (what the search tries first).
@@ -36,7 +37,7 @@ FEATURES = ('kind', 'ticks', 'jumps', 'airborne', 'progress', 'offset', 'progres
 def arrival_labels(label_dir):
     """(set, run, record id) -> True when the arrival is useful."""
     out = {}
-    with open(Path(label_dir) / 'dataset.jsonl') as handle:
+    with open(Path(label_dir) / 'labels.jsonl') as handle:
         for line in handle:
             row = json.loads(line)
             if row['kind'] == 'arrival':
@@ -57,15 +58,16 @@ def state_groups(states, useful):
             if move.get('screen') is not None:
                 continue
             if index in positive:
-                label = 1
+                label = exact = 1
             elif index in taken:
-                label = None  # taken toward an arrival that was not useful
-            elif 'record' in move:  # a rerun with search records: only what the search solved or proved labels
-                record = move['record']
-                label = 0 if record and record['class'] in NEGATIVE_CLASSES else None
+                label = exact = None  # taken toward an arrival that was not useful
             else:
                 label = 0 if move.get('offered', True) else None  # never offered by the search: unlabelled
-            candidates.append({'index': index, 'move': move['move'], 'facts': move['facts'], 'label': label})
+                # With search records, only what the search solved or proved impossible is an exact negative.
+                record = move.get('record')
+                exact = 0 if record and record['class'] in NEGATIVE_CLASSES else None
+            candidates.append({'index': index, 'move': move['move'], 'facts': move['facts'], 'label': label,
+                               'exact': exact})
         if positive and len(candidates) > 1:
             groups.append({'set': run_set, 'run': run, 'family': FAMILIES.get(run_set, run_set),
                            'frame': state['frame'], 'tick': state['tick'], 'candidates': candidates})
@@ -174,6 +176,14 @@ def report(groups, by_score):
         idx = [i for i, g in enumerate(groups) if keep(g)]
         out[split] = {name: metrics([groups[i] for i in idx], [scores[i] for i in idx])
                       for name, scores in by_score.items()}
+    # The check against search records: in the states with an exact negative (a move the search solved or proved
+    # impossible), the positive ranked among the positives and exact negatives only.
+    exact = [(i, [j for j, c in enumerate(g['candidates']) if c['exact'] is not None]) for i, g in enumerate(groups)
+             if any(c['exact'] == 0 for c in g['candidates'])]
+    exact_groups = [{'candidates': [dict(groups[i]['candidates'][j], label=groups[i]['candidates'][j]['exact'])
+                                    for j in kept]} for i, kept in exact]
+    out['exact negatives'] = {name: metrics(exact_groups, [[scores[i][j] for j in kept] for i, kept in exact])
+                              for name, scores in by_score.items()}
     return out
 
 

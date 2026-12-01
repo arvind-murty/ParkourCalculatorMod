@@ -44,7 +44,7 @@ def collect(label_dir, out_dir):
 def arrival_labels(label_dir):
     """(set, run, record id) -> the arrival row's labels."""
     out = {}
-    with open(Path(label_dir) / 'dataset.jsonl') as handle:
+    with open(Path(label_dir) / 'labels.jsonl') as handle:
         for line in handle:
             row = json.loads(line)
             if row['kind'] == 'arrival':
