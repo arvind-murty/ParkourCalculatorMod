@@ -51,7 +51,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 42338 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16310 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 7245 |
-| [docs/CODE_MAP.md](CODE_MAP.md) | 32754 |
+| [docs/CODE_MAP.md](CODE_MAP.md) | 32914 |
 | [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 13514 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27081 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
@@ -283,7 +283,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/comparison_records.hpp](../native/cpp/src/search/comparison_records.hpp) | 2088 |
 | [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 16369 |
 | [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 82473 |
-| [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 14715 |
+| [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 1280 |
+| [native/cpp/src/search/dfs_state_records.hpp](../native/cpp/src/search/dfs_state_records.hpp) | 13630 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 13374 |
 | [native/cpp/src/search/engine_internal.hpp](../native/cpp/src/search/engine_internal.hpp) | 617 |
 | [native/cpp/src/search/exclusion_records.hpp](../native/cpp/src/search/exclusion_records.hpp) | 1806 |
