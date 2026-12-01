@@ -1,12 +1,13 @@
 """The per-move dataset of the labelled runs (`frame_facts moves`): every move offered at each decision state.
 
-python research/learned-search/moves_dataset.py collect LABEL_DIR OUT_DIR
+python research/learned-search/moves_dataset.py collect LABEL_DIR OUT_DIR [SOLVE_SECONDS]
 python research/learned-search/moves_dataset.py summarize LABEL_DIR OUT_DIR
 
 `collect` runs `frame_facts moves` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`) and writes
 `OUT_DIR/<set>/<run>.jsonl`: per decision state on the way to each feasible anchor arrival, every move the core's
 generators build there (unscreened) and, per move taken, the arrivals that took it; with the run's search records
-(`records.jsonl` beside its report), what the search did with each move.
+(`records.jsonl` beside its report), what the search did with each move, and with SOLVE_SECONDS every state solved
+as the search solves a node (its decision velocity, the facts' `solved`).
 
 Each move carries its facts against the frame's anchor guide point (`frame::choice_facts`) and the reason the
 search's screen rules it out (null when it does not). `summarize` joins each taken move with its arrivals' labels
@@ -25,7 +26,7 @@ STANDALONE = Path(__file__).resolve().parents[2]
 FRAME_FACTS = STANDALONE / 'build' / 'learned-search' / 'frame_facts'
 
 
-def collect(label_dir, out_dir):
+def collect(label_dir, out_dir, solve_seconds=None):
     for path in sorted((Path(label_dir) / 'runs').glob('*/*.json.gz')):
         out = Path(out_dir) / path.parent.name / (path.name[:-len('.json.gz')] + '.jsonl')
         if out.exists():
@@ -34,8 +35,11 @@ def collect(label_dir, out_dir):
         with gzip.open(path, 'rt') as handle:
             source = STANDALONE / json.load(handle)['source']
         records = source / 'records.jsonl'  # a rerun with search records (`oracle_rerun.py`)
-        done = subprocess.run([str(FRAME_FACTS), 'moves', str(source / 'report.json.gz'), str(out) + '.part'] +
-                              ([str(records)] if records.exists() else []), capture_output=True, text=True)
+        extra = [str(records)] if records.exists() else []
+        if solve_seconds and extra:
+            extra += ['all', solve_seconds]
+        done = subprocess.run([str(FRAME_FACTS), 'moves', str(source / 'report.json.gz'), str(out) + '.part'] + extra,
+                              capture_output=True, text=True)
         print(path.parent.name, path.name, done.returncode, (done.stderr.strip().splitlines() or [''])[-1], flush=True)
         if done.returncode == 0:
             Path(str(out) + '.part').rename(out)

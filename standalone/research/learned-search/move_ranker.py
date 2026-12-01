@@ -38,7 +38,10 @@ FEATURES = ('kind', 'ticks', 'jumps', 'airborne', 'progress', 'offset', 'progres
 # The state's own facts (`frame::state_facts`), shared by its candidates: how long it has run, how it landed, how far
 # its face reaches toward the guide point, how far that is, and how much of the frame's route is left.
 STATE_FEATURES = ('groundTicks', 'airTicks', 'depth', 'gap', 'routeLeft')
-FEATURES += STATE_FEATURES
+# The state's speed from its own node solve (the decision velocity the search has before it picks a child), where
+# that solve was feasible: its size and its component toward the guide point.
+SOLVED_FEATURES = ('speed', 'speedAlong')
+FEATURES += STATE_FEATURES + SOLVED_FEATURES
 
 
 def arrival_labels(label_dir):
@@ -95,6 +98,9 @@ def features(group):
         if f['onto'] is not None:
             fewest[f['onto']] = min(fewest[f['onto']], f['ticks'])
     order = sorted({p for p in progress}, reverse=True)
+    solved = group['state'].get('solved') or {}
+    speeds = {key: nan_if_none(solved.get(key)) if solved.get('status') == 'feasible' else math.nan
+              for key in SOLVED_FEATURES}
     out = []
     for f in facts:
         entries = f['entries'] or []
@@ -112,7 +118,7 @@ def features(group):
             'forward': headings['forward'], 'sideways': headings['sideways'], 'backward': headings['backward'],
             'unreachedSide': int(any(not e['beyond'] for e in entries)),
             'candidates': len(facts), 'routeProgress': nan_if_none(f.get('routeProgress')),
-            **{key: nan_if_none(group['state'].get(key)) for key in STATE_FEATURES}})
+            **{key: nan_if_none(group['state'].get(key)) for key in STATE_FEATURES}, **speeds})
     return out
 
 
@@ -224,8 +230,10 @@ def main(label_dir, moves_dir, out_json=None):
                 'progress': [progress_scores(g) for g in groups],
                 'model': model_scores(groups, 'labelAll'),
                 'model, negatives generated only': model_scores(groups),
-                'model, no state facts': model_scores(groups, 'labelAll',
-                                                      [f for f in FEATURES if f not in STATE_FEATURES])}
+                'model, no state facts': model_scores(
+                    groups, 'labelAll', [f for f in FEATURES if f not in STATE_FEATURES + SOLVED_FEATURES]),
+                'model, no solved speed': model_scores(groups, 'labelAll',
+                                                       [f for f in FEATURES if f not in SOLVED_FEATURES])}
     result = report(groups, by_score)
     for split, scores in result.items():
         print(split)

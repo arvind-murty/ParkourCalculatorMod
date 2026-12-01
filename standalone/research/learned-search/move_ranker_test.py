@@ -18,7 +18,8 @@ def move(name, kind, ticks, onto, progress, screen=None, offered=True, entries=(
 def state():
     # 0 impossible, 1 a 12-tick jump onto b2 (taken toward a useful arrival), 2 a 14-tick jump onto b2,
     # 3 a run tick, 4 a jump the search never offered, 5 taken toward an arrival that was not useful.
-    return {'frame': 1, 'tick': 10, 'facts': {'ticks': 10, 'groundTicks': 3, 'airTicks': 12, 'depth': None, 'gap': 5.0},
+    return {'frame': 1, 'tick': 10, 'facts': {'ticks': 10, 'groundTicks': 3, 'airTicks': 12, 'depth': None, 'gap': 5.0,
+                                              'solved': {'status': 'feasible', 'speed': 0.2, 'speedAlong': 0.1}},
             'taken': [{'move': 1, 'records': ['good']}, {'move': 5, 'records': ['bad']}],
             'moves': [move('jump 9t onto b9', 'jump', 9, 'b9', 9.0, screen='required_interaction_unreachable'),
                       move('jump 12t onto b2', 'jump', 12, 'b2', 4.0),
@@ -71,6 +72,11 @@ class MoveRankerTest(unittest.TestCase):
         self.assertEqual((1, 1), (rows[4]['forward'], rows[4]['airborne']))
         self.assertEqual([3, 3, 3, 3, 3], [r['groundTicks'] for r in rows])
         self.assertTrue(math.isnan(rows[0]['depth']))
+        self.assertEqual(0.2, rows[0]['speed'])
+        s = state()
+        s['facts']['solved'] = {'status': 'untested', 'speed': 0.2, 'speedAlong': 0.1}
+        [group] = move_ranker.state_groups([('ip', 'seed1', s)], USEFUL)
+        self.assertTrue(math.isnan(move_ranker.features(group)[0]['speed']))
 
     def test_baselines_and_metrics_rank_the_positive(self):
         [group] = move_ranker.state_groups([('ip', 'seed1', state())], USEFUL)
