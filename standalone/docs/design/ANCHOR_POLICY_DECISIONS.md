@@ -1,18 +1,29 @@
 # Anchor search decisions: DFS, binary turns and observability
 
-Current decisions through runtime `dd738c98` (2026-11-11). The
-[execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the current
-combination/pruning/IPOPT and implementation-owner table. This O1–O7 record
-explains the choices; [current acceptance](../../research/hard-jump-comparisons/README.md)
-records600 native tests,131 known-witness prefix checks and80 retained-witness
-replays. The feature is complete in the session checkout; old private-worktree
-paths and planning-only authorization notes have been removed from this entry.
+The policies of the anchor DFS, O1 to O12. The [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) is the
+combination, pruning and dispatch table, and [decisions](../DECISIONS_AND_PLANS.md) holds the one-line rulings these
+sections expand. Feasibility scheduling is in [O4](#o4--exact-dfs-node-feasibility-and-solve-cadence); visit scope is
+in [O6](#o6--revisit-generation-deferred-same-block-jumps-required), with the deferred revisit design in its own
+plan.
 
-Feasibility scheduling advice is in [O4: exact DFS node feasibility and cadence](#o4--exact-dfs-node-feasibility-and-solve-cadence). Current visit scope is in [O6](#o6--revisit-generation-deferred-same-block-jumps-required); the full future revisit design is preserved separately. Other sections record the newly settled decisions and their implementation implications. Suggested implementation details are labelled recommendations; the user's explicit policies are adopted as policies rather than presented as mathematical completeness claims.
+## Contract
+
+- A hard transfer between anchors is one jump after any number of setup hops on the source; a validated one-jump
+  transfer latches the anchor pair for the whole solve. Hard transfers are assumed never to step (O1).
+- J, R and A count jump, run and air inputs local to the current required-anchor span (O2).
+- An infeasible node solve rejects only that node and its descendants, never an untested ancestor (O4).
+- Each decision is either a turnaround or ordinary, by one approach edge plus a 0.3-block margin at a >110° guide
+  turn; the label picks the ordering key (O5, O7).
+- Inter-block returns are not generated; repeated jumps on the current face are (O6).
+- An encounter group is one frame; its alternatives are compared only at its end (O8).
+- An ordinary decision generates jump-now children plus only the minimum run ticks (O9), no backward moves (O10),
+  launch-face jumps only when they fit (O11), and holds a step's or slab boost's other sides behind its forward side
+  (O12).
+- Every node and leg solve optimizes its objective ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 ## O1 — Hard-jump status is a solve-wide latch
 
-**Corrected hard-jump contract (user clarification,2026-11-04):** a hard jump has one transfer jump between S and E. It can have any allowed number of setup jumps that land back on S before that transfer. This applies to every starting anchor, including the implicit opening support. The earlier implementation counted all span impulses and rejected same-source returns; that was an implementation/design-record error, not the user's intended restriction.
+A hard jump has one transfer jump between S and E. It can have any allowed number of setup jumps that land back on S before that transfer. This applies to every starting anchor, including the implicit opening support.
 
 A validated one-transfer S→E witness latches the ordered pair globally for the solve, across changed incoming histories/backtracking. Preparatory S→S hops remain legal after the latch. Ordinary runs and setup jumps remain subject to the original domain/caps, and all requested grounded impulses still count in J for ordering. No initial-span exception is needed.
 
@@ -29,23 +40,23 @@ S → S → E        excluded if the final transfer is only a run-off, without a
 
 Initial-0 Real11 jumps at0 back onto B1@12 and at12 to B2@21. The first is preparation; the second is the hard transfer. A latch learned from jump8→B2@17 must preserve that initial-0 program. Preparatory hops on later anchors receive exactly the same treatment.
 
-Global latches survive certifier abandonment. Current hard-arrival comparison is
-frame-local and broader than the older matching latest-jump run family. A slower
+Global latches survive certifier abandonment. Hard-arrival comparison is frame-local.
+A slower
 compatible arrival stays first-class if it has **more J OR fewer R ordinarily /
 fewer A in turnaround**. Otherwise it can be recoverably deferred against one
 validated earlier peer. Earlier preparation histories/actual programs are not
 merged. Recovery preserves parent/rows and uses a scoped bypass. Optional inter-block revisits remain deferred; same-source setup does not consume the required-anchor cursor.
 
-**Declared assumption (2026-11-11):** hard transfers between anchors never involve
+**Declared assumption:** hard transfers between anchors never involve
 stepping; only ceilings can shorten the ordinary-flight bound. Completed stepped
 transfers cannot learn/satisfy a latch. Closed or pending source-local preparation
 is not blanket-rejected. Unknown shortening ceilings contribute zero to the bound.
 
-Hard-jump policy version3 and shared comparison policy1 are part of the outer/DFS/stage/movement semantic context. Old exact checkpoints are rejected because the wrong policy may already have discarded setup choices. Latch/arrival records expose preparation impulses, transfer impulses and the source-contact boundary. No movement physics or continuous objective equation changes.
+The hard-jump and comparison policies are part of the search's checkpoint context, so a checkpoint saved under another policy is refused. Latch/arrival records expose preparation impulses, transfer impulses and the source-contact boundary. No movement physics or continuous objective equation changes.
 
 ## O2 — Requested grounded impulses are the jump count
 
-**Settled:** absolute T; J/R/A local to the current required-anchor span; J counts requested grounded jump impulses. The user clarified that named jump cancels retain the horizontal jump impulse while losing the vertical effect. They still count as J.
+Absolute T; J/R/A local to the current required-anchor span; J counts requested grounded jump impulses. Named jump cancels keep the horizontal jump impulse while losing the vertical effect, so they count as J.
 
 ```text
 J = count(grounded[t] and jump[t])
@@ -54,7 +65,7 @@ A = count(not grounded[t])
 span_ticks = J + R + A
 ```
 
-There is no separate effective-launch ranking metric and no need to reopen this question. Preserve the named case's existing compiled horizontal/vertical behavior and independent validation. An ordinary jump with false support assumptions remains invalid; the named cancellation is an explicitly modeled outcome rather than evidence of such a mismatch. [Existing counter](../../native/cpp/include/pkc/search/identity.hpp), [named vertical validation](../../native/cpp/include/pkc/vertical.hpp), [case regressions](../../native/cpp/tests/movement/cases_test.cpp).
+There is no separate effective-launch ranking metric. Preserve the named case's existing compiled horizontal/vertical behavior and independent validation. An ordinary jump with false support assumptions remains invalid; the named cancellation is an explicitly modeled outcome rather than evidence of such a mismatch. [Existing counter](../../native/cpp/include/pkc/search/identity.hpp), [named vertical validation](../../native/cpp/include/pkc/vertical.hpp), [case regressions](../../native/cpp/tests/movement/cases_test.cpp).
 
 Same-block hops do not reset the span start. Only a required-anchor advancement does. Whole inputs retain their existing phase/counting convention, including landing then horizontal run-off during that input.
 
@@ -62,14 +73,12 @@ Same-block hops do not reset the span start. Only a required-anchor advancement 
 
 ### New Real11 task
 
-**Settled:** extend B7 one block forward in +Z and use actual landing on B7 instead of the unbounded virtual +Z finish. Keep minimum landing time, then MAXZ at that landing time.
-
-The stored box in [the accepted event fixture](../../research/event-route-discovery/real11-auto.json) is:
+The task lands on the finite B7: minimum landing time, then MAXZ at that landing time. Its box in
+[the case](../../cases/real11/physical-anchors.json) is:
 
 ```text
-old B7: [729, 0, -1095, 730, 7, -1094]
-new B7: [729, 0, -1095, 730, 7, -1093]
-         xmin ymin zmin xmax ymax zmax
+B7: [729, 0, -1095, 730, 7, -1093]
+     xmin ymin zmin xmax ymax zmax
 ```
 
 The terminal guide point is the physical +Z edge, X midpoint:
@@ -78,15 +87,13 @@ The terminal guide point is the physical +Z edge, X midpoint:
 q_finish = (729.5, 7, -1093)
 ```
 
-X midpoint is a neutral guide choice because the objective has no X preference. Actual finite support still imposes horizontal landing bounds. The old extra task inequality X<729.7 and the old virtual height-region goal are replaced by the finite B7 landing predicate in the **new** fixture; do not accidentally keep them as additional constraints.
+X midpoint is a neutral guide choice because the objective has no X preference. Actual finite support still imposes horizontal landing bounds; the task has no X<729.7 inequality or virtual height goal.
 
 Existing support semantics allow player-body overlap rather than requiring the center strictly inside the solid. Consequently the physical guide edge Z=−1093 is not necessarily the maximum legal player-center Z: the ordinary center bound extends by the player half-width, approximately 0.3, subject to clearance/exposed-region checks. Reuse [`route.center_bounds`](../../native/cpp/include/pkc/scene/route.hpp) and existing finite contact regions. Do not add a new center cap at the guide point or remove normal overhang support merely to make the picture and optimum coincide.
 
-This changes collision geometry and terminal validation: B7 is now a real extended solid with real contact. Use a fresh fixture/report path under the next experiment directory. Do not edit archived old fixtures/evidence or present their virtual T67 results as validation of the new finite task. The new physical fixture is implemented; archived original-box reports remain unchanged.
-
 ### Guide recursion and objective
 
-**Settled:** infer guide points backward from this finite endpoint, projecting each successor guide point into the previous anchor's allowed landing cover. Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
+Guide points are inferred backward from this finite endpoint, projecting each successor guide point into the previous anchor's allowed landing cover. Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
 
 At arrival E, optimize in the onward direction to the next guide point N:
 
@@ -95,11 +102,10 @@ d = normalize_xz(q_N - q_E)
 objective_E = maximize(d.x * X[T_E] + d.z * Z[T_E])
 ```
 
-Reuse [`Checkpoint.objective`](../../native/cpp/src/search/dfs.cpp) and existing POSITION/customYaw. Physical landing constraints remain independent. No waypoint equality, progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
+`onward_objective` (`search/anchors/policy.cpp`) builds it as a POSITION objective with `customYaw`. Physical landing constraints remain independent. No waypoint equality, progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
 A decision check, and the relaxation screen of a child when it is created, optimize the program's own
-decision objective (`AnchorAdapter.program_objective`, `anchor_guides.decision_objective`; user,
-2026-11-20). The program ends on block X: the block its last movement landed on, or the block it took
+decision objective (`AnchorScene::program_objective`, `decision_objective`). The program ends on block X: the block its last movement landed on, or the block it took
 off from when it ends airborne (a ceiling contact). X's point is its guide point when X is the start, an
 anchor or the task, otherwise its top-face centre. The objective aims from that point toward the next
 required anchor's guide point. When X's point is inside that anchor's turnaround boundary, it aims at the
@@ -107,17 +113,16 @@ anchor after it instead. Landing on a group's last anchor therefore aims like th
 landing on the task keeps the scene objective. Guide points are a deferred improvement
 ([P14](../DEFERRED_WORK.md)).
 
-**Settled design evidence:** the user reports a measurement of approximately equal speed for this objective with early stop. Adopt that as the design input; this session did not reproduce or inspect the other agent's measurement. No further approval or constant-objective comparison is required to proceed with this direction. Implementation/regression/cold acceptance is recorded in the current evidence linked above.
-
-Use stop-on-feasible and no intermediate polishing/equal-cost variant drain. Keep native scene/anchor acceptance, repair, feasible-yaw seeds and original-state re-solves. A warm seed may already be feasible and return without improvement; it remains a valid early-stop result. Final actual landing uses real MAXZ optimization.
+Node and leg solves optimize their objective (`stopOnFeasible` false); they keep scene/anchor acceptance, repair,
+feasible-yaw seeds and original-state re-solves. The final landing optimizes the task objective (MAXZ).
 
 ## O4 — Exact DFS node feasibility and solve cadence
 
-### Settled rejection rule
+### Rejection rule
 
 There is no separate ancestor-testing or prefix-check subsystem. We choose **when to run the normal continuous solver on the exact current DFS node**. That model contains the node's full fixed history from the original initial state through this node and nothing later. Earlier facings remain free. It contains all required past contacts/anchors and the selected physical alternatives, without adding a future end-anchor condition at this node's clock.
 
-- If that exact node's designated solve is infeasible under the adopted IPOPT assumption, reject that node and its descendants and backtrack.
+- If that exact node's designated solve is infeasible (an unknown outcome counts as infeasible), reject that node and its descendants and backtrack.
 - If a descendant is infeasible, do not mark any untested ancestor infeasible. Return to its parent and try another child.
 - A failed longer end-anchor program says nothing negative about a shorter ancestor unless the solver actually solved that shorter node's own model.
 - If one physical alternative fails, only that alternative fails; unresolved sibling alternatives remain.
@@ -129,7 +134,7 @@ A completed designated no-solution attempt is an operational rejection under the
 
 ### Implemented default: solve each completed movement decision
 
-The default performs a guided feasibility solve after every **completed meaningful movement decision**, always at required anchors and the finish. This is a clear initial baseline: an impossible selected jump/contact is rejected before extending it, and rejection has an unambiguous exact-node owner. It also fits the existing stop-on-feasible/feasible-yaw warm-start machinery.
+The default performs a guided feasibility solve after every **completed meaningful movement decision**, always at required anchors and the finish. This is a clear initial baseline: an impossible selected jump/contact is rejected before extending it, and rejection has an unambiguous exact-node owner.
 
 A decision level here means a completed jump/landing or selected physical contact/case choice. It does **not** mean a simulation input or a raw one-input run-tick construction node. Consecutive ordinary ground-run inputs are preparation of a run-length choice and are included in the next completed movement decision's model. Do not add an IPOPT call merely because the generator extended an ordinary run from R2 to R3. If a whole run-duration action is exposed as a meaningful decision in a different generator, count that action once, not once per input.
 
@@ -137,21 +142,10 @@ For example, run3→jump→land on the same block is one completed movement deci
 
 Each feasible node retains the selected physical inequalities and the exact avoidance/contact rows of every stretch it settled ([side families](AVOIDANCE_PASSAGES.md#side-families-in-search-branches)), plus a yaw seed; no fixed X/Z/velocity seam is created. `evaluate_node` calls `commit_arrival`, whose `retain_prefix` preserves those selected rows before the next movement extension. Later node/anchor solves still optimize all earlier facings jointly from the original state, within the retained constraints. This does not introduce optional-support **comparison goals**: actual time comparisons/promotion remain at required anchors/final task. An internal feasible node is not a new required anchor. The [avoidance follow-up plan](AVOIDANCE_PASSAGES.md) separately records the need to specify recoverable passage-alternative retention; continuous reoptimization alone does not reopen a selected discrete side.
 
-### Alternative: every 2 or 4 decision levels
+Solving every 2 or 4 decision levels is not implemented; measuring it is deferred (S5 in the
+[deferred-work register](../DEFERRED_WORK.md)). Required anchors and the final task are always solved.
 
-Make cadence a small deterministic interval, measured in those completed decision levels since the last actual solve. Implemented default interval is1;2/4 are configurable, unselected alternatives for future matched cadence measurements. An interval 2 or4 can reduce NLP launches when most choices are feasible and solving dominates runtime. Its cost is exploring more discrete work below an impossible, still-untested ancestor before reaching the next scheduled solve.
-
-When a scheduled deeper node fails, reject only that solved node. Do not walk upward running extra ancestor tests or label its unsolved parent infeasible. Resume ordinary DFS alternatives there. Changing cadence changes when we spend solver work, not what a child rejection logically establishes.
-
-Always force the normal solve at required anchors/final task regardless of cadence, and avoid a duplicate solve if it is already the scheduled node query with the same objective/policy/scope. The final task still needs actual MAXZ optimization; an intermediate early-stop result does not replace that final work. Existing cheap scalar/physical screens remain during generation independently of continuous solve cadence.
-
-### How to choose after the baseline works
-
-Compare intervals 1,2,4 and anchor-only as matched diagnostics using the same new finite task/domain/budget. Measure total wall time, solver calls/worker launches, time spent constructing subsequently rejected descendants, first full finish and final T/Z. Do not choose from number of solves alone. If interval 1 has cheap warm-start returns and prevents expensive dead work, keep it; if calls dominate and nearly all nodes are feasible, increase the interval. No adaptive controller or separate probing mechanism is needed initially.
-
-Cadence1 is implemented and covered by current tests/cold runs. A matched cadence1/2/4 study has not selected a replacement; no claim that1 is fastest follows. There is no unconfirmed cadence question blocking implementation.
-
-### Implemented full-finish pruning and lazy checks
+### Full-finish pruning and lazy checks
 
 One validated full incumbent bounds new/selected candidates. Compute optimistic
 finish `T+max(H,V)` from phase-correct landing-state covers and applicable latched
@@ -164,7 +158,7 @@ queued bounds. A different earlier history is a different candidate.
 
 ## O5 — Preliminary binary turnaround heuristic and observability
 
-**Settled latest correction:** each decision is either turnaround or ordinary. Classify its current decision point against the preprocessed approach-facing edge plus margin, then select the corresponding existing heuristic. Do not split a decision into input contributions, aggregate different mode costs or introduce a third membership class. This is a preliminary heuristic and must be observable/tunable.
+Each decision is either turnaround or ordinary. Classify its current decision point against the preprocessed approach-facing edge plus margin, then select the corresponding existing heuristic. Do not split a decision into input contributions, aggregate different mode costs or introduce a third membership class. It is a preliminary heuristic, observable and tunable (S6).
 
 ### One approach edge, including an imaginary diagonal edge
 
@@ -181,13 +175,13 @@ is_turnaround = dot(n, decision_point_xz) >= c - m
 
 The line n·p=c is E's approach-facing support edge. If the approach is diagonal, it is the imaginary diagonal edge supporting the footprint on that side. Move it toward S/N by m. At an axis-aligned reversal with E starting at X=10, the boundary is X=9.7. For a diagonal normal `(1,1)/sqrt(2)` and footprint `[10,12]×[10,12]`, the boundary is X+Z=20−0.3sqrt(2). Use physical footprint geometry, without adding player half-width a second time. The margin is heuristic geometry, not a new collision clearance.
 
-The one-edge/bisector construction replaces the earlier two-plane wedge. It gives a deterministic binary answer for every finite decision point; equality belongs to turnaround. A zero horizontal guide leg cannot define the110° cue, so no turn boundary is registered for that triple; the decision uses ordinary behavior unless another applicable boundary contains it. Do not add an undefined/possible membership label.
+The one-edge/bisector construction gives a deterministic binary answer for every finite decision point; equality belongs to turnaround. A zero horizontal guide leg cannot define the110° cue, so no turn boundary is registered for that triple; the decision uses ordinary behavior unless another applicable boundary contains it. Do not add an undefined/possible membership label.
 
 Use only the relevant route neighborhood `(S,E,N)` for a boundary; a past turn's unbounded half-space must not change heuristics in unrelated later spans. Multiple applicable boundaries still produce one boolean (inside any), with matched boundary IDs recorded.
 
 ### Decision location and heuristic selection
 
-The initial implementation uses the actual current DFS decision location: original initial X/Z at the root, then the current node's validated witness position. That point is a reference for choosing a heuristic, not a fixed continuous endpoint. Children still re-solve all earlier facings from the original state.
+The classifier uses the actual current DFS decision location: original initial X/Z at the root, then the current node's validated witness position. That point is a reference for choosing a heuristic, not a fixed continuous endpoint. Children still re-solve all earlier facings from the original state.
 
 Choose one mode for the decision and use it for ordering that decision's alternatives:
 
@@ -200,11 +194,11 @@ else:
 
 All J/R/A counts remain local to the current required-anchor span. There is no R_outside+A_inside score. A jump/compound choice crossing the boundary is not partitioned; the next decision is classified again at its own current point. Pending symbolic construction work uses the owning decision's already selected mode rather than inventing an uncomputed landing location. Actual node solves/anchor comparisons retain their existing scopes.
 
-The default solve cadence 1 supplies a validated node point before its next movement decision. If later benchmarking a larger cadence, explicitly define/log the deterministic seed/reference position used at an unsolved node; the classifier still accepts a point and returns one boolean. Do not substitute reachability-envelope membership or branch the heuristic into several possibilities.
+Solving every decision supplies a validated node point before its next movement decision. Do not substitute reachability-envelope membership or branch the heuristic into several possibilities.
 
 In turnaround mode, use T/−J/A and protect more J OR fewer A. Outside, use T/−J/R and protect more J OR fewer R. Local hard-arrival deferral applies in either mode only without the corresponding independent protections; raw extra R/A alone is not protection. Global hard topology stays single-jump wherever already latched. Do not split one run of ticks into differently ranked pieces.
 
-The initial margin is approximately0.3 blocks. The previously suggested1-input margin is an optional later tuning representation, not an automatic temporal dilation or an extra membership state in this initial edge-distance classifier. Any later change must remain a documented binary rule.
+The margin is 0.3 blocks. Any change must remain a documented binary rule.
 
 ### Required observability for this preliminary rule
 
@@ -224,13 +218,11 @@ Later full-history solves can move the earlier decision location. Record its rep
 
 Add aggregate per-span/per-turn counts for the two labels, mode selections, run deferrals/restorations and later label flips. Include a distance histogram and solver calls/time/accepted continuations by mode. Near-boundary distances are diagnostic measurements only; do not create an uncertain category or blend scores.
 
-New diagrams show the physical edge, margin-offset edge, shaded turnaround side, guide points and decision points colored by their two labels. Show the imaginary diagonal boundary directly. A decision timeline can show its binary label versus input/depth. Mark replayed label flips as diagnostic changes. Historical evidence/diagrams remain untouched.
-
 Store boundary geometry once and reference its ID in compact events. Resume needs a stable logging cursor so the same event is not emitted twice; diagnostics must not change ordering, constraints or consume numerical-solve budget. Avoid copying full trajectories/NLP requests into every mode event. Test that logging on/off leaves selected keys and physical rows identical.
 
 ## O6 — Revisit generation deferred; same-block jumps required
 
-**Settled current scope:** do not generate inter-block revisits now. Preserve their design for later in [REVISIT_DISCOVERY_DEFERRED_PLAN.md](REVISIT_DISCOVERY_DEFERRED_PLAN.md). That document records complexity, lazy repetition-family generation, future milestones/tests and resumption requirements; it is not current implementation work.
+Inter-block revisits are not generated. Preserve their design for later in [REVISIT_DISCOVERY_DEFERRED_PLAN.md](REVISIT_DISCOVERY_DEFERRED_PLAN.md). That document records complexity, lazy repetition-family generation, future milestones/tests and resumption requirements; it is not current implementation work.
 
 Multiple jumps on the current block remain supported:
 
@@ -242,7 +234,7 @@ A → C → A → B      not generated now: inter-block return
 A → B → C → B      not generated now: inter-block return
 ```
 
-Use stable physical support provenance: a visit names the merged top face its contact stands on (`face_namer`, `search/anchors/policy`). A face's name joins its blocks' owners, so a block whose top touches no coplanar neighbour is named by its owner, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces (user, 2026-11-22): `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
+Use stable physical support provenance: a visit names the merged top face its contact stands on (`face_namer`, `search/anchors/policy`). A face's name joins its blocks' owners, so a block whose top touches no coplanar neighbour is named by its owner, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces: `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
 
 Track departed faces: the current face remains eligible for repeated local jumps; after another face is visited, the departed face is ineligible for every interaction at the feet (landings, lower landings and the blocks a stepping case steps onto, over or around), while ceiling hits, grinds and wall contacts with it stay allowed. Apply this before expensive contact generation (the `feetAllowed` context predicate) and audit emitted programs as well. Initialize from the original support and reconstruct the same state on resume; supplied roots violating this selected domain must be identified explicitly. Do not use a visited set that rejects the second landing on the **current** face. A feet touch that is itself a visit at that tick is that arrival, not a return: a blip that lands on a lower face and steps onto another in one input visits both.
 
@@ -254,26 +246,26 @@ Current tests must assert both sides: several legal same-block jumps are generat
 
 ## O7 — Turnaround heuristic means momentum ordering
 
-**Settled:** one turnaround decision uses `(T,-J,A,id)`. At equal T/J, fewer A
+One turnaround decision uses `(T,-J,A,id)`. At equal T/J, fewer A
 favors R. For a *slower* candidate the confirmed protection is **more J OR fewer A**,
 not raw more R. Extra run time with unchanged J/A can therefore defer against an
 earlier compatible hard peer. Ordinary mode analogously protects more J OR fewer R.
-Equal T remains live. This replaces the earlier ordinary-only run-deferral exemption.
+Equal T remains live.
 
 Global hard topology and regional mode are independent: a latched span still has
 one actual transfer after allowed source setup hops. Restore an unprotected slower
 candidate only on explicit failed-continuation recovery, with scoped bypass and
-all bounds/domain limits still enforced. No O7 design question remains.
+all bounds/domain limits still enforced.
 
 ## O8 — Encounter groups
 
-**Settled (user, 2026-11-18):** consecutive anchor pairs whose encounters are
+Consecutive anchor pairs whose encounters are
 near each other form one group. `encounter_groups(scene, names)`
-(`search/anchors/policy`, stored in `guide_plan['groups']`) starts at a pair's
+(`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
 end block and follows solids that touch (the obstacle-cluster test,
-`SceneGeometry.touching`). A touching solid joins when some landing block of the
+`SceneGeometry::touching`). A touching solid joins when some landing block of the
 chain can hit it (`blocks` in its [block table](OBSTACLE_RELEVANCE.md)), and every
-member extends the chain (user, 2026-11-19); the kinds only label members:
+member extends the chain; the kinds only label members:
 blocks a landing block can land on (`landing`) become landings, the rest are
 hit/ceiling obstacles. The group then runs through the last later anchor among its
 landing blocks, and the next group starts at the following pair. Real11: B4 → B7
@@ -285,14 +277,14 @@ stay required and ordered (`audit`); a group-end arrival must have visited them
 all, and feet stay forbidden on anchors after the group's end block. Alternatives
 are compared only at the group's end. Inside a group the hard latch is per pair:
 a validated group-end arrival latches every pair whose transfer is one jump
-(`transfer_structure(..., until_arrival=True)` ignores the later pairs' history),
+(`AnchorScene::transfer_structure` with `until_arrival` ignores the later pairs' history),
 and every latched pair the program has entered is enforced. Slower-arrival
 deferral at a group end applies only when every pair of the group is latched, so
-a one-pair group behaves as before. Hard policy4 and search policy6 carry this.
+a one-pair group behaves like a single pair.
 
 ## O9 — Minimum run ticks for advantageous jumps
 
-**Settled (user, 2026-11-19):** a run tick (a grounded tick without a jump) leaves
+A run tick (a grounded tick without a jump) leaves
 the player on the same block, so outside turnarounds it is generated only as the
 minimum that lets the jump after it be **advantageous**: the jump lands on the
 next required anchor (anchors are visited in order; the task block after the
@@ -300,14 +292,13 @@ last), or it hits a ceiling, or it is a `grind`, `slab_boost` or
 `corner_jump_cancel`. A run-off or walking step-up onto another block is itself
 a run tick, kept when it reaches that block sooner than jumping would (Real11's
 run-off from B7 onto B11 under B8's 2-block ceiling). This mirrors minimum run
-ticks for hard jumps (`run_bound`, O7), which is unchanged.
+ticks for hard jumps (`run_bound`, O7).
 
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
-(`runTickChoices=False` in the generator context: `choice_approaches` and the
-stepping generator's `normal_step`); ladder walk-ins and virtual-goal finishes are
-unchanged. `minimum_runs` (`search/frontier`) then adds run ticks, bounded by
-time (user, 2026-11-19/20):
+(`run_tick_choices` false in the generator context: `choice_approaches` and the
+stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_runs`
+(`search/frontier`) then adds run ticks, bounded by time:
 
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
@@ -322,21 +313,21 @@ time (user, 2026-11-19/20):
   passes the screens (`landings_of`; these screens are not recorded, and the
   child's own expansion repeats them). These count as jump-now landings below:
   a grind, slab boost or corner jump cancel is a 2-tick jump, whose input after the
-  jump tick is always airborne (user, 2026-11-21).
+  jump tick is always airborne.
 - **N** is P's fastest jump-now landing: on the next anchor if any child lands
   there, else on any face other than P's own (a flush neighbour of P's block is P's face). "N is a heuristic for how many run
   ticks we tolerate": it bounds run ticks only, and a built move that lands past it
-  is kept (user, 2026-11-21).
-- **Candidates** come from `advantageous_candidates` (`search/anchors/policy`)
+  is kept.
+- **Candidates** come from `advantageous_candidates` (`search/node`)
   without building anything: the launch tables (`face_table`, measured from every block of P's face) give the blocks and
   undersides, vertical replays give each move's airtime A (A = 2 for slab boosts;
   a corner jump cancel's is its fastest landing on a ledge past one of the block's
   convex corners; a ceiling or grind A is the earliest descent through any
   landing top of the launch table, a lower bound since it ignores where the player
-  can be after the hit). There are three kinds (user, 2026-11-20):
+  can be after the hit). There are three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most
-     `MAX_ADVANTAGEOUS_RUN_TICKS = FLAT_JUMP_TICKS − 1` = 11 run ticks (a flat jump
+     `max_advantageous_run_ticks()` = 11 run ticks (a flat jump
      lasts 12 ticks), on top of the request caps and the time bound. One beaten on
      both total and A by a kept one (advantageous jump-now children count) is not
      built. A kept one beats with its built landing (total and A), not the table's.
@@ -345,7 +336,7 @@ time (user, 2026-11-19/20):
      lands within the walk-off input). The fewest R, from 1 to 11, with R + r < J_B,
      the airtime of a jump from P onto B: the vertical replay of an unhit jump,
      lowered to any jump-now landing on B (built landings included), so
-     it is how long reaching B takes (user, 2026-11-21; it may exceed N). Offered
+     it is how long reaching B takes (it may exceed N). Offered
      only when a jump-now child lands on B, since a run-off reaches only blocks
      close enough to jump onto. The run-off must leave its launch block: see
      walk-off faces below.
@@ -363,7 +354,7 @@ time (user, 2026-11-19/20):
   the landing block first), the opposite face only when those three are blocked;
   diagonal, the two facing faces, the two opposite only when both are blocked;
   overlapping, all four, nearest first. A face is blocked when a neighbouring
-  solid covers it entirely (`SceneGeometry.sides`, as for obstacle sides). The
+  solid covers it entirely (`SceneGeometry::sides`, as for obstacle sides). The
   generators drop a run-off that cannot reach any open face, the creation screen
   picks the first face whose disk relaxation is not infeasible (both faces in a
   diagonal tie), and the node solve carries that choice instead of generic floor
@@ -383,17 +374,12 @@ time (user, 2026-11-19/20):
   its airborne inputs.
 
 Every resolution is logged in the frontier's `minimumRunCandidates`. This mirrors
-minimum run ticks for hard jumps (`run_bound`, O7), which is unchanged.
-Turnaround decisions generate run ticks as before and still prefer them
-(`(T,-J,A)`). `searchPolicyVersion` 17 carried this, the decision objectives, O10 and O11; 18 adds the
-same-tick arrival exemption of the departed-owner audit (O6, above); 19 makes visits, the launch tables and the
-candidate keys face-based (O6), with `HARD_JUMP_POLICY_VERSION` 5 for the latch that reads those visits; 20 widens
-O10 to every generated move; 21 takes a corner jump cancel's airtime from its ledges; 22 holds the other sides of
-steps and slab boosts behind their forward side (O12).
+minimum run ticks for hard jumps (`run_bound`, O7).
+Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
 ## O10 — No backward moves at ordinary decisions
 
-**Settled (user, 2026-11-21; widened to every generated move 2026-11-22):** an ordinary
+An ordinary
 decision (not a turnaround) generates no move that makes backward progress along its
 guide leg; turnarounds are where backward moves belong (O5, O7). The DFS gives the
 generator context the decision's validated point, the moves its current guide leg (the
@@ -401,7 +387,7 @@ span's guide point to the next, horizontal) allows, and the turnaround margin (0
 blocks). A leg of zero horizontal length gives no filter.
 
 The allowed moves come from the leg's direction class (`leg_class`,
-`search/anchors/policy`, shared with O11; its one knob is `AXIS_LEG_DEGREES`, 22.5°).
+`search/anchors/policy`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
 Within 22.5° of an axis the leg is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
@@ -414,7 +400,7 @@ A generated choice is skipped, or loses the rectangles concerned, for:
   landing, step or flight-case top, ceiling underside or grind underside), clipped to the
   reachable envelope at its input, that lies more than the margin beyond the decision
   point in a disallowed direction (`behind_decision`, `reachability/service`). The
-  check runs in `reachable_option` (`movement/contact_combinations`), which every
+  check runs in `reachable_option` (`movement/generation`, `movement/cases`), which every
   region-carrying generator already calls, so a behind rectangle is dropped like an
   unreachable one and a move goes only when none is left;
 - **an entry by a disallowed move**: a move that crosses a block's side, or contacts
@@ -428,16 +414,16 @@ Both skips are logged with the generators' reachability exclusions (reasons
 `behind_decision_point` and `entry_against_guide`), so the solve report lists them per
 frame. Run-tick bases and the peeked children of `landings_of` use their decision's
 point and leg, so minimum-run candidates are filtered the same way. Run ticks are not
-generated moves and are not filtered. `searchPolicyVersion` 20 carries the widening.
+generated moves and are not filtered.
 
 ## O11 — Jumps back onto the launch face must fit it
 
-**Settled (user, 2026-11-21):** at an ordinary decision P, a jump that lands back on
+At an ordinary decision P, a jump that lands back on
 the face P stands on is generated only when it naturally fits on that face. Otherwise
 it is held as a reserve in case P's run-tick moves fail. Faces are the merged top
 faces landings see (`scene_contact_options` on Y, +1): coplanar touching tops merge
 into one face across blocks, every solid through the plane clips it, and it is widened
-by the player's half-width. After merging, the individual blocks no longer matter
+by the player's half-width. Individual blocks do not matter
 here, only faces (anchors stay blocks, each a whole face, O6). On a long face (Real11's B1) a hop back onto
 it is natural; on B4 the natural jump overshoots, and landing back needs braking, so
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
@@ -452,7 +438,7 @@ corner jump cancel's earliest landings) stands on exactly that face. A support w
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
 Minimum-run candidates (O9) keep their own reserves and are not tested. The test
-(`same_face_fit`, `search/anchors/policy`):
+(`same_face_fit`, `search/node`):
 
 - **Direction:** the heading of the direction class of P's current guide leg d (the class
   O10 uses, `leg_class`): within 22.5° of an axis it is that axis; otherwise it is the
@@ -462,12 +448,12 @@ Minimum-run candidates (O9) keep their own reserves and are not tested. The test
   higher B11 and B13A wall it in.
 - **Natural jump D:** full acceleration along d from P's validated velocity, through
   the landing's movement magnitudes and frictions (`travel_radii`).
-- **Fits** when R > 0.7·D (`SAME_FACE_FIT_FACTOR`; the factor may change).
+- **Fits** when R > 0.7·D (`kSameFaceFitFactor`).
 
 A held jump is not queued, sets no N and beats no run-tick candidate. It is reserved
-(`state['alternatives']`, watching P's node, or `frameStart` at the frame's initial
+(the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
-unreleased reserves and fallbacks included (user, 2026-11-24), never after a validated
+unreleased reserves and fallbacks included, never after a validated
 group-end arrival below P. Entries waiting on one node come back one at a time in the
 queue's priority order, so a run-tick reserve (a copy of P) goes before a hop, and a
 two-tick grind back onto the face before a full hop. Each held jump is logged in
@@ -478,11 +464,11 @@ earlier, once the run ticks spent below P reach its airtime, is deferred
 
 ## O12 — Other sides of a step or slab boost wait for the forward side
 
-**Settled (user, 2026-11-22):** a normal step or slab boost onto a block is generated once
+A normal step or slab boost onto a block is generated once
 per exposed side its decision allows (O10). The side the decision faces moves forward over
 the block; entering another side gains only distance, and needs moving one way then back.
 So the forward side is queued as usual and the others are held until it is limited.
-Grinds, stair boosts, blips, blip-ups and corner cases are unchanged: an edge grind or
+Grinds, stair boosts, blips, blip-ups and corner cases are not held: an edge grind or
 stair boost is a real option.
 
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
@@ -493,18 +479,18 @@ stair boost is a real option.
   forward side (it is covered, or O10 dropped it) or with one side is not tagged.
 - **Hold** (`queue_child`, `search/frontier`): at the end of the expansion
   (`hold_sides`) a move's other sides are reserved behind its queued forward nodes
-  (`state['sideReserves']`, one per parent program and move). They are queued at once
+  (`sideReserves`, one per parent program and move). They are queued at once
   when no forward was queued (screened, or already queued elsewhere), when a forward is
   complete (it lands on the goal and has no node solve) or when the search has no node
   solves.
 - **Forward outcome** (`side_outcome`, `search/dfs`): once the forward node is fully
   solved, its kept solution's distance from its own row at the take-off is read; within
-  1e-3 (`SIDE_SLACK`) it is `tight`, else `slack`. A node that is not solved (solve
+  1e-3 (`kSideSlack`) it is `tight`, else `slack`. A node that is not solved (solve
   interval) counts as tight. An oracle-rejected, exhausted or deferred (numerically
   unknown) node, or one dropped when taken from the queue, has failed.
 - **Promote or reserve**: once every forward of the move has an outcome, its sides are
   queued when none is slack. Otherwise each is held like a node's alternatives
-  (`state['alternatives']`, watching the slack forwards and their held node alternatives):
+  (`alternatives`, watching the slack forwards and their held node alternatives):
   restored once those branches died, never below a validated group-end arrival. An
   unresolved node is rejected, so it never keeps a branch alive.
 - **Run ticks**: a held side counts live in `restore_alternatives`, so a run-tick reserve
@@ -518,14 +504,12 @@ inactive has the optimum of the program with neither row, which bounds the other
 node objective. The node keeps the best of several families and the bound covers the
 node, not its subtree; restoring when the forward's branch dies covers the subtree.
 
-Each held side is logged in `state['sideVariants']` (its decision, case, face, side,
+Each held side is logged in `sideVariants` (its decision, case, face, side,
 forwards, their outcomes and its alternative entry); the solve report lists them under the
 decision's expansion.
 
-## Settled versus remaining implementation choices
+## Future work
 
-Settled: DFS; solve-wide single-jump hard latch; requested grounded impulses; extended finite B7/onward guides/early stop;110° turn with approach-facing boundary and regional margin; no separate ancestor-testing subsystem; a failed descendant cannot invalidate an untested ancestor; inter-block revisit generation deferred; multiple setup jumps on the current block preserved even after a hard-transfer latch.
-
-Implemented default: normal feasibility after each completed movement decision, with anchors/final mandatory; benchmark 2/4 later if solving dominates. Turn mode is a preliminary binary edge-plus-margin decision using its current point, with compact diagnostics, plots and outcome counters. The blended regional-score and uncertain-membership proposals are removed; no new turn-policy question needs reopening.
-
-The [deferred revisit plan](REVISIT_DISCOVERY_DEFERRED_PLAN.md) preserves future cyclic-route work in full. The current feature is implemented/validated; cadence comparison, revisit generation and turn tuning are future work, not pending steps from this plan.
+Solve cadence 2 or 4 (S5), turnaround tuning (S6) and revisit generation (M1, with the
+[deferred revisit plan](REVISIT_DISCOVERY_DEFERRED_PLAN.md)) are in the
+[deferred-work register](../DEFERRED_WORK.md).
