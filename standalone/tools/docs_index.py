@@ -76,9 +76,7 @@ def main():
         title = next((l.lstrip('# ').strip() for l in text.splitlines() if l.startswith('# ')), p.name)
         status = ('Frozen source-era evidence; use research guide for reproduction' if p.parts[0] == 'research' and p.parts[1] not in ('route_guidance', 'legacy_cell_routes') and p.as_posix() != 'research/README.md' else
                   'Research evidence / prototype; see research guide' if p.parts[0] == 'research' else
-                  'Historical; verify current authority' if 'history' in p.parts else
                   'Design contract' if 'design' in p.parts else
-                  'Literature / research findings' if 'research' in p.parts else
                   'Detailed reusable contract / implementation reference' if 'reference' in p.parts else
                   'Current navigation / implementation or evidence record')
         lines.append(f'| [{p}]({link(p)}) | {status}: {title.replace("|", "/")} |')

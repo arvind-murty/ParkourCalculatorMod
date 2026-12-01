@@ -63,10 +63,10 @@ When a decision changes, rewrite its row and current state in the same change.
 
 | Topic | Where | How to use it |
 | --- | --- | --- |
-| Cell decomposition, Baritone, Stratfinder | [spatial research](research/SPATIAL_ROUTE_RESEARCH.md), [source review](research/HEURISTIC_SOURCE_REVIEW.md), [Stratfinder](research/STRATFINDER_INVESTIGATION.md) | Sources behind route abstraction. |
-| Route discovery theory | [generic route discovery](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | Formal scope and merge conditions for interactions. |
-| Mixed-integer and disk/SOCP models | [mixed-integer research](research/MIXED_INTEGER_RESEARCH.md), [guidance module](../research/route_guidance/README.md) | Restricted-family experiments; a local NLP success is not a certified bound. |
-| Pruning framework | [pruning research](research/PRUNING_RESEARCH.md) | Safe merging, bounds and earlier failures. |
+| Cell decomposition, Baritone, Stratfinder | [spatial research](../research/literature/SPATIAL_ROUTE_RESEARCH.md), [source review](../research/literature/HEURISTIC_SOURCE_REVIEW.md), [Stratfinder](../research/literature/STRATFINDER_INVESTIGATION.md) | Sources behind route abstraction. |
+| Route discovery theory | [generic route discovery](../research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | Formal scope and merge conditions for interactions. |
+| Mixed-integer and disk/SOCP models | [mixed-integer research](../research/literature/MIXED_INTEGER_RESEARCH.md), [guidance module](../research/route_guidance/README.md) | Restricted-family experiments; a local NLP success is not a certified bound. |
+| Pruning framework | [pruning research](../research/literature/PRUNING_RESEARCH.md) | Safe merging, bounds and earlier failures. |
 | Time and progress labels | [time progress](design/TIME_PROGRESS_FRONTIER.md) | Comparison semantics. |
 | Resume and dead prefixes | [architecture](ARCHITECTURE.md), [orchestrator fixes](../research/orchestrator-fixes/README.md) | The first-floor death proof is conservative and incomplete. |
 | Known future improvements | [pruning backlog](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | Revisit when a measured map exposes a need. |

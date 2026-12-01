@@ -1,3 +1,5 @@
+> Dated research write-up, moved from `docs/research/` on 2026-12-01; it is evidence and background, not the current solver contract.
+
 # Heuristic source review: Baritone and Stratfinder
 
 2026-10-30. Source investigation for the sparse timed constraint-event graph. User priority: use heuristics to restrict expensive route attempts to tens or hundreds of promising candidates, with that selection informing A*, another best-first policy, or branch and bound. This revises the earlier emphasis on proof-preserving pruning as the primary route-count reduction. Heuristic selection is in scope for design; no implementation was requested or performed in this review.

@@ -8,9 +8,8 @@
 | `cases/` | Curated runnable user tasks. Real11 physical anchors are a maintained derived input; its README records domain/configuration changes. |
 | `native/java/`, `native/gradle/` | The Java movement compiler adapters and their Gradle build/export/replay tasks. They reuse the mod's physics. The solver needs none of them at run time: they generate `native/cpp/src/coefficient_tables.inc`, are the reference for movement coefficients, and own executable replay/export. |
 | `tools/` | Developer scripts in Python: `profiling/run.py`, `profiling/trace.py` and `profiling/records.py` (run `pkc_solve`, trace a finished solve, check its search records), the documentation index and link check, the evidence-preservation check, the build wrapper `native_cpp.py`, and the geometry bounds report (deferred item T1). Tools talk to the solver through its executables and files only. |
-| `research/` | Scientific prototypes, older experiment drivers and immutable dated evidence bundles. |
-| `docs/design/` | Detailed implemented/deferred designs; use the decisions index for authority. |
-| `docs/history/`, `docs/research/`, `docs/reference/` | Source-era records, literature investigations and detailed reusable contracts. |
+| `docs/` | The current solver only: contracts, commands and status, with no history. `docs/design/` holds the design contracts, `docs/reference/` the detailed reusable references. |
+| `research/` | Dated evidence: experiment drivers and results, immutable evidence bundles, plan records (`design-plans/`), literature write-ups (`literature/`) and design records of removed code. |
 | `build/native/` | Ignored build trees (`cpp`, `cpp-sanitize`, `cpp-address`) and machine-specific compiler configuration. |
 | `runs/` | Ignored local runs. |
 

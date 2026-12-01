@@ -1,3 +1,5 @@
+> Dated research write-up, moved from `docs/research/` on 2026-12-01; it is evidence and background, not the current solver contract.
+
 # From collision geometry to spatial route families
 
 2026-10-31. Research response to the user's question: given relevant blocks as AABBs or another reasonable geometric representation, how can we automatically derive the broad path choices that precede local movement/timing optimization? Input serialization is deliberately outside this design. This is a proposed abstraction and source review, not an implementation or measured performance result.
@@ -251,7 +253,7 @@ Local loops that build momentum in one neighborhood can stay in its local moveme
 
 ## Small route shortlist: individual optimization and lower bounds
 
-Bounds discussed below are research context; the implemented bounds are in `search/bounds/` and the [anchor policy](../design/ANCHOR_POLICY_DECISIONS.md).
+Bounds discussed below are research context; the implemented bounds are in `search/bounds/` and the [anchor policy](../../docs/design/ANCHOR_POLICY_DECISIONS.md).
 
 2026-10-31. User clarification: spatial route enumeration should already yield a small enough pool that every selected route can be optimized individually, obtaining its best found time and equal-time objective before comparison. They question the value of a detailed estimated route cost and suggest an optimistic hit/avoid/constraint choice as a possible, potentially weak, lower bound. The main architecture should not require a strong learned or estimated cost merely to evaluate the chosen routes.
 

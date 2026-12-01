@@ -47,13 +47,13 @@ solver's own.
 3. [Obstacle relevance](design/OBSTACLE_RELEVANCE.md): interval and disk-relaxation reachability screens.
 4. [Obstacles and blockages](design/OBSTACLES_AND_BLOCKAGES.md): Y-X-Z overlap, blockage
    timing templates, wall-hit sprint loss, run-off sources.
-5. [Generic route discovery research](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md),
+5. [Generic route discovery research](../research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md),
    sections 6.2 to 6.4 (when side or corner avoidance matters), 7.2 and 7.3 (required
    versus unwanted, exact merging) and 8.3 (generate before products).
-6. [Pruning research](research/PRUNING_RESEARCH.md): "fixed support constraints already
+6. [Pruning research](../research/literature/PRUNING_RESEARCH.md): "fixed support constraints already
    exist; avoid assembly over-enumerates B2", "systematic obstacle relevance" and the
    "Real11 full candidate audit" (canonicalize per obstacle before products).
-7. [Spatial route research](research/SPATIAL_ROUTE_RESEARCH.md): a chosen free cuboid
+7. [Spatial route research](../research/literature/SPATIAL_ROUTE_RESEARCH.md): a chosen free cuboid
    replaces the six-way avoid disjunction with linear bounds.
 
 **Reducing DFS states**
@@ -69,7 +69,7 @@ solver's own.
    every interaction type reads one [shared scene geometry](design/SCENE_SURFACES.md)
    (`spatial/surfaces`); grouping itself is to be re-planned on it. Commitment
    and cadence stay deferred. Other pruning gaps stay in the backlog.
-6. [Pruning research](research/PRUNING_RESEARCH.md): "why one best arrival fails",
+6. [Pruning research](../research/literature/PRUNING_RESEARCH.md): "why one best arrival fails",
    "how branch and bound could help", "candidate pruning and reuse mechanisms" and
    "schedule-gated comparison, run/jump protection and exact processing order".
 7. [Search objective](design/SEARCH_OBJECTIVE.md) and [time-progress labels](design/TIME_PROGRESS_FRONTIER.md).
@@ -78,5 +78,5 @@ solver's own.
 1. [Performance](PERFORMANCE.md): controls, hotspots, owners and invariants.
 2. [IPOPT constraint reduction](IPOPT_CONSTRAINT_REDUCTION.md), [feasibility mode](IPOPT_FEASIBILITY_MODE.md)
    and [checkpoint storage](CHECKPOINT_STORAGE.md).
-3. [Stratfinder investigation](research/STRATFINDER_INVESTIGATION.md): coefficient caching
+3. [Stratfinder investigation](../research/literature/STRATFINDER_INVESTIGATION.md): coefficient caching
    and early prefix rejection.

@@ -243,7 +243,7 @@ consumer's current input and replacement, before starting.
 ### Stage C (later)
 
 Rebuild `decompose`'s free volume from height bands (the height-sweep construction
-in [spatial route research](../../docs/research/SPATIAL_ROUTE_RESEARCH.md)).
+in [spatial route research](../literature/SPATIAL_ROUTE_RESEARCH.md)).
 
 ## 4. Avoidance on obstacle clusters
 

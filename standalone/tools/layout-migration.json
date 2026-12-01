@@ -40,7 +40,7 @@
       "new": "docs/history/COMPACTION_HANDOFF.md",
       "originalSha256": "75a2e4bba9646895106058c7cbf840b098482ff2eab21038db98eff28e6d70c9",
       "immutable": false,
-      "retired": "2026-11-16"
+      "retired": "2026-12-01"
     },
     {
       "old": "autonomy/CONSTRAINT_GENERATION_RUNBOOK.md",
@@ -125,7 +125,7 @@
     },
     {
       "old": "autonomy/GENERIC_ROUTE_DISCOVERY_RESEARCH.md",
-      "new": "docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md",
+      "new": "research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md",
       "originalSha256": "c0d5af16e37b2dda801c2a2319063f434b368bc02e8c22c7634afebad7396232",
       "immutable": false
     },
@@ -138,7 +138,7 @@
     },
     {
       "old": "autonomy/HEURISTIC_SOURCE_REVIEW.md",
-      "new": "docs/research/HEURISTIC_SOURCE_REVIEW.md",
+      "new": "research/literature/HEURISTIC_SOURCE_REVIEW.md",
       "originalSha256": "7a0fec681bc0f03867bae7d54e301942525f10b12f5d01f0505e57b94b8fa7be",
       "immutable": false
     },
@@ -178,7 +178,7 @@
     },
     {
       "old": "autonomy/MIXED_INTEGER_RESEARCH.md",
-      "new": "docs/research/MIXED_INTEGER_RESEARCH.md",
+      "new": "research/literature/MIXED_INTEGER_RESEARCH.md",
       "originalSha256": "dcb4cb90ffcfc7ee8290de30883b3cdc7602eb0f1eee63f1cd9b54d13182140e",
       "immutable": false
     },
@@ -262,7 +262,7 @@
     },
     {
       "old": "autonomy/PRUNING_RESEARCH.md",
-      "new": "docs/research/PRUNING_RESEARCH.md",
+      "new": "research/literature/PRUNING_RESEARCH.md",
       "originalSha256": "c493882580e8e2533e879f9a5464c897650a2c114a7a0e5c7b0f963081aa4b82",
       "immutable": false
     },
@@ -285,7 +285,7 @@
       "new": "docs/history/AUTONOMY_README.md",
       "originalSha256": "964bae686079a6df6b32b18e14b6b82cfa9f60996c6e215a2627989e427c617e",
       "immutable": false,
-      "retired": "2026-11-16"
+      "retired": "2026-12-01"
     },
     {
       "old": "autonomy/REFERENCE_STRATEGY_EVALUATION.md",
@@ -350,7 +350,7 @@
     },
     {
       "old": "autonomy/SPATIAL_ROUTE_RESEARCH.md",
-      "new": "docs/research/SPATIAL_ROUTE_RESEARCH.md",
+      "new": "research/literature/SPATIAL_ROUTE_RESEARCH.md",
       "originalSha256": "58ac3aebee2f218db53982df83b621be32fbfee9b229f59d7ca0fd22aac568ba",
       "immutable": false
     },
@@ -383,7 +383,7 @@
     },
     {
       "old": "autonomy/STRATFINDER_INVESTIGATION.md",
-      "new": "docs/research/STRATFINDER_INVESTIGATION.md",
+      "new": "research/literature/STRATFINDER_INVESTIGATION.md",
       "originalSha256": "3df3b4b21536fef055725d633671283dcc6e346a320906ec20418932835c669a",
       "immutable": false
     },
@@ -6521,13 +6521,15 @@
       "old": "autonomy/route_guidance/requirements-plot.txt",
       "new": "docs/history/dependencies/autonomy-route_guidance-requirements-plot.txt",
       "originalSha256": "3a452fe997028c6dbfe696fa0b3506a735955db1c107fedff0210fb38bda81b2",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-12-01"
     },
     {
       "old": "autonomy/route_guidance/requirements.txt",
       "new": "docs/history/dependencies/autonomy-route_guidance-requirements.txt",
       "originalSha256": "cdeaa7e34076159504206553b62a529ab9680a135d5d91663fbf374c4a732b59",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-12-01"
     },
     {
       "old": "autonomy/screen.py",
@@ -7241,7 +7243,8 @@
       "old": "ipopt/requirements.txt",
       "new": "docs/history/dependencies/ipopt-requirements.txt",
       "originalSha256": "f8b4c4a5c89a18c6b1a22c5cce808e6c69d1269cfe77693c1476997cdb85b97c",
-      "immutable": false
+      "immutable": false,
+      "retired": "2026-12-01"
     },
     {
       "old": "ipopt/solve.py",

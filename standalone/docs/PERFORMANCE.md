@@ -116,7 +116,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
   discovery is lost to DFS order, and the overhead and risk list for a scheduler.
 - [Anchor execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md): which work
   reaches which solver and where pruning happens.
-- [Pruning research](research/PRUNING_RESEARCH.md): root causes of earlier
+- [Pruning research](../research/literature/PRUNING_RESEARCH.md): root causes of earlier
   starvation and the anatomy of numerical requests.
-- [Stratfinder investigation](research/STRATFINDER_INVESTIGATION.md): coefficient
+- [Stratfinder investigation](../research/literature/STRATFINDER_INVESTIGATION.md): coefficient
   caching and filters that pruned nothing.

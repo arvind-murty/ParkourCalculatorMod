@@ -46,13 +46,6 @@ current revision; files under `research/` are dated evidence.
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
 | [docs/reference/NUMERICAL_SOLVER.md](reference/NUMERICAL_SOLVER.md) | Detailed reusable contract / implementation reference: Numerical solvers: IPOPT and the disk relaxation |
 | [docs/reference/REPLAY.md](reference/REPLAY.md) | Detailed reusable contract / implementation reference: Local Minecraft movement replay |
-| [docs/research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](research/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | Literature / research findings: Generic route discovery: geometry, relevant interactions, and compact route languages |
-| [docs/research/HEURISTIC_SOURCE_REVIEW.md](research/HEURISTIC_SOURCE_REVIEW.md) | Literature / research findings: Heuristic source review: Baritone and Stratfinder |
-| [docs/research/MIXED_INTEGER_RESEARCH.md](research/MIXED_INTEGER_RESEARCH.md) | Literature / research findings: Generic mixed-integer methods for the standalone solver |
-| [docs/research/PRUNING_RESEARCH.md](research/PRUNING_RESEARCH.md) | Literature / research findings: Pruning research and search framework |
-| [docs/research/SPATIAL_ROUTE_RESEARCH.md](research/SPATIAL_ROUTE_RESEARCH.md) | Literature / research findings: From collision geometry to spatial route families |
-| [docs/research/STRATFINDER_INVESTIGATION.md](research/STRATFINDER_INVESTIGATION.md) | Literature / research findings: Stratfinder investigation: route selection and pruning |
-| [docs/validation/layout-final/README.md](validation/layout-final/README.md) | Current navigation / implementation or evidence record: Standalone layout refactor acceptance |
 | [research/README.md](../research/README.md) | Research evidence / prototype; see research guide: Research and preserved evidence |
 | [research/anchor-candidate-audit/README.md](../research/anchor-candidate-audit/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 candidate inventory |
 | [research/anchor-feasibility/README.md](../research/anchor-feasibility/README.md) | Frozen source-era evidence; use research guide for reproduction: Anchor DFS and physical Real11 finish |
@@ -123,6 +116,7 @@ current revision; files under `research/` are dated evidence.
 | [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | Frozen source-era evidence; use research guide for reproduction: Do duplicate rows cost time? |
 | [research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md](../research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md) | Frozen source-era evidence; use research guide for reproduction: Repeated Real11 intermediate solves |
 | [research/last-jump-runs/row-benchmark/real11-intermediate-results.md](../research/last-jump-runs/row-benchmark/real11-intermediate-results.md) | Frozen source-era evidence; use research guide for reproduction: Real11 intermediate feasibility benchmark |
+| [research/layout-validation/layout-final/README.md](../research/layout-validation/layout-final/README.md) | Frozen source-era evidence; use research guide for reproduction: Standalone layout refactor acceptance |
 | [research/linkcraft11-j0-j16/README.md](../research/linkcraft11-j0-j16/README.md) | Frozen source-era evidence; use research guide for reproduction: Linkcraft 11, jumps 0 through 16 |
 | [research/linkcraft11-opening/EXECUTION_AUDIT.md](../research/linkcraft11-opening/EXECUTION_AUDIT.md) | Frozen source-era evidence; use research guide for reproduction: What actually happened in the Real11 opening experiment |
 | [research/linkcraft11-opening/INVENTORY.md](../research/linkcraft11-opening/INVENTORY.md) | Frozen source-era evidence; use research guide for reproduction: Linkcraft Real11 opening support inventory |
@@ -133,6 +127,12 @@ current revision; files under `research/` are dated evidence.
 | [research/linkcraft11-opening/audit/CELLS.md](../research/linkcraft11-opening/audit/CELLS.md) | Frozen source-era evidence; use research guide for reproduction: Reconstructed cells |
 | [research/linkcraft11-opening/audit/CORRIDOR_FAILURES.md](../research/linkcraft11-opening/audit/CORRIDOR_FAILURES.md) | Frozen source-era evidence; use research guide for reproduction: Exact Real11 corridor failures |
 | [research/linkcraft11-opening/audit/FINAL_REPAIRS.md](../research/linkcraft11-opening/audit/FINAL_REPAIRS.md) | Frozen source-era evidence; use research guide for reproduction: Winning terminal evaluation: every recorded repair attempt |
+| [research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md](../research/literature/GENERIC_ROUTE_DISCOVERY_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: Generic route discovery: geometry, relevant interactions, and compact route languages |
+| [research/literature/HEURISTIC_SOURCE_REVIEW.md](../research/literature/HEURISTIC_SOURCE_REVIEW.md) | Frozen source-era evidence; use research guide for reproduction: Heuristic source review: Baritone and Stratfinder |
+| [research/literature/MIXED_INTEGER_RESEARCH.md](../research/literature/MIXED_INTEGER_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: Generic mixed-integer methods for the standalone solver |
+| [research/literature/PRUNING_RESEARCH.md](../research/literature/PRUNING_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: Pruning research and search framework |
+| [research/literature/SPATIAL_ROUTE_RESEARCH.md](../research/literature/SPATIAL_ROUTE_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: From collision geometry to spatial route families |
+| [research/literature/STRATFINDER_INVESTIGATION.md](../research/literature/STRATFINDER_INVESTIGATION.md) | Frozen source-era evidence; use research guide for reproduction: Stratfinder investigation: route selection and pruning |
 | [research/native-core/2026-11-30-records/README.md](../research/native-core/2026-11-30-records/README.md) | Frozen source-era evidence; use research guide for reproduction: Search records: acceptance |
 | [research/native-core/README.md](../research/native-core/README.md) | Frozen source-era evidence; use research guide for reproduction: Native core in production solves |
 | [research/obstacle-avoidance/README.md](../research/obstacle-avoidance/README.md) | Frozen source-era evidence; use research guide for reproduction: Finite obstacle avoidance results |
