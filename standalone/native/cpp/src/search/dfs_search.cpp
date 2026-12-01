@@ -81,7 +81,11 @@ Value frame_parent(const Nullable<FrameParent>& parent) {
     return object({{"frame", integer_value(parent.value->frame)}, {"candidate", text(parent.value->candidate)}});
 }
 
-Value witness_positions(const Value& best) { return at(fields(at(fields(best), "candidate")), "positions"); }
+Value witness_positions(const RouteBest& best) {
+    Array out;
+    for (const auto& p : best.candidate.positions) out.push_back(array({value(p[0]), value(p[1])}));
+    return array(std::move(out));
+}
 
 // The sum of the timings, an integer while every term is one.
 Num sum_values(const Value& timings) {
@@ -727,16 +731,22 @@ QueryService query_service(const Object& s) {
 
 }  // namespace
 
-Value DfsSearch::evaluate_leg(Frame& f, const Program& program, const Value& args) {
+SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Value& args) {
     const Object& a = fields(args);
     const Value& landing = at(a, "landing");
     const double started = hooks_.monotonic();
     const Value policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, landing);
-    if (!prepared)
-        return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
-                       {"attempts", array({})}, {"contactAttempts", array({})},
-                       {"work", object({{"solverCalls", integer_value(0)}})}, {"fullSceneValidated", boolean(false)}});
+    if (!prepared) {
+        SolveResult unscheduled;
+        unscheduled.status = "unknown";
+        unscheduled.termination = "vertical_schedule";
+        unscheduled.attempts = Array{};
+        unscheduled.contact_attempts = Array{};
+        unscheduled.work = object({{"solverCalls", integer_value(0)}});
+        unscheduled.full_scene_validated = false;
+        return unscheduled;
+    }
     Route route = prepared->route;
     const Value& final_route = get_or_null(a, "finalRoute");
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, args, false);
@@ -787,29 +797,28 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     put(args, "seconds", real(std::max(.001, std::min(options_.score_seconds, options_.deadline - hooks_.monotonic()))));
     put(args, "progress", boolean(hooks_.progress));
     scoring_ = &f;
-    Value result_value;
+    SolveResult result;
     try {
-        result_value = evaluate_leg(f, *program, object(std::move(args)));
+        result = evaluate_leg(f, *program, object(std::move(args)));
     } catch (...) {
         scoring_ = nullptr;
         throw;
     }
     scoring_ = nullptr;
-    const Object& result = fields(result_value);
-    const Value& repair_result = get_or_null(result, "repairState");
+    const Value repair_result = result.repair_state.value_or(Value{nullptr});
     if (!hooks_.progress && !is_null(repair_result)) f.in_flight.value->program->repair_state = repair_result;
     const std::int64_t span = pair_of(*program, f), start = span_info(f).second;
-    const Value* solve_identity = get(result, "solveIdentity");
-    const Value model = solve_identity ? *solve_identity : text(identity);
-    const Value* feasibility_value = get(result, "nodeFeasibility");
-    const Object feasibility = feasibility_value ? fields(*feasibility_value) : Object{};
+    const Value solve_identity = result.solve_identity ? text(*result.solve_identity) : Value{nullptr};
+    const Value model = result.solve_identity ? solve_identity : text(identity);
+    const Object feasibility = result.node_feasibility ? fields(*result.node_feasibility) : Object{};
     const Value* query_status = get(feasibility, "status");
-    const Value* timings = get(result, "timings");
+    const Value work = result.work.value_or(Value{nullptr});
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model,
-            as_text(query_status ? *query_status : at(result, "status")), timings ? sum_values(*timings) : whole(0),
-            "anchor", at(result, "work"), query_service(node_service(*program, span, f)));
-    const Value& best = at(result, "best");
-    if (!is_null(best)) replay_ancestors(*program, witness_positions(best), model);
+            query_status ? as_text(*query_status) : result.status,
+            result.timings ? sum_values(*result.timings) : whole(0), "anchor", work,
+            query_service(node_service(*program, span, f)));
+    const std::optional<RouteBest>& best = result.best.value;
+    if (best) replay_ancestors(*program, witness_positions(*best), model);
     const SearchNotes& notes = program->notes;
     const Value decision_node = node_of(*program);
     const std::string node_id = is_truthy(decision_node) ? as_text(decision_node) : identity;
@@ -827,31 +836,28 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (!is_null(repair_result)) p.repair_state = repair_result;
     record->id = identity;
     record->program = std::make_shared<Program>(std::move(p));
-    record->status = as_text(at(result, "status"));
-    const Value& termination = at(result, "termination");
-    if (!is_null(termination)) record->termination.value = as_text(termination);
-    record->node_feasibility = feasibility_value ? *feasibility_value : Value{nullptr};
+    record->status = result.status;
+    record->termination.value = result.termination;
+    record->node_feasibility = result.node_feasibility.value_or(Value{nullptr});
     record->objective_mode = "configured";
-    if (!is_null(best)) record->arrival.value = program->profile.duration;
-    if (!is_null(best)) record->value.value = num(at(fields(at(fields(best), "candidate")), "objective"));
-    record->work = at(result, "work");
+    if (best) record->arrival.value = program->profile.duration;
+    if (best) record->value.value = best->candidate.objective;
+    record->work = work;
     record->goal = f.goal;
     record->goal_key = is_truthy(f.goal) ? text(goal_key(options_.scene, f.goal, active.corridor)) : Value{nullptr};
     if (old) record->evaluations = old->evaluations;
-    record->evaluations.push_back(Evaluation{state_.session, at(result, "work")});
+    record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
-    record->solve_scope = get_or_null(result, "solveScope");
-    record->solve_identity = get_or_null(result, "solveIdentity");
+    record->solve_scope = result.solve_scope.value_or(Value{nullptr});
+    record->solve_identity = solve_identity;
     {
-        const Value* repair = get(result, "repairState");
+        const std::optional<Value>& repair = result.repair_state;
         if (repair && is_null(*repair)) throw std::runtime_error("A node solve returned a null repairState");
         const Object repair_fields = repair ? fields(*repair) : Object{};
         const Value* attempts = get(repair_fields, "attemptLog");
-        const Value* fallback_attempts = get(result, "attempts");
-        record->numerical_attempts = attempts ? *attempts : fallback_attempts ? *fallback_attempts : array({});
+        record->numerical_attempts = attempts ? *attempts : array(result.attempts.value_or(Array{}));
         const Value* contacts = get(repair_fields, "contactLog");
-        const Value* fallback_contacts = get(result, "contactAttempts");
-        record->contact_attempts = contacts ? *contacts : fallback_contacts ? *fallback_contacts : array({});
+        record->contact_attempts = contacts ? *contacts : array(result.contact_attempts.value_or(Array{}));
     }
     record->candidate_key = candidate_key(*program);
     if (const std::optional<Value>& restored = notes.restored_run;
@@ -863,15 +869,15 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     record->guide_id = at(fields(active.guide), "id");
     record->ticks = program->profile.duration;
     record->complete = final_frame(f);
-    if (!is_null(best)) {
-        record->witness = best;
+    if (best) {
+        record->witness = *best;
         succeed(f, *program);
-        Program child = commit_arrival(*program, best, &source_program, false);
+        Program child = commit_arrival(*program, *best, &source_program, false);
         child.settled_through = child.profile.duration;
         child.notes.search_parent = identity;
-        const Object& candidate = fields(at(fields(best), "candidate"));
-        child.notes.decision_point = nums(items(at(candidate, "positions")).back());
-        child.notes.decision_velocity = nums(items(at(candidate, "velocity")).back());
+        const Candidate& candidate = best->candidate;
+        child.notes.decision_point = std::vector<Num>{candidate.positions.back()[0], candidate.positions.back()[1]};
+        child.notes.decision_velocity = std::vector<Num>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
         child.notes.decision_point_tick = program->profile.duration;
         child.notes.decision_point_source = "validated_anchor";
         child.notes.last_solved_depth = notes.decision_depth.value_or(0);
@@ -892,8 +898,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         f.records.push_back(record);
     }
     // Anchor legs keep only their optimized best; close losers wait in repairState as fallbacks.
-    const Value* validated = get(result, "fullSceneValidated");
-    const bool final_validated = validated ? is_truthy(*validated) : true;
+    const bool final_validated = result.full_scene_validated.value_or(true);
     if (final_frame(f) && !final_validated && record->witness) {
         record->guidance_witness = record->witness;
         record->witness.reset();
@@ -918,7 +923,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
                 ++state_.latch_revision;
                 state_.hard_latches[key] =
                     HardLatch{as_int(at(fields(transfer), "version")), state_.latch_revision, identity, f.id,
-                              get_or_null(result, "solveIdentity"), program->profile.duration, transfer};
+                              solve_identity, program->profile.duration, transfer};
                 transition("hard_jump_latched", f, {{"span", text(key)}, {"revision", integer_value(state_.latch_revision)}});
             }
         }
@@ -945,8 +950,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     f.in_flight.value.reset();
     transition("scored", f, {{"candidate", text(identity)}, {"status", text(record->status)},
                              {"arrival", record->arrival.value ? integer_value(*record->arrival.value) : Value{nullptr}}});
-    const std::string status = as_text(at(result, "status"));
-    if (status == "error" || status == "cancelled") throw Timeout(status);
+    if (result.status == "error" || result.status == "cancelled") throw Timeout(result.status);
     return record;
 }
 
@@ -968,14 +972,15 @@ void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
 
 DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const Value& variant) {
     const Program source_program = without_repair(*record.program);
-    Value best = at(fields(variant), "best");
-    if (!is_null(record.solve_scope)) best = set_key(best, "validationScope", record.solve_scope);
+    RouteBest best = route_best_from_value(at(fields(variant), "best"));
+    if (!is_null(record.solve_scope)) best.validation_scope = record.solve_scope;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
     child.settled_through = at_tick;
-    const Object& candidate = fields(at(fields(best), "candidate"));
-    child.notes.decision_point = nums(items(at(candidate, "positions")).at(at_tick));
-    child.notes.decision_velocity = nums(items(at(candidate, "velocity")).at(at_tick));
+    const Candidate& candidate = best.candidate;
+    const auto tick = static_cast<std::size_t>(at_tick);
+    child.notes.decision_point = std::vector<Num>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
+    child.notes.decision_velocity = std::vector<Num>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
     child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
@@ -990,7 +995,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     alternate->tried = false;
     alternate->variant_of = record.id;
     alternate->arrival.value = at_tick;
-    alternate->value.value = num(at(candidate, "objective"));
+    alternate->value.value = candidate.objective;
     alternate->restored_fallbacks.reset();
     alternate->frame_end.reset();
     return alternate;
@@ -1318,34 +1323,34 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     put(args, "candidateSeconds", real(seconds));
     put(args, "progress", boolean(false));
     put(args, "ownWork", boolean(true));
-    put(args, "finalRoute", at(fields(*chosen.witness), "route"));
+    put(args, "finalRoute", chosen.witness->route.value());
     const double began = hooks_.monotonic();
-    const Value result_value = evaluate_leg(f, program, object(std::move(args)));
-    const Object& result = fields(result_value);
-    if (as_text(at(result, "status")) == "cancelled" || hooks_.cancelled()) {
+    const SolveResult result = evaluate_leg(f, program, object(std::move(args)));
+    if (result.status == "cancelled" || hooks_.cancelled()) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
         throw Timeout("cancelled");
     }
     Array attempts;
-    if (const Value* listed = get(result, "attempts"))
-        for (const Value& a : items(*listed))
+    if (result.attempts)
+        for (const Value& a : *result.attempts)
             if (const Value* diagnostics = get(fields(a), "diagnostics"))
                 for (const Value& d : items(*diagnostics))
                     if (const Value* record = get(fields(d), "frameEnd")) attempts.push_back(*record);
-    const Value* launches = get(fields(at(result, "work")), "workerLaunches");
+    const Value* launches = get(fields(result.work.value()), "workerLaunches");
     const std::int64_t ipopt_calls = launches ? as_int(*launches) : 0;
     hooks_.count("frameEnds", 1);
     hooks_.count("frameEndIpoptCalls", ipopt_calls);
-    Object record{{"termination", at(result, "termination")}, {"attempts", array(std::move(attempts))},
+    Object record{{"termination", text(result.termination)}, {"attempts", array(std::move(attempts))},
                   {"ipoptCalls", integer_value(ipopt_calls)}, {"seconds", real(hooks_.monotonic() - began)}};
-    const Value& best = at(result, "best");
-    if (is_null(best) || (final_frame(f) && !is_truthy(get_or_null(result, "fullSceneValidated")))) {
+    const std::optional<RouteBest>& best = result.best.value;
+    if (!best || (final_frame(f) && !result.full_scene_validated.value_or(false))) {
         chosen.frame_end = object(with(record, "status", text("failed")));
         hooks_.count("frameEndRejections", 1);
-        transition("frame_end_rejected", f, {{"candidate", text(chosen.id)}, {"termination", at(result, "termination")}});
+        transition("frame_end_rejected", f,
+                   {{"candidate", text(chosen.id)}, {"termination", text(result.termination)}});
         return false;
     }
-    Program child = commit_arrival(program, best, &program, false);
+    Program child = commit_arrival(program, *best, &program, false);
     // The search fields score and variant_record set on the relaxed witness's child, where it has them.
     const Program& relaxed = **chosen.child;
     const auto keep = [](auto& field, const auto& relaxed_field) {
@@ -1362,20 +1367,22 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     keep(child.notes.last_solved_depth, relaxed.notes.last_solved_depth);
     child.solve_scope.reset();
     const std::int64_t tick = child.notes.decision_point_tick.value();
-    const Object& candidate = fields(at(fields(best), "candidate"));
-    child.notes.decision_point = nums(items(at(candidate, "positions")).at(tick));
-    child.notes.decision_velocity = nums(items(at(candidate, "velocity")).at(tick));
-    chosen.witness = best;
+    const Candidate& candidate = best->candidate;
+    const auto at_tick = static_cast<std::size_t>(tick);
+    const std::array<Num, 2>&point = candidate.positions.at(at_tick), &velocity = candidate.velocity.at(at_tick);
+    child.notes.decision_point = std::vector<Num>{point[0], point[1]};
+    child.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
+    chosen.witness = *best;
     chosen.child = std::make_shared<Program>(std::move(child));
-    chosen.value.value = num(at(candidate, "objective"));
+    chosen.value.value = candidate.objective;
     chosen.frame_end = object(with(record, "status", text("confirmed")));
-    transition("frame_end_confirmed", f, {{"candidate", text(chosen.id)}, {"objective", at(candidate, "objective")}});
+    transition("frame_end_confirmed", f, {{"candidate", text(chosen.id)}, {"objective", value(candidate.objective)}});
     return true;
 }
 
 Value DfsSearch::witness_rank(const Record& record) const {
     // Ticks, then the objective the frame's witnesses optimize: a guide objective at an anchor.
-    const Object& route = fields(at(fields(*record.witness), "route"));
+    const Object& route = fields(record.witness->route.value());
     const Value* guide = get(route, "guideObjective");
     return candidate_rank(*record.witness, guide ? *guide : at(route, "objective"));
 }
@@ -1396,7 +1403,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
                              {"arrival", chosen.arrival.value ? integer_value(*chosen.arrival.value) : Value{nullptr}},
                              {"key", record_priority(chosen, f)}});
     for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
-    Incumbent candidate{*chosen.child, Value{}, fields(*chosen.witness)};
+    Incumbent candidate{*chosen.child, Value{}, fields(to_value(*chosen.witness))};
     erase(candidate.annotations, "movementProgram");
     erase(candidate.annotations, "blockIds");
     candidate.block_ids = array({text(options_.scene.start_block), text(options_.scene.goal_block)});
@@ -1409,7 +1416,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
             state_.first_full_solution_seconds = flt(hooks_.monotonic() - options_.started);
         hooks_.accepted(candidate_value);
         transition("incumbent", f, {{"candidate", text(chosen.id)},
-                                    {"objective", at(fields(at(fields(*chosen.witness), "candidate")), "objective")}});
+                                    {"objective", value(chosen.witness->candidate.objective)}});
     }
 }
 
@@ -1623,7 +1630,7 @@ std::string DfsSearch::run() {
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
                 const EventCursor cursor =
-                    adapter_->advance(f->semantic_cursor, **chosen->child, *chosen->witness, f->goal_request);
+                    adapter_->advance(f->semantic_cursor, **chosen->child, to_value(*chosen->witness), f->goal_request);
                 frame(f->index + 1, {**chosen->child}, Nullable<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }

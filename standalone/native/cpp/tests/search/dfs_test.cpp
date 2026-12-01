@@ -41,6 +41,7 @@
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
+#include "support/repair.hpp"
 #include "support/movement.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
@@ -254,7 +255,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
                 {"cost", integer_value(0)},
                 {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})")}};
     for (const auto& [k, v] : alternatives) put(best, k, v);
-    return object(std::move(best));
+    return to_value(test::route_best(object(std::move(best))));
 }
 
 Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, const Value& repair) {
@@ -410,7 +411,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             return prepared(preparation.prepare(program, leg, true));
         };
     }
-    h.solve_override = stub;
+    h.solve_override = [stub](std::int64_t frame, const Program& program, const Value& options, bool node) {
+        return test::solve_result(stub(frame, program, options, node));
+    };
     h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
@@ -648,8 +651,9 @@ Tree recovery_tree(const Recovery& rule) {
                                         {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
                 alternatives.push_back(object(
                     {{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                     {"best", object(with(fields(best), "plan",
-                                          object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}})))}}));
+                     {"best", to_value(test::route_best(object(with(
+                                  fields(best), "plan",
+                                  object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}})))))}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -759,8 +763,10 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                                                  {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
                 alternatives.push_back(object(
                     {{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                     {"best", object(with(fields(best), "plan",
-                                          object({{"ticks", integer_value(n)}, {"walls", array(std::move(fallback_walls))}})))}}));
+                     {"best", to_value(test::route_best(object(with(
+                                  fields(best), "plan",
+                                  object({{"ticks", integer_value(n)},
+                                          {"walls", array(std::move(fallback_walls))}})))))}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -865,7 +871,7 @@ struct NodeCheck {
             const Value q = to_value(typed);
             Value repair;
             const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, true, false, &repair);
-            return stub_answer(best, duration_of(q), 1, repair);
+            return test::solve_result(stub_answer(best, duration_of(q), 1, repair));
         };
         NodeOptions o;
         const Value* saved = nodes.find(as_text(key(p, "decisionNode")));
@@ -1298,14 +1304,16 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
         put(record, "arrival", integer_value(n));
         put(record, "ticks", integer_value(n));
         put(record, "tried", boolean(false));
-        put(record, "witness", object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
-                                       {"allocation", json("[0]")},
-                                       {"cost", integer_value(0)},
-                                       {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})")},
-                                       {"candidate", object({{"yaw", filled_value(real(0.), n)},
-                                                             {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
-                                                             {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
-                                                             {"objective", real(0.)}})}}));
+        const Value witness =
+            object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
+                    {"allocation", json("[0]")},
+                    {"cost", integer_value(0)},
+                    {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})")},
+                    {"candidate", object({{"yaw", filled_value(real(0.), n)},
+                                          {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
+                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
+                                          {"objective", real(0.)}})}});
+        put(record, "witness", to_value(test::route_best(witness)));
         if (refinement) {
             erase(record, "witness");
             put(record, "program", set_key(p, "repairState", json(R"({"pending": [{"branch": "unfinished"}]})")));
@@ -1499,7 +1507,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
         const Value row = object({{"leg", integer_value(0)}, {"offset", integer_value(3)}, {"mode", text("X")},
                                   {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("avoidance")}});
-        return object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
+        return to_value(test::route_best(object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                              {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                              {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                              {"objective", real(value)}})},
@@ -1511,7 +1519,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"cost", integer_value(0)},
                        {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")},
                        {"alternativeRows", array({row})},
-                       {"alternativeBranchKey", text(branch)}});
+                       {"alternativeBranchKey", text(branch)}})));
     };
     NodeCheck check;
     check.node_best = [&](std::int64_t n) {

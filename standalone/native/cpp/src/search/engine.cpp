@@ -94,7 +94,7 @@ Value numerical_counts(const Array& diagnostics) {
     return object(std::move(counts));
 }
 
-Value evaluate_prepared(const Scene& scene, const Value& program_value, const Route& route,
+SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, const Route& route,
                         const Value& profiles, const VerticalCheck& vertical, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
@@ -114,10 +114,17 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     for (const Support& b : scene.blocks) owners.push_back(text(b.source_block.value()));
 
     Plan plan = schedule(route, {0});
-    if (!vertical.feasible)
-        return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
-                       {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
-                       {"solveScope", scope_value}, {"fullSceneValidated", boolean(false)}});
+    if (!vertical.feasible) {
+        SolveResult unscheduled;
+        unscheduled.status = "unknown";
+        unscheduled.termination = "vertical_schedule";
+        unscheduled.attempts = Array{};
+        unscheduled.contact_attempts = Array{};
+        unscheduled.work = hooks.work_summary();
+        unscheduled.solve_scope = scope_value;
+        unscheduled.full_scene_validated = false;
+        return unscheduled;
+    }
     plan.vertical = with_reference(vertical);
     mark("scopeAndVerticalPreparation");
     const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope_value);
@@ -222,38 +229,38 @@ Value evaluate_prepared(const Scene& scene, const Value& program_value, const Ro
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
     ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
-    Object result = fields(
-        to_value(solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants)));
+    SolveResult result =
+        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
-        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, at(result, "best"));
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy,
+                             result.best.value ? to_value(*result.best.value) : kNull);
     mark("physicalSearchAndValidation");
     const Value generation_value = variants.state();
     const Object& generation = fields(generation_value);
     Array diagnostics;
-    const Value attempts = get_or(result, "attempts", array({}));
-    for (const auto& a : items(attempts)) {
+    for (const auto& a : result.attempts.value_or(Array{})) {
         const Value listed = get_or(fields(a), "diagnostics", array({}));
         for (const auto& d : items(listed)) diagnostics.push_back(d);
     }
     hooks.record_counts(numerical_counts(diagnostics));
     for (const auto& [key, seconds] : fields(at(generation, "timings"))) put(timings, key, seconds);
-    put(result, "timings", object(std::move(timings)));
-    const Value best = at(result, "best");
+    result.timings = object(std::move(timings));
+    const bool has_best = result.best.value.has_value();
     const bool complete = as_text(at(scope, "purpose")) == "complete";
-    if (!is_null(best) && complete) hooks.accepted(best);
-    put(result, "work", hooks.work_summary());
-    const Value feasibility = outcome(object(result), identity, policy);
-    put(result, "solveScope", scope_value);
-    put(result, "solveIdentity", text(identity));
-    put(result, "solvePolicy", policy);
-    put(result, "objectiveMode", text("configured"));
-    put(result, "nodeFeasibility", feasibility);
-    put(result, "fullSceneValidated", boolean(!is_null(best) && complete));
-    put(result, "reachability", object({{"excludedSolids", at(generation, "exclusions")},
-                                        {"interactionGroups", integer_value(static_cast<std::int64_t>(
-                                                                  items(at(generation, "items")).size()))}}));
-    if (!is_null(best)) put(result, "best", object(with(fields(best), "validationScope", scope_value)));
-    return object(std::move(result));
+    if (has_best && complete) hooks.accepted(to_value(*result.best.value));
+    result.work = hooks.work_summary();
+    const Value feasibility = outcome(result, identity, policy);
+    result.solve_scope = scope_value;
+    result.solve_identity = identity;
+    result.solve_policy = policy;
+    result.objective_mode = "configured";
+    result.node_feasibility = feasibility;
+    result.full_scene_validated = has_best && complete;
+    result.reachability = object({{"excludedSolids", at(generation, "exclusions")},
+                                  {"interactionGroups", integer_value(static_cast<std::int64_t>(
+                                                            items(at(generation, "items")).size()))}});
+    if (has_best) result.best.value->validation_scope = scope_value;
+    return result;
 }
 
 }  // namespace pkc

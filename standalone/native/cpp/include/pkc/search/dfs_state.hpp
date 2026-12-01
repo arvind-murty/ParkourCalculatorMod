@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/anchors/adapter.hpp"
@@ -54,9 +55,10 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     Value score_context_key, guide_id;
     std::int64_t ticks = 0;
     bool complete = false;
-    std::optional<Value> witness;
+    std::optional<RouteBest> witness;
     std::optional<SharedProgram> child;
-    std::optional<Value> guidance_witness, transfer_structure, earlier_transfers;
+    std::optional<RouteBest> guidance_witness;
+    std::optional<Value> transfer_structure, earlier_transfers;
     std::optional<Nullable<std::int64_t>> refinement_session;
     std::optional<Value> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;

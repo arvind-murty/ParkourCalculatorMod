@@ -4,6 +4,7 @@
 #include "../program_records.hpp"
 #include "../spatial/event_route_records.hpp"
 #include "anchors/adapter_records.hpp"
+#include "result_records.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc {

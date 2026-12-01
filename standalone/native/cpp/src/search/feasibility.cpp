@@ -51,10 +51,9 @@ bool solve_due(const SearchNotes& notes, std::int64_t interval) {
     return notes.decision_depth.value_or(0) - notes.last_solved_depth.value_or(0) >= interval;
 }
 
-Value outcome(const Value& result_value, const std::string& model, const Value& policy) {
-    const Object& result = fields(result_value);
-    const Value* repair_value = get(result, "repairState");
-    const Object& repair = repair_value ? fields(*repair_value) : Object{};
+Value outcome(const SolveResult& result, const std::string& model, const Value& policy) {
+    const Object& repair =
+        result.repair_state && is_object(*result.repair_state) ? fields(*result.repair_state) : Object{};
     const Value* completed = get(repair, "completed");
     const Array complete = completed ? items(*completed) : Array{};
     const Value& generation = get_or_null(repair, "constraintGeneration");
@@ -72,9 +71,9 @@ Value outcome(const Value& result_value, const std::string& model, const Value& 
         return is_truthy(get_or_null(fields(c), "oracleRejected")) || is_truthy(get_or_null(fields(c), "proven"));
     };
     std::string status;
-    if (!is_null(get_or_null(result, "best"))) {
+    if (result.best.value) {
         status = "feasible";
-    } else if (json_equal(get_or_null(result, "status"), text("error"))) {
+    } else if (result.status == "error") {
         status = "error";
     } else if (is_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
                generated && std::all_of(complete.begin(), complete.end(), [&](const Value& c) {
@@ -94,7 +93,8 @@ Value outcome(const Value& result_value, const std::string& model, const Value& 
     for (const auto& c : complete)
         if (rejected(c)) alternatives.push_back(at(fields(c), "branch"));
     return object({{"version", integer_value(1)}, {"status", text(status)}, {"model", text(model)}, {"policy", policy},
-                   {"termination", get_or_null(result, "termination")}, {"rejectedAlternatives", array(std::move(alternatives))}});
+                   {"termination", text(result.termination)},
+                   {"rejectedAlternatives", array(std::move(alternatives))}});
 }
 
 }  // namespace pkc

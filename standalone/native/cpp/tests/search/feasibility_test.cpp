@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/search/repair.hpp"
+#include "support/repair.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -26,7 +27,7 @@ TEST(FeasibilityTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
         {"pending", json("[]")},
         {"constraintGeneration", json(R"({"exhausted": true})")}};
     const auto status = [&](const Object& r) {
-        return key(outcome(object({{"repairState", object(r)}}), "m", policy), "status");
+        return key(outcome(test::solve_result(object({{"repairState", object(r)}})), "m", policy), "status");
     };
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(repair)));
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(with(repair, "completed", json("[]")))));

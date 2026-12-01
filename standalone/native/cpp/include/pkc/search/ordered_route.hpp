@@ -79,6 +79,14 @@ struct SolveResult {
     std::optional<std::int64_t> mandatory_ground_ticks;
     std::optional<Array> contact_attempts;
     std::optional<Value> error, repair_state, avoidance_metrics, repair_resume;
+    // The node solve's (engine.cpp evaluate_prepared).
+    std::optional<Value> timings, work, solve_scope;
+    std::optional<std::string> solve_identity;
+    std::optional<Value> solve_policy;
+    std::optional<std::string> objective_mode;
+    std::optional<Value> node_feasibility;
+    std::optional<bool> full_scene_validated;
+    std::optional<Value> reachability;
 };
 
 Value to_value(const RouteBest& best);

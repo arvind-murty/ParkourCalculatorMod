@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/search/engine.hpp"
 #include "pkc/search/frontier.hpp"
@@ -18,7 +19,7 @@ namespace pkc {
 std::string candidate_key(const Program& program);
 
 // The program with `best` committed as its arrival; `source_program` may be null (the program itself).
-Program commit_arrival(const Program& program, const Value& best, const Program* source_program,
+Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
                        bool keep_region_choices);
 
 // The node solve's services, started once the check has begun.
@@ -45,7 +46,7 @@ struct NodeHooks {
     std::function<void(const std::string& identity, const Value& record, const Value& node_result, const Value& recovery)>
         store;
     // Tests only, unset in production: a prepared program's result in place of the node solve.
-    std::function<Value(const Program& program)> solve_override;
+    std::function<SolveResult(const Program& program)> solve_override;
 };
 
 struct NodeOptions {

@@ -62,6 +62,15 @@ void describe(R& r, V& v, SolveResult*) {
     v.opt("repairState", r.repair_state);
     v.opt("avoidanceMetrics", r.avoidance_metrics);
     v.opt("repairResume", r.repair_resume);
+    v.opt("timings", r.timings);
+    v.opt("work", r.work);
+    v.opt("solveScope", r.solve_scope);
+    v.opt("solveIdentity", r.solve_identity);
+    v.opt("solvePolicy", r.solve_policy);
+    v.opt("objectiveMode", r.objective_mode);
+    v.opt("nodeFeasibility", r.node_feasibility);
+    v.opt("fullSceneValidated", r.full_scene_validated);
+    v.opt("reachability", r.reachability);
 }
 
 }  // namespace pkc::codec

@@ -70,7 +70,8 @@ struct DfsHooks {
     std::function<std::shared_ptr<const Preparation>(const Program& program)> prepare;
     std::function<NodeSolve(const Program& program)> begin_solve;
     // Tests only, unset in production: a prepared leg's or (`node`) decision check's result in place of the solve.
-    std::function<Value(std::int64_t frame, const Program& program, const Value& options, bool node)> solve_override;
+    std::function<SolveResult(std::int64_t frame, const Program& program, const Value& options, bool node)>
+        solve_override;
     // Tests only, unset in production: a frame's program source in place of the Frontier. Called once per generation batch with the target scene, the frame's parents, its
     // generation (the source keeps its cursor in the continuation, which the DFS state saves) and the frame's node
     // evaluator; the returned function yields the next program, nullopt once the batch or source is done. The source
@@ -152,7 +153,7 @@ private:
     bool final_frame(const Frame& f) const;
     void generate(Frame& f);
     Object evaluation_args(Frame& f, const Program& program);
-    Value evaluate_leg(Frame& f, const Program& program, const Value& args);  // see DfsHooks::evaluate
+    SolveResult evaluate_leg(Frame& f, const Program& program, const Value& args);  // see DfsHooks::evaluate
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const Value& variant);
