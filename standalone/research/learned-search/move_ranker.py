@@ -4,9 +4,10 @@ python research/learned-search/move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]
 
 Needs LightGBM and numpy (the training environment). A state's candidates are the moves the search's screen allows
 (the others are provably impossible). Its positives are the allowed moves an arrival took toward a useful arrival
-(`labels.py`). Its negatives for training are the other allowed moves the search itself generated there (with search
-records, the moves it recorded; without, the rebuilt `offered` flag); the rest are unlabelled. States without a
-positive or with a single candidate are left out of training and scoring. With search records (a rerun,
+(`labels.py`). Its negatives for training are the other allowed moves (`labelAll`: at run time the model ranks them
+all), or in a variant only those the search itself generated there (`label`: with search records, the moves it
+recorded; without, the rebuilt `offered` flag). States without a positive or with a single candidate are left out of
+training and scoring. With search records (a rerun,
 `oracle_rerun.py`), the moves the search solved or proved impossible are exact negatives, too few to train on (the
 search rarely solves an alternative), so they check the scores instead.
 
@@ -14,7 +15,7 @@ Scores, each ranking a state's candidates:
 - `generator`: the generators' order (what the search tries first).
 - `progress`: most progress toward the frame's guide point first, ties by fewer ticks.
 - `model`: LightGBM lambdarank on the move's and the state's facts; folds leave one map family out (as `train.py`).
-  Two variants: every other allowed move a negative, and without the state's facts.
+  Two variants: negatives from the generated moves only, and without the state's facts.
 
 Metrics per score: top-1 (the best-ranked candidate is a positive), recall at 2 and 3, mean reciprocal rank of the
 best-ranked positive, among every allowed move; split by whether a positive is a run tick or a jump, and per family;
@@ -147,29 +148,41 @@ def metrics(groups, scores):
             'recall3': sum(r <= 3 for r in ranks) / n, 'mrr': sum(1 / r for r in ranks) / n}
 
 
-def model_scores(groups, label='label', columns=FEATURES):
+def fit(groups, label='label', columns=FEATURES, rows=None):
+    """A lambdarank model on the groups' labelled candidates."""
     import lightgbm
     import numpy as np
+    columns = list(columns)
+    rows = rows or [features(g) for g in groups]
+    x, y, sizes = [], [], []
+    for group, row in zip(groups, rows):
+        kept = [j for j, c in enumerate(group['candidates']) if c[label] is not None]
+        if len(kept) < 2:
+            continue
+        x.extend([row[j][k] for k in columns] for j in kept)
+        y.extend(group['candidates'][j][label] for j in kept)
+        sizes.append(len(kept))
+    data = lightgbm.Dataset(np.array(x, dtype=float), np.array(y), group=sizes, feature_name=columns,
+                            categorical_feature=['kind'])
+    return lightgbm.train({'objective': 'lambdarank', 'learning_rate': 0.05, 'num_leaves': 15,
+                           'min_data_in_leaf': 20, 'verbose': -1, 'seed': 1}, data, num_boost_round=200)
+
+
+def predict(model, row, columns=FEATURES):
+    import numpy as np
+    return list(model.predict(np.array([[r[k] for k in columns] for r in row], dtype=float)))
+
+
+def model_scores(groups, label='label', columns=FEATURES):
     columns = list(columns)
     rows = [features(g) for g in groups]
     scores = [None] * len(groups)
     for family in sorted({g['family'] for g in groups}):
         train = [i for i, g in enumerate(groups) if g['family'] != family]
-        test = [i for i, g in enumerate(groups) if g['family'] == family]
-        x, y, sizes = [], [], []
-        for i in train:
-            kept = [j for j, c in enumerate(groups[i]['candidates']) if c[label] is not None]
-            if len(kept) < 2:
-                continue
-            x.extend([rows[i][j][k] for k in columns] for j in kept)
-            y.extend(groups[i]['candidates'][j][label] for j in kept)
-            sizes.append(len(kept))
-        data = lightgbm.Dataset(np.array(x, dtype=float), np.array(y), group=sizes, feature_name=columns,
-                                categorical_feature=['kind'])
-        model = lightgbm.train({'objective': 'lambdarank', 'learning_rate': 0.05, 'num_leaves': 15,
-                                'min_data_in_leaf': 20, 'verbose': -1, 'seed': 1}, data, num_boost_round=200)
-        for i in test:
-            scores[i] = list(model.predict(np.array([[r[k] for k in columns] for r in rows[i]], dtype=float)))
+        model = fit([groups[i] for i in train], label, columns, [rows[i] for i in train])
+        for i, g in enumerate(groups):
+            if g['family'] == family:
+                scores[i] = predict(model, rows[i], columns)
     return scores
 
 
@@ -209,9 +222,10 @@ def main(label_dir, moves_dir, out_json=None):
     groups = state_groups(read_states(moves_dir), arrival_labels(label_dir))
     by_score = {'generator': [generator_scores(g) for g in groups],
                 'progress': [progress_scores(g) for g in groups],
-                'model': model_scores(groups),
-                'model, every allowed move a negative': model_scores(groups, 'labelAll'),
-                'model, no state facts': model_scores(groups, columns=[f for f in FEATURES if f not in STATE_FEATURES])}
+                'model': model_scores(groups, 'labelAll'),
+                'model, negatives generated only': model_scores(groups),
+                'model, no state facts': model_scores(groups, 'labelAll',
+                                                      [f for f in FEATURES if f not in STATE_FEATURES])}
     result = report(groups, by_score)
     for split, scores in result.items():
         print(split)

@@ -288,7 +288,12 @@ duration. Only the physics classes may label a move; `policy` and unrecorded mov
 generated there (the recorded ones with search records, else the rebuilt `offered` flag); it reports top-1, recall at
 2 and 3 and mean reciprocal rank for the generators' order, most progress first, and a LightGBM lambdarank model on
 the move's and the state's facts with one map family held out per fold (plus two variants: every allowed move a
-negative, no state facts), among every allowed move, among the generated ones, and among the exact negatives. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
+negative, no state facts), among every allowed move, among the generated ones, and among the exact negatives.
+`move_beam.py LABEL_DIR MOVES_DIR CASE PREFIX TARGET_X TARGET_Z GOAL OUT_MD WIDTH DEPTH [REFERENCE]` trains that model
+on every state and runs a beam over the moves the generators build after PREFIX on a case (`frame_facts expand`: the
+end state's moves with their facts and the screen's verdict, no solves), each variant scored by its moves'
+log-probabilities under the model, with a REFERENCE sequence scored along its own states; `move_beam_test.py` checks
+the per-state distribution. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
 
 `features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
 hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.

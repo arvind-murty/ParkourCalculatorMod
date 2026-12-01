@@ -529,30 +529,39 @@ Array strat_facts(const frame::HeldStrat& held, const Array& sides) {
 // generators build with those descriptions whose programs the search's screen does not rule out (several choices
 // share a description, so their variants are searched in turn), and solves it once with solve_program for SECONDS,
 // writing one JSON line: the moves, the status, the witness's facts and the obstacle sides the solve tried.
-int sequence(const std::string& case_path, const std::string& moves_text, const std::string& out_path, double seconds) {
+// The case's scene and the generation context at its initial state.
+std::pair<Value, GenerationContext> case_context(const std::string& case_path) {
     std::ifstream in(case_path);
     std::stringstream text_in;
     text_in << in.rdbuf();
-    const Value scene = prepare_scene(at(fields(loads(text_in.str())), "request"));
+    Value scene = prepare_scene(at(fields(loads(text_in.str())), "request"));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
     base.threshold = Num{0., false};
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
-    InteractionGate gate(scene);
-    std::vector<std::string> wanted;
-    std::stringstream list(moves_text);
-    for (std::string move; std::getline(list, move, '|');) wanted.push_back(move);
-    // Several choices share a description (a slab boost names its entry side, not the face it steps onto), so the
-    // variants are searched depth first until every move in turn composes and passes the screen.
-    std::size_t deepest = 0;
-    std::set<std::string> offered_there;
+    return {std::move(scene), base};
+}
+
+GenerationContext context_at(const GenerationContext& base, const Program& program) {
+    GenerationContext context = base;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = base.max_inputs - program.profile.duration;
+    return context;
+}
+
+// One program from the initial state by the moves in `wanted` (as frame::describe names them), from the first choices
+// with those descriptions whose programs the search's screen does not rule out. Several choices share a description
+// (a slab boost names its entry side, not the face it steps onto), so the variants are searched depth first until
+// every move in turn composes and passes the screen. On failure, `deepest` is the move no variant reached past and
+// `offered_there` what the generators offered there.
+std::optional<Program> build_sequence(const Value& scene, const GenerationContext& base, InteractionGate& gate,
+                                      const std::vector<std::string>& wanted, std::size_t& deepest,
+                                      std::set<std::string>& offered_there) {
     std::function<std::optional<Program>(const Program&, std::size_t)> build = [&](const Program& program,
                                                                                 std::size_t i) -> std::optional<Program> {
         if (i == wanted.size()) return program;
-        GenerationContext context = base;
-        context.program = std::make_shared<const Program>(program);
-        context.state = boundary_state(program);
-        context.max_inputs = base.max_inputs - program.profile.duration;
+        const GenerationContext context = context_at(base, program);
         std::set<std::string> offered;
         for (const char* kind : {"normal", "stepping", "ceiling"})
             for (const MovementChoice& choice : generate_choices(kind, context)) {
@@ -569,9 +578,25 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
         if (i >= deepest) deepest = i, offered_there = offered;
         return std::nullopt;
     };
+    return build(program_from_value(empty_program(at(fields(scene), "initial"), 0.)), 0);
+}
+
+std::vector<std::string> split_moves(const std::string& moves_text) {
+    std::vector<std::string> wanted;
+    std::stringstream list(moves_text);
+    for (std::string move; std::getline(list, move, '|');) wanted.push_back(move);
+    return wanted;
+}
+
+int sequence(const std::string& case_path, const std::string& moves_text, const std::string& out_path, double seconds) {
+    const auto [scene, base] = case_context(case_path);
+    InteractionGate gate(scene);
+    const std::vector<std::string> wanted = split_moves(moves_text);
+    std::size_t deepest = 0;
+    std::set<std::string> offered_there;
     const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     const double started = clock();
-    const std::optional<Program> built = build(program_from_value(empty_program(at(fields(scene), "initial"), 0.)), 0);
+    const std::optional<Program> built = build_sequence(scene, base, gate, wanted, deepest, offered_there);
     const double built_at = clock();
     if (!built) {
         std::cerr << "no variant of '" << wanted[deepest] << "' (move " << deepest << ") composes and passes the screen; offered:\n";
@@ -611,6 +636,48 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
         line.emplace_back("status", text(std::string("error: ") + error.what()));
     }
     std::ofstream(out_path) << dumps(object(std::move(line)), false, true) << '\n';
+    return 0;
+}
+
+// frame_facts expand CASE SEQUENCES TARGET_X TARGET_Z OUT: per line of SEQUENCES (moves '|'-separated, built as
+// `sequence` builds them), one JSON line in the format of `moves`: the end state's tick and facts, and every move the
+// generators build there (unscreened) with its facts against the guide point TARGET and the screen's reason, or null;
+// `error` when the sequence does not build. No solves.
+int expand(const std::string& case_path, const std::string& sequences_path, double target_x, double target_z,
+           const std::string& out_path) {
+    const auto [scene, base] = case_context(case_path);
+    InteractionGate gate(scene);
+    const std::array<double, 2> target{target_x, target_z};
+    std::ifstream sequences(sequences_path);
+    std::ofstream out(out_path);
+    for (std::string moves_text; std::getline(sequences, moves_text);) {
+        std::size_t deepest = 0;
+        std::set<std::string> offered_there;
+        const std::optional<Program> built =
+            build_sequence(scene, base, gate, split_moves(moves_text), deepest, offered_there);
+        if (!built) {
+            out << dumps(object({{"sequence", text(moves_text)}, {"error", text("move " + std::to_string(deepest))}}),
+                         false, true)
+                << '\n';
+            continue;
+        }
+        const Program& program = *built;
+        const GenerationContext context = context_at(base, program);
+        Array moves;
+        for (const char* kind : {"normal", "stepping", "ceiling"})
+            for (const MovementChoice& choice : generate_choices(kind, context)) {
+                std::optional<Program> child = append_choice(program, choice);
+                if (!child) continue;
+                const Value proof = gate.check_program(std::make_shared<const Program>(*child), kNull).first;
+                moves.push_back(object({{"move", text(frame::describe(choice))}, {"generator", text(kind)},
+                                        {"facts", frame::choice_facts(context, program, choice, *child, target)},
+                                        {"screen", is_null(proof) ? kNull : get_or_null(fields(proof), "reason")}}));
+            }
+        out << dumps(object({{"sequence", text(moves_text)}, {"tick", integer_value(program.profile.duration)},
+                             {"facts", frame::state_facts(context, program, target)}, {"moves", array(std::move(moves))}}),
+                     false, true)
+            << '\n';
+    }
     return 0;
 }
 
@@ -769,9 +836,11 @@ int main(int argc, char** argv) {
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
+    if (command == "expand" && argc == 7)
+        return expand(argv[2], argv[3], std::stod(argv[4]), std::stod(argv[5]), argv[6]);
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | expand CASE SEQUENCES TARGET_X TARGET_Z OUT | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }
