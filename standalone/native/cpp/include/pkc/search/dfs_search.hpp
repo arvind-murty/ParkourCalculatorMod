@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "pkc/io/search_checkpoint.hpp"
+#include "pkc/io/search_records.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -97,6 +98,7 @@ struct DfsOptions {
     std::string numerical_backend = "ipopt";
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
+    std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
 };
 
 class DfsSearch {
@@ -121,7 +123,11 @@ private:
     };
 
     // search_goals' closures, in its order.
-    void transition(const std::string& kind, const Frame& f, Object fields);
+    // Saves a transition; one that names a candidate is also its search-records fate event, with `recorded` (fields
+    // the saved state does not keep, such as a filter's proof) added there only.
+    void transition(const std::string& kind, const Frame& f, Object fields, Object recorded = {});
+    // A search-records fate event of `candidate` in `f` when records are on.
+    void record(const Frame& f, const std::string& candidate, const std::string& fate, Object fields = {});
     FramePtr frame(std::int64_t index, const std::vector<Value>& parents, const Nullable<FrameParent>& parent,
                    const std::optional<Value>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Value>& parents, const Nullable<FrameParent>& parent,
@@ -147,7 +153,7 @@ private:
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     Value reserve_slower(const SharedValue& program, Frame& f);
     bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Value>& recovery);
-    bool eligible(const SharedValue& program, Frame& f);
+    Value ineligibility(const SharedValue& program, Frame& f);  // the program filter's proof, else null
     Value reject_time(const Value& program, Frame& f);
     bool numerical_pending(const Record& r) const;
     bool final_frame(const Frame& f) const;

@@ -50,6 +50,7 @@ control work; inclusion here is not authorization to implement a historical plan
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract; check decisions index for implemented/deferred scope: Route event evaluation (deprecated) |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | Design contract; check decisions index for implemented/deferred scope: Scene surfaces |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract; check decisions index for implemented/deferred scope: Search order: total ticks, then objective |
+| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | Design contract; check decisions index for implemented/deferred scope: Search records |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract; check decisions index for implemented/deferred scope: Stepping terminology and cases |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract; check decisions index for implemented/deferred scope: Time and progress comparisons: two distinct goals |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
@@ -132,6 +133,7 @@ control work; inclusion here is not authorization to implement a historical plan
 | [research/linkcraft11-opening/audit/CELLS.md](../research/linkcraft11-opening/audit/CELLS.md) | Frozen source-era evidence; use research guide for reproduction: Reconstructed cells |
 | [research/linkcraft11-opening/audit/CORRIDOR_FAILURES.md](../research/linkcraft11-opening/audit/CORRIDOR_FAILURES.md) | Frozen source-era evidence; use research guide for reproduction: Exact Real11 corridor failures |
 | [research/linkcraft11-opening/audit/FINAL_REPAIRS.md](../research/linkcraft11-opening/audit/FINAL_REPAIRS.md) | Frozen source-era evidence; use research guide for reproduction: Winning terminal evaluation: every recorded repair attempt |
+| [research/native-core/2026-11-30-records/README.md](../research/native-core/2026-11-30-records/README.md) | Frozen source-era evidence; use research guide for reproduction: Search records: acceptance |
 | [research/native-core/README.md](../research/native-core/README.md) | Frozen source-era evidence; use research guide for reproduction: Native core in production solves |
 | [research/obstacle-avoidance/README.md](../research/obstacle-avoidance/README.md) | Frozen source-era evidence; use research guide for reproduction: Finite obstacle avoidance results |
 | [research/obstacle-clusters/2026-11-17/cold-report.md](../research/obstacle-clusters/2026-11-17/cold-report.md) | Frozen source-era evidence; use research guide for reproduction: Solve report |

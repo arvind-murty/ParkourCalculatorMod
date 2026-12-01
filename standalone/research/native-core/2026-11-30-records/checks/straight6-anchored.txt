@@ -1,0 +1,5 @@
+frame 0: 19 events, generated 2, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0; route: ok
+frame 1: 19 events, generated 2, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0; route: ok
+frame 2: 19 events, generated 2, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0; route: ok
+frame 3: 8 events, generated 1, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0; route: ok
+frame 4: 9 events, generated 1, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0; route: ok

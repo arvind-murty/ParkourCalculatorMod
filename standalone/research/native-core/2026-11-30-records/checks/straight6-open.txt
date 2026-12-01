@@ -1,0 +1,1 @@
+frame 0: 28 events, generated 8, screened 0, policyRejections 0, expanded 5, emitted 1, exclusions 0; route: ok

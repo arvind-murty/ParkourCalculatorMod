@@ -352,7 +352,7 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
         return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
     };
-    hooks.eligible = [](Value&) { return true; };
+    hooks.ineligibility = [](Value&) { return Value{nullptr}; };
     hooks.live_programs = [] { return std::vector<Value>{}; };
     hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
         ADD_FAILURE() << "no node evaluator";

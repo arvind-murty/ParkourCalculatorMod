@@ -1,7 +1,7 @@
 # Research and preserved evidence
 
 This directory is outside the installed solver. Current production code is in
-[`src/parkour_solver`](../src/parkour_solver); use the [runbook](../docs/RUNBOOK.md)
+[`native/cpp`](../native/cpp); use the [runbook](../docs/RUNBOOK.md)
 for active commands and the [decisions index](../docs/DECISIONS_AND_PLANS.md) for
 which proposals are implemented or deferred.
 

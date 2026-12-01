@@ -1,0 +1,4 @@
+frame 0: 25 events, generated 3, screened 0, policyRejections 0, expanded 2, emitted 2, exclusions 0: ok
+frame 1: 13 events, generated 1, screened 1, policyRejections 0, expanded 1, emitted 1, exclusions 1: ok
+frame 2: 19 events, generated 1, screened 0, policyRejections 0, expanded 1, emitted 1, exclusions 0: ok
+frame 3: 6765 events, generated 4441, screened 3075, policyRejections 79, expanded 344, emitted 0, exclusions 3154: ok
