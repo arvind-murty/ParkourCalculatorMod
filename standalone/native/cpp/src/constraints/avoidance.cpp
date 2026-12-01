@@ -7,14 +7,6 @@
 #include "../schema.hpp"
 
 namespace pkc {
-namespace {
-
-Array listed(const Object& route, const char* key) {
-    const Value* value = get(route, key);
-    return value ? items(*value) : Array{};
-}
-
-}  // namespace
 
 Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
     for (const Value& hit_value : route.contact_events) {
