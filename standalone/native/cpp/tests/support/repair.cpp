@@ -1,5 +1,7 @@
 #include "support/repair.hpp"
 
+#include <cmath>
+
 #include "pkc/search/repair.hpp"
 #include "support/values.hpp"
 
@@ -35,8 +37,8 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
     hooks.work_accepted = [work](const Value&) { work->accepted(); };
     hooks.cancelled = extra.cancelled;
     RepairOptions o;
-    o.seconds = 1;
-    o.candidate_seconds = .1;
+    o.seconds = INFINITY;  // unbounded: the faked solves, not machine load, decide the outcome
+    o.candidate_seconds = INFINITY;
     o.retries = 0;
     o.rank_equal_cost = true;
     o.optimize_goal = true;

@@ -1,6 +1,5 @@
 #include "support/search.hpp"
 
-#include <chrono>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -107,10 +106,7 @@ Frontier FrontierRun::frontier(Generation& generation, const Value& settings, st
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
-    hooks.budget = [deadline] {
-        if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
-    };
+    hooks.budget = [] {};  // no wall deadline: maxPrefixes bounds the enumeration, so machine load cannot cut it short
     hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
         return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
     };

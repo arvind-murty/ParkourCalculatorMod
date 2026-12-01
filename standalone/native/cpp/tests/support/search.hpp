@@ -56,7 +56,6 @@ struct FrontierRun {
     bool latched = false;  // a hard latch on the start→goal span
     Array guide_points;
     Value policy_context;
-    double seconds = 2;
     std::function<void(const Value& event)> record;  // the search records' sink; unset writes none
 
     explicit FrontierRun(const Value& s);

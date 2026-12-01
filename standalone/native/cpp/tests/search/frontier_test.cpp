@@ -270,7 +270,6 @@ struct AnchorFrontier {
         run.latched = latched;
         run.eligible = [this](Value& p) { return run.node_eligible(p); };
         run.policy_context = json(R"({"version": 1, "span": 0})");
-        run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
         Object cfg = fields(movement_settings(run.scene));
         put(cfg, "maxPrefixes", integer_value(limit));
@@ -666,7 +665,6 @@ SideRun side_frontier(const SideOptions& o) {
     run.guide_points = {array({real(x), real(y), real(z)}),
                         array({real(x + number(leg.at(0))), real(y), real(z + number(leg.at(1)))})};
     run.policy_context = json(R"({"version": 1, "span": 0})");
-    run.seconds = 20;
     Object cfg = fields(movement_settings(s));
     put(cfg, "maxPrefixes", integer_value(o.max_prefixes));
     Generation generation;

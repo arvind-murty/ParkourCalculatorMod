@@ -5,6 +5,7 @@
 #include "pkc/search/dfs.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -184,7 +185,7 @@ struct Tree {
     Value request = scene_f();
     Value anchor_search = json(R"({"anchors": ["goal"], "observability": true, "solveEveryDecisionLevels": 1})");
     std::int64_t calls = 20;
-    double seconds = 30;
+    double seconds = INFINITY;  // the run deadline: unbounded unless a test drives the clock
     bool minimum_run_pruning = false;
     Value motion = json("{}");
     std::int64_t requests_per_evaluation = 1;
@@ -693,7 +694,6 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     put(request, "movementSearch", object(with(fields(search), "maxInputs", integer_value(inputs))));
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["goal"]})");
-    t.seconds = 3;
     t.calls = 20;
     t.minimum_run_pruning = true;
     const Value s = prepare_scene(t.request);
@@ -1704,7 +1704,6 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     put(request, "maxRunTicksPerJump", integer_value(60));
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["mid"], "observability": true, "solveEveryDecisionLevels": 1})");
-    t.seconds = 3;
     const Value s = scene();
     auto generated = std::make_shared<std::vector<std::vector<Value>>>();
     t.frame_source = [s, generated](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
@@ -2054,7 +2053,6 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
     t.anchor_search = json(R"({"anchors": ["mid"]})");
     t.motion = json(R"({"movementAfterSupportCheck": 0.5})");
-    t.seconds = 2;
     t.calls = 100;
     t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork& work,
                     TreeRun& out) -> Value {

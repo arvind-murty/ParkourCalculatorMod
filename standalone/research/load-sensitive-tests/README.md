@@ -33,17 +33,25 @@ STALL=3.5 research/load-sensitive-tests/stall_sweep.sh build/native/cpp/tests/pk
 | Stall 1.5 s, the two stepping tests, 2 runs each | 2 | 4 of 4 runs, `time_limit` | 0 of 4 |
 | Stall 1.5 s, [converted suites](results/converted-suites.txt) | 91 | [5](results/sweep-baseline-failed.txt) | |
 | Stall 3.5 s, converted suites | 91 | [10](results/sweep35-baseline-failed.txt) | |
-| Stall 3.5 s, whole suite | 678 | [8](results/sweep35-baseline-full-failed.txt) | [2](results/sweep35-final-failed.txt) |
+| Stall 3.5 s, whole suite | 678 | [8](results/sweep35-baseline-full-failed.txt) | [2](results/sweep35-final-failed.txt) (first commit) |
+| Stall 3.5 s, whole suite, after the follow-ups below | 678 | | 0 |
 
 The union of the baseline lists is 11 tests; 10 of them pass in the fixed build's whole-suite run. Which tests a stall
 trips varies between runs (it depends on whether a pause lands inside a request), so the lists differ:
 `ResumeMatchesTheExpectedReport`, timed in both builds, failed only in the fixed build's run.
 
-The two left are `SolveToolTests.ReportsMatchTheExpectedReports`, whose timed half compares a timed Real11 report
-(`candidate_seconds` 2) bit for bit with the `solve` expected-output fixture (its work-only half passed every stalled
-run), and `SolveToolTests.ResumeMatchesTheExpectedReport`, whose both sessions are timed. Making them deterministic
-changes the fixture.
+The two the first commit left were `SolveToolTests.ReportsMatchTheExpectedReports`, whose timed half compared a timed
+Real11 report (`candidate_seconds` 2) bit for bit with the `solve` expected-output fixture (its work-only half passed
+every stalled run), and `SolveToolTests.ResumeMatchesTheExpectedReport`, whose both sessions were timed. Both now run
+work-only and keep their exact report checks. The recorded `timed` entry was identical to `workOnly` and the work-only
+resumed report is identical to the recorded `resumed` entry (wall-clock fields are not compared), so the fixture only
+loses its `timed` entry. Under 3.5 s stalls each passed 2 of 2 runs (34 to 45 stalls a run).
+
+The next whole-suite run at 3.5 s failed `RepairResumeTests.InterruptedWalkResumesWithoutRepeatingASolve`: the repair
+harness bounds faked solves by a 1 s run deadline, and a stall fired it before the call budget that the test interrupts
+on. The harnesses over faked solves (repair, variants, frontier and DFS trees) no longer set a wall deadline; it then
+passed 3 of 3 stalled runs.
 
 ## Validation scope
 
-`ctest` on the fixed commit: 678 of 678 in the release, UBSan and ASan trees, no sanitizer report.
+`ctest` on each commit: 678 of 678 in the release, UBSan and ASan trees, no sanitizer report.

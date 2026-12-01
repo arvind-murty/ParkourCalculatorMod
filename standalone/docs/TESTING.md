@@ -50,8 +50,9 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
 - A test that asserts a real solve's outcome runs it
   [work-only](RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) so machine load cannot decide it: the case
   setting `work_only`, or `test::WorkOnly` for the whole test (a change empties the disk's decided cache) with
-  unbounded seconds (`test::work_only_settings()` for a `Settings`). Only a test of a time limit itself keeps a finite
-  one, long enough for the event it waits on at any load.
+  unbounded seconds (`test::work_only_settings()` for a `Settings`). A harness over faked solves sets no wall deadline
+  either; counts (calls, `maxPrefixes`) bound it, and a deadline test drives a fake clock or throws its own `Timeout`.
+  Only a test of a time limit itself keeps a finite one, long enough for the event it waits on at any load.
 - An executable runs through `test::run(program, arguments, timeout)`.
 - A DFS test that stubs a leg, frame-end or decision-check solve sets `DfsHooks::solve_override` (`NodeHooks::solve_override`
   when it calls `evaluate_node` directly), which runs after the real gate preparation; only faked programs (a faked
@@ -67,9 +68,10 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
 `test::expected(name)` and compares with `test::identical` (int and float distinct, floats bit for bit, the first
 differing path named). A change that alters an expected output updates the fixture in the same commit.
 
-- Format: gzipped canonical JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve
-  report field over 64 KB of JSON (the search state, the attempts) is stored as `{"$digest": ...}`, its SHA-256 over
-  canonical JSON, so a mismatch still names the field.
+- Format: gzipped JSON with sorted keys, ASCII escapes and compact separators (`,` and `:`). A non-finite float is
+  written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve report field over 64 KB of JSON (the search state, the
+  attempts) is stored as `{"$digest": ...}`, its SHA-256 over canonical JSON, so a mismatch still names the field.
+- `solve` holds `pkc_solve`'s work-only reports on Real11's physical anchors: a whole run and a resumed one.
 - Fuzz inputs come from `test::SplitMix`, so only outputs are stored.
 - `movement-compiler` holds every message the solver sends the Java movement compiler, with Java's reply, once per
   canonical request; Java is the reference for movement coefficients. An error matches on its text after Java's

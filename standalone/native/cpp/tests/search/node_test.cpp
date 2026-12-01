@@ -146,14 +146,13 @@ Value annotated(const Value& program, const Value& scene, bool turnaround) {
     return object(r);
 }
 
-// MinimumRunTickTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
+// MinimumRunTickTests.frontier: maxPrefixes 1, policy context {version 1, span 0}, every node
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
 Outcome frontier(const Value& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [](Value& p, OrderedMap<Value>&) { return object({{"status", text("feasible")}, {"program", p}}); };
     run.policy_context = json(R"({"version": 1, "span": 0})");
-    run.seconds = 20;
     run.guide_points = o.guide;
     run.gate.answer_query = o.answer_query;
     run.record = o.record;
