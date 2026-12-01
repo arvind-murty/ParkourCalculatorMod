@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
 #include "result_records.hpp"
@@ -121,11 +122,11 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     plan.vertical = with_reference(vertical);
     mark("scopeAndVerticalPreparation");
     const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
-    const Value& coefficients = analysis->coefficient;
+    const Coefficients& coefficients = analysis->coefficients;
     mark("coefficientCompilation");
     const Value objective = to_value(route.guide_objective.value_or(route.objective));
     auto planar = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
-    Object model = fields(coefficients);
+    Object model = fields(codec::encode(coefficients));
     put(model, "version", integer_value(1));
     put(model, "ticks", integer_value(plan.ticks));
     put(model, "walls", to_value(plan.walls));

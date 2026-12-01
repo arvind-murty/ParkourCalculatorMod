@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "../codec.hpp"
+#include "../coefficient_records.hpp"
 #include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
@@ -64,12 +65,10 @@ Value landing_boxes(const Program& program, std::int64_t cut) {
     return first ? first->second : Value{nullptr};
 }
 
-// The coefficients of a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
-// compile_coefficients of its coefficient request.
-Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Preparation& prepared,
-               const Value& request) {
-    if (!compiler) return compile_coefficients(request);
-    return compiler(to_value(prepared.route), to_value(prepared.plan));
+// The coefficients of a coefficient request: the gate's coefficient compiler seam, or compile_coefficients.
+Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&)>& compiler,
+                      const CoefficientRequest& request) {
+    return compiler ? compiler(request) : compile_coefficients(request);
 }
 
 }  // namespace
@@ -229,13 +228,13 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
                                                                {"initialIntervals", Value{nullptr}},
                                                                {"parentTicks", parent}})}}));
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
-        const Value request = coefficient_request(prepared->result);
-        auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
-                                         [&]() -> std::shared_ptr<const Value> {
-            return std::make_shared<const Value>(compiled(coefficient_compiler, prepared->result, request));
+        const CoefficientRequest request = coefficient_request(prepared->result.route, prepared->result.plan);
+        auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+                                                 [&]() -> std::shared_ptr<const Coefficients> {
+            return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
         });
         return std::make_shared<const GateAnalysis>(analyze_prepared(
-            prepared->result, *coefficient, true,
+            prepared->result, *coefficients, true,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
 }
@@ -243,20 +242,20 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
 std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
                                                                    const VerticalCheck& vertical, const Value& scope) {
     const Preparation prepared{"", route, {}, plan, vertical};
-    const Value request = coefficient_request(prepared);
-    auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
-                                     [&]() -> std::shared_ptr<const Value> {
-        return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
+    const CoefficientRequest request = coefficient_request(route, plan);
+    auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+                                             [&]() -> std::shared_ptr<const Coefficients> {
+        return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
-    const Model model = analysis_model(prepared, *coefficient, false);
+    const Model model = analysis_model(prepared, *coefficients, false);
     const Value y = numbers(vertical.y);
     const std::string key = interaction_context_key(
         object({{"model", to_value(model)}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
     return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
         envelopes.model = model;  // the analysis result carries its model in the envelopes
-        envelopes.model_key = digest(*coefficient);
-        return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), *coefficient, y});
+        envelopes.model_key = digest(codec::encode(*coefficients));
+        return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), *coefficients, y});
     });
 }
 
@@ -436,7 +435,7 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
     }
     Plan plan = schedule(route, {0});
     plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficient, nullptr), {}, nullptr, DiskLimits{});
+    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});
 }
 
 std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<const Program>& program,

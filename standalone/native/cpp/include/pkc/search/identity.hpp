@@ -19,7 +19,7 @@ namespace pkc {
 SolveScope solve_scope(const Scene& scene, const Program& program);
 
 std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,
-                           const Value& route, const Value& coefficients);
+                           const Value& route, const Coefficients& coefficients);
 
 // The plan, candidate and vertical schedule cut to their first `through` ticks.
 std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidate candidate, VerticalCheck vertical,

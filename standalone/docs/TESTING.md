@@ -72,7 +72,9 @@ differing path named). A change that alters an expected output updates the fixtu
   `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
   `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
   `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
-  with that text.
+  with that text. A coefficient row (here and in `coefficients`) holds the request as `CoefficientRequest` encodes it,
+  with only `previousHorizontalCollision` kept from Java's vertical record, and Java's reply without the vertical
+  record Java echoed back.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

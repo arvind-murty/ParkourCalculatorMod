@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include "coefficient_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -19,7 +20,7 @@ TEST(CoefficientCompilerTests, RequestsReplyAsRecorded) {
     const Value g = expected("coefficients");
     int replies = 0, errors = 0, index = 0;
     for (const Value& row : items(key(g, "requests"))) {
-        const Value& request = key(row, "request");
+        const CoefficientRequest request = codec::from_value<CoefficientRequest>(key(row, "request"), "request");
         SCOPED_TRACE("request " + std::to_string(index++));
         if (const Value* error = get(fields(row), "error")) {
             try {
@@ -31,7 +32,7 @@ TEST(CoefficientCompilerTests, RequestsReplyAsRecorded) {
             ++errors;
             continue;
         }
-        EXPECT_TRUE(identical(key(row, "reply"), compile_coefficients(request)));
+        EXPECT_TRUE(identical(key(row, "reply"), codec::encode(compile_coefficients(request))));
         ++replies;
     }
     EXPECT_GT(replies, 0);

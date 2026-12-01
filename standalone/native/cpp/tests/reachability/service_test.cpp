@@ -45,7 +45,7 @@ Value analysis_value(const GateAnalysis& analysis) {
     const Value model = to_value(analysis.model);
     const Object envelopes = with(fields(to_value(analysis.envelopes)), "model", model);
     return object({{"key", text(analysis.key)}, {"model", model}, {"envelopes", object(envelopes)},
-                   {"coefficient", analysis.coefficient}, {"y", analysis.y}});
+                   {"coefficient", codec::encode(analysis.coefficients)}, {"y", analysis.y}});
 }
 
 // A gate preparation as JSON: the key beside the build.
@@ -274,13 +274,13 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
 
 // tests/support/proposal_analysis.Coefficients: compile(route, plan, seconds) gives magnitude 1, friction 0.9 and base 0
 // per tick, counting its calls; natively the gate's coefficient_compiler seam.
-struct Coefficients {
+struct CountingCompiler {
     std::shared_ptr<std::int64_t> calls = std::make_shared<std::int64_t>(0);
-    Value operator()(const Value&, const Value& plan) const {
+    Coefficients operator()(const CoefficientRequest& request) const {
         ++*calls;
-        const std::size_t n = static_cast<std::size_t>(as_int(key(plan, "ticks")));
-        return object({{"magnitude", array(Array(n, real(1.)))}, {"friction", array(Array(n, real(.9)))},
-                       {"base", array(Array(n, real(0.)))}});
+        const std::size_t n = request.jump.size();
+        return {std::vector<Num>(n, flt(1.)), std::vector<Num>(n, flt(.9)), std::vector<Num>(n, flt(0.)), std::nullopt,
+                "counting"};
     }
 };
 
@@ -288,7 +288,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const Scene scene = test::flat_scene();
     const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
     InteractionGate gate(scene);
-    const Coefficients compiler;
+    const CountingCompiler compiler;
     gate.coefficient_compiler = compiler;
     const auto first = gate.analysis(p);
     ASSERT_TRUE(first);
@@ -300,7 +300,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     Plan plan = prepared->result.plan;
     plan.walls.push_back(ConstraintRow{"LE", "X", std::nullopt, Num{10000., false}, 1});
     const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
-    EXPECT_TRUE(json_eq(first->coefficient, other->coefficient));
+    EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
     EXPECT_NE(first->key, other->key);
     EXPECT_EQ(1, *compiler.calls);
 }
@@ -345,7 +345,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
     EXPECT_FALSE(tail_row);
     InteractionGate gate(scene);
-    const Coefficients compiler;
+    const CountingCompiler compiler;
     gate.coefficient_compiler = compiler;
     const Value proof = gate.check_program(std::make_shared<const Program>(*owned), std::nullopt).first;
     Value full_proof = kNull;  // the full program is screened when the owned one passes

@@ -32,7 +32,7 @@ using NumericalSolve =
 // never cancels. A hook that runs out of time throws Timeout; invalid input std::invalid_argument; other failures
 // std::runtime_error.
 struct SolveHooks {
-    std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
+    std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
     std::function<Value(const Value& route, double seconds)> derive_footprints, derive_standing_footprints;
     // the compiler's scene check of the replayed positions, movement and ground
     std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,

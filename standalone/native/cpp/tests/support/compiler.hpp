@@ -20,8 +20,7 @@ namespace pkc::test {
 
 std::chrono::steady_clock::time_point deadline_after(double seconds);
 void check_budget(std::chrono::steady_clock::time_point deadline);  // throws Timeout once past the deadline
-Value coefficient_request(const Value& route, const Value& plan);
-Value compile(const Value& route, const Value& plan, double seconds);  // the coefficients, within `seconds`
+Coefficients compile(const Route& route, const Plan& plan, double seconds);  // the coefficients, within `seconds`
 // The scene check of replayed positions, within `seconds`.
 Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
                   const Value& contacts = kNull);

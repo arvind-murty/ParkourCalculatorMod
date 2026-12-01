@@ -54,7 +54,6 @@ using test::recorded;
 using test::fixture_path;
 using test::file_sha256;
 using test::worker;
-using test::coefficient_request;
 using test::compiler;
 
 using test::first_where;

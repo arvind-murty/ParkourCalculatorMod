@@ -12,6 +12,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "numerics/records.hpp"
 #include "value_ops.hpp"
 
 namespace pkc {
@@ -64,49 +65,35 @@ Value required_contact(const Envelopes& envelopes, const std::string& context_ke
 
 }  // namespace
 
-Value coefficient_request(const Preparation& prepared) {
-    const Plan& plan = prepared.plan;
-    Object message = {{"grounded", booleans(plan.grounded)}, {"jump", booleans(plan.jump)},
-                      {"inputs", to_value(prepared.route.inputs)}};
-    if (prepared.route.shared_movement.value_or(false)) {
-        message.emplace_back("sharedMovement", boolean(true));
-        message.emplace_back("contacts", array(plan.scene_contacts));
-        if (plan.sneak) message.emplace_back("sneak", booleans(*plan.sneak));
-        if (plan.ladder_ticks) message.emplace_back("ladderTicks", booleans(*plan.ladder_ticks));
-        if (plan.vertical) message.emplace_back("vertical", to_value(*plan.vertical));
-    }
-    return object(std::move(message));
-}
-
-Model analysis_model(const Preparation& prepared, const Value& coefficient, bool open_terminal) {
+Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal) {
     const Route& route = prepared.route;
     const Plan& plan = prepared.plan;
-    std::vector<ConstraintRow> rows;
+    Model model;
+    model.magnitude = coefficients.magnitude;
+    model.friction = coefficients.friction;
+    model.base = coefficients.base;
+    model.movement = coefficients.movement;
+    model.label = coefficients.label;
+    model.vertical = prepared.vertical.vertical;
+    model.ticks = plan.ticks;
     for (const auto& row : plan.walls) {
         bool landing = row.name && row.name->rfind("landing:1:", 0) == 0;
-        if (!open_terminal || !landing) rows.push_back(row);
+        if (!open_terminal || !landing) model.walls.push_back(row);
     }
-    auto horizontal = [](const std::array<Num, 3>& v) { return array({value(v[0]), value(v[2])}); };
-    const std::int64_t ticks = plan.ticks;
-    const Value ladder = booleans(plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false)));
-    Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
-    put(model, "ticks", integer_value(ticks));
-    put(model, "walls", to_value(rows));
-    put(model, "contacts", array(plan.contacts));
-    put(model, "position", horizontal(route.initial.position));
-    put(model, "velocity", horizontal(route.initial.velocity));
-    put(model, "threshold", route.physics_threshold ? value(*route.physics_threshold) : real(.005));
-    put(model, "vertical", to_value(prepared.vertical.vertical));
-    put(model, "ladderTicks", ladder);
-    return model_from_value(object(std::move(model)));
+    model.contacts = codec::from_value<std::vector<HorizontalContact>>(array(plan.contacts), "plan.contacts");
+    model.position = {route.initial.position[0], route.initial.position[2]};
+    model.velocity = {route.initial.velocity[0], route.initial.velocity[2]};
+    model.threshold = route.physics_threshold.value_or(flt(.005));
+    model.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(plan.ticks + 1, false));
+    return model;
 }
 
-GateAnalysis analyze_prepared(const Preparation& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), {}, coefficient,
+    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients, open_terminal), {}, coefficients,
                           numbers(prepared.vertical.y)};
     analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
-    analysis.envelopes.model_key = digest(coefficient);
+    analysis.envelopes.model_key = digest(codec::encode(coefficients));
     return analysis;
 }
 

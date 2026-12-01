@@ -117,22 +117,19 @@ ScalarState scalar_state(const Value& program) {
 
 // The scene's motion bound, from a sampled coefficient compile.
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
-    const Value sample_value = compiler.compile(
-        object(with(fields(to_value(scene)), "sharedMovement", boolean(true))),
-        object({{"grounded", array({boolean(true), boolean(true), boolean(false)})},
-                {"jump", array({boolean(false), boolean(true), boolean(false)})}}),
-        seconds);
-    const Object& sample = fields(sample_value);
-    const Array &magnitude = items(at(sample, "magnitude")), &friction = items(at(sample, "friction"));
+    CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs};
+    request.shared_movement = true;
+    const Coefficients sample = compiler.compile(request, seconds);
+    const std::vector<Num>& magnitude = sample.magnitude;
     const std::array<Num, 3>& velocity = scene.initial.velocity;
     double carried = -INFINITY, largest = -INFINITY;
-    for (std::size_t i = 0; i < std::min(magnitude.size(), friction.size()); ++i) {
-        const double m = num(magnitude[i]).value, f = num(friction[i]).value;
+    for (std::size_t i = 0; i < std::min(magnitude.size(), sample.friction.size()); ++i) {
+        const double m = magnitude[i].value, f = sample.friction[i].value;
         carried = std::max(carried, f * m / (1 - f));
     }
-    for (const Value& m : magnitude) largest = std::max(largest, num(m).value);
+    for (const Num& m : magnitude) largest = std::max(largest, m.value);
     const double speed = std::max(std::hypot(velocity[0].value, velocity[2].value), carried);
-    return {flt(speed + 1e-8), flt(speed + largest + 1e-8), num(magnitude.at(0))};
+    return {flt(speed + 1e-8), flt(speed + largest + 1e-8), magnitude.at(0)};
 }
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
@@ -1154,7 +1151,6 @@ bool same_points(const std::vector<std::array<Num, 2>>& a, const std::vector<std
 WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
     const Route route = prepare_route(best.route.value());
-    const Value route_value = to_value(route);
     if (!json_equal(to_value(route.initial), to_value(scene.initial)))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route, {0});
@@ -1170,7 +1166,8 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     const Object& plan = fields(plan_value);
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.
     const double seconds = work_only() ? INFINITY : 5;
-    Object request = fields(compiler.compile(route_value, plan_value, seconds));
+    Object request = fields(codec::encode(compiler.compile(coefficient_request(route, scheduled), seconds)));
+    put(request, "vertical", to_value(check.vertical));
     const SceneInitial& initial = scene.initial;
     const Value objective = to_value(route.guide_objective.value_or(route.objective));
     const Candidate& witness = best.candidate;

@@ -9,6 +9,7 @@
 namespace pkc {
 
 // The prepared request for a scheduled plan; `parent` may be null.
-Problem numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Candidate* parent);
+Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                          const Candidate* parent);
 
 }  // namespace pkc

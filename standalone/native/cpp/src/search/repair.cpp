@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../codec.hpp"
+#include "../coefficient_records.hpp"
 #include "../program_records.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
@@ -1140,7 +1141,9 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     const Object& route = fields(route_value);
     const Object& plan = fields(record.plan);
     const Object& vertical = fields(record.vertical);
-    const Value coefficient = hooks_.compile(route_value, record.plan, seconds);
+    const Route typed_route = route_from_value(route_value);
+    const Coefficients coefficients =
+        hooks_.compile(coefficient_request(typed_route, plan_from_value(record.plan)), seconds);
     const std::int64_t ticks = as_int(at(plan, "ticks"));
     auto every_other = [](const Value& list) {
         const Array& a = items(list);
@@ -1149,7 +1152,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         return array(std::move(out));
     };
     const Object& initial = fields(at(route, "initial"));
-    Object model = fields(coefficient);
+    Object model = fields(codec::encode(coefficients));
     put(model, "ticks", at(plan, "ticks"));
     put(model, "walls", at(plan, "walls"));
     put(model, "contacts", at(plan, "contacts"));
@@ -1191,7 +1194,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         }
     profile.grounded = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
     profile.contact_events = std::move(contacts);
-    inputs.route = route_from_value(record.route);
+    inputs.route = typed_route;
     inputs.route.contact_events = std::move(route_contacts);
     inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();

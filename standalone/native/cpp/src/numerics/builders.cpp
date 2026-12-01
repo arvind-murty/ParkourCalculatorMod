@@ -3,16 +3,19 @@
 
 #include <algorithm>
 
+#include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/route.hpp"
 
 namespace pkc {
 
-Problem numerical_problem(const Route& route, const Plan& plan, const Value& coefficients, const Candidate* parent) {
+Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                          const Candidate* parent) {
     const std::array<Num, 3>& position = route.initial.position;
     const std::array<Num, 3>& velocity = route.initial.velocity;
-    Object problem = fields(coefficients);  // the coefficients extended: existing keys keep their place
+    Object problem = fields(codec::encode(coefficients));  // the coefficients extended: existing keys keep their place
+    if (plan.vertical) put(problem, "vertical", to_value(*plan.vertical));
     put(problem, "version", integer_value(1));
     put(problem, "ticks", integer_value(plan.ticks));
     put(problem, "position", array({value(position[0]), value(position[2])}));

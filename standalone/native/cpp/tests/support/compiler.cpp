@@ -20,23 +20,9 @@ void check_budget(std::chrono::steady_clock::time_point deadline) {
     if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
 }
 
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (is_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-Value compile(const Value& route, const Value& plan, double seconds) {
+Coefficients compile(const Route& route, const Plan& plan, double seconds) {
     const auto deadline = deadline_after(seconds);
-    const Value result = compile_coefficients(coefficient_request(route, plan));
+    const Coefficients result = compile_coefficients(coefficient_request(route, plan));
     check_budget(deadline);
     return result;
 }
@@ -61,8 +47,11 @@ SolveHooks route_compiler() {
         return result;
     };
     SolveHooks h;
-    h.compile = [within](const Value& route, const Value& plan, double seconds) {
-        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
+    h.compile = [](const CoefficientRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const Coefficients result = compile_coefficients(request);
+        check_budget(deadline);
+        return result;
     };
     h.derive_footprints = [within](const Value& route, double seconds) {
         return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
@@ -101,11 +90,10 @@ SolveHooks compiler() {
         for (const auto& [name, v] : contract) put(message, name, v);
         return check_scene(object(message), seconds);
     };
-    h.compile = [](const Value& route, const Value& plan, double seconds) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = compile_coefficients(coefficient_request(route, plan));
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+    h.compile = [](const CoefficientRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const Coefficients result = compile_coefficients(request);
+        check_budget(deadline);
         return result;
     };
     // The numerical solve on the IPOPT worker built beside the tests.

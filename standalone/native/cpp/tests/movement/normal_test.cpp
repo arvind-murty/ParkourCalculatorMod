@@ -456,7 +456,6 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::route_compiler;
 
 // The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the

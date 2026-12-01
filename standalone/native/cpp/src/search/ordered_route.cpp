@@ -280,9 +280,8 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
                 }
                 scheduled.vertical = with_reference(vertical);
             }
-            const Value plan_value = to_value(scheduled);
-            const Value coefficients =
-                hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
+            const Coefficients coefficients = hooks.compile(
+                coefficient_request(route, scheduled), std::max(0.001, std::min(available, search.candidate_seconds)));
             Problem problem = numerical_problem(route, scheduled, coefficients, parent);
             if (hooks.work_proposal) hooks.work_proposal(problem);
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;

@@ -171,7 +171,7 @@ struct Sourced {
     std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                         double seconds, const Value& contacts, const Object& contract)>
         check_scene;  // the patched check_geometry's answer
-    std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
+    std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
 };
 
 // find(request, confirmation): the patched find_route, told whether it is the confirmation walk's call.
@@ -381,6 +381,12 @@ VerticalCheck checked_vertical() {
     return check;
 }
 
+// Magnitude 1, friction 0.9 and base 0 over `ticks` ticks.
+Coefficients walking(std::size_t ticks) {
+    return {std::vector<Num>(ticks, flt(1.)), std::vector<Num>(ticks, flt(.9)), std::vector<Num>(ticks, flt(0.)),
+            std::nullopt, "walking"};
+}
+
 // RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
 // of the route's start, where the source would yield no variant); SolveHooks::check_scene answers the geometry check
 // and SolveHooks::compile gives the coefficients for_plan reads. A third resume's one request is a new variant.
@@ -403,9 +409,7 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
                        {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
     };
-    o.compile = [](const Value&, const Value&, double) {
-        return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9], "base": [0.0, 0.0]})");
-    };
+    o.compile = [](const CoefficientRequest&, double) { return walking(2); };
     const Value first = invoke_source(o, nullptr, solve);
 
     const Value saved = round_trip(key(first, "repairState"));
@@ -461,10 +465,7 @@ TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
         return object({{"feasible", boolean(around)}, {"solidIndex", integer_value(0)},
                        {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
     };
-    o.compile = [](const Value&, const Value&, double) {
-        return json(R"({"magnitude": [1.0, 1.0, 1.0, 1.0], "friction": [0.9, 0.9, 0.9, 0.9],
-            "base": [0.0, 0.0, 0.0, 0.0]})");
-    };
+    o.compile = [](const CoefficientRequest&, double) { return walking(4); };
     o.seconds = 30;
     o.work = std::make_shared<SearchWork>(50);
     const Value result = invoke_source(o, nullptr, [&](const Value& request, bool) {

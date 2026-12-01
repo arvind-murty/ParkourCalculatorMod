@@ -154,7 +154,6 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::route_compiler;
 
 TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) {

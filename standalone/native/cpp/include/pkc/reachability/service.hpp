@@ -101,9 +101,9 @@ public:
     // Test seam: given a query_many or walk_off call's label and jumping flag, a proof answers every box of it in place
     // of the real check; empty, or nullopt, runs the real check.
     std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
-    // Test seam: compiles a preparation's coefficients from its route and plan in place of
-    // compile_coefficients(coefficient_request(...)); empty calls compile_coefficients.
-    std::function<Value(const Value& route, const Value& plan)> coefficient_compiler;
+    // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
+    // compile_coefficients.
+    std::function<Coefficients(const CoefficientRequest& request)> coefficient_compiler;
 
 private:
     template <class T>

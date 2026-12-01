@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../codec.hpp"
+#include "../coefficient_records.hpp"
 #include "../scene/records.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
@@ -10,7 +11,6 @@ namespace pkc::codec {
 
 PKC_RECORD(HorizontalContact);
 PKC_RECORD(NumericalObjective);
-PKC_RECORD(CompiledMovement);
 PKC_RECORD(Model);
 PKC_RECORD(Problem);
 PKC_RECORD(DiskObjective);
@@ -34,18 +34,6 @@ void describe(R& o, V& v, NumericalObjective*) {
     v.req("tick", o.tick);
     v.req("type", o.type);
     v.req("smoothLambda", o.smooth_lambda);
-}
-
-template <class R, class V>
-void describe(R& m, V& v, CompiledMovement*) {
-    v.req("profile", m.profile);
-    v.req("compiler", m.compiler);
-    v.req("horizontalCollision", m.horizontal_collision);
-    v.req("ground", m.ground);
-    v.req("sprinting", m.sprinting);
-    v.req("airSprinting", m.air_sprinting);
-    v.req("moveForward", m.move_forward);
-    v.req("moveStrafe", m.move_strafe);
 }
 
 // The order analysis_model builds: the coefficients' keys, then the plan's.

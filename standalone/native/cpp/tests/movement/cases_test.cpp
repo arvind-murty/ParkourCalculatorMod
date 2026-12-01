@@ -467,7 +467,6 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::route_compiler;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's

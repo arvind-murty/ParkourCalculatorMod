@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -62,8 +63,8 @@ class Compiler {
 public:
     explicit Compiler(bool counted) : counted_(counted) {}
 
-    Value compile(const Value& route, const Value& plan, double seconds) {
-        return invoke("compile", seconds, [&] { return compile_coefficients(coefficient_message(route, plan)); });
+    Coefficients compile(const CoefficientRequest& request, double seconds) {
+        return invoke("compile", seconds, [&] { return compile_coefficients(request); });
     }
 
     Value footprints(const Value& route, double seconds, bool standing) {
@@ -91,7 +92,7 @@ public:
     // The repair loop's compiler services.
     SolveHooks hooks() {
         SolveHooks h;
-        h.compile = [this](const Value& route, const Value& plan, double seconds) { return compile(route, plan, seconds); };
+        h.compile = [this](const CoefficientRequest& request, double seconds) { return compile(request, seconds); };
         h.derive_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, false); };
         h.derive_standing_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, true); };
         h.check_scene = [this](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
@@ -104,23 +105,9 @@ public:
     const CompilerSummary& summary() const { return summary_; }
 
 private:
-    // The coefficient request of a route and plan.
-    static Value coefficient_message(const Value& route_value, const Value& plan_value) {
-        const Object &route = fields(route_value), &plan = fields(plan_value);
-        Object message{{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-        if (is_truthy(get_or_null(route, "sharedMovement"))) {
-            put(message, "sharedMovement", boolean(true));
-            const Value* contacts = get(plan, "sceneContacts");
-            put(message, "contacts", contacts ? *contacts : array({}));
-            for (const char* key : {"sneak", "ladderTicks", "vertical"})
-                if (const Value* v = get(plan, key)) put(message, key, *v);
-        }
-        return object(std::move(message));
-    }
-
     // One compiler call within `seconds`, counted under `name`.
     template <class Call>
-    Value invoke(const std::string& name, double seconds, Call&& call) {
+    auto invoke(const std::string& name, double seconds, Call&& call) -> decltype(call()) {
         const double started = seconds_now();
         if (counted_) count(name);
         struct Elapsed {
@@ -131,7 +118,7 @@ private:
                 if (self.counted_) self.add_seconds(name, seconds_now() - started);
             }
         } elapsed{*this, name, started};
-        Value result = call();
+        auto result = call();
         if (seconds_now() > started + seconds) throw Timeout("Movement coefficient compilation exceeded the budget");
         return result;
     }
@@ -191,11 +178,12 @@ public:
     // ticks: the transfer-time bound's analysis.
     std::shared_ptr<const GateAnalysis> analyze_open(const Preparation& prepared,
                                                      const std::array<std::array<Num, 2>, 4>& intervals) {
-        const Value request = coefficient_request(prepared);
-        const Value coefficient = *cached<Value>("coefficients\x1f" + digest(request), "coefficient", [&] {
-            return std::make_shared<const Value>(compiler_.compile(to_value(prepared.route), to_value(prepared.plan), seconds_));
-        });
-        Model model = analysis_model(prepared, coefficient, true);
+        const CoefficientRequest request = coefficient_request(prepared.route, prepared.plan);
+        const Coefficients coefficients =
+            *cached<Coefficients>("coefficients\x1f" + digest(codec::encode(request)), "coefficient", [&] {
+                return std::make_shared<const Coefficients>(compiler_.compile(request, seconds_));
+            });
+        Model model = analysis_model(prepared, coefficients, true);
         model.initial_intervals = intervals;
         const Value y = numbers(prepared.vertical.y);
         const std::string key = interaction_context_key(
@@ -203,8 +191,9 @@ public:
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes
-            envelopes.model_key = digest(coefficient);
-            return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), coefficient, y});
+            envelopes.model_key = digest(codec::encode(coefficients));
+            return std::make_shared<const GateAnalysis>(
+                GateAnalysis{key, model, std::move(envelopes), coefficients, y});
         });
     }
 

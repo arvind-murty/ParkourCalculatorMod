@@ -156,7 +156,6 @@ Value current_events(const Value& node) {
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::compiler;
 
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -61,12 +62,13 @@ SolveScope solve_scope(const Scene& scene, const Program& program) {
 }
 
 std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,
-                           const Value& route, const Value& coefficients) {
+                           const Value& route, const Coefficients& coefficients) {
     return digest(object({{"version", integer_value(1)}, {"initial", to_value(scene.initial)},
                           {"geometry", to_value(scene.collision_scene.value())}, {"inputs", to_value(scene.inputs)},
                           {"program", text(program_physics_key(program_from_value(program)))},
                           {"objective", objective}, {"scope", scope}, {"route", route},
-                          {"body", array({real(kHalfWidth), real(kBodyHeight)})}, {"coefficients", coefficients}}));
+                          {"body", array({real(kHalfWidth), real(kBodyHeight)})},
+                          {"coefficients", codec::encode(coefficients)}}));
 }
 
 std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidate candidate, VerticalCheck vertical,

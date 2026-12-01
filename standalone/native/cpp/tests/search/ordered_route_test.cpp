@@ -42,12 +42,11 @@ using test::json_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
-Value filled(double v, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), real(v))); }
-
 // tests/support/acceptance.NoMovementCompiler.compile.
-Value no_movement_compile(const Value&, const Value& plan, double) {
-    const std::int64_t ticks = std::get<std::int64_t>(key(plan, "ticks").data);
-    return object({{"magnitude", filled(0.0, ticks)}, {"friction", filled(.91, ticks)}, {"base", filled(0.0, ticks)}});
+Coefficients no_movement_compile(const CoefficientRequest& request, double) {
+    const std::size_t ticks = request.jump.size();
+    return {std::vector<Num>(ticks, flt(0.)), std::vector<Num>(ticks, flt(.91)), std::vector<Num>(ticks, flt(0.)),
+            std::nullopt, "no movement"};
 }
 
 TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid) {
@@ -84,7 +83,9 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
                                  "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [2, 3, 0, 1], "top": 1}],
                                  "airtimes": [12]})");
     SolveHooks hooks;
-    hooks.compile = [](const Value&, const Value&, double) -> Value { throw std::runtime_error("test compiler failed"); };
+    hooks.compile = [](const CoefficientRequest&, double) -> Coefficients {
+        throw std::runtime_error("test compiler failed");
+    };
     const Value result = to_value(find_route(route, hooks, RouteSearch{}));
     EXPECT_TRUE(json_eq(json(R"("error")"), key(result, "status")));
     const Value attempts = key(result, "attempts");
@@ -96,7 +97,6 @@ TEST(AcceptanceTests, CompilerFailureIsReportedWithoutSearchingMoreTicks) {
 // ---- integration: routes of the recorded movement fixtures
 
 using test::worker;
-using test::coefficient_request;
 using test::check_budget;
 using test::deadline_after;
 using test::compile;
@@ -145,13 +145,12 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
 
 TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     const Route r = prepare_route(movement_fixture("one-required-run-tick.json"));
-    const Value plan = to_value(schedule(r, {1}));
-    const Value coefficients = compile(to_value(r), plan, 3);
-    const Value friction = key(coefficients, "friction"), magnitude = key(coefficients, "magnitude");
-    EXPECT_EQ(at_number(friction, 0), at_number(friction, 1));
-    EXPECT_LT(at_number(friction, 0), at_number(friction, 2));
-    EXPECT_GT(at_number(magnitude, 1), at_number(magnitude, 0));
-    EXPECT_GT(at_number(magnitude, 0), at_number(magnitude, 2));
+    const Coefficients coefficients = compile(r, schedule(r, {1}), 3);
+    const std::vector<Num>&friction = coefficients.friction, &magnitude = coefficients.magnitude;
+    EXPECT_EQ(friction.at(0).value, friction.at(1).value);
+    EXPECT_LT(friction.at(0).value, friction.at(2).value);
+    EXPECT_GT(magnitude.at(1).value, magnitude.at(0).value);
+    EXPECT_GT(magnitude.at(0).value, magnitude.at(2).value);
 }
 
 TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
@@ -242,10 +241,9 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     const Value candidate = key(best, "candidate");
     const Value position = items(key(candidate, "positions")).at(departure);
     EXPECT_FALSE(supported(key(request, "blocks"), 1, at_number(position, 0), at_number(position, 1)));
-    const Value coefficients = compile(to_value(prepare_route(request)), plan, 3);
-    const Value magnitude = key(coefficients, "magnitude");
-    EXPECT_LT(at_number(magnitude, departure), .14);
-    EXPECT_GT(at_number(magnitude, 0), .32);
+    const std::vector<Num> magnitude = compile(prepare_route(request), plan_from_value(plan), 3).magnitude;
+    EXPECT_LT(magnitude.at(departure).value, .14);
+    EXPECT_GT(magnitude.at(0).value, .32);
     EXPECT_TRUE(json_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
                       key(result, "validationLevel")));
     EXPECT_TRUE(json_eq(json(R"("not_run")"), key(result, "gameReplay")));
@@ -342,10 +340,10 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
         const Scene scene = prepare_scene(key(result, "effectiveRequest"));
-        const Value coefficients = compile(key(best, "route"), plan, 2);
+        const Coefficients coefficients = compile(route_from_value(key(best, "route")), plan_from_value(plan), 2);
         const Value candidate = key(best, "candidate");
         const Value initial = to_value(scene.initial);
-        Object request = fields(coefficients);
+        Object request = fields(codec::encode(coefficients));
         put(request, "version", integer_value(1));
         put(request, "ticks", key(plan, "ticks"));
         put(request, "position", every_other(key(initial, "position")));

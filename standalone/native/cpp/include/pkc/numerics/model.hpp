@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/coefficients.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
@@ -25,14 +26,6 @@ struct NumericalObjective {
     std::int64_t tick = 0;
     std::string type = "POSITION";  // or MOTION: the custom-yaw score of the last tick's displacement
     Num smooth_lambda;
-};
-
-// The input state the coefficient compiler derived for each tick.
-struct CompiledMovement {
-    std::string profile, compiler;
-    std::vector<bool> horizontal_collision;  // one per state
-    std::vector<bool> ground, sprinting, air_sprinting;
-    std::vector<Num> move_forward, move_strafe;
 };
 
 using Branches = std::array<std::int64_t, 2>;  // one branch per axis
