@@ -34,6 +34,12 @@ class MoveBeamTest(unittest.TestCase):
                                math.exp(dist['jump 2t onto air'][0]))
         self.assertEqual((1, 2), (dist['jump 2t onto air'][2], dist['jump 3t onto air'][2]))
 
+    def test_landing_on_a_stage_s_anchor_starts_the_next_stage_in_order(self):
+        stages = [('b20', '0,0;1,1'), ('b22', '1,1;2,0')]
+        self.assertEqual(1, move_beam.stage_of(stages, [{'onto': 'b19'}, {'onto': None}, {'onto': 'b20'}]))
+        self.assertEqual(2, move_beam.stage_of(stages, [{'onto': 'b20'}, {'onto': 'b22'}]))
+        self.assertEqual(0, move_beam.stage_of(stages, [{'onto': 'b22'}]))
+
 
 if __name__ == '__main__':
     unittest.main()

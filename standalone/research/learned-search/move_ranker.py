@@ -34,10 +34,10 @@ KINDS = ('run', 'jump', 'slab_boost', 'normal_step', 'blip', 'blip_up', 'grind',
 # (an unknown solve, the search's own pruning, never checked) leave it unlabelled.
 NEGATIVE_CLASSES = ('solved_feasible', 'solved_infeasible', 'physics_impossible')
 FEATURES = ('kind', 'ticks', 'jumps', 'airborne', 'progress', 'offset', 'progressGap', 'progressRank', 'extraTicks',
-            'forward', 'sideways', 'backward', 'unreachedSide', 'candidates')
+            'forward', 'sideways', 'backward', 'unreachedSide', 'candidates', 'routeProgress')
 # The state's own facts (`frame::state_facts`), shared by its candidates: how long it has run, how it landed, how far
-# its face reaches toward the guide point and how far that is.
-STATE_FEATURES = ('groundTicks', 'airTicks', 'depth', 'gap')
+# its face reaches toward the guide point, how far that is, and how much of the frame's route is left.
+STATE_FEATURES = ('groundTicks', 'airTicks', 'depth', 'gap', 'routeLeft')
 FEATURES += STATE_FEATURES
 
 
@@ -111,7 +111,7 @@ def features(group):
             'extraTicks': f['ticks'] - fewest[f['onto']] if f['onto'] is not None else math.nan,
             'forward': headings['forward'], 'sideways': headings['sideways'], 'backward': headings['backward'],
             'unreachedSide': int(any(not e['beyond'] for e in entries)),
-            'candidates': len(facts),
+            'candidates': len(facts), 'routeProgress': nan_if_none(f.get('routeProgress')),
             **{key: nan_if_none(group['state'].get(key)) for key in STATE_FEATURES}})
     return out
 
