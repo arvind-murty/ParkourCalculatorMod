@@ -212,7 +212,7 @@ TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysics
     EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
     const Problem prepared = prepare_problem(key(e, "problem"));
     const Value problem = to_value(prepared);
-    const Value candidate = validate(prepared, key(key(e, "candidate"), "yaw"));
+    const Value candidate = to_value(validate(prepared, key(key(e, "candidate"), "yaw")));
     EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), field), key(candidate, field))) << field;

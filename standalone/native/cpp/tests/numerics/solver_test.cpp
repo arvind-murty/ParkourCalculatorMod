@@ -61,7 +61,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     put(request, "threshold", real(0.));
     put(request, "yaw", json("[0.0, 0.0, 0.0, 0.0]"));
     put(request, "fallbackYaw", json("[5.0, 5.0, 5.0, 5.0]"));
-    const double extent = number(key(validate(prepare_problem(object(request)), at(request, "yaw")), "objective"));
+    const double extent = validate(prepare_problem(object(request)), at(request, "yaw")).objective.value;
     put(request, "walls",
         array({object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("GE")}, {"rhs", real(.2 * extent)}}),
                object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("LE")}, {"rhs", real(.5 * extent)}})}));
@@ -75,7 +75,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     }
     EXPECT_TRUE(contains(seeds, text("fallback")));
     EXPECT_TRUE(carry);
-    EXPECT_TRUE(is_truthy(key(validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw")), "feasible")));
+    EXPECT_TRUE(validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw")).feasible);
 }
 
 TEST(SolverIntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
@@ -106,7 +106,7 @@ TEST(SolverIntegrationTests, Real11200And400WithAllRowsAndContacts) {
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_TRUE(json_eq(integer_value(rows), key(key(result, "problem"), "constraints")));
         EXPECT_TRUE(json_eq(integer_value(contacts), key(key(result, "problem"), "contacts")));
-        const Value candidate = validate(prepare_problem(request), key(key(result, "candidate"), "yaw"));
+        const Value candidate = to_value(validate(prepare_problem(request), key(key(result, "candidate"), "yaw")));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "missedContacts")));
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "patternMismatches")));
@@ -156,7 +156,7 @@ TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSee
         const Value result = solve(object(request), 10);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_GE(number(key(key(result, "candidate"), "objective")), minimum);
-        const Value replay = validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw"));
+        const Value replay = to_value(validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw")));
         EXPECT_TRUE(is_truthy(key(replay, "feasible")));
         EXPECT_TRUE(json_eq(key(key(result, "candidate"), "positions"), key(replay, "positions")));
         EXPECT_TRUE(json_eq(key(key(result, "candidate"), "velocity"), key(replay, "velocity")));
@@ -194,7 +194,7 @@ TEST(SolverIntegrationTests, Real11LaddersAndVerticalReplay) {
         const Value request = read("real11-" + std::to_string(ticks) + "-ladders.json.gz");
         const Value result = solve(request, 10);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
-        const Value candidate = validate(prepare_problem(request), key(key(result, "candidate"), "yaw"));
+        const Value candidate = to_value(validate(prepare_problem(request), key(key(result, "candidate"), "yaw")));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
         EXPECT_GE(number(key(candidate, "objective")), minimum);
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "verticalFailures")));

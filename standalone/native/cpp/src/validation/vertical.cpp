@@ -92,7 +92,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const Value& profil
         {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})},
         {"vertical", vertical_value},
     }));
-    const Value checked_value = validate(problem, numbers(problem.yaw));
+    const Value checked_value = to_value(validate(problem, numbers(problem.yaw)));
     const Object& checked = fields(checked_value);
     bool terminal_ground = true;
     if (!profiles.empty() && plan.stage == "jump") {

@@ -30,7 +30,9 @@ Value updated(const Value& row, std::initializer_list<std::pair<const char*, Val
     return object(out);
 }
 
-Value check(const Object& request, const Value& yaw) { return validate(prepare_problem(object(request)), yaw); }
+Value check(const Object& request, const Value& yaw) {
+    return to_value(validate(prepare_problem(object(request)), yaw));
+}
 
 using test::number;
 const Value& at2(const Value& rows, std::size_t i, std::size_t j) { return items(items(rows)[i])[j]; }
@@ -125,7 +127,7 @@ TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
     for (std::size_t i = 0; i < 4; ++i) {
         const Value& yaw = yaws[i];
         SCOPED_TRACE("yaw " + std::to_string(i));
-        EXPECT_THROW(validate(request, yaw), std::invalid_argument);
+        EXPECT_THROW(to_value(validate(request, yaw)), std::invalid_argument);
     }
 }
 

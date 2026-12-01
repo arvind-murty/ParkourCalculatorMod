@@ -653,8 +653,8 @@ Value full_strength(const Problem& problem, const Value& relaxed_candidate, cons
     Value answer{nullptr};
     std::string termination = "disk_finished";
     if (num(items(disk_deficits(problem, at(relaxed_point, "controls")))[0]).value < kPostAlarmFull) {
-        Value checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
-        if (is_truthy(at(fields(checked), "feasible"))) answer = checked;
+        const Candidate checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
+        if (checked.feasible) answer = to_value(checked);
     }
     if (is_null(answer)) {
         const Value pushed = post_alarm_run(problem, relaxed_candidate, object(relaxed),
@@ -740,9 +740,9 @@ Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feas
     if (outcome == "infeasible")
         return decided_result(problem, started, "unknown", kNull, "disk_finished", at(solved, "status"),
                               object(std::move(relaxed)));
-    Object candidate = fields(validate_controls(problem, at(solved, "controls")));
+    Candidate candidate = validate_controls(problem, at(solved, "controls"));
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
-    if (!is_truthy(at(candidate, "feasible")))
+    if (!candidate.feasible)
         return decided_result(problem, started, "unknown", kNull, "disk_rejected", at(solved, "status"),
                               object(std::move(relaxed)));
     const Value deficit_value = disk_deficits(problem, at(solved, "controls"));
@@ -752,8 +752,8 @@ Value relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feas
     put(relaxed, "peakTick", deficit.at(2));
     put(relaxed, "alarmTicks", alarmed);
     put(relaxed, "objective", at(solved, "objective"));
-    put(candidate, "model", text("relaxed_disk"));
-    const Value candidate_value = object(std::move(candidate));
+    candidate.model = "relaxed_disk";
+    const Value candidate_value = to_value(candidate);
     if (mode == DispatchMode::full_strength)
         return frame_end(problem, candidate_value, relaxed, started, seconds, on_incumbent, services);
     if (mode == DispatchMode::confirmed && !items(alarmed).empty() && !stop_on_feasible)

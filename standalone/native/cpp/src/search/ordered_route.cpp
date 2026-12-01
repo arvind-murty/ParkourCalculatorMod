@@ -313,59 +313,33 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
 
             const std::vector<RouteBlock>& blocks = route.blocks;
             auto checked_candidate = [&](const Problem& problem_now, const Value& returned_value,
-                                         Array* failures) -> std::optional<Object> {
+                                         Array* failures) -> std::optional<Candidate> {
                 const Object& returned = fields(returned_value);
                 const bool relaxed = get(returned, "controls") != nullptr;
-                Object candidate = fields(relaxed ? validate_controls(problem_now, at(returned, "controls"))
-                                                  : validate(problem_now, at(returned, "yaw")));
-                const Array& positions = items(at(candidate, "positions"));
+                Candidate candidate = relaxed ? validate_controls(problem_now, at(returned, "controls"))
+                                              : validate(problem_now, at(returned, "yaw"));
+                const std::vector<std::array<Num, 2>>& positions = candidate.positions;
                 Array failed;
                 for (const auto& c : listed(plan, "supportChecks")) {
                     const Array& check = items(c);
                     const auto tick = as_int(check[0]);
-                    const Array& p = items(positions.at(tick));
-                    if (!supports(blocks.at(as_int(check[1])), d(p[0]), d(p[1]), as_text(check[2])))
+                    const std::array<Num, 2>& p = positions.at(tick);
+                    if (!supports(blocks.at(as_int(check[1])), p[0].value, p[1].value, as_text(check[2])))
                         failed.push_back(object({{"state", check[0]}, {"block", check[1]}, {"kind", check[2]}}));
                 }
                 for (const auto& c : listed(plan, "exitChecks")) {
                     const Array& check = items(c);
-                    const Array& p = items(positions.at(as_int(check[0])));
-                    if (supports(blocks.at(as_int(check[1])), d(p[0]), d(p[1]), "run"))
+                    const std::array<Num, 2>& p = positions.at(as_int(check[0]));
+                    if (supports(blocks.at(as_int(check[1])), p[0].value, p[1].value, "run"))
                         failed.push_back(object({{"state", check[0]}, {"block", check[1]},
                                                  {"kind", text("run_off_still_supported")}}));
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
-                if (!is_truthy(at(candidate, "feasible")) || !failed.empty()) return std::nullopt;
-                Array raw;
-                if (relaxed) {
-                    put(candidate, "model", at(returned, "model"));
-                    const Array &velocity = items(at(candidate, "velocity")), &controls = items(at(candidate, "controls"));
-                    for (std::size_t t = 0; t < std::min(velocity.size(), controls.size()); ++t) {
-                        Array row;
-                        const Array &v = items(velocity[t]), &c = items(controls[t]);
-                        for (std::size_t a = 0; a < std::min(v.size(), c.size()); ++a)
-                            row.push_back(value(add(any_num(v[a]), any_num(c[a]))));
-                        raw.push_back(array(std::move(row)));
-                    }
-                } else {
-                    const Array &velocity = items(at(candidate, "velocity")), &yaw = items(at(candidate, "yaw"));
-                    const std::vector<Num> &base = problem_now.base, &magnitude = problem_now.magnitude;
-                    const double threshold = problem_now.threshold.value;
-                    for (std::size_t t = 0; t < yaw.size(); ++t) {
-                        const double angle = base[t].value + radians(d(yaw[t]));
-                        Array row;
-                        const Array& v = items(velocity[t]);
-                        for (std::size_t a = 0; a < v.size(); ++a) {
-                            const Num kept = std::fabs(d(v[a])) >= threshold ? any_num(v[a]) : whole(0);
-                            row.push_back(value(add(kept, mul(magnitude[t],
-                                                              flt(a == 0 ? std::cos(angle) : std::sin(angle))))));
-                        }
-                        raw.push_back(array(std::move(row)));
-                    }
-                }
-                put(candidate, "rawMovement", array(std::move(raw)));
-                if (problem_now.movement) put(candidate, "movement", codec::encode(*problem_now.movement));
-                put(candidate, "friction", numbers(problem_now.friction));
+                if (!candidate.feasible || !failed.empty()) return std::nullopt;
+                if (relaxed) candidate.model = as_text(at(returned, "model"));
+                candidate.raw_movement = raw_movement(problem_now, candidate);
+                if (problem_now.movement) candidate.movement = codec::encode(*problem_now.movement);
+                candidate.friction = problem_now.friction;
                 return candidate;
             };
             auto publish = [&](const Value& candidate) {
@@ -374,7 +348,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 if (!checked) return;
                 search.on_candidate(object({{"allocation", ints(allocation)},
                                             {"cost", integer_value(sum(allocation))},
-                                            {"candidate", object(std::move(*checked))},
+                                            {"candidate", to_value(*checked)},
                                             {"plan", plan_value},
                                             {"problemHash", text(fingerprint(problem))},
                                             {"route", route_value},
@@ -412,7 +386,7 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                     auto candidate = checked_candidate(problem, at(result, "candidate"), &failed);
                     diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
                     if (candidate)
-                        return object({{"status", text("feasible")}, {"candidate", object(std::move(*candidate))},
+                        return object({{"status", text("feasible")}, {"candidate", to_value(*candidate)},
                                        {"plan", plan_value}, {"problemHash", text(fingerprint(problem))},
                                        {"diagnostics", array(diagnostics)}});
                 }

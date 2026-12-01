@@ -101,7 +101,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded("fixtures/" + file)));
         const Problem prepared = prepare_problem(key(e, "problem"));
         const Value problem = to_value(prepared);
-        const Value candidate = validate(prepared, key(problem, "yaw"));
+        const Value candidate = to_value(validate(prepared, key(problem, "yaw")));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible"))) << canonical_json(candidate);
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));

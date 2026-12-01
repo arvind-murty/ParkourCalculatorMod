@@ -64,7 +64,7 @@ std::pair<Value, Value> relaxed(const Problem& p) {
     const Value content = disk_spec(p, {}, nullptr, true);
     const Value result = disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults);
     const Value& controls = key(result, "controls");
-    return {result, is_truthy(controls) ? validate_controls(p, controls) : kNull};
+    return {result, is_truthy(controls) ? to_value(validate_controls(p, controls)) : kNull};
 }
 
 Problem request(std::int64_t ticks, double magnitude, std::initializer_list<std::pair<const char*, Value>> changes = {}) {
@@ -129,8 +129,8 @@ struct WorkOnly {  // work-only mode for the scope
 // ---- ValidatorParityTests
 
 void assert_parity(const Problem& p, const Value& yaw) {
-    const Value expected = validate(p, yaw);
-    const Value actual = validate_controls(p, full_controls(p, yaw));
+    const Value expected = to_value(validate(p, yaw));
+    const Value actual = to_value(validate_controls(p, full_controls(p, yaw)));
     std::set<std::string> names;
     for (const auto& [name, _] : fields(expected)) names.insert(name);
     for (const auto& [name, _] : fields(actual)) names.insert(name);
@@ -164,7 +164,7 @@ TEST(ValidatorParityTests, FullMagnitudeControlsReplayExactlyLikeTheirFacings) {
         if (!is_null(key(row, "stockYaw"))) {
             const Problem q = prepare_problem(key(row, "request"));
             assert_parity(q, key(row, "stockYaw"));
-            EXPECT_TRUE(is_truthy(key(validate_controls(q, full_controls(q, key(row, "stockYaw"))), "feasible")));
+            EXPECT_TRUE(validate_controls(q, full_controls(q, key(row, "stockYaw"))).feasible);
             checked += 1;
         }
     }
@@ -176,18 +176,19 @@ TEST(ValidatorParityTests, TheSameDirectionWithLessAccelerationIsADifferentTraje
     const Value full = full_controls(p, json("[10.0, 20.0]"));
     Array half;
     for (const Value& c : items(full)) half.push_back(array({real(.5 * number(items(c)[0])), real(.5 * number(items(c)[1]))}));
-    EXPECT_TRUE(json_eq(key(validate_controls(p, full), "yaw"), key(validate_controls(p, array(half)), "yaw")));
-    EXPECT_FALSE(json_eq(key(validate_controls(p, full), "positions"), key(validate_controls(p, array(half)), "positions")));
+    EXPECT_TRUE(json_eq(numbers(validate_controls(p, full).yaw), numbers(validate_controls(p, array(half)).yaw)));
+    EXPECT_FALSE(json_eq(key(to_value(validate_controls(p, full)), "positions"),
+                         key(to_value(validate_controls(p, array(half))), "positions")));
 }
 
 TEST(ValidatorParityTests, AccelerationOutsideTheDiskIsInfeasible) {
     const Problem p = request(2, .1);
     const Value controls = array({array({real(.1 + 2 * kReplayTolerance), real(0.)}), json("[0.0, 0.05]")});
-    const Value checked = validate_controls(p, controls);
+    const Value checked = to_value(validate_controls(p, controls));
     EXPECT_FALSE(is_truthy(key(checked, "feasible")));
     EXPECT_TRUE(json_eq(text("acceleration_disk@0"), key(checked, "worstConstraint")));
-    EXPECT_TRUE(is_truthy(key(validate_controls(p, json("[[0.1, 0.0], [0.0, 0.05]]")), "feasible")));
-    EXPECT_THROW(validate_controls(p, json("[[0.1, 0.0]]")), std::invalid_argument);
+    EXPECT_TRUE(is_truthy(key(to_value(validate_controls(p, json("[[0.1, 0.0], [0.0, 0.05]]"))), "feasible")));
+    EXPECT_THROW(to_value(validate_controls(p, json("[[0.1, 0.0]]"))), std::invalid_argument);
 }
 
 // ---- ArchivedReal11Tests
@@ -423,7 +424,8 @@ TEST(DispatchTests, ARelaxedCandidateIsPublishedOnceWithoutAWorker) {
     EXPECT_TRUE(calls.empty());
     const Value& candidate = key(result, "candidate");
     EXPECT_TRUE(json_eq(text("relaxed_disk"), key(candidate, "model")));
-    EXPECT_TRUE(json_eq(key(validate_controls(p, key(candidate, "controls")), "positions"), key(candidate, "positions")));
+    EXPECT_TRUE(json_eq(key(to_value(validate_controls(p, key(candidate, "controls"))), "positions"),
+                        key(candidate, "positions")));
     EXPECT_TRUE(json_eq(array({candidate}), array(incumbents)));
     EXPECT_TRUE(json_eq(text(fingerprint(p)), key(result, "problemHash")));
 }
@@ -669,7 +671,7 @@ void assert_kept(const Problem& p, const Value& result) {
     ASSERT_TRUE(kept.has_value());
     EXPECT_TRUE(json_eq(real(*kept), key(key(result, "candidate"), "objective")));
     EXPECT_FALSE(has(key(result, "candidate"), "model"));
-    EXPECT_TRUE(is_truthy(key(validate(p, key(key(result, "candidate"), "yaw")), "feasible")));
+    EXPECT_TRUE(is_truthy(key(to_value(validate(p, key(key(result, "candidate"), "yaw"))), "feasible")));
 }
 
 TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExactFacings) {
@@ -688,7 +690,7 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
     for (std::size_t t = 0; t < controls.size(); ++t)
         yaw.push_back(real(degrees(std::atan2(number(items(controls[t])[1]), number(items(controls[t])[0])) -
                                    p.base[t].value)));
-    const Value answer = validate(p, array(yaw));
+    const Value answer = to_value(validate(p, array(yaw)));
     ASSERT_EQ(1u, f.requests.size());
     const Value& polish = f.requests[0];
     EXPECT_TRUE(json_eq(key(answer, "yaw"), key(polish, "yaw")));

@@ -111,7 +111,7 @@ TEST(ContinuationTests, IncumbentTracksMinimizationAndRejectsInvalidPaths) {
     EXPECT_TRUE(incumbent.consider(json("[90, 90]")));
     EXPECT_TRUE(incumbent.consider(json("[0, 0]")));
     ASSERT_TRUE(incumbent.best.has_value());
-    EXPECT_TRUE(json_eq(json("[90, 90]"), key(*incumbent.best, "yaw")));
+    EXPECT_TRUE(json_eq(json("[90, 90]"), numbers(incumbent.best->yaw)));
     EXPECT_EQ(2u, events.size());
 }
 

@@ -177,7 +177,7 @@ Value solve_numerical(const Problem& request, std::optional<double> seconds, std
     if (!is_cancelled()) {
         Value seed = kNull;
         try {
-            seed = validate(problem, numbers(problem.yaw));
+            seed = to_value(validate(problem, numbers(problem.yaw)));
         } catch (const std::invalid_argument&) {
         }
         if (!is_null(seed)) accept(seed);
@@ -326,7 +326,7 @@ Value solve_numerical(const Problem& request, std::optional<double> seconds, std
                         if (!yaw) throw std::invalid_argument("'yaw'");
                         Value candidate;
                         try {
-                            candidate = validate(problem, *yaw);
+                            candidate = to_value(validate(problem, *yaw));
                         } catch (const std::invalid_argument& failure) {
                             ++rejected;
                             last_rejection = text(failure.what());

@@ -180,8 +180,8 @@ private:
     // The validated candidate of a full-strength point, else null.
     Value accept(const Controls& controls) const {
         if (peak(controls) >= kPostAlarmFull) return kNull;
-        Value candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
-        return is_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
+        const Candidate candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
+        return candidate.feasible ? to_value(candidate) : kNull;
     }
 
     // The penalty push from `start`, or continuing an earlier push's `state`, stopped within G of the node's bound,

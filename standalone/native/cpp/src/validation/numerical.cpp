@@ -9,8 +9,53 @@
 #include <vector>
 
 #include "../angles.hpp"
+#include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/vertical.hpp"
+
+namespace pkc::codec {
+
+PKC_RECORD(ReplayResume);
+PKC_RECORD(Candidate);
+
+template <class R, class V>
+void describe(R& r, V& v, ReplayResume*) {
+    v.req("y", r.y);
+    v.req("vy", r.vy);
+    v.req("onGround", r.on_ground);
+    v.req("previousHorizontalCollision", r.previous_horizontal_collision);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, Candidate*) {
+    v.req("feasible", c.feasible);
+    v.req("violation", c.violation);
+    v.req("worstConstraint", c.worst_constraint);
+    v.req("objective", c.objective);
+    v.req("missedContacts", c.missed_contacts);
+    v.req("wrongSideContacts", c.wrong_side_contacts);
+    v.req("patternMismatches", c.pattern_mismatches);
+    v.req("yaw", c.yaw);
+    v.req("positions", c.positions);
+    v.req("velocity", c.velocity);
+    v.opt("movementMismatches", c.movement_mismatches);
+    v.opt("horizontalCollision", c.horizontal_collision);
+    v.opt("ladderPattern", c.ladder_pattern);
+    v.opt("ladderPatternMismatches", c.ladder_pattern_mismatches);
+    v.opt("y", c.y);
+    v.opt("vy", c.vy);
+    v.opt("onGround", c.on_ground);
+    v.opt("verticalFailures", c.vertical_failures);
+    v.opt("resume", c.resume);
+    v.opt("controls", c.controls);
+    v.opt("model", c.model);
+    v.opt("rawMovement", c.raw_movement);
+    v.opt("movement", c.movement);
+    v.opt("friction", c.friction);
+}
+
+}  // namespace pkc::codec
 
 namespace pkc {
 namespace {
@@ -37,23 +82,8 @@ namespace {
 
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
-Value pair(const Pair& p) { return array({value(p[0]), value(p[1])}); }
-
-Value bools(const std::vector<bool>& values) {
-    Array out;
-    for (bool v : values) out.push_back(boolean(v));
-    return array(std::move(out));
-}
-
-Value num_values(const std::vector<Num>& values) {
-    Array out;
-    for (const auto& v : values) out.push_back(value(v));
-    return array(std::move(out));
-}
-
 // _replay: the one recurrence/contact/wall/vertical check; controls[t] is tick t's acceleration.
-Object replay(const Problem& problem, const Array& yaw_values, const std::vector<Num>& yaw,
-              const std::vector<Pair>& controls) {
+Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std::vector<Pair>& controls) {
     const std::int64_t n = problem.ticks;
     std::vector<Pair> positions{problem.position}, velocities{problem.velocity};
     std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;
@@ -209,45 +239,40 @@ Object replay(const Problem& problem, const Array& yaw_values, const std::vector
     finite(score, "objective");
     const bool feasible = worst.value <= kReplayTolerance && missed.empty() && wrong_side.empty() && mismatches.empty() &&
                           cap_mismatches.empty() && vertical_failures.empty() && movement_mismatches.empty();
-    Array position_values, velocity_values;
-    for (const auto& p : positions) position_values.push_back(pair(p));
-    for (const auto& v : velocities) velocity_values.push_back(pair(v));
-    Object result{{"feasible", boolean(feasible)},
-                  {"violation", value(worst)},
-                  {"worstConstraint", worst_name},
-                  {"objective", value(score)},
-                  {"missedContacts", array(std::move(missed))},
-                  {"wrongSideContacts", array(std::move(wrong_side))},
-                  {"patternMismatches", array(std::move(mismatches))},
-                  {"yaw", array(yaw_values)},
-                  {"positions", array(std::move(position_values))},
-                  {"velocity", array(std::move(velocity_values))}};
+    Candidate result;
+    result.feasible = feasible;
+    result.violation = worst;
+    result.worst_constraint = worst_name;
+    result.objective = score;
+    result.missed_contacts = std::move(missed);
+    result.wrong_side_contacts = std::move(wrong_side);
+    result.pattern_mismatches = std::move(mismatches);
+    result.yaw = yaw;
+    result.positions = std::move(positions);
+    result.velocity = std::move(velocities);
     if (movement) {
-        put(result, "movementMismatches", array(std::move(movement_mismatches)));
-        put(result, "horizontalCollision", bools(previous_hits));
+        result.movement_mismatches = std::move(movement_mismatches);
+        result.horizontal_collision = previous_hits;
     }
     if (problem.ladder_ticks) {
-        put(result, "ladderPattern", array(std::move(caps)));
-        put(result, "ladderPatternMismatches", array(std::move(cap_mismatches)));
-        put(result, "horizontalCollision", bools(previous_hits));
+        result.ladder_pattern = std::move(caps);
+        result.ladder_pattern_mismatches = std::move(cap_mismatches);
+        result.horizontal_collision = previous_hits;
     }
     if (vertical) {
-        put(result, "y", num_values(y));
-        put(result, "vy", num_values(vy));
-        put(result, "onGround", bools(grounded));
-        put(result, "horizontalCollision", bools(previous_hits));
-        put(result, "verticalFailures", array(std::move(vertical_failures)));
-        put(result, "resume", object({{"y", value(y.back())},
-                                      {"vy", value(vy.back())},
-                                      {"onGround", boolean(grounded.back())},
-                                      {"previousHorizontalCollision", boolean(previous_hits.back())}}));
+        result.y = y;
+        result.vy = vy;
+        result.on_ground = grounded;
+        result.horizontal_collision = previous_hits;
+        result.vertical_failures = std::move(vertical_failures);
+        result.resume = ReplayResume{y.back(), vy.back(), grounded.back(), previous_hits.back()};
     }
     return result;
 }
 
 }  // namespace
 
-Value validate(const Problem& problem, const Value& yaw_value) {
+Candidate validate(const Problem& problem, const Value& yaw_value) {
     const std::int64_t n = problem.ticks;
     if (!is_list(yaw_value) || static_cast<std::int64_t>(items(yaw_value).size()) != n)
         fail("Wrong returned facing count");
@@ -259,10 +284,10 @@ Value validate(const Problem& problem, const Value& yaw_value) {
         const double angle = base[t].value + radians(yaw[t].value);
         controls.push_back({flt(magnitude[t].value * std::cos(angle)), flt(magnitude[t].value * std::sin(angle))});
     }
-    return object(replay(problem, items(yaw_value), yaw, controls));
+    return replay(problem, yaw, controls);
 }
 
-Value validate_controls(const Problem& problem, const Value& controls_value) {
+Candidate validate_controls(const Problem& problem, const Value& controls_value) {
     const std::int64_t n = problem.ticks;
     const auto ticks = static_cast<std::size_t>(n);
     if (!is_list(controls_value) || items(controls_value).size() != ticks ||
@@ -274,12 +299,9 @@ Value validate_controls(const Problem& problem, const Value& controls_value) {
         controls.push_back({number(items(c)[0], "returned control"), number(items(c)[1], "returned control")});
     const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Num> yaw;
-    Array yaw_values;
-    for (std::size_t t = 0; t < ticks; ++t) {
+    for (std::size_t t = 0; t < ticks; ++t)
         yaw.push_back(flt(wrap(degrees(std::atan2(controls[t][1].value, controls[t][0].value) - base[t].value))));
-        yaw_values.push_back(value(yaw.back()));
-    }
-    Object result = replay(problem, yaw_values, yaw, controls);
+    Candidate result = replay(problem, yaw, controls);
     // Full-magnitude controls exceed the disk by rounding; only a real excess fails.
     std::size_t worst = 0;
     std::vector<double> excess;
@@ -288,16 +310,41 @@ Value validate_controls(const Problem& problem, const Value& controls_value) {
         if (excess[t] > excess[worst]) worst = t;
     }
     if (excess[worst] > kReplayTolerance) {
-        put(result, "feasible", boolean(false));
-        if (excess[worst] > num(at(result, "violation")).value) {
-            put(result, "violation", real(excess[worst]));
-            put(result, "worstConstraint", text("acceleration_disk@" + std::to_string(worst)));
+        result.feasible = false;
+        if (excess[worst] > result.violation.value) {
+            result.violation = flt(excess[worst]);
+            result.worst_constraint = text("acceleration_disk@" + std::to_string(worst));
         }
     }
-    Array copies;
-    for (const auto& c : items(controls_value)) copies.push_back(array(items(c)));
-    put(result, "controls", array(std::move(copies)));
-    return object(std::move(result));
+    result.controls = controls;
+    return result;
 }
+
+std::vector<std::array<Num, 2>> raw_movement(const Problem& problem, const Candidate& candidate) {
+    std::vector<std::array<Num, 2>> raw;
+    if (candidate.controls) {
+        const auto& controls = *candidate.controls;
+        for (std::size_t t = 0; t < std::min(candidate.velocity.size(), controls.size()); ++t)
+            raw.push_back(
+                {add(candidate.velocity[t][0], controls[t][0]), add(candidate.velocity[t][1], controls[t][1])});
+        return raw;
+    }
+    const double threshold = problem.threshold.value;
+    for (std::size_t t = 0; t < candidate.yaw.size(); ++t) {
+        const double angle = problem.base[t].value + radians(candidate.yaw[t].value);
+        const double q[2] = {std::cos(angle), std::sin(angle)};
+        std::array<Num, 2> row;
+        for (std::size_t a = 0; a < 2; ++a) {
+            const Num& v = candidate.velocity[t][a];
+            const Num kept = std::fabs(v.value) >= threshold ? v : whole(0);
+            row[a] = add(kept, mul(problem.magnitude[t], flt(q[a])));
+        }
+        raw.push_back(row);
+    }
+    return raw;
+}
+
+Value to_value(const Candidate& candidate) { return codec::encode(candidate); }
+Candidate candidate_from_value(const Value& value) { return codec::from_value<Candidate>(value, "candidate"); }
 
 }  // namespace pkc

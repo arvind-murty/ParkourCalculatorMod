@@ -109,7 +109,7 @@ TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTra
         put(request, "base", array(repeated(5, real(0.))));
         Array start = {real(-90.)};
         for (const Value& v : random_yaw(4)) start.push_back(v);
-        const Value known = validate(prepare_problem(object(request)), array(start));
+        const Value known = to_value(validate(prepare_problem(object(request)), array(start)));
         std::vector<ConstraintRow> walls;
         const char* modes[] = {"X", "Z"};
         for (std::size_t axis = 0; axis < 2; ++axis)
@@ -130,11 +130,11 @@ TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTra
         const std::string digest = fingerprint(original);
         Problem reduced = original;
         reduced.walls = reduce_walls(original.walls).walls;
-        EXPECT_TRUE(is_truthy(key(validate(original, key(known, "yaw")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(to_value(validate(original, key(known, "yaw"))), "feasible")));
         std::vector<Value> yaws = {key(known, "yaw")};
         for (int i = 0; i < 10; ++i) yaws.push_back(array(random_yaw(5)));
         for (const Value& yaw : yaws)
-            EXPECT_TRUE(json_eq(key(validate(original, yaw), "feasible"), key(validate(reduced, yaw), "feasible")));
+            EXPECT_EQ(validate(original, yaw).feasible, validate(reduced, yaw).feasible);
         EXPECT_EQ(digest, fingerprint(original));
     }
 }

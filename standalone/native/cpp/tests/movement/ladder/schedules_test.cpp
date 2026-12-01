@@ -485,7 +485,7 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
                                                       {"vertical", key(t, "vertical")},
                                                       {"objective", object({{"axis", text("X")}, {"sense", text("MAX")},
                                                                             {"tick", integer_value(n)}})}}));
-        const Value checked = validate(problem, numbers(problem.yaw));
+        const Value checked = to_value(validate(problem, numbers(problem.yaw)));
         EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         EXPECT_TRUE(json_eq(key(t, "position"), key(checked, "y")));
         EXPECT_TRUE(json_eq(key(t, "velocity"), key(checked, "vy")));

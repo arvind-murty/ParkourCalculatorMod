@@ -112,7 +112,7 @@ TEST(CaptureTests, VerticalReferenceFailureCannotBeAcceptedAsFeasible) {
                                       "onGround": false, "previousHorizontalCollision": false,
                                       "sneak": [false], "jumpVelocity": [null],
                                       "referencePosition": [0, 0.1]})"));
-    const Value result = validate(prepare_problem(object(request)), json("[0]"));
+    const Value result = to_value(validate(prepare_problem(object(request)), json("[0]")));
     EXPECT_FALSE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(json_eq(text("Y@1"), key(result, "worstConstraint")));
 }

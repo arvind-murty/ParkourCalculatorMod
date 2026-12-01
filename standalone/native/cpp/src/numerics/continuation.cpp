@@ -101,8 +101,8 @@ std::string run(const Problem& problem, const Phase& phase, const std::function<
             std::string kind;
             if (incumbent.best) {
                 if (stop) return "User_Requested_Stop";
-                if (polished.count(key(at(fields(*incumbent.best), "yaw")))) break;
-                yaw = at(fields(*incumbent.best), "yaw");
+                if (polished.count(key(numbers(incumbent.best->yaw)))) break;
+                yaw = numbers(incumbent.best->yaw);
                 pattern = incumbent.pattern();
                 kind = "incumbent_polish";
             } else {
@@ -112,7 +112,7 @@ std::string run(const Problem& problem, const Phase& phase, const std::function<
             auto [next, ran] = solve_phase(yaw, pattern, deadline, 1, kind, name);
             yaw = next;
             if (ran && succeeded(status) && incumbent.best && json_equal(incumbent.pattern(), pattern))
-                polished.insert(key(at(fields(*incumbent.best), "yaw")));
+                polished.insert(key(numbers(incumbent.best->yaw)));
             if (!ran || succeeded(status) || status == "User_Requested_Stop") break;
         }
     }

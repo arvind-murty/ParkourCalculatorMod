@@ -1309,38 +1309,12 @@ Value replay_witness(const Scene& scene, const Value& best_value, Compiler& comp
     put(request, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
     const Problem problem = prepare_problem(object(std::move(request)));
     const Value& model = get_or_null(candidate_in, "model");
-    Object candidate;
-    if (!is_null(model) && as_text(model) == "relaxed_disk") {
-        // A relaxed search witness replays its own acceleration vectors.
-        candidate = fields(validate_controls(problem, at(candidate_in, "controls")));
-        Array raw;
-        const Array &velocity = items(at(candidate, "velocity")), &controls = items(at(candidate, "controls"));
-        for (std::size_t t = 0; t < std::min(velocity.size(), controls.size()); ++t) {
-            const Array &v = items(velocity[t]), &a = items(controls[t]);
-            Array row;
-            for (std::size_t i = 0; i < std::min(v.size(), a.size()); ++i) row.push_back(value(add(num(v[i]), num(a[i]))));
-            raw.push_back(array(std::move(row)));
-        }
-        put(candidate, "rawMovement", array(std::move(raw)));
-    } else {
-        candidate = fields(validate(problem, numbers(problem.yaw)));
-        const double limit = problem.threshold.value;
-        const Array& velocity = items(at(candidate, "velocity"));
-        const std::vector<Num> &yaw = problem.yaw, &base = problem.base, &magnitude = problem.magnitude;
-        Array raw;
-        for (std::size_t t = 0; t < yaw.size(); ++t) {
-            const double angle = base[t].value + yaw[t].value * (M_PI / 180.0);
-            const double q[2] = {std::cos(angle), std::sin(angle)};
-            const Array& v = items(velocity[t]);
-            Array row;
-            for (std::size_t i = 0; i < 2; ++i) {
-                const Num kept = std::fabs(num(v[i]).value) >= limit ? num(v[i]) : whole(0);
-                row.push_back(value(add(kept, mul(magnitude[t], flt(q[i])))));
-            }
-            raw.push_back(array(std::move(row)));
-        }
-        put(candidate, "rawMovement", array(std::move(raw)));
-    }
+    // A relaxed search witness replays its own acceleration vectors.
+    Candidate replayed = !is_null(model) && as_text(model) == "relaxed_disk"
+                             ? validate_controls(problem, at(candidate_in, "controls"))
+                             : validate(problem, numbers(problem.yaw));
+    replayed.raw_movement = raw_movement(problem, replayed);
+    Object candidate = fields(to_value(replayed));
     bool support = true;
     const std::vector<RouteBlock>& blocks = route.blocks;
     const Array& positions = items(at(candidate, "positions"));
