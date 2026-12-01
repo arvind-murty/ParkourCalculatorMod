@@ -112,7 +112,40 @@ progress up to 3.28 against 2.26 for the jump onto b22 (offset 1.77). Real11 tur
 never do, and no fact says a face lies behind on the route. Airborne states have no departure face, so their moves
 carry no progress or offset at all.
 
+The guide point above, (729.5, -1093), was wrong: it is b7's guide point, taken from a report on another case. The
+section below redoes the beam with the search's own guide plan for this case.
+
+## Route facts, solved speed, and the beam on the right routes (2026-12-01)
+
+Each move now also carries its progress along the frame's guide points (`routeProgress`: the arc position of its end
+region's centre minus its departure's) and each state the route left; airborne states depart from the region their
+case heads for, so slab boosts and grinds get facts (dataset `moves-records-v3`). The solved speed is the state's own
+node solve (`solve_program`, the search's decision velocity), on every state (`moves-records-v4`): feasible on 9,275
+of 13,888 states (2,308 untested at a landing tick, 1,711 exhausted, 467 frame starts with an empty prefix, 127
+suspended), 0.015 s median per solve.
+
+| Top-1 | All allowed | Generated only | Exact negatives | Family ip |
+|---|---|---|---|---|
+| Most progress | 0.801 | 0.700 | 0.770 | 0.940 |
+| Model (route facts) | **0.915** | 0.865 | **0.752** | 0.905 |
+| Model with solved speed | 0.920 | 0.867 | 0.680 | 0.911 |
+
+Before the full run, a test on 547 states where the oracle ran another tick or jumped (`runs/learned-search/
+speed-test/analysis-feasible.log`) told the two apart with AUC 0.921 from the state facts and 0.944 with the solved
+speed. In the ranker the speed adds 0.005 top-1 and costs 0.072 on the exact negatives, so it stays out of the main
+model. A node solve's witness is one feasible point, not the fastest: with 6 run ticks a state can show less speed
+than with 1.
+
+The beam on Real11 with the guide plan's stages (b7 to b20 until landing on b20, then b20 to b22;
+`runs/learned-search/real11-beam-v3/`): no variant lands on b22 within 16 moves. The optimal strat's moves now rank
+1, 1, 1, 1, 3, 1, 5, 3, 5, 1, 2 (log-probability -16.75, from -31.51). On b19 the frame toward b20 gives no
+direction: b20's guide point lies inside b19's face in player space (gap 0, route left 0), so the model keeps
+running. With b19 + b20 as one held set toward b22 (`real11-beam-v3-one/`, width 50, depth 20) nothing finishes
+either: the best variants leave b20 by a 5-tick jump into the air, land on b11 and alternate z+ grinds and run ticks
+there; the optimal strat would score -18.95 but is pruned on the way (ranks 1, 1, 1, 1, 6, 2, 3, 2, 3, 1, 2).
+
 ## Next
 
 The training maps have no turnarounds or held sets (plan step 4), and a set of proposals is judged by solves per
-frame in the loop (step 5), not by top-1 on these states.
+frame in the loop (step 5), not by top-1 on these states. The beam scores proposals only; in the loop, solves would
+cut the b11 loops and the run-on.

@@ -15,7 +15,7 @@ Scores, each ranking a state's candidates:
 - `generator`: the generators' order (what the search tries first).
 - `progress`: most progress toward the frame's guide point first, ties by fewer ticks.
 - `model`: LightGBM lambdarank on the move's and the state's facts; folds leave one map family out (as `train.py`).
-  Two variants: negatives from the generated moves only, and without the state's facts.
+  Three variants: negatives from the generated moves only, without the state's facts, and with its solved speed.
 
 Metrics per score: top-1 (the best-ranked candidate is a positive), recall at 2 and 3, mean reciprocal rank of the
 best-ranked positive, among every allowed move; split by whether a positive is a run tick or a jump, and per family;
@@ -39,9 +39,10 @@ FEATURES = ('kind', 'ticks', 'jumps', 'airborne', 'progress', 'offset', 'progres
 # its face reaches toward the guide point, how far that is, and how much of the frame's route is left.
 STATE_FEATURES = ('groundTicks', 'airTicks', 'depth', 'gap', 'routeLeft')
 # The state's speed from its own node solve (the decision velocity the search has before it picks a child), where
-# that solve was feasible: its size and its component toward the guide point.
+# that solve was feasible: its size and its component toward the guide point. Only in a variant: it adds 0.005 top-1
+# and costs 0.072 on the exact negatives (results/move-ranker.md).
 SOLVED_FEATURES = ('speed', 'speedAlong')
-FEATURES += STATE_FEATURES + SOLVED_FEATURES
+FEATURES += STATE_FEATURES
 
 
 def arrival_labels(label_dir):
@@ -230,10 +231,9 @@ def main(label_dir, moves_dir, out_json=None):
                 'progress': [progress_scores(g) for g in groups],
                 'model': model_scores(groups, 'labelAll'),
                 'model, negatives generated only': model_scores(groups),
-                'model, no state facts': model_scores(
-                    groups, 'labelAll', [f for f in FEATURES if f not in STATE_FEATURES + SOLVED_FEATURES]),
-                'model, no solved speed': model_scores(groups, 'labelAll',
-                                                       [f for f in FEATURES if f not in SOLVED_FEATURES])}
+                'model, no state facts': model_scores(groups, 'labelAll',
+                                                      [f for f in FEATURES if f not in STATE_FEATURES]),
+                'model, with solved speed': model_scores(groups, 'labelAll', FEATURES + SOLVED_FEATURES)}
     result = report(groups, by_score)
     for split, scores in result.items():
         print(split)
