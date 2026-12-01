@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
+#include "pkc/numerics/constraints.hpp"
 #include "pkc/program.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/value.hpp"
@@ -51,10 +53,42 @@ struct FrameEndRecord {
     bool cached = false;
 };
 
+// A rejected worker candidate: why its facings could not be replayed, or its infeasible replay without the trajectory.
+struct RejectedReplay {
+    Candidate candidate;
+};
+using Rejection = std::variant<std::string, RejectedReplay>;
+
 struct NumericalDiagnostics {
     std::int64_t rejected_candidates = 0;
-    Value last_rejection;  // the last rejected candidate's failure, or null
-    Array stderr_lines;    // the worker's last stderr lines
+    Nullable<Rejection> last_rejection;
+    std::vector<std::string> stderr_lines;  // the worker's last stderr lines
+};
+
+// The solved problem's size, threshold, objective and capture source.
+struct ProblemSummary {
+    std::int64_t ticks = 0, constraints = 0, contacts = 0;
+    Num threshold;
+    NumericalObjective objective;
+    Nullable<Value> source;
+};
+
+// A worker's phase message: one IPOPT run's status, iterations and seconds, the inertia pattern's zero and surviving
+// branches, the phase kind and seed, the saturated ladder clamps, the clamp attempt, the constraint rows before and
+// after merging equivalent ones, and the request's objective mode and stop rule.
+struct WorkerPhase {
+    std::string type;  // "phase"
+    std::string status;
+    std::int64_t iterations = 0;
+    Num seconds;
+    std::int64_t zeros = 0, survivors = 0;
+    std::string kind, seed;
+    std::int64_t ladder_saturated = 0, cap_attempt = 0;
+    bool simple_bound_extraction = false;
+    std::int64_t constraint_rows_before_extraction = 0;
+    WallReduction wall_reduction;
+    std::string objective_mode;
+    bool stop_on_feasible = false;
 };
 
 struct NumericalResult {
@@ -65,13 +99,13 @@ struct NumericalResult {
     std::string objective_mode, problem_hash;
     Num elapsed_seconds;
     Nullable<Num> first_feasible_seconds;
-    Value problem;  // problem_summary
+    ProblemSummary problem;
     std::string termination;
-    Value worker_status;
+    Nullable<std::string> worker_status;
     bool worker_launched = false;
     Nullable<std::string> error;
     Num tolerance;
-    Array phases;
+    std::vector<WorkerPhase> phases;
     std::optional<std::string> backend;  // clarabel or ipopt; absent for a plain IPOPT solve
     std::optional<DiskRecord> disk;      // the relaxed dispatch's
     NumericalDiagnostics diagnostics;
@@ -79,6 +113,8 @@ struct NumericalResult {
     std::optional<FrameEndRecord> frame_end;
     std::optional<std::string> fallback;  // why the relaxed dispatch fell back to IPOPT
 };
+
+ProblemSummary problem_summary(const Problem& problem);
 
 Value to_value(const NumericalResult& result);
 NumericalResult numerical_result_from_value(const Value& value);

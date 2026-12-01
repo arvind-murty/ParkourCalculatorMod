@@ -6,8 +6,6 @@
 #include <tuple>
 #include <vector>
 
-#include "../schema.hpp"
-
 namespace pkc {
 
 ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
@@ -16,7 +14,7 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
     struct Group {
         Key key;
         std::size_t representative;
-        Array sources;
+        std::vector<std::int64_t> sources;
     };
     std::vector<Group> groups;
     for (std::size_t index = 0; index < walls.size(); ++index) {
@@ -34,24 +32,20 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
         for (auto& candidate : groups)
             if (candidate.key == key) group = &candidate;
         if (!group) group = &groups.emplace_back(Group{std::move(key), index, {}});
-        group->sources.push_back(integer_value(static_cast<std::int64_t>(index)));
+        group->sources.push_back(static_cast<std::int64_t>(index));
         if (simple) {
             const double old = walls[group->representative].rhs.value;
             if (cmp == "GE" ? wall.rhs.value > old : wall.rhs.value < old) group->representative = index;
         }
     }
     ReducedWalls out;
-    Array representatives, sources;
-    for (const auto& group : groups) {
+    out.audit.original = static_cast<std::int64_t>(walls.size());
+    out.audit.retained = static_cast<std::int64_t>(groups.size());
+    for (auto& group : groups) {
         out.walls.push_back(walls[group.representative]);
-        representatives.push_back(integer_value(static_cast<std::int64_t>(group.representative)));
-        sources.push_back(array(group.sources));
+        out.audit.representatives.push_back(static_cast<std::int64_t>(group.representative));
+        out.audit.source_indices.push_back(std::move(group.sources));
     }
-    const auto retained = static_cast<std::int64_t>(groups.size());
-    out.audit = object({{"original", integer_value(static_cast<std::int64_t>(walls.size()))},
-                        {"retained", integer_value(retained)},
-                        {"representatives", array(std::move(representatives))},
-                        {"sourceIndices", array(std::move(sources))}});
     return out;
 }
 

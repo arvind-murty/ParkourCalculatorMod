@@ -20,9 +20,12 @@
 #include <utility>
 #include <vector>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 
@@ -32,10 +35,6 @@ namespace pkc {
 namespace {
 
 constexpr std::size_t kMaxLine = 2000000;  // readline(2000001): a longer response is an error
-
-double seconds_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 std::string os_error(int code) { return "[Errno " + std::to_string(code) + "] " + std::strerror(code); }
 
@@ -166,10 +165,11 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     Messages messages;
     std::mutex stderr_mutex;
     std::deque<std::string> stderr_lines;  // the last 20
-    Array phases;
+    std::vector<WorkerPhase> phases;
     std::optional<Candidate> best;
     Nullable<Num> first_feasible;
-    Value last_rejection = kNull, worker_status = kNull;
+    Nullable<Rejection> last_rejection;
+    Nullable<std::string> worker_status;
     std::optional<std::string> error;
     std::int64_t rejected = 0;
     std::string termination = "worker_finished";
@@ -340,19 +340,12 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                             candidate = validate(problem, returned_facings(*yaw));
                         } catch (const std::invalid_argument& failure) {
                             ++rejected;
-                            last_rejection = text(failure.what());
+                            last_rejection.value = failure.what();
                             continue;
                         }
                         if (!candidate.feasible) {
                             ++rejected;
-                            Object kept;
-                            const Value encoded = to_value(candidate);
-                            for (const auto& [key, value] : fields(encoded))
-                                if (key != "yaw" && key != "positions" && key != "velocity" && key != "y" &&
-                                    key != "vy" && key != "onGround" && key != "horizontalCollision" &&
-                                    key != "ladderPattern")
-                                    kept.emplace_back(key, value);
-                            last_rejection = object(std::move(kept));
+                            last_rejection.value = RejectedReplay{std::move(candidate)};
                             continue;
                         }
                         accept(candidate);
@@ -361,13 +354,14 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                             break;
                         }
                     } else if (kind == "phase") {
-                        phases.push_back(message);
+                        phases.push_back(codec::from_value<WorkerPhase>(message, "phase"));
                     } else if (kind == "done") {
                         const Value* status = get(m, "status");
                         if (!status) throw std::invalid_argument("'status'");
-                        worker_status = is_null(*status) ? kNull
-                                        : text(std::holds_alternative<std::string>(status->data) ? as_text(*status)
-                                                                                                 : dumps(*status, false, false));
+                        if (!is_null(*status))
+                            worker_status.value = std::holds_alternative<std::string>(status->data)
+                                                      ? as_text(*status)
+                                                      : dumps(*status, false, false);
                     } else if (kind == "error") {
                         const Value* text_value = get(m, "message");
                         if (!text_value) throw std::invalid_argument("'message'");
@@ -420,8 +414,8 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     result.tolerance = flt(kReplayTolerance);
     result.phases = std::move(phases);
     result.diagnostics.rejected_candidates = rejected;
-    result.diagnostics.last_rejection = last_rejection;
-    for (const auto& line : stderr_lines) result.diagnostics.stderr_lines.push_back(text(line));
+    result.diagnostics.last_rejection = std::move(last_rejection);
+    result.diagnostics.stderr_lines.assign(stderr_lines.begin(), stderr_lines.end());
     return result;
 }
 

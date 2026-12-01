@@ -19,6 +19,8 @@ PKC_RECORD(DiskDecision);
 PKC_RECORD(DiskRecord);
 PKC_RECORD(Confirmation);
 PKC_RECORD(FrameEndRecord);
+PKC_RECORD(WallReduction);
+PKC_RECORD(WorkerPhase);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -168,6 +170,33 @@ void describe(R& f, V& v, FrameEndRecord*) {
     v.req("ipoptCalls", f.ipopt_calls);
     v.req("clarabelSolves", f.clarabel_solves);
     v.req("cached", f.cached);
+}
+
+template <class R, class V>
+void describe(R& w, V& v, WallReduction*) {
+    v.req("original", w.original);
+    v.req("retained", w.retained);
+    v.req("representatives", w.representatives);
+    v.req("sourceIndices", w.source_indices);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, WorkerPhase*) {
+    v.req("type", p.type);
+    v.req("status", p.status);
+    v.req("iterations", p.iterations);
+    v.req("seconds", p.seconds);
+    v.req("zeros", p.zeros);
+    v.req("survivors", p.survivors);
+    v.req("kind", p.kind);
+    v.req("seed", p.seed);
+    v.req("ladderSaturated", p.ladder_saturated);
+    v.req("capAttempt", p.cap_attempt);
+    v.req("simpleBoundExtraction", p.simple_bound_extraction);
+    v.req("constraintRowsBeforeExtraction", p.constraint_rows_before_extraction);
+    v.req("wallReduction", p.wall_reduction);
+    v.req("objectiveMode", p.objective_mode);
+    v.req("stopOnFeasible", p.stop_on_feasible);
 }
 
 }  // namespace pkc::codec

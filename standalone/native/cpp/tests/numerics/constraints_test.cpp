@@ -52,8 +52,8 @@ TEST(NumericalConstraintTests, StrongestBoundsPreserveAllSourceIndicesWithoutMut
     Array rhs;
     for (const ConstraintRow& r : reduced.walls) rhs.push_back(value(r.rhs));
     EXPECT_TRUE(json_eq(json("[3.0, 7.0]"), array(rhs)));
-    EXPECT_TRUE(json_eq(json("[1, 5]"), key(reduced.audit, "representatives")));
-    EXPECT_TRUE(json_eq(json("[[0, 1, 2, 3], [4, 5, 6]]"), key(reduced.audit, "sourceIndices")));
+    EXPECT_EQ((std::vector<std::int64_t>{1, 5}), reduced.audit.representatives);
+    EXPECT_EQ((std::vector<std::vector<std::int64_t>>{{0, 1, 2, 3}, {4, 5, 6}}), reduced.audit.source_indices);
     EXPECT_TRUE(json_eq(original, to_value(walls)));
 }
 
@@ -69,9 +69,9 @@ TEST(NumericalConstraintTests, OnlyExactFacingRelativeAndCrossAxisDuplicatesMerg
     }
     const ReducedWalls reduced = reduce_walls(all);
     EXPECT_TRUE(json_eq(to_value(walls), to_value(reduced.walls)));
-    Array indices;
-    for (std::int64_t i = 0; i < 6; ++i) indices.push_back(array({integer_value(i), integer_value(i + 6)}));
-    EXPECT_TRUE(json_eq(array(indices), key(reduced.audit, "sourceIndices")));
+    std::vector<std::vector<std::int64_t>> indices;
+    for (std::int64_t i = 0; i < 6; ++i) indices.push_back({i, i + 6});
+    EXPECT_EQ(indices, reduced.audit.source_indices);
 }
 
 TEST(NumericalConstraintTests, ContradictionsEqualitiesDistinctTicksAndAxesSurvive) {

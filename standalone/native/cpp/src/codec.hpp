@@ -18,6 +18,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "pkc/ordered_map.hpp"
@@ -85,6 +86,8 @@ template <class T, std::size_t N>
 void decode(const Value& value, std::array<T, N>& out, const Path& path);
 template <class... T>
 void decode(const Value& value, std::tuple<T...>& out, const Path& path);
+template <class... T>
+void decode(const Value& value, std::variant<T...>& out, const Path& path);
 template <class T>
 void decode(const Value& value, std::shared_ptr<T>& out, const Path& path);
 template <class T>
@@ -101,6 +104,8 @@ template <class T, std::size_t N>
 Value encode(const std::array<T, N>& values);
 template <class... T>
 Value encode(const std::tuple<T...>& values);
+template <class... T>
+Value encode(const std::variant<T...>& value);
 template <class T>
 Value encode(const std::shared_ptr<T>& value);
 template <class T>
@@ -167,6 +172,24 @@ void decode(const Value& value, std::tuple<T...>& out, const Path& path) {
     if (items.size() != sizeof...(T)) fail(path, "expected " + std::to_string(sizeof...(T)) + " items");
     std::size_t i = 0;
     std::apply([&](auto&... item) { ((decode(items[i], item, element(path, i)), ++i), ...); }, out);
+}
+
+// A variant is the first alternative, in declaration order, that decodes the value.
+template <class... T>
+void decode(const Value& value, std::variant<T...>& out, const Path& path) {
+    bool decoded = false;
+    const auto attempt = [&](auto alternative) {
+        if (decoded) return;
+        try {
+            decode(value, alternative, path);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        out = std::move(alternative);
+        decoded = true;
+    };
+    (attempt(T{}), ...);
+    if (!decoded) fail(path, "matches no alternative");
 }
 
 // A shared object decodes fresh: decoded objects are never shared, as after a JSON round trip.
@@ -315,6 +338,11 @@ Value encode(const std::tuple<T...>& values) {
     array->reserve(sizeof...(T));
     std::apply([&](const auto&... item) { (array->push_back(encode(item)), ...); }, values);
     return {std::shared_ptr<const Array>(std::move(array))};
+}
+
+template <class... T>
+Value encode(const std::variant<T...>& value) {
+    return std::visit([](const auto& alternative) { return encode(alternative); }, value);
 }
 
 template <class T>
@@ -471,6 +499,11 @@ public:
     template <class... T>
     void add(const std::tuple<T...>& values) {
         std::apply([&](const auto&... item) { (add(item), ...); }, values);
+    }
+    template <class... T>
+    void add(const std::variant<T...>& value) {
+        word(value.index());
+        std::visit([&](const auto& alternative) { add(alternative); }, value);
     }
     template <class T>
     void add(const std::shared_ptr<T>& value) {

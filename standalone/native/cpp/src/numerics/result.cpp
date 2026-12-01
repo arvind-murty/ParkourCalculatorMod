@@ -6,14 +6,48 @@
 
 namespace pkc::codec {
 
+PKC_RECORD(RejectedReplay);
 PKC_RECORD(NumericalDiagnostics);
+PKC_RECORD(ProblemSummary);
 PKC_RECORD(NumericalResult);
+
+// The replay's verdict without the trajectory the worker's facings produced.
+template <class R, class V>
+void describe(R& r, V& v, RejectedReplay*) {
+    auto& c = r.candidate;
+    v.req("feasible", c.feasible);
+    v.req("violation", c.violation);
+    v.req("worstConstraint", c.worst_constraint);
+    v.req("objective", c.objective);
+    v.req("missedContacts", c.missed_contacts);
+    v.req("wrongSideContacts", c.wrong_side_contacts);
+    v.req("patternMismatches", c.pattern_mismatches);
+    v.opt("movementMismatches", c.movement_mismatches);
+    v.opt("ladderPatternMismatches", c.ladder_pattern_mismatches);
+    v.opt("verticalFailures", c.vertical_failures);
+    v.opt("resume", c.resume);
+    v.opt("controls", c.controls);
+    v.opt("model", c.model);
+    v.opt("rawMovement", c.raw_movement);
+    v.opt("movement", c.movement);
+    v.opt("friction", c.friction);
+}
 
 template <class R, class V>
 void describe(R& d, V& v, NumericalDiagnostics*) {
     v.req("rejectedCandidates", d.rejected_candidates);
     v.req("lastRejection", d.last_rejection);
     v.req("stderr", d.stderr_lines);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, ProblemSummary*) {
+    v.req("ticks", s.ticks);
+    v.req("constraints", s.constraints);
+    v.req("contacts", s.contacts);
+    v.req("threshold", s.threshold);
+    v.req("objective", s.objective);
+    v.req("source", s.source);
 }
 
 template <class R, class V>
@@ -44,6 +78,12 @@ void describe(R& r, V& v, NumericalResult*) {
 }  // namespace pkc::codec
 
 namespace pkc {
+
+ProblemSummary problem_summary(const Problem& problem) {
+    return {problem.ticks, static_cast<std::int64_t>(problem.walls.size()),
+            static_cast<std::int64_t>(problem.contacts.size()), problem.threshold, problem.objective,
+            {problem.source}};
+}
 
 Value to_value(const NumericalResult& result) { return codec::encode(result); }
 NumericalResult numerical_result_from_value(const Value& value) {

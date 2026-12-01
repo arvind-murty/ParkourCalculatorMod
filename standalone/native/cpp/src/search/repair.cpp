@@ -1589,7 +1589,7 @@ SolveResult RepairLoop::run() {
             for (const NumericalDiagnostic* g : diagnostics) {
                 if (!oracle_completed) break;
                 const std::string& t = g->termination;
-                const auto* w = std::get_if<std::string>(&g->worker_status.data);
+                const std::optional<std::string>& w = g->worker_status.value;
                 auto in = [&](std::initializer_list<const char*> names) {
                     return w && std::any_of(names.begin(), names.end(), [&](const char* n) { return *w == n; });
                 };

@@ -529,7 +529,8 @@ Value disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extr
 
 NumericalResult decided_result(const Problem& problem, double started, const char* status,
                                const std::optional<Candidate>& candidate, const std::string& termination,
-                               const Value& solver_status, const std::optional<DiskRecord>& relaxed) {
+                               const std::optional<std::string>& solver_status,
+                               const std::optional<DiskRecord>& relaxed) {
     NumericalResult result;
     result.status = status;
     result.feasible = candidate.has_value();
@@ -540,11 +541,10 @@ NumericalResult decided_result(const Problem& problem, double started, const cha
     if (candidate) result.first_feasible_seconds.value = flt(seconds_now() - started);
     result.problem = problem_summary(problem);
     result.termination = termination;
-    result.worker_status = solver_status;
+    result.worker_status.value = solver_status;
     result.tolerance = flt(kReplayTolerance);
     result.backend = "clarabel";
     result.disk = relaxed;
-    result.diagnostics.last_rejection = kNull;
     return result;
 }
 
@@ -652,7 +652,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         return ipopt;
     }
     NumericalResult result =
-        decided_result(problem, started, "feasible", answer, termination, text(relaxed.status), relaxed);
+        decided_result(problem, started, "feasible", answer, termination, relaxed.status, relaxed);
     result.worker_launched = ipopt.worker_launched;
     result.frame_end = std::move(record);
     return result;
@@ -695,12 +695,12 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (!content) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
-        return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", kNull, std::nullopt);
+        return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", std::nullopt, std::nullopt);
     const DiskDecision solved = services.candidate_solve
                                     ? services.candidate_solve(*content, seconds)
                                     : disk_cached_solve(*content, seconds, "candidate", services.limits);
     DiskRecord relaxed{solved.status, solved.outcome, solved.iterations, solved.cached.value()};
-    const Value solver_status = text(solved.status);
+    const std::string& solver_status = solved.status;
     if (solved.outcome == "infeasible")
         return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", solver_status, relaxed);
     Candidate candidate = validate_controls(problem, solved.controls.value.value());

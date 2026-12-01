@@ -17,10 +17,13 @@
 #include <vector>
 
 #include "../angles.hpp"
+#include "../codec.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/constraints.hpp"
 #include "pkc/numerics/continuation.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -341,21 +344,10 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, co
         }
     for (const auto& r : caps)
         for (auto b : r) saturated += b != 0;
-    send(object({{"type", text("phase")},
-                 {"status", text(status)},
-                 {"iterations", integer_value(stats.at("iter_count").to_int())},
-                 {"seconds", real(monotonic() - started)},
-                 {"zeros", integer_value(zeros)},
-                 {"survivors", integer_value(survivors)},
-                 {"kind", text(kind)},
-                 {"seed", text(seed_name)},
-                 {"ladderSaturated", integer_value(saturated)},
-                 {"capAttempt", integer_value(attempt)},
-                 {"simpleBoundExtraction", boolean(true)},
-                 {"constraintRowsBeforeExtraction", integer_value(g.numel())},
-                 {"wallReduction", numerical.audit},
-                 {"objectiveMode", text(problem.request.objective_mode)},
-                 {"stopOnFeasible", boolean(stop)}}));
+    WorkerPhase phase{"phase", status, stats.at("iter_count").to_int(), flt(monotonic() - started), zeros, survivors,
+                      kind, seed_name, saturated, attempt, true, g.numel(), numerical.audit,
+                      problem.request.objective_mode, stop};
+    send(codec::encode(phase));
     return {monitor.best_yaw ? *monitor.best_yaw : yaw_value, status, monitor.best};
 }
 

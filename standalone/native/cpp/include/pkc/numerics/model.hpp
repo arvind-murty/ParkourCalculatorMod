@@ -73,7 +73,4 @@ Value to_value(const Problem& problem);
 // SHA-256 of the problem without its run settings.
 std::string fingerprint(const Problem& problem);
 
-// A solve result's "problem" block: the sizes, threshold, objective and source.
-Value problem_summary(const Problem& problem);
-
 }  // namespace pkc

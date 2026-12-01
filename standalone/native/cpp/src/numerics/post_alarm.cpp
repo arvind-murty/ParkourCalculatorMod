@@ -405,7 +405,7 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     if (cancelled) found.reset();
     const char* status = cancelled ? "cancelled" : found ? "feasible" : "unknown";
     NumericalResult result =
-        decided_result(problem, pipeline.started, status, found, termination, text(relaxed.status), relaxed);
+        decided_result(problem, pipeline.started, status, found, termination, relaxed.status, relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
     Confirmation confirmation{relaxed.peak_relative_deficit.value(), relaxed.peak_tick.value(), false,
                               relaxed_candidate.objective};

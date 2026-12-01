@@ -265,15 +265,6 @@ Model model_from_value(const Value& value) { return codec::from_value<Model>(val
 Value to_value(const Model& model) { return codec::encode(model); }
 Value to_value(const Problem& problem) { return codec::encode(problem); }
 
-Value problem_summary(const Problem& problem) {
-    return object({{"ticks", integer_value(problem.ticks)},
-                   {"constraints", integer_value(static_cast<std::int64_t>(problem.walls.size()))},
-                   {"contacts", integer_value(static_cast<std::int64_t>(problem.contacts.size()))},
-                   {"threshold", value(problem.threshold)},
-                   {"objective", codec::encode(problem.objective)},
-                   {"source", problem.source.value_or(kNull)}});
-}
-
 std::string fingerprint(const Problem& problem) {
     const Value encoded = to_value(problem);
     Object physical;

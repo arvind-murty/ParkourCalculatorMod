@@ -107,7 +107,7 @@ NumericalResult unfinished(const char* worker_status) {
     result.status = "unknown";
     result.termination = "worker_finished";
     result.worker_launched = true;
-    result.worker_status = text(worker_status);
+    result.worker_status.value = worker_status;
     return result;
 }
 

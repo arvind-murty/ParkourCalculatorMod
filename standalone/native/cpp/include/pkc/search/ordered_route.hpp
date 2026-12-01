@@ -128,7 +128,7 @@ struct NumericalDiagnostic {
     NumericalCallOptions call_options;
     std::string objective_mode;
     bool worker_launched = false;
-    Value worker_status;
+    Nullable<std::string> worker_status;
     std::optional<std::string> backend, fallback;
     std::optional<DiskRecord> disk;
     std::optional<Confirmation> confirmation;
