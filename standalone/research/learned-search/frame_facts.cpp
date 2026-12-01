@@ -23,6 +23,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/frame/guide_points.hpp"
 #include "pkc/frame/held_strats.hpp"
+#include "pkc/frame/moves.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -121,8 +122,9 @@ std::string move_signature(const Program& program, std::int64_t ticks) {
 // frame_facts moves REPORT OUT: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
 // program from the frame's start: at each decision state the generators build every move from there (all of them,
 // unscreened), and the move whose program agrees with the arrival's (move_signature) is the one taken. One JSON line
-// per (frame, state): the state's tick, every move offered (described, with its generator and ticks) and, per move
-// taken, the records that took it. States shared by several records are written once.
+// per (frame, state): the state's tick, every move offered (described, with its generator and its facts against the
+// frame's anchor guide point, frame::choice_facts, and the reason the search's screen rules it out, or null) and, per
+// move taken, the records that took it. States shared by several records are written once.
 int moves(const std::string& report_path, const std::string& out_path) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
@@ -131,6 +133,7 @@ int moves(const std::string& report_path, const std::string& out_path) {
     base.scene = std::make_shared<const GenerationScene>(scene);
     base.threshold = Num{0., false};
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
+    InteractionGate gate(scene);
     const Array& frames = items(at(fields(at(fields(at(result, "searchState")), "dfs")), "frames"));
     std::map<std::string, Program> record_programs;
     for (const Value& frame : frames)
@@ -149,6 +152,9 @@ int moves(const std::string& report_path, const std::string& out_path) {
     for (const Value& frame_value : frames) {
         const Object& frame = fields(frame_value);
         const std::int64_t frame_id = as_int(at(frame, "id"));
+        // The frame's anchor guide point [x, y, z]: the next guide point the moves' facts are measured against.
+        const Array& guide = items(at(fields(at(frame, "guide")), "target"));
+        const std::array<double, 2> target{num(guide.at(0)).value, num(guide.at(2)).value};
         const Value& parent = get_or_null(frame, "parent");
         const Value candidate = is_null(parent) ? kNull : get_or_null(fields(parent), "candidate");
         const auto start_found = is_null(candidate) ? record_programs.end() : record_programs.find(as_text(candidate));
@@ -172,6 +178,11 @@ int moves(const std::string& report_path, const std::string& out_path) {
                 State& state = entry->second;
                 std::vector<Program> children;
                 std::vector<std::int64_t> matches;
+                // The search's sound screen on the move: the reason it proves the program impossible, or null.
+                auto screened = [&](const Program& child) {
+                    const Value proof = gate.check_program(std::make_shared<const Program>(child), kNull).first;
+                    return is_null(proof) ? kNull : get_or_null(fields(proof), "reason");
+                };
                 for (const char* kind : {"normal", "stepping", "ceiling"})
                     for (const MovementChoice& choice : generate_choices(kind, context)) {
                         std::optional<Program> child = append_choice(program, choice);
@@ -179,8 +190,9 @@ int moves(const std::string& report_path, const std::string& out_path) {
                         const auto index = static_cast<std::int64_t>(children.size());
                         if (fresh)
                             state.moves.push_back(object({{"move", text(frame::describe(choice))},
-                                                          {"kind", text(kind)},
-                                                          {"ticks", integer_value(choice.profile.duration)}}));
+                                                          {"generator", text(kind)},
+                                                          {"facts", frame::choice_facts(program, choice, *child, target)},
+                                                          {"screen", screened(*child)}}));
                         if (child->profile.duration <= arrival.profile.duration &&
                             move_signature(*child, child->profile.duration) ==
                                 move_signature(arrival, child->profile.duration))

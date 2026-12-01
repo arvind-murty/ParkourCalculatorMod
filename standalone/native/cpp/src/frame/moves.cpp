@@ -1,0 +1,125 @@
+#include "pkc/frame/moves.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <string>
+
+#include "pkc/frame/held_strats.hpp"
+#include "pkc/search/anchors/policy.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "../value_ops.hpp"
+
+namespace pkc::frame {
+namespace {
+
+using Rect = std::array<double, 4>;  // [x lo, z lo, x hi, z hi]
+
+Rect bounding(const std::vector<Region>& regions) {
+    Rect out{INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (const Region& r : regions)
+        for (int k = 0; k < 4; ++k) out[k] = k < 2 ? std::min(out[k], r[k].value) : std::max(out[k], r[k].value);
+    return out;
+}
+
+// Where a move ending in the air is headed: the expanded boxes of its last case event (the face a slab boost steps
+// onto, the ceiling a grind enters under), in player space.
+std::optional<Rect> case_region(const MovementChoice& choice) {
+    if (choice.terminal_support.value || choice.profile.case_events.empty()) return std::nullopt;
+    Array solids;
+    for (const Box& b : choice.profile.case_events.back().boxes)
+        solids.push_back(array({real(b[0].value), real(b[1].value), real(b[2].value), real(b[3].value),
+                                real(b[4].value), real(b[5].value)}));
+    if (solids.empty()) return std::nullopt;
+    const SceneGeometry geometry(array(std::move(solids)));
+    Rect out{INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (const NumBox& b : geometry.boxes()) {
+        out[0] = std::min(out[0], b[0].value);
+        out[1] = std::min(out[1], b[2].value);
+        out[2] = std::max(out[2], b[3].value);
+        out[3] = std::max(out[3], b[5].value);
+    }
+    return out;
+}
+
+// The region of the last contact event `child` added to `parent`: its last ground contact, else its last contact.
+std::optional<Rect> end_region(const Program& parent, const Program& child) {
+    const auto& events = child.profile.contact_events;
+    std::optional<Rect> last;
+    for (std::size_t i = parent.profile.contact_events.size(); i < events.size(); ++i) {
+        if (!events[i].regions || events[i].regions->empty()) continue;
+        if (events[i].axis == "Y" && events[i].direction == -1) return std::nullopt;  // grounded: ground_region below
+        last = bounding(*events[i].regions);
+    }
+    return last;
+}
+
+double distance(const Rect& r, const std::array<double, 2>& p) {
+    const double dx = std::max({0., r[0] - p[0], p[0] - r[2]});
+    const double dz = std::max({0., r[1] - p[1], p[1] - r[3]});
+    return std::hypot(dx, dz);
+}
+
+Value rect_value(const Rect& r) { return array({real(r[0]), real(r[1]), real(r[2]), real(r[3])}); }
+
+}  // namespace
+
+Value choice_facts(const Program& parent, const MovementChoice& choice, const Program& child,
+                   const std::array<double, 2>& target) {
+    Object out{{"kind", text(move_of(choice))},
+               {"ticks", integer_value(choice.profile.duration)},
+               {"jumps", boolean(!choice.profile.jump.empty() && choice.profile.jump.front())},
+               {"onto", choice.terminal_support.value ? text(*choice.terminal_support.value) : kNull}};
+    const std::optional<Rect> departure = ground_region(parent);
+    if (!departure) {
+        for (const char* key : {"entries", "end", "progress", "offset"}) out.emplace_back(key, kNull);
+        return object(std::move(out));
+    }
+    const std::array<double, 2> centre{((*departure)[0] + (*departure)[2]) / 2, ((*departure)[1] + (*departure)[3]) / 2};
+    const double dx = target[0] - centre[0], dz = target[1] - centre[1], length = std::hypot(dx, dz);
+    const std::optional<LegClass> leg = length > 0. ? std::optional<LegClass>(leg_class(dx, dz)) : std::nullopt;
+    Array entries;
+    for (const PositionConstraint& row : choice.profile.position_constraints) {
+        const std::string& name = row.name ? *row.name : "";
+        if (name.size() <= 8 || name.compare(name.size() - 8, 8, ":outside") != 0 || (row.mode != "X" && row.mode != "Z"))
+            continue;
+        // Outside at or above the plane enters moving down the axis, and the reverse.
+        const std::int64_t sign = row.cmp == "GE" ? -1 : 1;
+        const int a = row.mode == "X" ? 0 : 1;
+        const double plane = row.rhs.value;
+        const bool beyond = sign > 0 ? (*departure)[a] < plane : (*departure)[a + 2] > plane;
+        std::string heading = "none";
+        if (leg) {
+            if (!leg->allowed.count({row.mode, sign})) heading = "backward";
+            else heading = leg->heading[a] * static_cast<double>(sign) > 0. ? "forward" : "sideways";
+        }
+        entries.push_back(object({{"axis", text(row.mode)}, {"sign", integer_value(sign)}, {"plane", real(plane)},
+                                  {"beyond", boolean(beyond)}, {"heading", text(heading)}}));
+    }
+    out.emplace_back("entries", array(std::move(entries)));
+    std::optional<Rect> end = case_region(choice);
+    if (!end) end = end_region(parent, child);
+    if (!end) end = ground_region(child);
+    if (!end) {
+        for (const char* key : {"end", "progress", "offset"}) out.emplace_back(key, kNull);
+        return object(std::move(out));
+    }
+    out.emplace_back("end", rect_value(*end));
+    out.emplace_back("progress", real(distance(*departure, target) - distance(*end, target)));
+    // The end region's least distance from the line through the departure centre toward the target.
+    double offset = 0.;
+    if (length > 0.) {
+        const std::array<double, 2> normal{-dz / length, dx / length};
+        double lo = 0., hi = 0.;
+        for (int k = 0; k < 2; ++k) {
+            const double u = ((*end)[k] - centre[k]) * normal[k], v = ((*end)[k + 2] - centre[k]) * normal[k];
+            lo += std::min(u, v);
+            hi += std::max(u, v);
+        }
+        offset = lo > 0. ? lo : hi < 0. ? -hi : 0.;
+    }
+    out.emplace_back("offset", real(offset));
+    return object(std::move(out));
+}
+
+}  // namespace pkc::frame

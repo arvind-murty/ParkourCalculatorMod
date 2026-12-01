@@ -7,8 +7,10 @@ python research/learned-search/moves_dataset.py summarize LABEL_DIR OUT_DIR
 `OUT_DIR/<set>/<run>.jsonl`: per decision state on the way to each feasible anchor arrival, every move the core's
 generators build there (unscreened) and, per move taken, the arrivals that took it.
 
-`summarize` joins each taken move with its arrivals' labels (`labels.py label`: `onRoute`, `useful`) and prints how
-many states give a real choice: more than one move offered and a move taken toward a useful arrival.
+Each move carries its facts against the frame's anchor guide point (`frame::choice_facts`) and the reason the
+search's screen rules it out (null when it does not). `summarize` joins each taken move with its arrivals' labels
+(`labels.py label`: `onRoute`, `useful`) and prints how many states give a real choice (more than one move the screen
+allows and a move taken toward a useful arrival), and the facts of taken moves against the others.
 """
 import collections
 import gzip
@@ -51,7 +53,8 @@ def arrival_labels(label_dir):
 def summarize(label_dir, out_dir):
     labels = arrival_labels(label_dir)
     counts = collections.Counter()
-    offered = []
+    offered, allowed = [], []
+    progress, offset = collections.defaultdict(list), collections.defaultdict(list)
     for path in sorted(Path(out_dir).glob('*/*.jsonl')):
         run_set, run = path.parent.name, path.stem
         with open(path) as handle:
@@ -67,7 +70,17 @@ def summarize(label_dir, out_dir):
                         kinds.add('onRoute')
                     if any(row['useful'] for row in rows):
                         kinds.add('useful')
-                choice = len(state['moves']) > 1
+                open_moves = [i for i, move in enumerate(state['moves']) if move.get('screen') is None]
+                allowed.append(len(open_moves))
+                counts['taken moves the screen rules out'] += sum(
+                    state['moves'][t['move']].get('screen') is not None for t in state['taken'])
+                for i, move in enumerate(state['moves']):
+                    facts = move.get('facts') or {}
+                    if move.get('screen') is None and facts.get('progress') is not None:
+                        side = 'taken' if any(t['move'] == i for t in state['taken']) else 'other'
+                        progress[side].append(facts['progress'])
+                        offset[side].append(facts['offset'])
+                choice = len(open_moves) > 1
                 counts['with a choice'] += choice
                 counts['with a choice, a move toward a useful arrival'] += choice and 'useful' in kinds
                 counts['with a choice, a move on the route'] += choice and 'onRoute' in kinds
@@ -76,6 +89,11 @@ def summarize(label_dir, out_dir):
         print(f'{key}: {value}')
     if offered:
         print('moves offered per state: median', statistics.median(offered), 'max', max(offered))
+        print('moves the screen allows per state: median', statistics.median(allowed), 'max', max(allowed))
+    for side in ('taken', 'other'):
+        if progress[side]:
+            print(f'{side} moves the screen allows: progress median {statistics.median(progress[side]):.2f},'
+                  f' offset median {statistics.median(offset[side]):.2f}')
 
 
 if __name__ == '__main__':
