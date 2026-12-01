@@ -162,7 +162,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
         result.status = "unknown";
         result.termination = "vertical_schedule";
-        result.attempts = Array{};
+        result.attempts.emplace();
         result.contact_attempts = Array{};
         result.work = object({{"solverCalls", integer_value(0)}});
         result.full_scene_validated = false;

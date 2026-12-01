@@ -397,14 +397,13 @@ Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false
     const RouteEvaluate typed = [&](const Allocation& allocation, const std::string& stage, const Candidate* parent,
                                     double seconds) {
         const Value result = evaluate(allocation, stage, parent ? to_value(*parent) : kNull, seconds);
-        RouteProbe probe{as_text(key(result, "status")), std::nullopt, std::nullopt, {}};
-        for (const auto& [name, field] : fields(result))
-            if (name == "candidate") {
-                probe.candidate = test::candidate(field);
-                probe.plan = Plan{};
-            } else if (name != "status") {
-                probe.details.emplace_back(name, field);
-            }
+        RouteProbe probe;
+        probe.attempt.status = as_text(key(result, "status"));
+        if (const Value* candidate = get(fields(result), "candidate")) {
+            probe.candidate = test::candidate(*candidate);
+            probe.plan = Plan{};
+        }
+        if (const Value* error = get(fields(result), "error")) probe.attempt.error = as_text(*error);
         return probe;
     };
     return to_value(search_allocations(prepare_route(r), typed, 60, improve, rank_equal_cost, hooks));

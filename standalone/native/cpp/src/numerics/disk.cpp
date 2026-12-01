@@ -579,7 +579,6 @@ NumericalResult decided_result(const Problem& problem, double started, const cha
     result.problem = problem_summary(problem);
     result.termination = termination;
     result.worker_status = solver_status;
-    result.error = kNull;
     result.tolerance = flt(kReplayTolerance);
     result.backend = "clarabel";
     result.disk = relaxed;

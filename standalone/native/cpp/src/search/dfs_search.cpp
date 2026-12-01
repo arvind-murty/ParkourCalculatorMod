@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "result_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -735,7 +736,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
         SolveResult unscheduled;
         unscheduled.status = "unknown";
         unscheduled.termination = "vertical_schedule";
-        unscheduled.attempts = Array{};
+        unscheduled.attempts.emplace();
         unscheduled.contact_attempts = Array{};
         unscheduled.work = object({{"solverCalls", integer_value(0)}});
         unscheduled.full_scene_validated = false;
@@ -849,7 +850,10 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         if (repair && is_null(*repair)) throw std::runtime_error("A node solve returned a null repairState");
         const Object repair_fields = repair ? fields(*repair) : Object{};
         const Value* attempts = get(repair_fields, "attemptLog");
-        record->numerical_attempts = attempts ? *attempts : array(result.attempts.value_or(Array{}));
+        if (attempts)
+            record->numerical_attempts = codec::from_value<std::vector<RouteAttempt>>(*attempts, "attemptLog");
+        else if (result.attempts)
+            record->numerical_attempts = *result.attempts;
         const Value* contacts = get(repair_fields, "contactLog");
         record->contact_attempts = contacts ? *contacts : array(result.contact_attempts.value_or(Array{}));
     }
@@ -1326,10 +1330,10 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     }
     Array attempts;
     if (result.attempts)
-        for (const Value& a : *result.attempts)
-            if (const Value* diagnostics = get(fields(a), "diagnostics"))
-                for (const Value& d : items(*diagnostics))
-                    if (const Value* record = get(fields(d), "frameEnd")) attempts.push_back(*record);
+        for (const RouteAttempt& a : *result.attempts)
+            if (a.diagnostics)
+                for (const NumericalDiagnostic& d : *a.diagnostics)
+                    if (d.frame_end) attempts.push_back(*d.frame_end);
     const Value* launches = get(fields(result.work.value()), "workerLaunches");
     const std::int64_t ipopt_calls = launches ? as_int(*launches) : 0;
     hooks_.count("frameEnds", 1);

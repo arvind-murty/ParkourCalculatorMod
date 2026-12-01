@@ -161,7 +161,8 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     Array phases;
     std::optional<Candidate> best;
     Nullable<Num> first_feasible;
-    Value last_rejection = kNull, worker_status = kNull, error = kNull;
+    Value last_rejection = kNull, worker_status = kNull;
+    std::optional<std::string> error;
     std::int64_t rejected = 0;
     std::string termination = "worker_finished";
     bool cancelled = false, launched = false;
@@ -311,7 +312,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                 std::pair<std::string, std::string> received;
                 if (!messages.get(std::min(0.025, remaining), received)) continue;
                 if (received.first == "io_error") {
-                    error = text(received.second);
+                    error = received.second;
                     termination = "worker_error";
                     break;
                 }
@@ -361,9 +362,9 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                     } else if (kind == "error") {
                         const Value* text_value = get(m, "message");
                         if (!text_value) throw std::invalid_argument("'message'");
-                        error = text(std::holds_alternative<std::string>(text_value->data)
-                                         ? as_text(*text_value)
-                                         : dumps(*text_value, false, false));
+                        error = std::holds_alternative<std::string>(text_value->data)
+                                    ? as_text(*text_value)
+                                    : dumps(*text_value, false, false);
                         termination = "worker_error";
                         break;
                     } else {
@@ -373,7 +374,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                     invalid = failure.what();
                 }
                 if (!invalid.empty()) {
-                    error = text("Invalid worker response: " + invalid);
+                    error = "Invalid worker response: " + invalid;
                     termination = "protocol_error";
                     break;
                 }
@@ -381,12 +382,12 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
             const double until = seconds_now() + 0.1;  // wait up to 0.1 s for the stderr reader
             while (errors_alive && seconds_now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             if (!worker.poll() && worker.returncode != 0 && termination == "worker_finished") {
-                error = text("Worker exited with code " + std::to_string(worker.returncode));
+                error = "Worker exited with code " + std::to_string(worker.returncode);
                 termination = "worker_error";
             }
         }
     } catch (const std::runtime_error& failure) {  // the worker did not start
-        error = text(failure.what());
+        error = failure.what();
         termination = "runtime_error";
     } catch (...) {
         finish();
@@ -395,7 +396,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     finish();
     if (cancelled) best.reset();
     NumericalResult result;
-    result.status = cancelled ? "cancelled" : best ? "feasible" : !is_null(error) ? "error" : "unknown";
+    result.status = cancelled ? "cancelled" : best ? "feasible" : error ? "error" : "unknown";
     result.feasible = best.has_value();
     result.candidate.value = std::move(best);
     result.objective_mode = problem.objective_mode;
@@ -406,7 +407,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     result.termination = termination;
     result.worker_status = worker_status;
     result.worker_launched = launched;
-    result.error = error;
+    result.error.value = error;
     result.tolerance = flt(kReplayTolerance);
     result.phases = std::move(phases);
     result.diagnostics.rejected_candidates = rejected;

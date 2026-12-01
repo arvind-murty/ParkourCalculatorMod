@@ -29,7 +29,7 @@ struct NumericalResult {
     std::string termination;
     Value worker_status;
     bool worker_launched = false;
-    Value error;
+    Nullable<std::string> error;
     Num tolerance;
     Array phases;
     std::optional<std::string> backend;  // clarabel or ipopt; absent for a plain IPOPT solve

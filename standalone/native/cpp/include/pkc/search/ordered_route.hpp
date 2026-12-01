@@ -58,6 +58,49 @@ struct RouteBest {
     std::optional<Value> validation_scope;
 };
 
+// A support or exit check a solved candidate failed: the state, the block index and the check's kind.
+struct SupportFailure {
+    std::int64_t state = 0, block = 0;
+    std::string kind;
+};
+
+struct NumericalCallOptions {
+    Nullable<Num> seconds;  // null for a work-only run's unlimited budget, as on the worker wire
+    bool stop_on_feasible = false;
+};
+
+// One numerical call of a route search probe: the request it sent and what the solve returned.
+struct NumericalDiagnostic {
+    std::string status, termination;
+    Num elapsed_seconds;
+    Nullable<std::string> error;
+    std::string problem_hash;
+    Problem request;
+    NumericalCallOptions call_options;
+    std::string objective_mode;
+    bool worker_launched = false;
+    Value worker_status;
+    std::optional<std::string> backend, fallback;
+    std::optional<Value> disk, confirmation, frame_end;
+    std::optional<std::vector<SupportFailure>> support_failures;  // set once a feasible answer is checked
+};
+
+struct AttemptCertificate {
+    std::string reason;  // why the allocation cannot be solved
+};
+
+// One probe of the allocation search: an allocation's stage and its outcome (feasible, unknown, blocked, error or
+// cancelled). A blocked probe carries its certificate.
+struct RouteAttempt {
+    std::string status;
+    std::vector<std::int64_t> allocation;
+    std::string stage;
+    std::int64_t leg = 0;
+    std::optional<std::string> problem_hash, error;
+    std::optional<std::vector<NumericalDiagnostic>> diagnostics;
+    std::optional<AttemptCertificate> certificate;
+};
+
 // A node solve's result: the route search's (its search fields), which the repair loop (its logs, saved state and
 // metrics) and the node solve extend. A result the repair loop makes itself has only status, best, termination and
 // the attempt logs.
@@ -66,11 +109,11 @@ struct SolveResult {
     Nullable<RouteBest> best;
     std::optional<std::int64_t> lower_bound;
     std::optional<bool> minimum_proven;
-    std::optional<Array> unresolved;  // the unknown attempts cheaper than the best
+    std::optional<std::vector<RouteAttempt>> unresolved;  // the unknown attempts cheaper than the best
     std::optional<std::int64_t> unknown_attempts;
-    std::optional<Array> attempts;
+    std::optional<std::vector<RouteAttempt>> attempts;
     std::optional<std::int64_t> backtracks;
-    std::optional<Array> unresolved_equal_cost;
+    std::optional<std::vector<RouteAttempt>> unresolved_equal_cost;
     std::string termination;
     std::optional<Num> elapsed_seconds;
     std::optional<std::string> search_policy;

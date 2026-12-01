@@ -3,13 +3,69 @@
 
 #include "pkc/search/ordered_route.hpp"
 #include "../codec.hpp"
+#include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"
 #include "../validation/candidate_records.hpp"
 
 namespace pkc::codec {
 
+PKC_RECORD(SupportFailure);
+PKC_RECORD(NumericalCallOptions);
+PKC_RECORD(NumericalDiagnostic);
+PKC_RECORD(AttemptCertificate);
+PKC_RECORD(RouteAttempt);
 PKC_RECORD(RouteBest);
+
+template <class R, class V>
+void describe(R& f, V& v, SupportFailure*) {
+    v.req("state", f.state);
+    v.req("block", f.block);
+    v.req("kind", f.kind);
+}
+
+template <class R, class V>
+void describe(R& o, V& v, NumericalCallOptions*) {
+    v.req("seconds", o.seconds);
+    v.req("stopOnFeasible", o.stop_on_feasible);
+}
+
+template <class R, class V>
+void describe(R& d, V& v, NumericalDiagnostic*) {
+    v.req("status", d.status);
+    v.req("termination", d.termination);
+    v.req("elapsedSeconds", d.elapsed_seconds);
+    v.req("error", d.error);
+    v.req("problemHash", d.problem_hash);
+    v.req("request", d.request);
+    v.req("callOptions", d.call_options);
+    v.req("objectiveMode", d.objective_mode);
+    v.req("workerLaunched", d.worker_launched);
+    v.req("workerStatus", d.worker_status);
+    v.opt("backend", d.backend);
+    v.opt("disk", d.disk);
+    v.opt("confirmation", d.confirmation);
+    v.opt("fallback", d.fallback);
+    v.opt("frameEnd", d.frame_end);
+    v.opt("supportFailures", d.support_failures);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, AttemptCertificate*) {
+    v.req("reason", c.reason);
+}
+
+template <class R, class V>
+void describe(R& a, V& v, RouteAttempt*) {
+    v.req("status", a.status);
+    v.opt("problemHash", a.problem_hash);
+    v.opt("diagnostics", a.diagnostics);
+    v.opt("certificate", a.certificate);
+    v.opt("error", a.error);
+    v.req("allocation", a.allocation);
+    v.req("stage", a.stage);
+    v.req("leg", a.leg);
+}
 PKC_RECORD(SolveResult);
 
 template <class R, class V>

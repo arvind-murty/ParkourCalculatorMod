@@ -1,6 +1,7 @@
 #include "support/repair.hpp"
 
 #include "pkc/search/repair.hpp"
+#include "search/result_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -13,6 +14,17 @@ Value merged(const Value& defaults, const Value& stub) {
     for (const auto& [k, v] : fields(stub)) {
         const Value* known = get(out, k);
         put(out, k, known ? merged(*known, v) : v);
+    }
+    return object(std::move(out));
+}
+
+// An attempt stub over a default attempt, each of its diagnostic stubs over a default diagnostic.
+Value attempt(const Value& stub) {
+    Object out = fields(merged(codec::encode(RouteAttempt{}), stub));
+    if (const Value* diagnostics = get(out, "diagnostics")) {
+        Array completed;
+        for (const Value& d : items(*diagnostics)) completed.push_back(merged(codec::encode(NumericalDiagnostic{}), d));
+        put(out, "diagnostics", array(std::move(completed)));
     }
     return object(std::move(out));
 }
@@ -40,8 +52,14 @@ RouteBest route_best(const Value& stub) {
 
 SolveResult solve_result(const Value& stub) {
     const Value& best = get_or_null(fields(stub), "best");
-    SolveResult out =
-        solve_result_from_value(merged(to_value(SolveResult{}), object(with(fields(stub), "best", kNull))));
+    Object fixed = with(fields(stub), "best", kNull);
+    for (const char* name : {"attempts", "unresolved", "unresolvedEqualCost"})
+        if (const Value* listed = get(fixed, name)) {
+            Array attempts;
+            for (const Value& a : items(*listed)) attempts.push_back(attempt(a));
+            put(fixed, name, array(std::move(attempts)));
+        }
+    SolveResult out = solve_result_from_value(merged(to_value(SolveResult{}), object(std::move(fixed))));
     if (!is_null(best)) out.best.value = route_best(best);
     return out;
 }

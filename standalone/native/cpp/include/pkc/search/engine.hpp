@@ -57,6 +57,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program, const Ro
                         const VerticalCheck& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.
-Value numerical_counts(const Array& diagnostics);
+Value numerical_counts(const std::vector<RouteAttempt>& attempts);  // over every attempt's diagnostics
 
 }  // namespace pkc

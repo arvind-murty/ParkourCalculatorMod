@@ -57,40 +57,37 @@ std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
     return result;
 }
 
-Value numerical_counts(const Array& diagnostics) {
+Value numerical_counts(const std::vector<RouteAttempt>& attempts) {
     Object counts;  // a Counter: a key exists once incremented, even by zero
     auto bump = [&](const std::string& key, std::int64_t by) {
         const Value* held = get(counts, key);
         put(counts, key, integer_value((held ? as_int(*held) : 0) + by));
     };
-    for (const auto& d_value : diagnostics) {
-        const Object& d = fields(d_value);
-        const bool ipopt = json_equal(get_or(d, "backend", text("ipopt")), text("ipopt"));
-        const Value& launched = get_or_null(d, "workerLaunched");
-        const auto* launched_flag = std::get_if<bool>(&launched.data);
-        bump("workerLaunches", launched_flag && *launched_flag);
-        const Value& confirmation = get_or_null(d, "confirmation");
-        const bool feasible = json_equal(get_or_null(d, "status"), text("feasible"));
-        bump("feasibleSeedReturns", ipopt && is_null(confirmation) && launched_flag && !*launched_flag && feasible);
-        bump("conicCandidates", !ipopt && feasible);
-        if (!is_null(confirmation)) {
-            const Object& c = fields(confirmation);
-            bump("confirmations", 1);
-            // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
-            const Value* calls = get(c, "ipoptCalls");
-            bump("confirmationIpoptCalls", calls ? as_int(*calls) : !is_truthy(at(c, "cached")));
-            const Value* solves = get(c, "clarabelSolves");
-            bump("confirmationClarabelSolves", solves ? as_int(*solves) : 0);
-            double material = 0;
-            if (!numeric(at(c, "material"), material)) fail("material must be a number");
-            bump("materialGaps", static_cast<std::int64_t>(material));
+    const std::vector<NumericalDiagnostic> none;
+    for (const RouteAttempt& attempt : attempts)
+        for (const NumericalDiagnostic& d : attempt.diagnostics ? *attempt.diagnostics : none) {
+            const bool ipopt = d.backend.value_or("ipopt") == "ipopt";
+            bump("workerLaunches", d.worker_launched);
+            const bool feasible = d.status == "feasible";
+            bump("feasibleSeedReturns", ipopt && !d.confirmation && !d.worker_launched && feasible);
+            bump("conicCandidates", !ipopt && feasible);
+            if (d.confirmation) {
+                const Object& c = fields(*d.confirmation);
+                bump("confirmations", 1);
+                // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
+                const Value* calls = get(c, "ipoptCalls");
+                bump("confirmationIpoptCalls", calls ? as_int(*calls) : !is_truthy(at(c, "cached")));
+                const Value* solves = get(c, "clarabelSolves");
+                bump("confirmationClarabelSolves", solves ? as_int(*solves) : 0);
+                double material = 0;
+                if (!numeric(at(c, "material"), material)) fail("material must be a number");
+                bump("materialGaps", static_cast<std::int64_t>(material));
+            }
+            if (d.fallback && !d.fallback->empty()) {
+                bump("relaxedFallbacks", 1);
+                bump("relaxedFallback:" + *d.fallback, 1);
+            }
         }
-        const Value& fallback = get_or_null(d, "fallback");
-        if (is_truthy(fallback)) {
-            bump("relaxedFallbacks", 1);
-            bump("relaxedFallback:" + as_text(fallback), 1);
-        }
-    }
     return object(std::move(counts));
 }
 
@@ -118,7 +115,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
         SolveResult unscheduled;
         unscheduled.status = "unknown";
         unscheduled.termination = "vertical_schedule";
-        unscheduled.attempts = Array{};
+        unscheduled.attempts.emplace();
         unscheduled.contact_attempts = Array{};
         unscheduled.work = hooks.work_summary();
         unscheduled.solve_scope = scope_value;
@@ -237,12 +234,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
     mark("physicalSearchAndValidation");
     const Value generation_value = variants.state();
     const Object& generation = fields(generation_value);
-    Array diagnostics;
-    for (const auto& a : result.attempts.value_or(Array{})) {
-        const Value listed = get_or(fields(a), "diagnostics", array({}));
-        for (const auto& d : items(listed)) diagnostics.push_back(d);
-    }
-    hooks.record_counts(numerical_counts(diagnostics));
+    const std::vector<RouteAttempt> no_attempts;
+    hooks.record_counts(numerical_counts(result.attempts ? *result.attempts : no_attempts));
     for (const auto& [key, seconds] : fields(at(generation, "timings"))) put(timings, key, seconds);
     result.timings = object(std::move(timings));
     const bool has_best = result.best.value.has_value();

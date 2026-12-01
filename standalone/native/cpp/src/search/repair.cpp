@@ -91,7 +91,8 @@ Array listed(const Object& object, const char* key) {
     return value ? items(*value) : Array{};
 }
 
-Array joined(Array a, const Array& b) {
+template <class T>
+std::vector<T> joined(std::vector<T> a, const std::vector<T>& b) {
     a.insert(a.end(), b.begin(), b.end());
     return a;
 }
@@ -576,17 +577,13 @@ std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted
 // The alarm ticks of the result's relaxed-disk best answer (empty for any other best).
 Value alarmed(const SolveResult& result) {
     const RouteBest& best = *result.best.value;
-    if (best.candidate.model != "relaxed_disk") return array({});
-    const Array attempts = result.attempts.value_or(Array{});
+    if (best.candidate.model != "relaxed_disk" || !result.attempts) return array({});
+    const std::vector<RouteAttempt>& attempts = *result.attempts;
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
-        for (const auto& d_value : listed(fields(*a), "diagnostics")) {
-            const Object& diagnostic = fields(d_value);
-            if (json_equal(get_or_null(diagnostic, "problemHash"), best.problem_hash) &&
-                json_equal(get_or_null(diagnostic, "status"), text("feasible"))) {
-                const Value& disk = get_or_null(diagnostic, "disk");
-                return is_truthy(disk) ? array(listed(fields(disk), "alarmTicks")) : array({});
-            }
-        }
+        if (a->diagnostics)
+            for (const NumericalDiagnostic& diagnostic : *a->diagnostics)
+                if (json_equal(text(diagnostic.problem_hash), best.problem_hash) && diagnostic.status == "feasible")
+                    return diagnostic.disk ? array(listed(fields(*diagnostic.disk), "alarmTicks")) : array({});
     return array({});
 }
 
@@ -666,14 +663,16 @@ private:
     std::int64_t resumed_branches_ = 0;
     std::set<std::string> generated_;
     Value reference_yaw_{nullptr};
-    Array attempts_, inner_attempts_;
+    Array attempts_;
+    std::vector<RouteAttempt> inner_attempts_;
     std::optional<SolveResult> best_result_;
     bool best_aliased_ = false;  // best_result's attempts and contactAttempts are the live lists
     std::optional<RepairBranch> best_branch_;
     Array completed_;
     std::vector<AcceptedVariant> accepted_variants_;
     std::optional<RepairBranch> in_flight_, walking_, interrupted_;
-    Array resume_attempt_log_, resume_contact_log_;
+    std::vector<RouteAttempt> resume_attempt_log_;
+    Array resume_contact_log_;
 
     Family* family(const std::string& name) {
         for (auto& [k, f] : families_)
@@ -939,7 +938,7 @@ Value RepairLoop::snapshot() {
         for (const auto& k : generated_) keys.push_back(text(k));
         out.emplace_back("generatedBranches", array(std::move(keys)));
     }
-    out.emplace_back("attemptLog", array(joined(resume_attempt_log_, inner_attempts_)));
+    out.emplace_back("attemptLog", codec::encode(joined(resume_attempt_log_, inner_attempts_)));
     out.emplace_back("contactLog", array(joined(resume_contact_log_, attempts_)));
     return object(std::move(out));
 }
@@ -1135,7 +1134,8 @@ Value RepairLoop::examine(std::size_t index) {
     search.stop_on_feasible = o_.stop_on_feasible;
     search.numerical = o_.confirm;
     const SolveResult result = route_search(branch, search, true);
-    for (const auto& a : result.attempts.value_or(Array{})) inner_attempts_.push_back(a);
+    if (result.attempts)
+        inner_attempts_.insert(inner_attempts_.end(), result.attempts->begin(), result.attempts->end());
     const std::string& status = result.status;
     if (status == "cancelled" || status == "error") return Value{nullptr};
     if (!result.best.value) {
@@ -1338,7 +1338,8 @@ SolveResult RepairLoop::run() {
             repair_sources_.push_back({codec::from_value<RepairSource>(s, "repairSource"), nullptr});
         for (const auto& k : listed(r, "seen")) seen_.insert(as_text(k));
         for (const auto& k : listed(r, "generatedBranches")) generated_.insert(as_text(k));
-        resume_attempt_log_ = listed(r, "attemptLog");
+        if (const Value* log = get(r, "attemptLog"))
+            resume_attempt_log_ = codec::from_value<std::vector<RouteAttempt>>(*log, "attemptLog");
         resume_contact_log_ = listed(r, "contactLog");
     }
     if (resuming_) reference_yaw_ = get_or_null(fields(resume), "referenceWarmYaw");
@@ -1643,7 +1644,7 @@ SolveResult RepairLoop::run() {
             best_result_->status = "feasible";
             best_result_->best.value = std::move(accepted);
             best_result_->termination = "validated_incumbent";
-            best_result_->attempts = Array{};
+            best_result_->attempts.emplace();
             best_result_->contact_attempts = Array{};
             best_result_->minimum_proven = false;
             best_aliased_ = true;
@@ -1660,12 +1661,12 @@ SolveResult RepairLoop::run() {
         search.numerical = o_.numerical;
         search.on_candidate = retain;
         SolveResult result = route_search(branch, search, false);
-        const Array tried = result.attempts.value_or(Array{});
-        for (const auto& a : tried) inner_attempts_.push_back(a);
+        const std::vector<RouteAttempt> tried = result.attempts.value_or(std::vector<RouteAttempt>{});
+        inner_attempts_.insert(inner_attempts_.end(), tried.begin(), tried.end());
         const bool has_best = result.best.value.has_value();
         Array hashes;
-        for (const auto& a : tried)
-            if (is_truthy(get_or_null(fields(a), "problemHash"))) hashes.push_back(at(fields(a), "problemHash"));
+        for (const RouteAttempt& a : tried)
+            if (a.problem_hash) hashes.push_back(text(*a.problem_hash));
         Object completion{{"branch", text(key)}, {"status", text(result.status)},
                           {"validationStatus", text(has_best ? "not_run" : "no_candidate")}, {"problemHashes", array(std::move(hashes))}};
         completed_.push_back(object(completion));
@@ -1728,30 +1729,30 @@ SolveResult RepairLoop::run() {
             return finish(std::move(result));
         }
         if (!has_best) {
-            Array certificates, diagnostics;
-            for (const auto& a : tried) {
-                const Object& attempt = fields(a);
-                if (json_equal(get_or_null(attempt, "status"), text("blocked"))) certificates.push_back(at(attempt, "certificate"));
-                for (const auto& dg : listed(attempt, "diagnostics")) diagnostics.push_back(dg);
+            Array certificates;
+            std::vector<const NumericalDiagnostic*> diagnostics;
+            for (const RouteAttempt& a : tried) {
+                if (a.status == "blocked") certificates.push_back(codec::encode(a.certificate.value()));
+                if (a.diagnostics)
+                    for (const NumericalDiagnostic& d : *a.diagnostics) diagnostics.push_back(&d);
             }
             const bool proven = result.termination == "search_exhausted" && !tried.empty() &&
                                 certificates.size() == tried.size();
             bool oracle_completed = o_.oracle_rejection && !diagnostics.empty();
-            for (const auto& dg : diagnostics) {
+            for (const NumericalDiagnostic* g : diagnostics) {
                 if (!oracle_completed) break;
-                const Object& g = fields(dg);
-                const Value& t = get_or_null(g, "termination");
-                const Value& w = get_or_null(g, "workerStatus");
+                const std::string& t = g->termination;
+                const auto* w = std::get_if<std::string>(&g->worker_status.data);
                 auto in = [&](std::initializer_list<const char*> names) {
-                    return std::any_of(names.begin(), names.end(), [&](const char* n) { return json_equal(w, text(n)); });
+                    return w && std::any_of(names.begin(), names.end(), [&](const char* n) { return *w == n; });
                 };
                 oracle_completed =
-                    json_equal(get_or_null(g, "status"), text("unknown")) &&
-                    ((json_equal(t, text("worker_finished")) &&
+                    g->status == "unknown" &&
+                    ((t == "worker_finished" &&
                       in({"Infeasible_Problem_Detected", "Search_Direction_Becomes_Too_Small", "Restoration_Failed",
                           "Solve_Succeeded", "Solved_To_Acceptable_Level"})) ||
                      // Every unsolved or validator-rejected disk result is an infeasible verdict (numerics/disk).
-                     json_equal(t, text("disk_finished")) || json_equal(t, text("disk_rejected")));
+                     t == "disk_finished" || t == "disk_rejected");
             }
             put(completion, "oracleRejected", boolean(oracle_completed));
             put(completion, "proven", boolean(proven));
@@ -1782,10 +1783,13 @@ SolveResult RepairLoop::run() {
                     put(logged, "selectedHits", array(hits));
                     put(logged, "extraRows", to_value(rows));
                     Array requests;
-                    for (const auto& t : tried) {
+                    for (const RouteAttempt& t : tried) {
                         Object request;
-                        for (const char* k : {"problemHash", "status", "allocation", "stage", "leg"})
-                            if (const Value* v = get(fields(t), k)) request.emplace_back(k, *v);
+                        if (t.problem_hash) request.emplace_back("problemHash", text(*t.problem_hash));
+                        request.emplace_back("status", text(t.status));
+                        request.emplace_back("allocation", codec::encode(t.allocation));
+                        request.emplace_back("stage", text(t.stage));
+                        request.emplace_back("leg", integer_value(t.leg));
                         requests.push_back(object(std::move(request)));
                     }
                     put(logged, "numericalRequests", array(std::move(requests)));

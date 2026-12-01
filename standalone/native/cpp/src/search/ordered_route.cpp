@@ -112,8 +112,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                               bool rank_equal_cost, const SolveHooks& hooks) {
     if (seconds <= 0) fail("Search seconds must be positive");
     const double started = monotonic(), deadline = started + seconds;
-    Array attempts;
-    std::vector<Value> unresolved;  // the attempt records
+    std::vector<RouteAttempt> attempts, unresolved;
     std::optional<RouteBest> best;
     std::int64_t backtracks = 0;
     std::optional<std::string> stopped;
@@ -137,17 +136,15 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     auto probe = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent) {
         RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
         static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
+        RouteAttempt& logged = result.attempt;
         bool known = false;
-        for (const char* s : kStatuses) known = known || result.status == s;
+        for (const char* s : kStatuses) known = known || logged.status == s;
         if (!known) fail("Invalid candidate evaluator result");
-        Object record{{"status", text(result.status)}};
-        record.insert(record.end(), result.details.begin(), result.details.end());
-        put(record, "allocation", ints(allocation));
-        put(record, "stage", text(stage));
-        put(record, "leg", integer_value(static_cast<std::int64_t>(allocation.size()) - 1));
-        const Value logged = object(std::move(record));
+        logged.allocation = allocation;
+        logged.stage = stage;
+        logged.leg = static_cast<std::int64_t>(allocation.size()) - 1;
         attempts.push_back(logged);
-        if (result.status == "unknown") unresolved.push_back(logged);
+        if (logged.status == "unknown") unresolved.push_back(logged);
         return result;
     };
     std::function<void(const std::vector<std::int64_t>&, const Candidate*)> visit =
@@ -166,7 +163,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 RouteProbe run;
                 if (extra) {
                     run = probe(allocation, "run", parent);
-                    const std::string& status = run.status;
+                    const std::string& status = run.attempt.status;
                     if (status == "error") {
                         stopped = "error";
                         return;
@@ -180,7 +177,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 }
                 if (interrupted()) return;
                 const RouteProbe result = probe(allocation, "jump", seed);
-                const std::string& status = result.status;
+                const std::string& status = result.attempt.status;
                 if (status == "error") {
                     stopped = "error";
                     return;
@@ -197,7 +194,8 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                                 (result.candidate->objective.value - best->candidate.objective.value) > 0;
                     if (!best || cost < best->cost || better_objective)
                         best = RouteBest{allocation, cost, *result.candidate,
-                                         get_or_null(result.details, "problemHash"), *result.plan};
+                                         result.attempt.problem_hash ? text(*result.attempt.problem_hash) : kNull,
+                                         *result.plan};
                     if (!rank_equal_cost && (!improve || cost == sum(minima))) {
                         stopped = improve ? "lower_bound_reached" : "first_feasible";
                         return;
@@ -212,11 +210,9 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     visit({}, nullptr);
     if (!stopped) interrupted();
     const std::int64_t lower = sum(minima);
-    Array cheaper, equal;
-    for (const auto& item : unresolved) {
-        std::vector<std::int64_t> allocation;
-        for (const auto& v : items(at(fields(item), "allocation"))) allocation.push_back(as_int(v));
-        const std::int64_t floor = sum(allocation) + sum(minima, allocation.size());
+    std::vector<RouteAttempt> cheaper, equal;
+    for (const RouteAttempt& item : unresolved) {
+        const std::int64_t floor = sum(item.allocation) + sum(minima, item.allocation.size());
         if (!best || floor < best->cost) cheaper.push_back(item);
         if (best && floor == best->cost) equal.push_back(item);
     }
@@ -275,6 +271,12 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
     const auto legs = route.airtimes.size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
+    auto outcome = [](std::string status, std::optional<Candidate> candidate = std::nullopt,
+                      std::optional<Plan> plan = std::nullopt) {
+        RouteProbe probe{std::move(candidate), std::move(plan), {}};
+        probe.attempt.status = std::move(status);
+        return probe;
+    };
     auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent,
                         double available) -> RouteProbe {
         const double start = monotonic();
@@ -283,18 +285,19 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
             const std::array<Num, 3>& position = route.initial.position;
             Candidate start;
             start.positions = {{position[0], position[2]}};
-            return {"feasible", std::move(start), scheduled, Object{}};
+            return outcome("feasible", std::move(start), scheduled);
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
                 const VerticalCheck vertical = validate_vertical_schedule(route, array(*route.vertical_profiles), scheduled);
-                if (!vertical.feasible)
-                    return {"blocked", std::nullopt, scheduled,
-                            Object{{"certificate", object({{"reason", text("vertical_schedule")}})}}};
+                if (!vertical.feasible) {
+                    RouteProbe blocked = outcome("blocked", std::nullopt, scheduled);
+                    blocked.attempt.certificate = AttemptCertificate{"vertical_schedule"};
+                    return blocked;
+                }
                 scheduled.vertical = with_reference(vertical);
             }
             const Value plan_value = to_value(scheduled);
-            const Object& plan = fields(plan_value);
             const Value coefficients =
                 hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
             Problem problem = numerical_problem(route, scheduled, coefficients, parent);
@@ -307,25 +310,21 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
 
             const std::vector<RouteBlock>& blocks = route.blocks;
             auto checked_candidate = [&](const Problem& problem_now, const Candidate& returned,
-                                         Array* failures) -> std::optional<Candidate> {
+                                         std::vector<SupportFailure>* failures) -> std::optional<Candidate> {
                 const bool relaxed = returned.controls.has_value();
                 Candidate candidate = relaxed ? validate_controls(problem_now, codec::encode(*returned.controls))
                                               : validate(problem_now, numbers(returned.yaw));
                 const std::vector<std::array<Num, 2>>& positions = candidate.positions;
-                Array failed;
-                for (const auto& c : listed(plan, "supportChecks")) {
-                    const Array& check = items(c);
-                    const auto tick = as_int(check[0]);
+                std::vector<SupportFailure> failed;
+                for (const auto& [tick, block, kind] : scheduled.support_checks) {
                     const std::array<Num, 2>& p = positions.at(tick);
-                    if (!supports(blocks.at(as_int(check[1])), p[0].value, p[1].value, as_text(check[2])))
-                        failed.push_back(object({{"state", check[0]}, {"block", check[1]}, {"kind", check[2]}}));
+                    if (!supports(blocks.at(block), p[0].value, p[1].value, kind))
+                        failed.push_back({tick, block, kind});
                 }
-                for (const auto& c : listed(plan, "exitChecks")) {
-                    const Array& check = items(c);
-                    const std::array<Num, 2>& p = positions.at(as_int(check[0]));
-                    if (supports(blocks.at(as_int(check[1])), p[0].value, p[1].value, "run"))
-                        failed.push_back(object({{"state", check[0]}, {"block", check[1]},
-                                                 {"kind", text("run_off_still_supported")}}));
+                for (const auto& [tick, block] : scheduled.exit_checks) {
+                    const std::array<Num, 2>& p = positions.at(tick);
+                    if (supports(blocks.at(block), p[0].value, p[1].value, "run"))
+                        failed.push_back({tick, block, "run_off_still_supported"});
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;
@@ -343,58 +342,72 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
                                               text(fingerprint(problem)), scheduled,
                                               sum(allocation) + step_kinds(route), route_value});
             };
-            Array diagnostics;
+            std::vector<NumericalDiagnostic> diagnostics;
+            auto logged = [&](std::string status, std::optional<Candidate> candidate = std::nullopt,
+                              std::optional<Plan> plan = std::nullopt) {
+                RouteProbe probe = outcome(std::move(status), std::move(candidate), std::move(plan));
+                probe.attempt.diagnostics = diagnostics;
+                return probe;
+            };
             for (std::int64_t attempt = 0; attempt <= search.retries; ++attempt) {
-                if (hooks.is_cancelled()) return {"cancelled", std::nullopt, std::nullopt, Object{}};
+                if (hooks.is_cancelled()) return outcome("cancelled");
                 const double remaining = available - (monotonic() - start);
                 if (remaining <= 0) break;
                 const double budget = std::min(search.candidate_seconds * static_cast<double>(attempt + 1), remaining);
                 if (attempt) problem.yaw = fallback;
                 if (hooks.work_before_solve) hooks.work_before_solve(problem);
                 const NumericalResult result = numerical(problem, budget, early_stop, publish);
-                Object diagnostic{{"status", text(result.status)},
-                                  {"termination", text(result.termination)},
-                                  {"elapsedSeconds", value(result.elapsed_seconds)},
-                                  {"error", result.error},
-                                  {"problemHash", text(fingerprint(problem))},
-                                  {"request", to_value(problem)},
-                                  // A work-only run's unlimited budget is null, as on the wire.
-                                  {"callOptions", object({{"seconds", std::isfinite(budget) ? real(budget) : Value{nullptr}},
-                                                          {"stopOnFeasible", boolean(early_stop)}})},
-                                  {"objectiveMode", text("configured")},
-                                  {"workerLaunched", boolean(result.worker_launched)},
-                                  {"workerStatus", result.worker_status}};
-                if (result.backend) diagnostic.emplace_back("backend", text(*result.backend));
-                if (result.disk) diagnostic.emplace_back("disk", *result.disk);
-                if (result.confirmation) diagnostic.emplace_back("confirmation", *result.confirmation);
-                if (result.fallback) diagnostic.emplace_back("fallback", text(*result.fallback));
-                if (result.frame_end) diagnostic.emplace_back("frameEnd", *result.frame_end);
-                diagnostics.push_back(object(std::move(diagnostic)));
-                if (result.status == "cancelled")
-                    return {"cancelled", std::nullopt, std::nullopt, Object{{"diagnostics", array(diagnostics)}}};
+                NumericalDiagnostic& diagnostic = diagnostics.emplace_back();
+                diagnostic.status = result.status;
+                diagnostic.termination = result.termination;
+                diagnostic.elapsed_seconds = result.elapsed_seconds;
+                diagnostic.error = result.error;
+                diagnostic.problem_hash = fingerprint(problem);
+                diagnostic.request = problem;
+                if (std::isfinite(budget)) diagnostic.call_options.seconds.value = flt(budget);
+                diagnostic.call_options.stop_on_feasible = early_stop;
+                diagnostic.objective_mode = "configured";
+                diagnostic.worker_launched = result.worker_launched;
+                diagnostic.worker_status = result.worker_status;
+                diagnostic.backend = result.backend;
+                diagnostic.disk = result.disk;
+                diagnostic.confirmation = result.confirmation;
+                diagnostic.fallback = result.fallback;
+                diagnostic.frame_end = result.frame_end;
+                if (result.status == "cancelled") return logged("cancelled");
                 if (result.feasible) {
-                    Array failed;
+                    std::vector<SupportFailure> failed;
                     auto candidate = checked_candidate(problem, *result.candidate.value, &failed);
-                    diagnostics.back() = object(with(fields(diagnostics.back()), "supportFailures", array(failed)));
-                    if (candidate)
-                        return {"feasible", std::move(*candidate), scheduled,
-                                Object{{"problemHash", text(fingerprint(problem))},
-                                       {"diagnostics", array(diagnostics)}}};
+                    diagnostic.support_failures = std::move(failed);
+                    if (candidate) {
+                        RouteProbe feasible = logged("feasible", std::move(*candidate), scheduled);
+                        feasible.attempt.problem_hash = fingerprint(problem);
+                        return feasible;
+                    }
                 }
-                if (result.status == "error")
-                    return {"error", std::nullopt, std::nullopt,
-                            Object{{"diagnostics", array(diagnostics)}, {"error", result.error}}};
+                if (result.status == "error") {
+                    RouteProbe failed = logged("error");
+                    failed.attempt.error = result.error.value;
+                    return failed;
+                }
             }
-            return {"unknown", std::nullopt, scheduled,
-                    Object{{"diagnostics", array(diagnostics)}, {"problemHash", text(fingerprint(problem))}}};
+            RouteProbe unknown = logged("unknown", std::nullopt, scheduled);
+            unknown.attempt.problem_hash = fingerprint(problem);
+            return unknown;
         } catch (const Timeout& error) {
-            return {"unknown", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
+            RouteProbe unknown = outcome("unknown");
+            unknown.attempt.error = error.what();
+            return unknown;
         } catch (const Unsupported&) {
             throw;
         } catch (const std::invalid_argument& error) {
-            return {"error", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
+            RouteProbe failed = outcome("error");
+            failed.attempt.error = error.what();
+            return failed;
         } catch (const std::runtime_error& error) {
-            return {"error", std::nullopt, std::nullopt, Object{{"error", text(error.what())}}};
+            RouteProbe failed = outcome("error");
+            failed.attempt.error = error.what();
+            return failed;
         }
     };
     const double remaining = std::max(1e-9, search.seconds - (monotonic() - started));
