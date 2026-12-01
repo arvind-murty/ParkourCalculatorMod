@@ -110,7 +110,7 @@ Source source(const Args& a) {
 using test::drain;
 using test::list_of;
 
-Array owner_items(const ConstraintVariants& owner) { return items(key(owner.state(), "items")); }
+Array owner_items(const ConstraintVariants& owner) { return items(codec::encode(owner.state().items)); }
 
 bool has(const Value& object_value, const char* name) { return get(fields(object_value), name) != nullptr; }
 
@@ -381,7 +381,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "X"])")));
     for (const Source& preparer : preparers) {  // the owners prepare_item ran on
-        const Value state = preparer.owner->state();
+        const Value state = codec::encode(preparer.owner->state());
         const Value* option_nodes = get(fields(key(state, "metrics")), "optionNodes");
         EXPECT_TRUE(json_eq(json("0"), option_nodes ? *option_nodes : integer_value(0)));
     }
@@ -409,7 +409,7 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
     s.owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(array(replaced), "items");
     EXPECT_TRUE(drain(*s.owner).empty());
-    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
 }
 
 TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
@@ -442,7 +442,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     for (const Value& r : items(key(variants[0], "rows")))
         found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
     EXPECT_TRUE(found);
-    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
 }
 
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
@@ -470,7 +470,7 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
         } catch (const Timeout&) {
         }
         Args resumed = a;
-        resumed.state = json(dumps(owner.owner->state(), false, false));
+        resumed.state = json(dumps(codec::encode(owner.owner->state()), false, false));
         for (const Value& v : drain(*source(resumed).owner)) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual))) << stop;
     }
@@ -489,7 +489,7 @@ TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
 TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithTheirCounts) {
     Source s = source(Args{});
     drain(*s.owner);
-    const Value state = s.owner->state();
+    const Value state = codec::encode(s.owner->state());
     const Value& metrics = key(state, "metrics");
     const Array& log = items(key(state, "encounterLog"));
     EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(log.size())), key(metrics, "preparedEncounters")));
@@ -719,10 +719,11 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
     for (const Value& i : owner_items(*hit))
         if (has(i, "clusterId")) members.push_back(key(i, "members"));
     EXPECT_TRUE(json_eq(json("[[1]]"), array(members)));
-    EXPECT_TRUE(json_eq(json("[[0, 1]]"), key(hit->state(), "obstacles")));
+    ASSERT_TRUE(hit->state().obstacles.has_value());
+    EXPECT_TRUE(json_eq(json("[[0, 1]]"), codec::encode(*hit->state().obstacles)));
     // A saved state keeps its obstacle set.
     Args resumed = a;
-    resumed.state = json(dumps(hit->state(), false, false));
+    resumed.state = json(dumps(codec::encode(hit->state()), false, false));
     const Source r = source(resumed);
     EXPECT_EQ(std::optional<Obstacles>(Obstacles{{0, 1}}), r.owner->obstacles());
 }

@@ -81,7 +81,7 @@ TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
         if (++calls == interrupted_call) throw Timeout("analysis interrupted");
     });
     EXPECT_THROW(owner->next(), Timeout);
-    const Value state = owner->state();
+    const Value state = codec::encode(owner->state());
     ASSERT_FALSE(items(key(state, "pending")).empty());
     EXPECT_NE(nullptr, get(fields(items(key(state, "pending")).back()), "selected"));
     const Value saved = round_trip(state);
@@ -101,13 +101,13 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
             while (auto v = owner->next()) actual.push_back(codec::encode(*v));
         } catch (const Timeout&) {
         }
-        for (const Value& v : drain(*option_source(4, round_trip(owner->state())))) actual.push_back(v);
+        for (const Value& v : drain(*option_source(4, round_trip(codec::encode(owner->state()))))) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 
 TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
-    const Value saved = object(with(fields(option_source()->state()), "version", integer_value(2)));
+    const Value saved = object(with(fields(codec::encode(option_source()->state())), "version", integer_value(2)));
     expect_invalid([&] { option_source(4, saved); }, "Incompatible constraint-generation");
 }
 
@@ -235,7 +235,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "offset"), key(r, "rhs")}));
     const Array expected = items(json(R"([["X", 1, -0.1], ["Z", 1, 0.2]])"));
     EXPECT_TRUE(same_set(expected, seen)) << canonical_json(array(seen));
-    const Value state = owner->state();
+    const Value state = codec::encode(owner->state());
     const Value exclusions = key(state, "screenExclusions");
     EXPECT_TRUE(std::any_of(items(exclusions).begin(), items(exclusions).end(), [](const Value& x) {
         return json_equal(key(key(x, "proof"), "reason"), text("norm_reach_contradiction"));
@@ -329,14 +329,15 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
             }
         } catch (const Timeout&) {
         }
-        auto restored = normalization_source(round_trip(current->state()));
+        auto restored = normalization_source(round_trip(codec::encode(current->state())));
         for (const Value& v : drain(*restored, 12 - actual.size())) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 
 TEST(InteractionNormalizationTests, OldOrChangedConstraintStateIsExplicitlyRejected) {
-    const Value saved = object(with(fields(normalization_source()->state()), "version", integer_value(1)));
+    const Value current = codec::encode(normalization_source()->state());
+    const Value saved = object(with(fields(current), "version", integer_value(1)));
     expect_invalid([&] { normalization_source(saved); }, "Incompatible constraint");
 }
 

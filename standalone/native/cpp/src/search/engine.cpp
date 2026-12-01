@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../constraints/variant_state.hpp"
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
 #include "result_records.hpp"
@@ -214,11 +215,12 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         hooks.observe_repair(repair_route, initial_variants != nullptr, policy,
                              result.best.value ? to_value(*result.best.value) : kNull);
     mark("physicalSearchAndValidation");
-    const Value generation_value = variants.state();
-    const Object& generation = fields(generation_value);
+    const VariantTimings& generation = variants.state().timings;
     const std::vector<RouteAttempt> no_attempts;
     hooks.record_counts(numerical_counts(result.attempts ? *result.attempts : no_attempts));
-    for (const auto& [key, seconds] : fields(at(generation, "timings"))) timings[key] = num(seconds);
+    timings["preparationSeconds"] = generation.preparation;
+    timings["variantGenerationSeconds"] = generation.generation;
+    timings["conditionalAnalysisSeconds"] = generation.analysis;
     result.timings = std::move(timings);
     const bool has_best = result.best.value.has_value();
     const bool complete = scope.purpose == "complete";
@@ -231,8 +233,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.objective_mode = "configured";
     result.node_feasibility = std::move(feasibility);
     result.full_scene_validated = has_best && complete;
-    result.reachability = object({{"interactionGroups", integer_value(static_cast<std::int64_t>(
-                                                            items(at(generation, "items")).size()))}});
+    const auto groups = static_cast<std::int64_t>(variants.item_count());
+    result.reachability = object({{"interactionGroups", integer_value(groups)}});
     if (has_best) result.best.value->validation_scope = scope;
     return result;
 }

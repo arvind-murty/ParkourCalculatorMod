@@ -31,6 +31,7 @@
 #include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "constraints/variant_records.hpp"
+#include "constraints/variant_state.hpp"
 #include "movement/settings_records.hpp"
 #include "schema.hpp"
 #include "search/exclusion_records.hpp"
@@ -503,7 +504,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     const std::optional<Variant> first_variant = source.next();
     ASSERT_TRUE(first_variant.has_value());
     const std::optional<Value> first = codec::encode(*first_variant);
-    const Value saved = loads(dumps(source.state(), false, false));
+    const Value saved = codec::encode(source.state());
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
     restored_inputs.reference = {std::vector<std::array<Num, 2>>(5, {flt(99.), flt(99.)})};

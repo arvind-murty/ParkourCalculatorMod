@@ -215,7 +215,7 @@ std::size_t ConstraintVariants::item_count() const { return state_->items.size()
 
 bool ConstraintVariants::exhausted() const { return state_->exhausted; }
 
-Value ConstraintVariants::state() const { return codec::encode(*state_); }
+const ConstraintVariants::State& ConstraintVariants::state() const { return *state_; }
 
 std::array<std::int64_t, 2> ConstraintVariants::obstacle_key(std::int64_t solid, std::int64_t tick) const {
     for (const auto& [begin, end] : landing_segments(profile(), through_))

@@ -13,6 +13,7 @@
 
 #include "../codec.hpp"
 #include "../coefficient_records.hpp"
+#include "../constraints/variant_state.hpp"
 #include "../program_records.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
@@ -611,6 +612,10 @@ private:
         else
             found->second += v;
     }
+    void metrics_update(std::vector<std::pair<std::string, std::int64_t>>& into,
+                        const OrderedMap<std::int64_t>& metrics) const {
+        for (const auto& [k, v] : metrics.items) metrics_add(into, k, v);
+    }
     void metrics_update(std::vector<std::pair<std::string, std::int64_t>>& into, const Value& metrics) const {
         if (!is_object(metrics)) return;
         for (const auto& [k, v] : fields(metrics)) metrics_add(into, k, as_int(v));
@@ -825,7 +830,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     out.context = current_context_;
     for (const auto& s : repair_sources_) {
         RepairSource& record = out.repair_sources.emplace_back(s.record);
-        if (s.instance) record.state = s.instance->state();
+        if (s.instance) record.state = codec::encode(s.instance->state());
     }
     for (const auto& [k, v] : completed_source_metrics_) out.sources_completed_metrics.items.emplace_back(k, v);
     std::vector<const Entry*> ordered;
@@ -847,7 +852,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     out.reference_warm_yaw = reference_yaw_;
     for (const auto& [k, v] : choices_) out.interaction_choices.items.emplace_back(k, v);
     for (const auto& [k, v] : choice_alternatives_) out.interaction_alternatives.items.emplace_back(k, v);
-    out.constraint_generation = generator ? generator->state() : Value{nullptr};
+    out.constraint_generation = generator ? codec::encode(generator->state()) : Value{nullptr};
     if (generator && generator->conflict_driven()) out.generated_branches.emplace(generated_.begin(), generated_.end());
     out.attempt_log = joined(resume_attempt_log_, inner_attempts_);
     out.contact_log = joined(resume_contact_log_, attempts_);
@@ -866,10 +871,13 @@ SolveResult RepairLoop::finish(SolveResult result) {
     const std::shared_ptr<const RepairState> state = snapshot();
     result.repair_state = state;
     std::vector<std::pair<std::string, std::int64_t>> metrics = completed_source_metrics_;
-    if (ConstraintVariants* generator = source()) metrics_update(metrics, get_or_null(fields(generator->state()), "metrics"));
+    if (ConstraintVariants* generator = source()) metrics_update(metrics, generator->state().metrics);
     for (const auto& s : repair_sources_) {
-        const Value record_state = s.instance ? s.instance->state() : s.record.state.value_or(Value{nullptr});
-        if (is_object(record_state)) metrics_update(metrics, get_or_null(fields(record_state), "metrics"));
+        if (s.instance) {
+            metrics_update(metrics, s.instance->state().metrics);
+        } else if (s.record.state && is_object(*s.record.state)) {
+            metrics_update(metrics, get_or_null(fields(*s.record.state), "metrics"));
+        }
     }
     std::int64_t held = 0;
     for (const auto& [_, f] : families_)
@@ -1345,9 +1353,9 @@ SolveResult RepairLoop::run() {
             try {
                 if (!record.instance) record.instance = for_plan(record.record, remaining);
                 variant = record.instance->next();
-                record.record.state = record.instance->state();
+                record.record.state = codec::encode(record.instance->state());
             } catch (const Timeout& error) {
-                if (record.instance) record.record.state = record.instance->state();
+                if (record.instance) record.record.state = codec::encode(record.instance->state());
                 termination = error.what();
                 break;
             }

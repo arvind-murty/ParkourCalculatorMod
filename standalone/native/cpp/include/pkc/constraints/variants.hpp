@@ -94,6 +94,8 @@ struct VariantInputs {
 
 class ConstraintVariants {
 public:
+    struct State;
+
     // `obstacles`: null enumerates every cluster (screens refine with the disk relaxation); a list is conflict-driven.
     // `state` resumes a saved frontier and must match this context.
     ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, const Value& state);
@@ -101,7 +103,7 @@ public:
 
     // The next variant, or nullopt once exhausted. A check that throws leaves the state resumable.
     std::optional<Variant> next();
-    Value state() const;
+    const State& state() const;
     bool conflict_driven() const { return obstacles_.has_value(); }
     bool exhausted() const;  // the state's exhausted flag
     const std::optional<Obstacles>& obstacles() const { return obstacles_; }
@@ -110,8 +112,6 @@ public:
     std::array<std::int64_t, 2> obstacle_key(std::int64_t solid, std::int64_t tick) const;
     std::unique_ptr<ConstraintVariants> with_obstacles(Obstacles obstacles) const;
     std::size_t item_count() const;
-
-    struct State;
     // Hooks constraints/encounters uses on its owner.
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);

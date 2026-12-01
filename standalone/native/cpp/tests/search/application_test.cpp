@@ -18,6 +18,7 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "search/dfs_state_records.hpp"
@@ -354,12 +355,12 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
 // The solve's variant observer sees each generator a node solve builds, with its checks (inputs) and items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
-    std::vector<std::pair<std::vector<ContactCheck>, Value>> built;
+    std::vector<std::pair<std::vector<ContactCheck>, std::vector<VariantItem>>> built;
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                                                {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
                                                                {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
                                      [&built](const ConstraintVariants& variants) {
-                                         built.emplace_back(variants.inputs().checks, key(variants.state(), "items"));
+                                         built.emplace_back(variants.inputs().checks, variants.state().items);
                                      });
     ASSERT_FALSE(is_null(best));
     const Value plan = key(best, "plan");
@@ -378,11 +379,8 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     std::vector<const std::vector<ContactCheck>*> solves;
     for (const auto& [checks, variant_items] : built) {
         bool walked = false;
-        for (const Value& i : items(variant_items)) {
-            const Value* role = get(fields(i), "role");
-            walked = walked || (role && json_equal(*role, text("walk_off")) && json_equal(key(i, "offset"), integer_value(walk)) &&
-                                items(key(i, "rows")).size() == 1);
-        }
+        for (const VariantItem& i : variant_items)
+            walked = walked || (i.role == "walk_off" && i.offset == walk && i.rows && i.rows->size() == 1);
         if (walked) solves.push_back(&checks);
     }
     EXPECT_FALSE(solves.empty());
