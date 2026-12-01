@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "result_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
@@ -98,7 +99,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     };
     const Value program_value = to_value(program);
     const Value route_value = to_value(route);
-    const Value& policy = options.policy;
+    const SolvePolicy& policy = options.policy;
+    const Value policy_value = codec::encode(policy);  // for the identity and context keys
     const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
     const Object& scope = fields(scope_value);
     const std::int64_t through = as_int(at(scope, "through"));
@@ -159,12 +161,13 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     }
     const std::string identity = solve_identity(
         scene, program_value, objective, scope_value,
-        object({{"adapter", options.adapter_identity}, {"policy", policy}, {"nodeQuery", boolean(options.node_query)}}),
+        object({{"adapter", options.adapter_identity}, {"policy", policy_value},
+                {"nodeQuery", boolean(options.node_query)}}),
         coefficients);
     const Value saved_context = program.repair_state ? program.repair_state->context : object({});
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
     const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
-    const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
+    const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy_value);
     const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
 
     const Value geometry = to_value(scene.collision_scene.value());
@@ -195,15 +198,17 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.candidate_seconds = options.candidate_seconds;
     repair.retries = 0;
     repair.improve = true;
-    repair.rank_equal_cost = is_truthy(at(fields(policy), "rankEqualCost"));
+    repair.rank_equal_cost = policy.rank_equal_cost;
     repair.optimize_goal = true;
-    repair.stop_on_feasible = is_truthy(at(fields(policy), "stopOnFeasible"));
-    repair.oracle_rejection = is_truthy(at(fields(policy), "oracleRejection"));
+    repair.stop_on_feasible = policy.stop_on_feasible;
+    repair.oracle_rejection = policy.oracle_rejection;
     repair.climb_families = options.climb_families;
     repair.geometry = geometry;
     repair.solid_blocks = array(owners);
     repair.resume_state = program.repair_state;
-    repair.repair_scope = object({{"solveIdentity", text(identity)}, {"scope", scope_value}, {"solvePolicy", policy},
+    repair.repair_scope = object({{"solveIdentity", text(identity)},
+                                  {"scope", scope_value},
+                                  {"solvePolicy", policy_value},
                                   {"assemblyVersion", integer_value(14)}});
     repair.validation_scope = scope_value;
     repair.numerical = hooks.numerical;

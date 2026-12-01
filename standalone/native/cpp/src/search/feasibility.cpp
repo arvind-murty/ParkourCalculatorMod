@@ -7,6 +7,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/search/repair.hpp"
 #include "../schema.hpp"
+#include "result_records.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc {
@@ -25,7 +26,7 @@ bool meaningful_choice(const MovementChoice& choice) {
                        [&](const ContactEvent& e) { return e.axis != "Y" || !p.grounded.at(e.offset); });
 }
 
-Value policy_spec(const Value& value, bool first_witness) {
+SolvePolicy policy_spec(const Value& value, bool first_witness) {
     Object defaults{{"version", integer_value(1)}, {"purpose", text(first_witness ? "anchor" : "terminal")},
                     {"stopOnFeasible", boolean(first_witness)}, {"rankEqualCost", boolean(!first_witness)},
                     {"oracleRejection", boolean(false)}, {"numerical", text("ipopt")}};
@@ -44,14 +45,14 @@ Value policy_spec(const Value& value, bool first_witness) {
         if (!std::holds_alternative<bool>(at(defaults, key).data)) fail("Solve policy flags must be boolean");
     if (json_equal(at(defaults, "purpose"), text("terminal")) && std::get<bool>(at(defaults, "stopOnFeasible").data))
         fail("Terminal optimization cannot stop at the first feasible seed");
-    return object(std::move(defaults));
+    return codec::from_value<SolvePolicy>(object(std::move(defaults)), "solve policy");
 }
 
 bool solve_due(const SearchNotes& notes, std::int64_t interval) {
     return notes.decision_depth.value_or(0) - notes.last_solved_depth.value_or(0) >= interval;
 }
 
-NodeFeasibility outcome(const SolveResult& result, const std::string& model, const Value& policy) {
+NodeFeasibility outcome(const SolveResult& result, const std::string& model, const SolvePolicy& policy) {
     const RepairState empty;
     const RepairState& repair = result.repair_state ? *result.repair_state : empty;
     const std::vector<CompletedBranch>& complete = repair.completed;
@@ -70,7 +71,7 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
         status = "feasible";
     } else if (result.status == "error") {
         status = "error";
-    } else if (is_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
+    } else if (policy.oracle_rejection && (!complete.empty() || !unresolved.empty()) && settled &&
                generated && std::all_of(complete.begin(), complete.end(), [&](const CompletedBranch& c) {
                    return rejected(c) || unresolved.count(c.branch);
                })) {

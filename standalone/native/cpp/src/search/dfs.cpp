@@ -130,7 +130,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         }
     }
     // Climb every side family and keep the best, as at a group end: families are compared here.
-    const Value policy = policy_spec(object({{"purpose", text("node")}, {"stopOnFeasible", boolean(false)},
+    const SolvePolicy policy = policy_spec(object({{"purpose", text("node")}, {"stopOnFeasible", boolean(false)},
                                              {"rankEqualCost", boolean(true)}, {"oracleRejection", boolean(true)},
                                              {"numerical", text(options.numerical)}}),
                                      true);

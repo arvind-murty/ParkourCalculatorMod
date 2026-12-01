@@ -174,12 +174,14 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     struct Repair {
         Value route;
         bool variants;
-        Value policy, best;
+        SolvePolicy policy;
+        Value best;
     };
     std::vector<Repair> repairs;
     SolveCaseOptions options;
     options.worker = worker();
-    options.observe_repair = [&repairs](const Value& route, bool variants, const Value& policy, const Value& best) {
+    options.observe_repair = [&repairs](const Value& route, bool variants, const SolvePolicy& policy,
+                                        const Value& best) {
         repairs.push_back({route, variants, policy, best});
     };
     // Without the alarm every witness stays relaxed until its frame-end re-solve.
@@ -188,10 +190,10 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
-        const bool full_strength = json_equal(key(r.policy, "numerical"), text("full_strength"));
+        const bool full_strength = r.policy.numerical == "full_strength";
         if (full_strength)
             frame_ends.push_back(&r);
-        else if (json_equal(key(r.policy, "purpose"), text("terminal")) && !is_null(r.best))
+        else if (r.policy.purpose == "terminal" && !is_null(r.best))
             finishes.push_back(r.best);
     }
     const Value work = key(result, "work");
@@ -201,8 +203,8 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::size_t terminal = 0;
     for (const Repair* f : frame_ends) {
         EXPECT_FALSE(f->variants);
-        EXPECT_FALSE(is_truthy(key(f->policy, "rankEqualCost")));
-        if (!json_equal(key(f->policy, "purpose"), text("terminal"))) continue;
+        EXPECT_FALSE(f->policy.rank_equal_cost);
+        if (f->policy.purpose != "terminal") continue;
         ++terminal;
         EXPECT_TRUE(std::any_of(finishes.begin(), finishes.end(),
                                 [f](const Value& best) { return json_equal(f->route, key(best, "route")); }));

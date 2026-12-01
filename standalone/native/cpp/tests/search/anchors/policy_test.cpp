@@ -516,7 +516,7 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
 }
 
 TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
-    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
     Value result = json(R"({"best": null, "status": "unknown",
                             "repairState": {"completed": [{"branch": "b", "oracleRejected": true}]}})");
     Object state{{"parent", json(R"({"status": "untested"})")}};
@@ -549,7 +549,7 @@ TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDo
 }
 
 TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRejection) {
-    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
     const Value result = json(R"({"status": "unknown", "best": null, "termination": "contact_search_exhausted",
         "repairState": {"completed": [], "pending": [], "unresolved": [], "inFlight": null,
                         "constraintGeneration": {"exhausted": true, "emitted": 0, "pending": []}}})");

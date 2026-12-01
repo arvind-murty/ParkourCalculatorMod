@@ -55,7 +55,18 @@ PKC_RECORD(RepairFamily);
 PKC_RECORD(RepairSource);
 PKC_RECORD(CompletedBranch);
 PKC_RECORD(RepairState);
+PKC_RECORD(SolvePolicy);
 PKC_RECORD(NodeFeasibility);
+
+template <class R, class V>
+void describe(R& p, V& v, SolvePolicy*) {
+    v.req("version", p.version);
+    v.req("purpose", p.purpose);
+    v.req("stopOnFeasible", p.stop_on_feasible);
+    v.req("rankEqualCost", p.rank_equal_cost);
+    v.req("oracleRejection", p.oracle_rejection);
+    v.req("numerical", p.numerical);
+}
 
 template <class R, class V>
 void describe(R& f, V& v, NodeFeasibility*) {

@@ -737,7 +737,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
     const Object& a = fields(args);
     const Value& landing = at(a, "landing");
     const double started = hooks_.monotonic();
-    const Value policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
+    const SolvePolicy policy = policy_spec(at(a, "policy"), is_truthy(at(a, "firstWitness")));
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, landing);
     if (!prepared) {
         SolveResult unscheduled;
@@ -760,7 +760,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
     }
     const double seconds = budget(at(a, "seconds"));
     const bool own_work = is_truthy(get_or_null(a, "ownWork"));
-    NodeSolve solve = hooks_.begin_leg(program, as_text(at(fields(policy), "numerical")), seconds, own_work);
+    NodeSolve solve = hooks_.begin_leg(program, policy.numerical, seconds, own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);

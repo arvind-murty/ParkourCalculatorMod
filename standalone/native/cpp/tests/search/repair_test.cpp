@@ -22,6 +22,7 @@
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
 #include "schema.hpp"
+#include "search/result_records.hpp"
 #include "support/repair.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
@@ -396,7 +397,8 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     const Value saved = round_trip(key(first, "repairState"));
     EXPECT_EQ(1u, length(key(saved, "repairSources")));
     EXPECT_EQ(1u, length(key(saved, "completed")));
-    EXPECT_EQ("suspended", outcome(test::solve_result(first), "model", json(R"({"oracleRejection": true})")).status);
+    const SolvePolicy oracle = policy_spec(json(R"({"oracleRejection": true})"), false);
+    EXPECT_EQ("suspended", outcome(test::solve_result(first), "model", oracle).status);
     Sourced resumed = o;
     resumed.work = std::make_shared<SearchWork>(1);
     resumed.resume_state = saved;
@@ -901,7 +903,7 @@ TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
     const Walk w = walk(twin, source.get(), twin.first_points(2), {10, 9}, {{0, std::nullopt}, {1, std::nullopt}});
     EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
     EXPECT_TRUE(is_null(key(w.result, "best")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
                                              "oracleRejection": true, "numerical": "relaxed"})"),
                                      false);
     EXPECT_TRUE(json_eq(text("oracle_rejected"), text(outcome(test::solve_result(w.result), "node", policy).status)));
@@ -1033,7 +1035,8 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
 
 TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
-        const Value scope = object({{"solvePolicy", policy_spec(object({{"numerical", text(backend)}}), false)}});
+        const Value scope =
+            object({{"solvePolicy", codec::encode(policy_spec(object({{"numerical", text(backend)}}), false))}});
         RepairOptions o = anchor_options(returns(outcome()), true);
         o.repair_scope = scope;
         o.candidate_filter = accepts(true);
@@ -1090,7 +1093,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     EXPECT_TRUE(json_eq(array({boolean(true), boolean(false), array({certificate})}),
                       array({key(completed, "proven"), key(completed, "oracleRejected"), key(completed, "certificates")})));
     EXPECT_TRUE(json_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
     EXPECT_TRUE(json_eq(text("oracle_rejected"),
                         text(pkc::outcome(test::solve_result(proven), "model", policy).status)));
     const Value interrupted = key(invoke_with("deadline"), "repairState");
