@@ -2,7 +2,7 @@
 
 For current physical-anchor search use the [execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md). It separates a consumed proposal, admitted program, constraint variant, evaluation, solver wrapper and worker launch; these counters must not be interchanged. A strict finish-bound exclusion is different from a recoverable peer deferral, a resource cap, an analytical absence proof, exact operational oracle rejection or suspended work.
 
-Current saved evidence: `DFS.transferTimeBounds`, `timeBoundExclusions`, `comparisonWork`, `comparisonDecisions` and the single `minimumRunExclusions` compatibility table; frame-local `tickPeers`; `interactionGate.metrics`; and the profiled arms' `requests.json` invocation fingerprints/stop/worker status/owning routes and `summary.json` `stop` report ([solve reports](#solve-reports)). Use [matched results](../research/hard-jump-comparisons/README.md) for source provenance. A common-case rejection before side fan-out creates no side programs/workers. A rejected unused tail cannot label its valid owned anchor prefix infeasible.
+Current saved evidence: `DFS.transferTimeBounds`, `timeBoundExclusions`, `comparisonWork`, `comparisonDecisions` and the `minimumRunExclusions` table; frame-local `tickPeers`; `interactionGate.metrics`; and the profiled arms' `requests.json` invocation fingerprints/stop/worker status/owning routes and `summary.json` `stop` report ([solve reports](#solve-reports)). Use [matched results](../research/hard-jump-comparisons/README.md) for source provenance. A common-case rejection before side fan-out creates no side programs/workers. A rejected unused tail cannot label its valid owned anchor prefix infeasible.
 
 Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) for execution, and [Real11 guide](REAL11_GUIDE.md) for the existing corpus. Do not launch a new long solve just to answer a question already logged.
 
@@ -11,9 +11,9 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Term | Meaning |
 | --- | --- |
 | Cell / portal / corridor | Spatial decomposition region / opening / selected broad route through regions. No intrinsic tick cost or fixed dynamic state. |
-| Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. Old priority incorrectly favored shorter prefixes. |
+| Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. |
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
-| Duration | A profile's `duration`: its number of input ticks, run ticks included. Evidence and checkpoints written at or before `9ab3ec9c` store the same count as `airtime`. |
+| Duration | A profile's `duration`: its number of input ticks, run ticks included. |
 | Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush ledge or more onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
 | Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
@@ -37,15 +37,15 @@ Inspect `solveScope`, `solveIdentity`, `best.validationScope`, `fullSceneValidat
 
 ## Report layout and safe inspection
 
-Fixed-clock reports contain `source`, `fixture`, `windows`, progress `searchState`, and final `result`/`validation`. A live progress file may not yet contain a final `result`; final files put continuation under `result.searchState`. Window candidate rows contain programs/scores and retained/deferred classifications. Terminal attempts and spatial probes have separate records. Inner `repairState` has `attemptLog`, `contactLog`, constraint generation and pending/inFlight/completed/unresolved state. Read the producing module for the exact schema/version; don't assume all historical reports share it.
+A finished report holds `result` and `validation` (the independent replays of the incumbent). `result` carries `status` (`feasible`, `cancelled` or `unknown`), `termination`, `best`, `work` and the continuation in `result.searchState`; a progress save may not yet contain a final `result`. Inner `repairState` has `attemptLog`, `contactLog`, constraint generation and pending/inFlight/completed/unresolved state. The solve entry (`native/cpp/src/search/application.cpp`) assembles the report; read it for the exact schema.
 
 Read large files selectively:
 
 ```sh
-build/native/cpp/pkc_report /tmp/real11-cold-new.json.gz --output /tmp/real11-cold-new.json
+build/native/cpp/pkc_report runs/real11-cold-new.json.gz --output runs/real11-cold-new.json
 python3 - <<'PY'
 import json
-report = json.load(open('/tmp/real11-cold-new.json'))
+report = json.load(open('runs/real11-cold-new.json'))
 r = report.get('result', report)
 print('keys:', sorted(r))
 print('status:', r.get('status'), 'termination:', r.get('termination'))
@@ -56,7 +56,7 @@ PY
 ```
 
 For automatic discovery, `best` is the incumbent, always a physical
-frame-end answer, also when the run is cancelled; `None` when no finish was
+frame-end answer, also when the run is cancelled; `null` when no finish was
 confirmed. Each chosen record's `frameEnd` holds its re-solve's status and
 attempts, and the DFS transitions log `frame_end_confirmed` and
 `frame_end_rejected`. In `work`, `workerLaunches` and
@@ -81,7 +81,7 @@ writes these files to its output directory:
 | `nodes.json` | Each frame's search tree as data. |
 | `summary.json` | Best route, timings, work counters, replay verdicts and the `stop` report. |
 | `requests.json` | Every solver request with its fingerprint, status, IPOPT status, wall seconds and `owners`; a relaxed request also has its `backend` and its alarm `confirmation` or `frameEnd` record. |
-| `report.json.gz` | The full saved search state; read it with `read_report` (paired `.store.sqlite3`). |
+| `report.json.gz` | The full saved search state; read it with `pkc_report` (paired `.store.sqlite3`). |
 | `provenance.json`, `profile.json`, `bookkeeping.json` | Source revision and hashes, fixture, interpreter; timing buckets. |
 
 `report.md` names routes by what they do, never by hash: route `F.N` is route N of
@@ -111,8 +111,9 @@ Each partial route in `report.md` and `routes.json` has:
   and scene validation; an alternative without a solution is `infeasible (<check>)`
   when the pre-solve check on its compiled problem proved every attempt infeasible,
   `infeasible (IPOPT local)` when IPOPT reported local infeasibility for every solve
-  (the search counts both as infeasible and never retries them) and `unknown` only when
-  it is kept for a retry; the movement's total solver seconds; a families table (the
+  (the search counts both as infeasible and never retries them), `infeasible (disk relaxation)`
+  when every solve was a relaxed one, `rejected (IPOPT <statuses>)` for other IPOPT
+  outcomes, and otherwise the alternative's own status; the movement's total solver seconds; a families table (the
   alternatives that differ only in when they switch obstacle sides, each switch
   named by its input, with the switches the climb solved, the best one and how many
   were never solved); the kept alternative and its fallbacks (the last leg keeps
@@ -163,22 +164,20 @@ function of the saved search state, so regenerating it never changes a run.
 5. For a suspicious block/tick, ask the **shared interaction query** with the actual compiled context. Inspect swept Y extent, X/Z envelopes and selected contacts. Endpoint height or a soft guide is not a reachability proof. Impossible required contact rejects the proposal; impossible unwanted contact creates no avoidance.
 6. For orphan constraints, retain the full proposal and owner event before projection. Compare untruncated and truncated checks. A discarded future event must not leave accidental hard approach rows.
 7. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
-8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase/scope, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Legacy common-clock state guards still require their original schedule/phase and same-witness position/velocity alignment. Retention caps must not erase saved protected/deferred work.
+8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase/scope, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
 9. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
 
 ## Profiling and evidence
 
-Use existing `generation_diagnostic`, `audit_generation`, `CountingCompiler` and `SearchWork` counters. Offline `cProfile` can isolate generation/refinement. Avoid timed `faulthandler` stack-dump timers around the macOS native numerical runtime; prior diagnostics found that setup unsafe. Keep BLAS/OpenMP threads bounded, record overlapping jobs, and do not benchmark compiler rebuilds concurrent with solves.
+Use the existing `generation_diagnostic`, `audit_generation`, `CountingCompiler` and `SearchWork` counters; [performance](PERFORMANCE.md) owns profiling and timings. Keep BLAS/OpenMP threads bounded, record overlapping jobs, and do not benchmark compiler rebuilds concurrent with solves.
 
 Preserve plain/gzip JSON, exact constraints, source hashes, command/settings, wall and worker time, and any replay checks. Gzip evidence should use deterministic `mtime=0`; JSON must reject NaN/Infinity. Never round coordinates before re-evaluating a tight constraint. New outputs belong in new paths, with a manifest when archived. Historical source hashes are not updated just because explanatory documentation changes.
 
 
 ## DFS reports
 
-`result.searchState` contains `stack`, archived `frames`, `suspended`, ordered `transitions`, `initialRoots`, cumulative calls and the incumbent. Frames name their shared spatial goal and retain parents, a symbolic generator/cursor, unscored `ready` programs, scored `records` and `inFlight`. A frame may be archived as history, but has only one execution owner among active/suspended/refinement queues. Reports' old `windows` fields are selected-goal diagnostics, not breadth barriers.
+`result.searchState` contains `stack`, archived `frames`, `suspended`, ordered `transitions`, `initialRoots`, cumulative calls and the incumbent. Frames name their shared spatial goal and retain parents, a symbolic generator/cursor, unscored `ready` programs, scored `records` and `inFlight`. A frame may be archived, but has only one execution owner among active/suspended/refinement queues.
 
 Record `arrival` is a validated goal time. `value` is that program's local objective, not an arrival lower bound. `child` is the actual committed discrete program. A parent's current best child can improve during refinement; the descended frame's saved `parents` is the authoritative program used for that descent. `variantOf` records inherit numerical provenance but do not own additional worker calls; don't sum their copied logs again.
 
-Per-worker diagnostics now retain `request`, `problemHash` and `callOptions` (whose `seconds` is null in a work-only run, which has no wall limit), with exact magnitude/friction/base arrays, fixed constraints, contact schedule and initial state. Re-run `prepare`/`fingerprint` offline to verify the hash. Completed inner branches and contact-validation entries carry a shared `branch` key; `validationStatus` distinguishes accepted, rejected, no candidate and not-run validation. A stopped validation is not an IPOPT failure. Older cold evidence predates these additive audit fields and is explicitly labelled; its fixed program/context and hashes remain available for reconstruction with the source/compiler.
-
-[Current summary](../research/dfs-interactions/evidence/summary.json) and [14-call table](../research/dfs-interactions/CALLS.md) reconcile the measured cold/resume pair. `summarize.py` validates frame ownership, exact model context, request fingerprints, preserved completed history, no redispatch and independent replay results. The new traversal retains all siblings; legacy `comparison_policy`/`fair_parents`/beam settings no longer select the old traversal or permanently evict protected candidates. Read the actual `order`/`comparisonPolicy` fields.
+Per-worker diagnostics retain `request`, `problemHash` and `callOptions` (whose `seconds` is null in a work-only run, which has no wall limit), with exact magnitude/friction/base arrays, fixed constraints, contact schedule and initial state. Completed inner branches and contact-validation entries carry a shared `branch` key; `validationStatus` distinguishes accepted, rejected, no candidate and not-run validation. A stopped validation is not an IPOPT failure.
