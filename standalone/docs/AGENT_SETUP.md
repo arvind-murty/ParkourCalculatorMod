@@ -10,8 +10,6 @@ continue to resolve in new Git worktrees.
 On this machine, the canonical personal rules are
 `~/.config/agent-config/AGENTS.md`. Both `~/.codex/AGENTS.md` and
 `~/.claude/AGENTS.md` link there; `~/.claude/CLAUDE.md` links to `AGENTS.md`.
-The old Downloads bundle path links to the stable directory. The stale portable
-Claude file is backed up there and is not an active instruction source.
 Global files are machine-local; install their links separately on another
 machine. Do not copy personal rules into the repository.
 
@@ -34,10 +32,10 @@ deliberately when a task touches the mod. See
 - The base branch is the fork's `main`. Each workstream gets its own branch and a
   worktree under `/Users/arvindmurty/CS/pkc-wt/<workstream>`; start sessions in its
   `standalone/` directory. Do not keep worktrees under `/private/tmp`, which is wiped.
-- Each worktree owns its environment: create `../.venv-guidance` per the
-  [runbook](RUNBOOK.md). Build the Java bridge there too when the work needs the oracle
-  tests, table regeneration or replay/export. Paths inside both are absolute, so moving
-  a worktree means rebuilding them.
+- Each worktree owns its native build trees under `build/` ([runbook](RUNBOOK.md#build)).
+  The developer tools under `tools/` need only the Python standard library. Build the
+  Java movement compiler adapters only for table regeneration or replay/export; their
+  outputs hold absolute paths, so moving a worktree means rebuilding them.
 - Retired branches are kept as pushed annotated tags `archive/<branch>`.
 - Large HTTPS pushes to the fork can fail with HTTP 400; retry that push with
   `git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 push ...`.
@@ -46,16 +44,15 @@ deliberately when a task touches the mod. See
 
 - Keep durable scope and workflow rules in [the entry point](../AGENTS.md).
   Follow its documentation links according to the task; do not preload every
-  architecture, historical plan, index or report.
+  architecture doc, plan, index or report.
 - Keep current status in [current state](CURRENT_STATE.md), authority in
   [decisions](DECISIONS_AND_PLANS.md), and delayed work in
   [the deferred register](DEFERRED_WORK.md). A link is not authorization to start.
 - Name the task's base commit, branch and worktree, owned scope and acceptance
   checks in the task prompt. Private session notes stay outside the repo; durable
   project contracts belong in the existing documentation.
-- Use one environment and native build/config per worker. Do not reinstall a
-  sibling checkout into another worker's editable environment. Follow
-  [the runbook](RUNBOOK.md) for setup; keep fresh outputs in its own `runs/`.
+- Use one native build per worker; do not build into another worktree's `build/`.
+  Follow [the runbook](RUNBOOK.md) for setup; keep fresh outputs in its own `runs/`.
 
 ## Check a new session
 
