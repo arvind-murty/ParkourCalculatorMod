@@ -9,7 +9,7 @@ current revision; files under `research/` are dated evidence.
 | [AGENTS.md](../AGENTS.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |
-| [cases/real11/README.md](../cases/real11/README.md) | Current navigation / implementation or evidence record: Real11 finite physical-anchor case |
+| [cases/real11/README.md](../cases/real11/README.md) | Current navigation / implementation or evidence record: Real11 cases |
 | [docs/AGENT_SETUP.md](AGENT_SETUP.md) | Current navigation / implementation or evidence record: Shared Codex and Claude Code setup |
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | Current navigation / implementation or evidence record: Anchor search: combinations, pruning and solver dispatch |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | Current navigation / implementation or evidence record: Architecture and execution flow |
@@ -27,7 +27,7 @@ current revision; files under `research/` are dated evidence.
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | Current navigation / implementation or evidence record: Reusing the broader Parkour Calculator |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | Current navigation / implementation or evidence record: Performance: measurements, hotspots and invariants |
 | [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | Current navigation / implementation or evidence record: Real11 extended geometry and player bounds |
-| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | Current navigation / implementation or evidence record: Linkcraft Real11 opening: agent guide |
+| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | Current navigation / implementation or evidence record: Real11 guide |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | Current navigation / implementation or evidence record: Results, terminology and debugging |
 | [docs/RUNBOOK.md](RUNBOOK.md) | Current navigation / implementation or evidence record: Standalone runbook |
 | [docs/TESTING.md](TESTING.md) | Current navigation / implementation or evidence record: Tests and fixtures |
@@ -149,6 +149,7 @@ current revision; files under `research/` are dated evidence.
 | [research/parent-linked-programs/README.md](../research/parent-linked-programs/README.md) | Frozen source-era evidence; use research guide for reproduction: Parent-linked programs |
 | [research/post-alarm/README.md](../research/post-alarm/README.md) | Frozen source-era evidence; use research guide for reproduction: Post-alarm answers |
 | [research/prefix-reuse-keys/README.md](../research/prefix-reuse-keys/README.md) | Frozen source-era evidence; use research guide for reproduction: Norm-check reuse and prepared analysis keys |
+| [research/real11-evidence/EVIDENCE_GUIDE.md](../research/real11-evidence/EVIDENCE_GUIDE.md) | Frozen source-era evidence; use research guide for reproduction: Linkcraft Real11 opening: agent guide |
 | [research/real11-extension/README.md](../research/real11-extension/README.md) | Frozen source-era evidence; use research guide for reproduction: Real11 extension: geometry evidence |
 | [research/real11-long-solve/README.md](../research/real11-long-solve/README.md) | Frozen source-era evidence; use research guide for reproduction: Longer Real11 with fixed initial-0 decisions through B5 |
 | [research/route-guidance/README.md](../research/route-guidance/README.md) | Frozen source-era evidence; use research guide for reproduction: Route-guidance model comparison |

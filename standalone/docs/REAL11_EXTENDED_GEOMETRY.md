@@ -1,19 +1,14 @@
 # Real11 extended geometry and player bounds
 
-2026-11-15. Geometry-only preparation for the longer Real11 task. The user’s
-latest correction keeps **B6 at X[730,731]**, its original unit footprint;
-B7 returns to its original unit footprint. The earlier proposed B6 extension
-to physical X735 is withdrawn. The old extended-B7 benchmark and its results
-remain separate in [physical-anchors.json](../cases/real11/physical-anchors.json).
+Geometry of the longer Real11 task. **B6 is X[730,731]** and B7 its unit footprint in this geometry; the
+[physical-anchors case](../cases/real11/physical-anchors.json) keeps its own extended B7.
 
 ## Input and coordinate conventions
 
 [Extended geometry](../cases/real11/extended-geometry.json) contains the original
-B1–B7 plus the supplied additions. That file remains geometry-only. The later
-user-selected [extended task](../cases/real11/extended-anchors.json) declares
-B2/B3/B4/B5/B7/B20 and terminal B22, minimizing T then maximizing Z. The
-[fixed-B5 experiment](../research/real11-long-solve/README.md) reuses initial-0
-decisions through55 while re-solving earlier facings. Other named boxes remain
+B1–B7 plus the supplied additions; that file is geometry-only. The
+[extended task](../cases/real11/extended-anchors.json) declares
+B2/B3/B4/B5/B7/B20 and terminal B22, minimizing T then maximizing Z. Other named boxes remain
 optional supports/obstacles, not automatically mandatory anchors.
 
 - An integer X/Z is a unit block coordinate: X731 occupies physical [731,732].
@@ -27,10 +22,10 @@ optional supports/obstacles, not automatically mandatory anchors.
   boxes at different top heights. They are separate identifiers in this input;
   neither mandatory routing nor final ownership semantics are inferred from the
   accidental duplicate label.
-- The +Z stair is two blocks (user, 2026-11-21): b13a, the lower half Z[−1091,−1090.5],
+- The +Z stair is two blocks: b13a, the lower half Z[−1091,−1090.5],
   Y[6,6.5], and b13b, the upper half Z[−1090.5,−1090], Y[6,7]. Each is its own block
   for landings, anchors and the visit rules.
-- Coverage remains the old declared [726,−200,−1108,749,24,−1085] box, which
+- Coverage is the declared [726,−200,−1108,749,24,−1085] box, which
   contains these supplied solids. This does not assert undeclared world terrain.
 
 ## Physical boxes
@@ -148,54 +143,12 @@ or reachability/landing-time proofs.
   a jump reaches it.
 - **B22:** with B6 restored to its unit footprint, B22 is exposed. B6 clips its
   −X edge to center X≥731.3. B8 adds no stricter restriction after that cut.
-  Available bounds are X[731.3,734.3], Z[−1095.3,−1093.7], feetY9. The
-  earlier no-surface result belonged only to the now-withdrawn wide-B6 geometry.
+  Available bounds are X[731.3,734.3], Z[−1095.3,−1093.7], feetY9.
 
-## Face-merging preprocessing
+## Merged faces and bounds evidence
 
-The face-merging plan (its physical face catalog was removed on 2026-11-21 as unused;
-the solver merges faces through [scene surfaces](design/SCENE_SURFACES.md)) contained two parts: detect adjacent coplanar faces across all six
-orientations, and represent the exact merged cover plus its original members
-for later decisions. B9a/B9b/B10 provide one underside example; matching top and
-side faces follow the same rule. Both were implemented, and removed again as unused on 2026-11-21.
-The contract covers internal/partly hidden faces, exact nonrectangular
-unions, source contributions, orientation/coordinate conventions and later-query
-contracts. [Geometry-only probe](../research/real11-extension/face-detection-plan-probe.json)
-records the proposed boundary calculation for this input.
-The [production validation record](../research/real11-extension/face-catalog-validation.json)
-confirms102 merged faces from144 raw faces, including the shared B9a/B9b/B10
-underside and B9a's partial side.
-
-The earlier [combination probe](../research/real11-extension/ceiling-preprocessing-audit.json)
-and [profile probe](../research/real11-extension/profile-dedup-audit.json) preserve
-source-specific findings about geometry-blind contact dedup. They are evidence,
-not additional instructions in this face-merging plan.
-
-## Reproduce and existing helpers
-
-Existing production geometry helpers are sufficient; there was no maintained
-single-command neighbor-aware bounds report. The small
-[geometry_bounds tool](../tools/geometry_bounds.py) now wraps them without Java,
-IPOPT, routing or new collision formulas. It accepts a geometry scene or a task
-fixture with a `request` object. It runs only at revision `cc346ce2` or earlier until its C++ port (deferred item T1):
-
-```sh
-python -B -m tools.geometry_bounds \
-  --input cases/real11/extended-geometry.json \
-  --output runs/real11-bounds-new/player-bounds.json \
-  --markdown runs/real11-bounds-new/player-bounds.md
-```
-
-The solver's merged contact faces are [scene surfaces](design/SCENE_SURFACES.md).
-
-[Exact report](../research/real11-extension/player-bounds.json) retains all
-float-derived bounds and the full physical input per box. The older
-[Java footprint adapter](../research/linkcraft11-opening/PLAYER_BOUNDS.md)
-can derive one reference/facing-selected rectangle with neighbors; that is not
-a complete union report. The bridge convenience footprint call currently omits
-neighbors. Use the spatial cover for the full set.
-
-Focused checks cover both arms of a corner, overhead clearance, compound stairs
-and buried/tangent-only supports. No cold solve, dynamic jump validation or
-executable replay of the extended course has been performed. The original
-benchmark fixture, search policy and historical evidence remain intact.
+The solver merges coplanar touching faces through [scene surfaces](design/SCENE_SURFACES.md). The exact float-derived
+bounds of every box are in [the bounds report](../research/real11-extension/player-bounds.json); face-merging probes
+and validation records are in [real11-extension](../research/real11-extension/). The geometry bounds tool that
+produced the report does not run on the current tree (T1 in the [deferred-work register](DEFERRED_WORK.md)). No cold
+solve, dynamic jump validation or executable replay of the extended course is recorded here.

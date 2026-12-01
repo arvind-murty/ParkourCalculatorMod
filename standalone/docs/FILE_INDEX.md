@@ -38,7 +38,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [cases/real11/README.md](../cases/real11/README.md) | 3916 |
+| [cases/real11/README.md](../cases/real11/README.md) | 1846 |
 | [cases/real11/extended-anchors.json](../cases/real11/extended-anchors.json) | 7050 |
 | [cases/real11/extended-geometry.json](../cases/real11/extended-geometry.json) | 4168 |
 | [cases/real11/physical-anchors.json](../cases/real11/physical-anchors.json) | 3637 |
@@ -56,15 +56,15 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25437 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 28893 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29923 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314645 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 30077 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 314675 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 3324 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 2858 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/PERFORMANCE.md](PERFORMANCE.md) | 7885 |
-| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 12133 |
-| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 20444 |
+| [docs/REAL11_EXTENDED_GEOMETRY.md](REAL11_EXTENDED_GEOMETRY.md) | 9446 |
+| [docs/REAL11_GUIDE.md](REAL11_GUIDE.md) | 1648 |
 | [docs/RESULTS_AND_DEBUGGING.md](RESULTS_AND_DEBUGGING.md) | 18028 |
 | [docs/RUNBOOK.md](RUNBOOK.md) | 10639 |
 | [docs/TESTING.md](TESTING.md) | 12622 |
@@ -2062,6 +2062,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/prefix-reuse-keys/native-gate-main/report.json](../research/prefix-reuse-keys/native-gate-main/report.json) | 19246 |
 | [research/prefix-reuse-keys/native-gate-window/report.json](../research/prefix-reuse-keys/native-gate-window/report.json) | 19246 |
 | [research/prefix-reuse-keys/stage_timers.py](../research/prefix-reuse-keys/stage_timers.py) | 3286 |
+| [research/real11-evidence/EVIDENCE_GUIDE.md](../research/real11-evidence/EVIDENCE_GUIDE.md) | 20324 |
 | [research/real11-extension/README.md](../research/real11-extension/README.md) | 2455 |
 | [research/real11-extension/ceiling-preprocessing-audit.json](../research/real11-extension/ceiling-preprocessing-audit.json) | 1254 |
 | [research/real11-extension/face-catalog-validation.json](../research/real11-extension/face-catalog-validation.json) | 1877 |
