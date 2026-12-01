@@ -244,7 +244,15 @@ void DfsSearch::repair_progress() {
 
 void DfsSearch::record(const Frame& f, const std::string& candidate, const std::string& fate, Object fields_) {
     if (!options_.records) return;
-    Object event{{"event", text("fate")}, {"frame", integer_value(f.id)}, {"candidate", text(candidate)}, {"fate", text(fate)}};
+    // A scored record's id is its score key: the event names its program's candidate id and keeps the record id.
+    std::string id = candidate;
+    for (const RecordPtr& r : f.records)
+        if (r->id == candidate && !r->candidate_key.empty()) {
+            id = r->candidate_key;
+            fields_.emplace_back("record", text(candidate));
+            break;
+        }
+    Object event{{"event", text("fate")}, {"frame", integer_value(f.id)}, {"candidate", text(id)}, {"fate", text(fate)}};
     for (auto& field : fields_) event.push_back(std::move(field));
     options_.records->write(object(std::move(event)));
 }
@@ -254,8 +262,14 @@ void DfsSearch::transition(const std::string& kind, const Frame& f, Object field
         if (const Value* candidate = get(fields_, "candidate")) {
             Object extra = fields_;
             erase(extra, "candidate");
+            std::string id = as_text(*candidate);
+            if (const Value* given = get(recorded, "candidate")) {  // a record not yet in the frame's records
+                extra.emplace_back("record", *candidate);
+                id = as_text(*given);
+                erase(recorded, "candidate");
+            }
             for (auto& field : recorded) extra.push_back(std::move(field));
-            record(f, as_text(*candidate), kind, std::move(extra));
+            record(f, id, kind, std::move(extra));
         }
     state_.transitions.push_back(
         Transition{kind, f.id, f.index, state_.session, flt(hooks_.monotonic() - options_.started), std::move(fields_)});
@@ -310,6 +324,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
     f->semantic_cursor = semantic_cursor;
     f->owner = owner;
     ++state_.next_frame;
+    for (const Value& p : parents) record(*f, candidate_key(p), "frame_root");
     return f;
 }
 
@@ -821,7 +836,8 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedValue& program, cons
     hooks_.count(final_frame(f) ? "terminalEvaluations" : "spatialGoalEvaluations", 1);
     f.in_flight.value = InFlight{identity, program};
     transition("dispatch", f, {{"candidate", text(identity)}, {"goal", f.goal},
-                               {"inputs", integer_value(duration_of(*program))}});
+                               {"inputs", integer_value(duration_of(*program))}},
+               {{"candidate", text(options_.records ? candidate_key(*program) : std::string())}});
     const Stage& active = stage(f);
     begin_repair(RepairTargets{0, false, program_paths(f.in_flight.value->program), {}}, f.in_flight.value->program);
     Object args = evaluation_args(f, *program);
@@ -1164,7 +1180,8 @@ bool DfsSearch::restore_fallback(Frame& f, const Value& recovery) {
             RecordPtr alternate = variant_record(f, *original, variant);
             if (alternate) {
                 f.records.push_back(alternate);
-                transition("restore_alternative", f, {{"candidate", text(alternate->id)}, {"recovery", recovery}});
+                transition("restore_alternative", f, {{"candidate", text(alternate->id)}, {"recovery", recovery}},
+                           {{"source", text(original->id)}});
                 return true;
             }
         }
