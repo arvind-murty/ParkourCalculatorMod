@@ -254,14 +254,6 @@ Value candidate_rank(const RouteBest& best, const Value& objective) {
     return array({integer_value(best.plan.ticks), value(max ? Num{-v.value, v.integral} : v)});
 }
 
-Value candidate_rank(const Value& best_value, const Value& objective) {
-    const Object& best = fields(best_value);
-    const std::int64_t ticks = integer(at(fields(at(best, "plan")), "ticks"), "total ticks", 1, 100000);
-    const Num v = number(at(fields(at(best, "candidate")), "objective"), "candidate objective");
-    const bool max = as_text(at(fields(objective), "sense")) == "MAX";
-    return array({integer_value(ticks), value(max ? Num{-v.value, v.integral} : v)});
-}
-
 bool rank_less(const Value& a, const Value& b) {
     const Array &x = items(a), &y = items(b);
     for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {

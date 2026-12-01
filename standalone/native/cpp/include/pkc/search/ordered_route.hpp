@@ -108,7 +108,6 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
 
 // The rank of a best candidate as [ticks, signed objective].
 Value candidate_rank(const RouteBest& best, const Value& objective);
-Value candidate_rank(const Value& best, const Value& objective);
 bool rank_less(const Value& a, const Value& b);  // lexicographic comparison of two ranks
 
 }  // namespace pkc
