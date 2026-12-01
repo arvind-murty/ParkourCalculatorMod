@@ -18,7 +18,8 @@ def move(name, kind, ticks, onto, progress, screen=None, offered=True, entries=(
 def state():
     # 0 impossible, 1 a 12-tick jump onto b2 (taken toward a useful arrival), 2 a 14-tick jump onto b2,
     # 3 a run tick, 4 a jump the search never offered, 5 taken toward an arrival that was not useful.
-    return {'frame': 1, 'tick': 10, 'taken': [{'move': 1, 'records': ['good']}, {'move': 5, 'records': ['bad']}],
+    return {'frame': 1, 'tick': 10, 'facts': {'ticks': 10, 'groundTicks': 3, 'airTicks': 12, 'depth': None, 'gap': 5.0},
+            'taken': [{'move': 1, 'records': ['good']}, {'move': 5, 'records': ['bad']}],
             'moves': [move('jump 9t onto b9', 'jump', 9, 'b9', 9.0, screen='required_interaction_unreachable'),
                       move('jump 12t onto b2', 'jump', 12, 'b2', 4.0),
                       move('jump 14t onto b2', 'jump', 14, 'b2', 4.0),
@@ -36,20 +37,24 @@ class MoveRankerTest(unittest.TestCase):
         [group] = move_ranker.state_groups([('ip', 'seed1', state())], USEFUL)
         self.assertEqual([1, 2, 3, 4, 5], [c['index'] for c in group['candidates']])
         self.assertEqual([1, 0, 0, None, None], [c['label'] for c in group['candidates']])
+        self.assertEqual([1, 0, 0, 0, None], [c['labelAll'] for c in group['candidates']])
         self.assertEqual('ip', group['family'])
 
-    def test_with_records_only_solved_or_impossible_moves_are_exact_negatives(self):
+    def test_with_records_the_recorded_moves_are_the_generated_ones_and_solved_ones_exact_negatives(self):
         s = state()
-        classes = [None, None, 'solved_infeasible', 'policy', 'solved_feasible', None]
+        classes = [None, None, 'solved_infeasible', None, 'solved_feasible', None]
         for m, c in zip(s['moves'], classes):
             m['record'] = {'class': c} if c else None
         [group] = move_ranker.state_groups([('ip', 'seed1', s)], USEFUL)
-        self.assertEqual([1, 0, 0, None, None], [c['label'] for c in group['candidates']])
+        self.assertEqual([1, 0, None, 0, None], [c['label'] for c in group['candidates']])
         self.assertEqual([1, 0, None, 0, None], [c['exact'] for c in group['candidates']])
-        scores = [[3.0, 4.0, 2.0, 1.0, 0.0]]
+        # The run tick the search never generated ranks first among every allowed move, not among the generated.
+        scores = [[3.0, 2.0, 5.0, 1.0, 0.0]]
         result = move_ranker.report([group], {'s': scores})
-        self.assertEqual(2, move_ranker.rank_of_positive(group, scores[0]))
-        self.assertEqual(0.5, result['exact negatives']['s']['mrr'])
+        self.assertEqual(0.5, result['all']['s']['mrr'])
+        self.assertEqual(1.0, result['generated moves']['s']['mrr'])
+        self.assertEqual(1.0, result['exact negatives']['s']['mrr'])
+        self.assertEqual(1, result['exact negatives']['s']['states'])
 
     def test_a_state_without_a_useful_taken_move_is_left_out(self):
         s = state()
@@ -64,6 +69,8 @@ class MoveRankerTest(unittest.TestCase):
         self.assertEqual(2, rows[1]['extraTicks'])
         self.assertTrue(math.isnan(rows[4]['extraTicks']))
         self.assertEqual((1, 1), (rows[4]['forward'], rows[4]['airborne']))
+        self.assertEqual([3, 3, 3, 3, 3], [r['groundTicks'] for r in rows])
+        self.assertTrue(math.isnan(rows[0]['depth']))
 
     def test_baselines_and_metrics_rank_the_positive(self):
         [group] = move_ranker.state_groups([('ip', 'seed1', state())], USEFUL)

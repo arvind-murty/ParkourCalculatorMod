@@ -270,7 +270,9 @@ every decision state lists every move the core's generators build there (unscree
 facts against the frame's anchor guide point (`pkc/frame/moves.hpp`: kind, ticks, whether it jumps, the face it
 lands on, the sides it enters across with whether the departure face reaches past them and their heading against
 the direction of progress, its end region, its progress toward the guide point and its offset from the line to it)
-and the reason the search's screen rules it out, if it does. `moves_dataset.py
+and the reason the search's screen rules it out, if it does. Each state carries its own facts (`state_facts`: its
+ticks, its trailing grounded and the airborne ticks before them, its face's depth toward the guide point and its
+distance to it). `moves_dataset.py
 summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
 choice.
 
@@ -283,9 +285,10 @@ duration. Only the physics classes may label a move; `policy` and unrecorded mov
 
 `move_ranker.py LABEL_DIR MOVES_DIR [OUT_JSON]` (training environment) ranks each decision state's allowed moves
 (plan "Next steps" 3): positives are moves taken toward a useful arrival, negatives the other moves the search itself
-offered there (all other allowed moves when the dataset has no `offered` flag); it reports top-1, recall at 2 and 3
-and mean reciprocal rank for the generators' order, most progress first, and a LightGBM lambdarank model with one map
-family held out per fold. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
+generated there (the recorded ones with search records, else the rebuilt `offered` flag); it reports top-1, recall at
+2 and 3 and mean reciprocal rank for the generators' order, most progress first, and a LightGBM lambdarank model on
+the move's and the state's facts with one map family held out per fold (plus two variants: every allowed move a
+negative, no state facts), among every allowed move, among the generated ones, and among the exact negatives. `move_ranker_test.py` checks the labels, features and metrics on a hand-built state.
 
 `features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
 hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
