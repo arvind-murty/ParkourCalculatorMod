@@ -431,6 +431,58 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     EXPECT_FALSE(json_equal(requests[1], requests[2]));
 }
 
+TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
+    // The hit plan's second leg jumps at tick 2; every later answer re-times it to tick 3.
+    const auto answer_on = [](std::int64_t second_jump) {
+        Object response = fields(outcome());
+        Object response_best = fields(at(response, "best"));
+        put(response_best, "plan", json(R"({"ticks": 4, "events": [{"jump": 0, "landed": 0, "landing": 2,
+            "runTicks": 0}, {"jump": )" + std::to_string(second_jump) + R"(, "landed": 2, "landing": 4,
+            "runTicks": 0}], "walls": [], "contacts": []})"));
+        put(response_best, "candidate", json(R"({"yaw": [0, 0, 0, 0], "objective": 1,
+            "positions": [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5], [3.5, 0.5], [4.5, 0.5]]})"));
+        put(response, "best", object(std::move(response_best)));
+        return object(std::move(response));
+    };
+    const Value hit = answer_on(2), retimed = answer_on(3);
+    std::vector<Value> requests;
+    Sourced o;
+    o.geometry = solids_scene("[[1.5, 0.0, 0.3, 2.5, 3.0, 0.7]]");
+    o.vertical = checked_vertical();
+    VerticalSetup& setup = o.vertical.vertical;
+    setup.jump_velocity = {{}, {}, {}, {}};
+    setup.sneak = {false, false, false, false};
+    o.vertical.y = std::vector<Num>(5, whole(1));
+    o.vertical.vy = std::vector<Num>(5, whole(0));
+    o.vertical.on_ground = std::vector<bool>(5, true);
+    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
+        bool around = false;
+        for (const Value& row : items(requests.back())) around = around || test::is(key(row, "mode"), "Z");
+        return object({{"feasible", boolean(around)}, {"solidIndex", integer_value(0)},
+                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
+    };
+    o.compile = [](const Value&, const Value&, double) {
+        return json(R"({"magnitude": [1.0, 1.0, 1.0, 1.0], "friction": [0.9, 0.9, 0.9, 0.9],
+            "base": [0.0, 0.0, 0.0, 0.0]})");
+    };
+    o.seconds = 30;
+    o.work = std::make_shared<SearchWork>(50);
+    const Value result = invoke_source(o, nullptr, [&](const Value& request, bool) {
+        requests.push_back(key(request, "constraints"));
+        return requests.size() == 1 ? hit : retimed;
+    });
+    // The retired Python repair placed this switch (tick 3, phase X) on leg 1 at offset 1, so the re-timed plan's
+    // gate falls at tick 4.
+    const Value& best = key(result, "best");
+    const Array& selected = items(key(best, "selectedInteractions"));
+    ASSERT_EQ(1u, selected.size());
+    EXPECT_TRUE(json_eq(json("[10]"), key(selected[0], "switchPhases")));
+    EXPECT_TRUE(json_eq(json(R"([{"leg": 1, "offset": 1, "phase": 1}])"), key(selected[0], "phaseReferences")));
+    EXPECT_TRUE(json_eq(json(R"([{"blockId": "solid:0", "leg": 0, "firstState": 4, "secondState": 4, "phase": 13,
+        "type": "X->Z", "kind": "horizontal"}])"),
+                        key(best, "blockageTimeline")));
+}
+
 // RepairResumeTests.conflict_driven(repeat_hit) on two real thin walls: the first generator is conflict-driven on wall 0
 // (obstacle_key(0, 0)); a hit on wall 1 restarts it with both walls. Requests are named by twins of the two generators.
 struct Conflict {

@@ -17,6 +17,7 @@
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "spatial/event_route_records.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -26,6 +27,7 @@ namespace {
 using test::json;
 using test::key;
 using test::json_eq;
+using test::with_field;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
@@ -184,6 +186,64 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
     ASSERT_FALSE(episodes.empty());
     EXPECT_EQ(std::optional<std::int64_t>(3), episodes.at(0).tick);
     EXPECT_EQ(4u, support_episodes(domain, profile, {"0"}).size());
+}
+
+TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [2, 0, 0, 3, 2, 1], [2, 0, 1, 3, 1, 2]]"));
+    const RouteDomain domain = build_route_domain(scene, {}, std::nullopt, 20000, kMovementTypes);
+    const auto plane = [&](std::int64_t solid, std::int64_t axis, std::int64_t side) {
+        for (const DomainFeature& f : domain.features)
+            if (f.solid_index == solid && f.axis == axis && f.side == side) return f.bounds[axis];
+        throw std::logic_error("no such feature");
+    };
+    Profile profile;
+    profile.duration = 4;
+    profile.position = std::vector<Num>(5, whole(1));
+    profile.grounded = {true, true, false, false, true};
+    profile.jump = {false, true, false, false};
+    // A face with no bounds matches on its own plane; a corner on each bound's; a non-member's faces never match.
+    EncounterSide west;
+    west.axis = "X";
+    west.direction = -1;
+    west.plane.value = plane(1, 0, -1);
+    EncounterSide corner;
+    corner.axis = "XZ";
+    corner.bounds = {{"X", 1, plane(1, 0, 1), {1}}, {"Z", -1, plane(2, 2, -1), {2}}};
+    EncounterSide missing;
+    missing.axis = "Y";
+    missing.direction = 1;
+    missing.plane.value = whole(7);
+    Passage first;
+    first.members = {1, 2};
+    first.faces = {west, corner, missing};
+    first.gates = {2, 3};
+    first.blockage_counts = {1, 0, 1};
+    Passage second;
+    second.members = {2};
+    second.faces = {west};
+    second.blockage_counts = {0, 0, 0};
+    const ObservedRoute observed = observed_route(domain, profile, {{first, second}, {second}}, 1);
+    // The feature ids the retired Python observed_route returned for these inputs.
+    const std::string west_1 = "face:2c203b65b2873b98e905085af31b7abbdaa6feb30cb6fcdb662a808427ded417";
+    const std::string west_2 = "face:c8c6b603174e3812d8beb670e0794d521ee04df3847d57b6f6951f7e324e1406";
+    const std::vector<std::string> corner_faces = {
+        "face:0c03aed3791eac7987b85bba4903122122fea940a45d10c9268f7afabdcd5864",
+        "face:d526bef129764f7a940409a004f5c7b4c97ed3d4d807121f1bf3eddc9743a7c0",
+        "face:487a47f20af0fd2b1784536e8a2cf4a6001772fd323c57672035132ddaf32f21"};
+    using Features = std::vector<std::vector<std::string>>;
+    ASSERT_EQ(2u, observed.passage_alternatives.size());
+    const std::vector<ObservedPassage>& both = observed.passage_alternatives[0];
+    ASSERT_EQ(2u, both.size());
+    EXPECT_EQ((Features{{west_1, west_2}, corner_faces, {}}), both[0].features);
+    EXPECT_EQ((Features{{west_2}}), both[1].features);
+    ASSERT_EQ(1u, observed.passage_alternatives[1].size());
+    EXPECT_EQ((Features{{west_2}}), observed.passage_alternatives[1][0].features);
+    EXPECT_TRUE(json_eq(json(R"({"kind": "passage", "features": [], "gates": [2, 3], "resources": {"horizontal": 1,
+        "vertical": 0, "total": 1}, "classification": "selected_model", "window": [0, 4]})"),
+                        with_field(codec::encode(both[0]), "features", array({}))));
+    EXPECT_EQ("uncommitted", observed.optional_guide);
+    EXPECT_EQ("fixed_model_evidence", observed.validation);
+    EXPECT_EQ(1, observed.after);
 }
 
 }  // namespace
