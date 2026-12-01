@@ -29,16 +29,6 @@ bool is_text(const Value& value, const char* expected) {
     return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
 }
 
-std::int64_t setdefault_integer(Object& config, const char* key, std::int64_t fallback, std::int64_t lo, std::int64_t hi) {
-    return integer(get_or_insert(config, key, integer_value(fallback)), key, lo, hi);
-}
-
-bool setdefault_boolean(Object& config, const char* key, bool fallback, const char* message) {
-    const Value& value = get_or_insert(config, key, boolean(fallback));
-    if (!std::holds_alternative<bool>(value.data)) fail(message);
-    return std::get<bool>(value.data);
-}
-
 bool unique(const Array& values) {
     for (std::size_t i = 0; i < values.size(); ++i)
         for (std::size_t j = i + 1; j < values.size(); ++j)
@@ -287,9 +277,69 @@ std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events
     return checked_events(codec::encode(events), n);
 }
 
+LadderRequest checked_ladder_request(LadderRequest request) {
+    const std::int64_t n = integer(integer_value(request.max_inputs), "maxInputs", 1, 200);
+    integer(integer_value(request.entry_delay), "entryDelay", 0, 5);
+    integer(integer_value(request.max_skeletons), "maxSkeletons", 1, 200000);
+    integer(integer_value(request.max_mask_work), "maxMaskWork", 1, 2000000);
+    integer(integer_value(request.max_schedules), "maxSchedules", 1, 200000);
+    if (!request.finish_at_exit)
+        request.target_top = number(request.target_top ? value(*request.target_top) : kNull, "target top");
+    integer(integer_value(request.min_y), "region minY", -30000000, 30000000);
+    integer(integer_value(request.max_y), "region maxY", request.min_y + 1, 30000001);
+    if (request.jump_at_start && !request.initial.on_ground) fail("A launch jump requires initial ground");
+    if (request.entries.empty() || request.entries.size() > 64) fail("Supply 1 through 64 validated entry windows");
+    std::set<std::pair<std::string, std::string>> seen;
+    for (LadderEntry& entry : request.entries) {
+        if (entry.family != "front" && entry.family != "side") fail("Entry family must be front or side");
+        if (entry.channel.empty() || !seen.insert({entry.family, entry.channel}).second)
+            fail("Entry channels must be unique and nonempty");
+        if (entry.first_validated_state.has_value() == entry.first_candidate_state.has_value())
+            fail("Supply one validated or unprobed candidate entry state");
+        const std::int64_t state = integer(
+            integer_value(entry.first_validated_state ? *entry.first_validated_state : *entry.first_candidate_state),
+            "first entry state", 0, n - 1);
+        if (std::set<std::int64_t>(entry.unresolved_states.begin(), entry.unresolved_states.end()).size() !=
+            entry.unresolved_states.size())
+            fail("Invalid unresolved entry states");
+        for (const std::int64_t earlier : entry.unresolved_states)
+            integer(integer_value(earlier), "unresolved earlier entry", 0, state - 1);
+        if (entry.first_hit_lower_bounds)
+            for (const auto& [key, bound] : entry.first_hit_lower_bounds->items) {
+                if (key.empty() || !std::all_of(key.begin(), key.end(),
+                                                [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+                    fail("First hit lower bound keys require decimal entry states");
+                const std::int64_t bounded = key.size() > 18 ? INT64_MAX : std::stoll(key);
+                integer(integer_value(bounded), "bounded entry state", state, n - 1);
+                integer(integer_value(bound), "first hit lower bound", 0, n);
+            }
+    }
+    if (request.contact_variants.empty() || request.contact_variants.size() > 256)
+        fail("Supply 1 through 256 contact variants");
+    for (std::vector<ContactEvent>& variant : request.contact_variants) variant = checked_events(variant, n);
+    for (LadderEntry& entry : request.entries) {
+        if (entry.contact_events) {
+            entry.contact_events = checked_events(*entry.contact_events, n);
+        } else {
+            checked_events(std::vector<ContactEvent>{}, n);
+        }
+    }
+    const std::set<std::string> kinds(request.exit_kinds.begin(), request.exit_kinds.end());
+    if (request.exit_kinds.empty() || kinds.size() != request.exit_kinds.size() ||
+        std::any_of(kinds.begin(), kinds.end(),
+                    [](const std::string& k) { return k != "side" && k != "top" && k != "bottom"; }))
+        fail("Exit kinds must be unique side/top/bottom choices");
+    if (const auto& states = request.exit_states) {
+        if (states->empty() || std::set<std::int64_t>(states->begin(), states->end()).size() != states->size())
+            fail("Supply unique exit states");
+        for (const std::int64_t state : *states) integer(integer_value(state), "exit state", 1, n);
+    }
+    return request;
+}
+
 LadderRequest prepare_ladder_request(const Value& request) {
     if (!is_object(request)) fail("Expected a ladder schedule request");
-    Object config = fields(request);
+    const Object& config = fields(request);
     static const std::set<std::string> allowed = {
         "version", "initial", "region", "entries", "targetTop", "exitKinds", "exitStates", "maxInputs", "entryDelay",
         "jumpAtStart", "allowPrimaryClimb", "maxSkeletons", "maxMaskWork", "maxSchedules", "contactVariants",
@@ -299,34 +349,39 @@ LadderRequest prepare_ladder_request(const Value& request) {
         !std::holds_alternative<std::int64_t>(version.data) || as_int(version) != 1)
         fail("Expected a version 1 ladder schedule request with supported fields");
     LadderRequest out;
-    out.max_inputs = setdefault_integer(config, "maxInputs", 40, 1, 200);
-    out.entry_delay = setdefault_integer(config, "entryDelay", 5, 0, 5);
-    out.max_skeletons = setdefault_integer(config, "maxSkeletons", 2048, 1, 200000);
-    out.max_mask_work = setdefault_integer(config, "maxMaskWork", 200000, 1, 2000000);
-    out.max_schedules = setdefault_integer(config, "maxSchedules", 10000, 1, 200000);
-    const std::int64_t n = out.max_inputs;
-    out.finish_at_exit = setdefault_boolean(config, "finishAtExit", false, "finishAtExit must be boolean");
-    if (!out.finish_at_exit) out.target_top = number(get_or_null(config, "targetTop"), "target top");
+    const auto whole_number = [&](const char* key, std::int64_t& field) {
+        if (const Value* v = get(config, key)) field = integer(*v, key, INT64_MIN, INT64_MAX);
+    };
+    const auto flag = [&](const char* key, bool& field, const char* message) {
+        if (const Value* v = get(config, key)) {
+            if (!std::holds_alternative<bool>(v->data)) fail(message);
+            field = std::get<bool>(v->data);
+        }
+    };
+    whole_number("maxInputs", out.max_inputs);
+    whole_number("entryDelay", out.entry_delay);
+    whole_number("maxSkeletons", out.max_skeletons);
+    whole_number("maxMaskWork", out.max_mask_work);
+    whole_number("maxSchedules", out.max_schedules);
+    const std::int64_t n = integer(integer_value(out.max_inputs), "maxInputs", 1, 200);
+    flag("finishAtExit", out.finish_at_exit, "finishAtExit must be boolean");
+    if (const Value* top = get(config, "targetTop"); top && !is_null(*top) && !out.finish_at_exit)
+        out.target_top = number(*top, "target top");
     const Value region_value = get_or_null(config, "region");
     if (!is_object(region_value) || fields(region_value).size() != 2 || !get(fields(region_value), "minY") ||
         !get(fields(region_value), "maxY"))
         fail("Supply one contiguous vertical ladder region");
-    const Object& region = fields(region_value);
-    out.min_y = integer(at(region, "minY"), "region minY", -30000000, 30000000);
-    out.max_y = integer(at(region, "maxY"), "region maxY", out.min_y + 1, 30000001);
+    out.min_y = integer(at(fields(region_value), "minY"), "region minY", INT64_MIN, INT64_MAX);
+    out.max_y = integer(at(fields(region_value), "maxY"), "region maxY", INT64_MIN, INT64_MAX);
     const Value initial = get_or_null(config, "initial");
     if (!is_object(initial)) fail("Supply an initial scalar Y state");
     out.initial = initial_y_state(initial);
-    out.allow_primary_climb =
-        setdefault_boolean(config, "allowPrimaryClimb", true, "allowPrimaryClimb must be boolean");
-    out.jump_at_start = setdefault_boolean(config, "jumpAtStart", false, "jumpAtStart must be boolean");
-    if (out.jump_at_start && !out.initial.on_ground) fail("A launch jump requires initial ground");
+    flag("allowPrimaryClimb", out.allow_primary_climb, "allowPrimaryClimb must be boolean");
+    flag("jumpAtStart", out.jump_at_start, "jumpAtStart must be boolean");
     const Value entries_value = get_or_null(config, "entries");
-    if (!is_list(entries_value) || items(entries_value).empty() || items(entries_value).size() > 64)
-        fail("Supply 1 through 64 validated entry windows");
+    if (!is_list(entries_value)) fail("Supply 1 through 64 validated entry windows");
     static const std::set<std::string> entry_keys = {"family", "channel", "firstValidatedState", "firstCandidateState",
                                                      "unresolvedStates", "firstHitLowerBounds", "contactEvents"};
-    std::set<std::pair<std::string, std::string>> seen;
     for (const Value& entry_value : items(entries_value)) {
         if (!is_object(entry_value) ||
             std::any_of(fields(entry_value).begin(), fields(entry_value).end(),
@@ -335,69 +390,50 @@ LadderRequest prepare_ladder_request(const Value& request) {
         const Object& given = fields(entry_value);
         const Value& family = get_or_null(given, "family");
         if (!is_text(family, "front") && !is_text(family, "side")) fail("Entry family must be front or side");
-        const Value* channel_value = get(given, "channel");
-        const Value& channel = channel_value ? *channel_value : family;
-        if (!std::holds_alternative<std::string>(channel.data) || as_text(channel).empty() ||
-            seen.count({as_text(family), as_text(channel)}))
+        const Value* channel = get(given, "channel");
+        if (channel && !std::holds_alternative<std::string>(channel->data))
             fail("Entry channels must be unique and nonempty");
-        seen.insert({as_text(family), as_text(channel)});
         LadderEntry entry;
         entry.family = as_text(family);
-        entry.channel = as_text(channel);
-        const Value* first = get(given, "firstValidatedState");
-        if (static_cast<bool>(first) == static_cast<bool>(get(given, "firstCandidateState")))
-            fail("Supply one validated or unprobed candidate entry state");
-        const std::int64_t state =
-            integer(first ? *first : at(given, "firstCandidateState"), "first entry state", 0, n - 1);
-        (first ? entry.first_validated_state : entry.first_candidate_state) = state;
-        const Value* unresolved_value = get(given, "unresolvedStates");
-        const Value unresolved = unresolved_value ? *unresolved_value : array({});
-        if (!is_list(unresolved) || !unique(items(unresolved))) fail("Invalid unresolved entry states");
-        for (const Value& earlier : items(unresolved))
-            entry.unresolved_states.push_back(integer(earlier, "unresolved earlier entry", 0, state - 1));
-        const Value* bounds = get(given, "firstHitLowerBounds");
-        if (bounds && !is_object(*bounds)) fail("First hit lower bounds require an entry-state mapping");
-        if (bounds) {
-            entry.first_hit_lower_bounds.emplace();
-            for (const auto& [key, value] : fields(*bounds)) {
-                if (key.empty() || !std::all_of(key.begin(), key.end(),
-                                                [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
-                    fail("First hit lower bound keys require decimal entry states");
-                const std::int64_t bounded = key.size() > 18 ? INT64_MAX : std::stoll(key);
-                integer(integer_value(bounded), "bounded entry state", state, n - 1);
-                (*entry.first_hit_lower_bounds)[key] = integer(value, "first hit lower bound", 0, n);
-            }
+        entry.channel = channel ? as_text(*channel) : entry.family;
+        if (const Value* v = get(given, "firstValidatedState"))
+            entry.first_validated_state = integer(*v, "first entry state", INT64_MIN, INT64_MAX);
+        if (const Value* v = get(given, "firstCandidateState"))
+            entry.first_candidate_state = integer(*v, "first entry state", INT64_MIN, INT64_MAX);
+        if (const Value* unresolved = get(given, "unresolvedStates")) {
+            if (!is_list(*unresolved) || !unique(items(*unresolved))) fail("Invalid unresolved entry states");
+            for (const Value& earlier : items(*unresolved))
+                entry.unresolved_states.push_back(integer(earlier, "unresolved earlier entry", INT64_MIN, INT64_MAX));
         }
+        if (const Value* bounds = get(given, "firstHitLowerBounds")) {
+            if (!is_object(*bounds)) fail("First hit lower bounds require an entry-state mapping");
+            entry.first_hit_lower_bounds.emplace();
+            for (const auto& [key, bound] : fields(*bounds))
+                (*entry.first_hit_lower_bounds)[key] = integer(bound, "first hit lower bound", INT64_MIN, INT64_MAX);
+        }
+        if (const Value* events = get(given, "contactEvents")) entry.contact_events = checked_events(*events, n);
         out.entries.push_back(std::move(entry));
     }
-    const Value* variants_given = get(config, "contactVariants");
-    const Value variants_value = variants_given ? *variants_given : array({array({})});
-    if (!is_list(variants_value) || items(variants_value).empty() || items(variants_value).size() > 256)
-        fail("Supply 1 through 256 contact variants");
-    for (const Value& selected : items(variants_value)) out.contact_variants.push_back(checked_events(selected, n));
-    for (std::size_t i = 0; i < out.entries.size(); ++i) {
-        const Value* events = get(fields(items(entries_value)[i]), "contactEvents");
-        if (events) {
-            out.entries[i].contact_events = checked_events(*events, n);
-        } else {
-            checked_events(array({}), n);
-        }
+    if (const Value* variants = get(config, "contactVariants")) {
+        if (!is_list(*variants)) fail("Supply 1 through 256 contact variants");
+        out.contact_variants.clear();
+        for (const Value& selected : items(*variants)) out.contact_variants.push_back(checked_events(selected, n));
     }
-    const Value* kinds_given = get(config, "exitKinds");
-    const Value kinds = kinds_given ? *kinds_given : array({text("side"), text("top"), text("bottom")});
-    if (!is_list(kinds) || items(kinds).empty() || !unique(items(kinds)) ||
-        std::any_of(items(kinds).begin(), items(kinds).end(), [](const Value& k) {
-            return !is_text(k, "side") && !is_text(k, "top") && !is_text(k, "bottom");
-        }))
-        fail("Exit kinds must be unique side/top/bottom choices");
-    for (const Value& k : items(kinds)) out.exit_kinds.push_back(as_text(k));
-    const Value* states_given = get(config, "exitStates");
-    Array all_states;
-    for (std::int64_t s = 1; s <= n; ++s) all_states.push_back(integer_value(s));
-    const Value states = states_given ? *states_given : array(all_states);
-    if (!is_list(states) || items(states).empty() || !unique(items(states))) fail("Supply unique exit states");
-    for (const Value& state : items(states)) out.exit_states.push_back(integer(state, "exit state", 1, n));
-    return out;
+    if (const Value* kinds = get(config, "exitKinds")) {
+        if (!is_list(*kinds) || std::any_of(items(*kinds).begin(), items(*kinds).end(), [](const Value& k) {
+                return !std::holds_alternative<std::string>(k.data);
+            }))
+            fail("Exit kinds must be unique side/top/bottom choices");
+        out.exit_kinds.clear();
+        for (const Value& k : items(*kinds)) out.exit_kinds.push_back(as_text(k));
+    }
+    if (const Value* states = get(config, "exitStates")) {
+        if (!is_list(*states)) fail("Supply unique exit states");
+        out.exit_states.emplace();
+        for (const Value& state : items(*states))
+            out.exit_states->push_back(integer(state, "exit state", INT64_MIN, INT64_MAX));
+    }
+    return checked_ladder_request(std::move(out));
 }
 
 LadderSchedules generate_ladder_schedules(const LadderRequest& config, const ScheduleStops& stops) {
@@ -406,7 +442,12 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
     LadderSchedules out;
     ScheduleStats& stats = out.run.stats;
     std::vector<LadderSchedule> contexts;
-    std::vector<std::int64_t> exit_states = config.exit_states;
+    std::vector<std::int64_t> exit_states;
+    if (config.exit_states) {
+        exit_states = *config.exit_states;
+    } else {
+        for (std::int64_t state = 1; state <= max_inputs; ++state) exit_states.push_back(state);
+    }
     std::sort(exit_states.begin(), exit_states.end());
     for (const LadderEntry& entry : config.entries) {
         const std::int64_t first = entry.first_validated_state ? *entry.first_validated_state

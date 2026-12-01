@@ -146,15 +146,13 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
     out.entry_horizon = std::min(options.max_entry, options.max_inputs - cut - 2);
     out.entry_horizon_clipped = options.max_entry > out.entry_horizon;
     out.max_programs = options.max_programs;
-    Array entries;
+    std::vector<LadderEntry> entries;
     std::map<std::string, LadderFace> channels;
     for (const LadderFace& face : faces)
         for (std::int64_t state = 0; state <= out.entry_horizon; ++state) {
             const std::string channel = face.channel.value() + "@" + std::to_string(state);
             channels.insert_or_assign(channel, face);
-            entries.push_back(object({{"family", text(face.family.value())},
-                                      {"channel", text(channel)},
-                                      {"firstCandidateState", integer_value(state)}}));
+            entries.push_back({face.family.value(), channel, std::nullopt, state, {}, std::nullopt, std::nullopt});
         }
     out.entry_window_drops = std::max<std::int64_t>(0, static_cast<std::int64_t>(entries.size()) - 64);
     if (entries.size() > 64) entries.resize(64);
@@ -165,20 +163,20 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
     const Trace& trace = prefix.trace;
     const ScalarState start{false, trace.position.at(trace.position.size() - 1), trace.hit.at(trace.hit.size() - 1),
                             trace.velocity.at(trace.velocity.size() - 1)};
-    const Value request = object(
-        {{"version", integer_value(1)},
-         {"initial", codec::encode(start)},
-         {"region", object({{"minY", integer_value(column.min_y)}, {"maxY", integer_value(column.max_y)}})},
-         {"entries", array(entries)},
-         {"allowPrimaryClimb", boolean(wall.mode != "fall_only")},
-         {"finishAtExit", boolean(true)},
-         {"jumpAtStart", boolean(false)},
-         {"maxInputs", integer_value(options.max_inputs - cut)},
-         {"entryDelay", integer_value(0)},
-         {"maxSkeletons", integer_value(16000)},
-         {"maxSchedules", integer_value(std::min<std::int64_t>(200000, options.max_programs * 32))},
-         {"maxMaskWork", integer_value(200000)}});
-    const LadderRequest prepared = prepare_ladder_request(request);
+    LadderRequest request;
+    request.initial = start;
+    request.min_y = column.min_y;
+    request.max_y = column.max_y;
+    request.entries = entries;
+    request.allow_primary_climb = wall.mode != "fall_only";
+    request.finish_at_exit = true;
+    request.jump_at_start = false;
+    request.max_inputs = options.max_inputs - cut;
+    request.entry_delay = 0;
+    request.max_skeletons = 16000;
+    request.max_schedules = std::min<std::int64_t>(200000, options.max_programs * 32);
+    request.max_mask_work = 200000;
+    const LadderRequest prepared = checked_ladder_request(std::move(request));
     for (const LadderEntry& entry : prepared.entries) {
         out.unprobed_entries = out.unprobed_entries || entry.first_candidate_state.has_value();
         out.entry_windows.push_back(entry);
@@ -374,7 +372,8 @@ ChainPrograms iter_chain_programs(const LadderEvent& first, const std::vector<La
                 report.generation.emplace_back(std::move(extension));
                 if (static_cast<std::int64_t>(pending.size()) > options.max_pending) {
                     report.queue_drops += static_cast<std::int64_t>(pending.size()) - options.max_pending;
-                    std::sort(pending.begin(), pending.end(), [&](const Entry& a, const Entry& b) { return later(b, a); });
+                    std::sort(pending.begin(), pending.end(),
+                              [&](const Entry& a, const Entry& b) { return later(b, a); });
                     pending.resize(static_cast<std::size_t>(options.max_pending));
                     std::make_heap(pending.begin(), pending.end(), later);
                 }

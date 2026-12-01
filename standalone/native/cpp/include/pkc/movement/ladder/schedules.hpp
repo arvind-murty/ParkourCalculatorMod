@@ -26,24 +26,27 @@ struct LadderEntry {
     std::optional<std::vector<ContactEvent>> contact_events;
 };
 
-// A checked ladder schedule request with its defaults: the initial Y state, the ladder region's heights
-// [min_y, max_y), the entry windows, the landing top (absent when the schedules finish at the exit), the exit kinds
-// and states to try, the input horizon and entry delay, whether to jump at the start and allow the primary climb, the
-// generation limits and the contact variants.
+// A ladder schedule request with its defaults: the initial Y state, the ladder region's heights [min_y, max_y), the
+// entry windows, the landing top (absent when the schedules finish at the exit), the exit kinds and states to try
+// (every state when absent), the input horizon and entry delay, whether to jump at the start and allow the primary
+// climb, the generation limits and the contact variants.
 struct LadderRequest {
     ScalarState initial;
     std::int64_t min_y = 0, max_y = 0;
     std::vector<LadderEntry> entries;
     std::optional<Num> target_top;
-    std::vector<std::string> exit_kinds;
-    std::vector<std::int64_t> exit_states;
+    std::vector<std::string> exit_kinds{"side", "top", "bottom"};
+    std::optional<std::vector<std::int64_t>> exit_states;
     std::int64_t max_inputs = 40, entry_delay = 5, max_skeletons = 2048, max_mask_work = 200000,
                  max_schedules = 10000;
     bool jump_at_start = false, allow_primary_climb = true, finish_at_exit = false;
-    std::vector<std::vector<ContactEvent>> contact_variants;
+    std::vector<std::vector<ContactEvent>> contact_variants{{}};
 };
 
-// The checked request with its defaults; an invalid request throws std::invalid_argument.
+// The request checked, its contact events as a shared-movement route of one max_inputs-tick leg validates them; an
+// invalid request throws std::invalid_argument.
+LadderRequest checked_ladder_request(LadderRequest request);
+// The checked request a JSON ladder schedule request gives, with its defaults.
 LadderRequest prepare_ladder_request(const Value& request);
 // The events as a shared-movement route of one n-tick leg validates them; invalid events throw std::invalid_argument.
 std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events, std::int64_t n);

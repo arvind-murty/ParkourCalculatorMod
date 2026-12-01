@@ -231,7 +231,8 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
     const Scene& scene = *context.scene;
     const CollisionScene& collision = scene.collision_scene.value();
     const std::vector<Box>& solids = collision.solids;
-    const std::optional<std::vector<BlockCell>>& cells = scene.climbable_cells ? scene.climbable_cells : collision.ladders;
+    const std::optional<std::vector<BlockCell>>& cells =
+        scene.climbable_cells ? scene.climbable_cells : collision.ladders;
     const std::vector<LadderRegion> regions = ladder_regions(cells.value_or(std::vector<BlockCell>{}));
     const Value settings_value = scene.ladder_search.value_or(object({}));
     const Object& settings = fields(settings_value);
@@ -261,7 +262,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                 const double y = state.position.value;
                 if (inside && !(static_cast<double>(region.min_y) <= y && y < static_cast<double>(region.max_y)))
                     continue;
-                Array entries;
+                std::vector<LadderEntry> entries;
                 std::map<std::string, LadderFace> channels;
                 for (const LadderFace& f : faces) {
                     std::vector<std::int64_t> ticks;
@@ -272,9 +273,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                     }
                     for (const std::int64_t t : ticks) {
                         const std::string channel = f.channel.value() + "@" + std::to_string(t);
-                        entries.push_back(object({{"family", text(f.family.value())},
-                                                  {"channel", text(channel)},
-                                                  {"firstCandidateState", integer_value(t)}}));
+                        entries.push_back({f.family.value(), channel, std::nullopt, t, {}, std::nullopt, std::nullopt});
                         channels.insert_or_assign(channel, f);
                     }
                 }
@@ -285,21 +284,22 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                                      codec::encode(wall.plane), boolean(inside), boolean(jumping)}),
                               false, true);
                     if (!pools.by_key.count(key)) {
-                        if (entries.size() > 64) entries.resize(64);
-                        Object request{{"version", integer_value(1)},
-                                       {"initial", codec::encode(state)},
-                                       {"region", object({{"minY", integer_value(region.min_y)},
-                                                          {"maxY", integer_value(region.max_y)}})},
-                                       {"entries", array(entries)},
-                                       {"finishAtExit", boolean(true)},
-                                       {"jumpAtStart", boolean(jumping)},
-                                       {"allowPrimaryClimb", boolean(wall.mode != "fall_only")},
-                                       {"maxInputs", integer_value(horizon)},
-                                       {"entryDelay", integer_value(0)},
-                                       {"maxSkeletons", integer_value(setting("maxSkeletons", 2048))},
-                                       {"maxSchedules", integer_value(setting("maxSchedules", 2000))},
-                                       {"maxMaskWork", integer_value(setting("maxMaskWork", 30000))}};
-                        const LadderRequest prepared = prepare_ladder_request(object(std::move(request)));
+                        LadderRequest request;
+                        request.initial = state;
+                        request.min_y = region.min_y;
+                        request.max_y = region.max_y;
+                        request.entries.assign(entries.begin(),
+                                               entries.begin() + std::min<std::ptrdiff_t>(
+                                                                     64, static_cast<std::ptrdiff_t>(entries.size())));
+                        request.finish_at_exit = true;
+                        request.jump_at_start = jumping;
+                        request.allow_primary_climb = wall.mode != "fall_only";
+                        request.max_inputs = horizon;
+                        request.entry_delay = 0;
+                        request.max_skeletons = setting("maxSkeletons", 2048);
+                        request.max_schedules = setting("maxSchedules", 2000);
+                        request.max_mask_work = setting("maxMaskWork", 30000);
+                        const LadderRequest prepared = checked_ladder_request(std::move(request));
                         LadderSchedules generated = generate_ladder_schedules(
                             prepared, {context.stops.deadline_passed, context.stops.cancelled});
                         LadderPool pool{std::move(generated.schedules), std::move(generated.run), std::nullopt};
