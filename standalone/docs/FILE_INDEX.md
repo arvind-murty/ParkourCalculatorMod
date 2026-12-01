@@ -8,7 +8,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [.claude/settings.json](../.claude/settings.json) | 73 |
+| [.claude/settings.json](../.claude/settings.json) | 102 |
 
 ## .gitignore
 
@@ -20,13 +20,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [AGENTS.md](../AGENTS.md) | 6868 |
+| [AGENTS.md](../AGENTS.md) | 6984 |
 
 ## CLAUDE.md
 
 | File | Bytes |
 | --- | ---: |
-| [CLAUDE.md](../CLAUDE.md) | 6868 |
+| [CLAUDE.md](../CLAUDE.md) | 6984 |
 
 ## README.md
 
@@ -47,7 +47,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 
 | File | Bytes |
 | --- | ---: |
-| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3797 |
+| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | 3881 |
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | 42454 |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 16310 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 7245 |
@@ -56,8 +56,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 27081 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
-| [docs/DOC_INDEX.md](DOC_INDEX.md) | 29633 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313798 |
+| [docs/DOC_INDEX.md](DOC_INDEX.md) | 28473 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 313964 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -2332,7 +2332,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | --- | ---: |
 | [tools/__init__.py](../tools/__init__.py) | 63 |
 | [tools/check_docs.py](../tools/check_docs.py) | 1520 |
-| [tools/docs_index.py](../tools/docs_index.py) | 5541 |
+| [tools/docs_index.py](../tools/docs_index.py) | 5585 |
 | [tools/geometry_bounds.py](../tools/geometry_bounds.py) | 4749 |
 | [tools/layout-extractions.json](../tools/layout-extractions.json) | 6510 |
 | [tools/layout-migration.json](../tools/layout-migration.json) | 369379 |

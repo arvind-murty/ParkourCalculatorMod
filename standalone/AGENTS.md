@@ -69,7 +69,9 @@ Each fact has one owner; other docs link to it instead of restating it:
 | `scene/`, `spatial/surfaces`, source layout | [layout](docs/LAYOUT.md), [architecture](docs/ARCHITECTURE.md) |
 | `cases/real11/` | [Real11 guide](docs/REAL11_GUIDE.md) |
 
-Write docs as current statements, not dated status paragraphs; dated results belong
-in `research/` evidence. Delete text that no longer holds instead of annotating it.
+`docs/` states only what holds at the current revision: no history, no superseded or
+dated status text. When text stops holding, rewrite or delete it; never annotate it.
+Dated measurements and experiment write-ups live under `research/` and are cited as
+evidence, never as contracts.
 Plan, handoff and resume notes stay outside the repository. Regenerate the indexes
 with `python -m tools.docs_index` after adding, moving or renaming files.
