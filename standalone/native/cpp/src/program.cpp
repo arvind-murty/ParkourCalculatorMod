@@ -19,6 +19,7 @@
 #include "codec.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
+#include "search/result_records.hpp"
 #include "schema.hpp"
 #include "value_ops.hpp"
 
@@ -619,10 +620,9 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     return std::pair{std::move(profile), std::move(trace)};
 }
 
-bool skip_repair_state(const Value& state) {  // a repair state scoped to a solve identity is not inherited
-    const Value* context = get(fields(state), "context");
-    if (!context) return false;
-    const Value* scope = get(fields(*context), "scope");
+bool skip_repair_state(const RepairState& state) {  // a repair state scoped to a solve identity is not inherited
+    if (!is_object(state.context)) return false;
+    const Value* scope = get(fields(state.context), "scope");
     if (!scope || !is_truthy(*scope)) return false;
     const Object& outer = fields(*scope);
     if (const Value* identity = get(outer, "solveIdentity"); identity && is_truthy(*identity)) return true;
@@ -858,8 +858,7 @@ std::string program_search_key(const Program& program) {
                                      integer_value(program.interactions), program.solve_scope.value_or(Value{nullptr}),
                                      integer_value(program.settled_through.value_or(0))}),
                               false, false);
-    if (program.repair_state && !is_null(*program.repair_state))
-        key += "|repair=" + sha256_hex(dumps(*program.repair_state, true, false));
+    if (program.repair_state) key += "|repair=" + sha256_hex(dumps(to_value(*program.repair_state), true, false));
     return key;
 }
 

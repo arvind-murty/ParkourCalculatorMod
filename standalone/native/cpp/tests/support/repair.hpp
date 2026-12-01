@@ -17,6 +17,9 @@ namespace pkc::test {
 SolveResult solve_result(const Value& stub);
 RouteBest route_best(const Value& stub);
 Candidate candidate(const Value& stub);
+// A saved repair state from a test's partial repairState JSON (the fields it leaves out at their defaults), or null
+// for null.
+std::shared_ptr<const RepairState> repair_state(const Value& saved);
 
 }  // namespace pkc::test
 

@@ -1,7 +1,8 @@
-// The codec descriptions of a node solve's result and its witness.
+// The codec descriptions of a node solve's result: its witness, its logs and the repair loop's saved state.
 #pragma once
 
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/search/repair.hpp"
 #include "../codec.hpp"
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
@@ -16,6 +17,17 @@ PKC_RECORD(NumericalDiagnostic);
 PKC_RECORD(AttemptCertificate);
 PKC_RECORD(RouteAttempt);
 PKC_RECORD(RouteBest);
+PKC_RECORD(ContactConflictLog);
+PKC_RECORD(WallHitGeneration);
+PKC_RECORD(ContactAttempt);
+PKC_RECORD(RepairResume);
+PKC_RECORD(RepairBranch);
+PKC_RECORD(AcceptedVariant);
+PKC_RECORD(RepairMember);
+PKC_RECORD(RepairFamily);
+PKC_RECORD(RepairSource);
+PKC_RECORD(CompletedBranch);
+PKC_RECORD(RepairState);
 
 template <class R, class V>
 void describe(R& f, V& v, SupportFailure*) {
@@ -127,6 +139,134 @@ void describe(R& r, V& v, SolveResult*) {
     v.opt("nodeFeasibility", r.node_feasibility);
     v.opt("fullSceneValidated", r.full_scene_validated);
     v.opt("reachability", r.reachability);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, ContactConflictLog*) {
+    v.req("block", c.block);
+    v.req("state", c.state);
+    v.req("reason", c.reason);
+}
+
+template <class R, class V>
+void describe(R& g, V& v, WallHitGeneration*) {
+    v.req("generated", g.generated);
+    v.req("candidateDrops", g.candidate_drops);
+}
+
+template <class R, class V>
+void describe(R& a, V& v, ContactAttempt*) {
+    v.req("branch", a.branch);
+    v.req("status", a.status);
+    v.req("constraintCount", a.constraint_count);
+    v.req("passageCount", a.passage_count);
+    v.req("wallHitCount", a.wall_hit_count);
+    v.req("wallHitGeneration", a.wall_hit_generation);
+    v.req("passageKinds", a.passage_kinds);
+    v.req("incumbentAuditErrors", a.incumbent_audit_errors);
+    v.req("conflicts", a.conflicts);
+    v.req("termination", a.termination);
+    v.opt("candidateFilter", a.candidate_filter);
+    v.opt("geometryCheck", a.geometry_check);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, RepairResume*) {
+    v.req("requested", r.requested);
+    v.req("compatible", r.compatible);
+    v.req("exact", r.exact);
+    v.req("resumedBranches", r.resumed_branches);
+}
+
+template <class R, class V>
+void describe(R& b, V& v, RepairBranch*) {
+    v.req("score", b.score);
+    v.req("rows", b.rows);
+    v.req("passages", b.passages);
+    v.req("hits", b.hits);
+    v.req("warmYaw", b.warm_yaw);
+    v.opt("meta", b.meta);
+    v.opt("cause", b.cause);
+    v.opt("selected", b.selected);
+}
+
+template <class R, class V>
+void describe(R& a, V& v, AcceptedVariant*) {
+    v.req("branch", a.branch);
+    v.req("best", a.best);
+    v.req("family", a.family);
+    v.req("alarmTicks", a.alarm_ticks);
+    v.req("state", a.state);
+    v.opt("confirmation", a.confirmation);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, RepairMember*) {
+    v.req("switches", m.switches);
+    v.req("status", m.status);
+    v.req("rank", m.rank);
+    v.req("objective", m.objective);
+    v.req("held", m.held);
+    v.req("pending", m.pending);
+    v.req("keys", m.keys);
+}
+
+template <class R, class V>
+void describe(R& f, V& v, RepairFamily*) {
+    v.req("points", f.points);
+    v.req("order", f.order);
+    v.req("source", f.source);
+    v.req("done", f.done);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, RepairSource*) {
+    v.req("route", s.route);
+    v.req("plan", s.plan);
+    v.req("vertical", s.vertical);
+    v.req("candidate", s.candidate);
+    v.req("score", s.score);
+    v.req("rows", s.rows);
+    v.req("passages", s.passages);
+    v.req("hits", s.hits);
+    v.req("meta", s.meta);
+    v.opt("state", s.state);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, CompletedBranch*) {
+    v.req("branch", c.branch);
+    v.req("status", c.status);
+    v.req("validationStatus", c.validation_status);
+    v.req("problemHashes", c.problem_hashes);
+    v.opt("oracleRejected", c.oracle_rejected);
+    v.opt("proven", c.proven);
+    v.opt("certificates", c.certificates);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, RepairState*) {
+    v.req("version", s.version);
+    v.req("context", s.context);
+    v.req("repairSources", s.repair_sources);
+    v.req("sourcesCompletedMetrics", s.sources_completed_metrics);
+    v.req("pending", s.pending);
+    v.req("unresolved", s.unresolved);
+    v.req("seen", s.seen);
+    v.req("incumbent", s.incumbent);
+    v.req("acceptedVariants", s.accepted_variants);
+    v.req("families", s.families);
+    v.opt("fallbackVariants", s.fallback_variants);
+    v.req("acceptedResult", s.accepted_result);
+    v.req("inFlight", s.in_flight);
+    v.req("completed", s.completed);
+    v.req("referenceWarmYaw", s.reference_warm_yaw);
+    v.req("interactionChoices", s.interaction_choices);
+    v.req("interactionAlternatives", s.interaction_alternatives);
+    v.req("constraintGeneration", s.constraint_generation);
+    v.opt("generatedBranches", s.generated_branches);
+    v.req("attemptLog", s.attempt_log);
+    v.req("contactLog", s.contact_log);
 }
 
 }  // namespace pkc::codec

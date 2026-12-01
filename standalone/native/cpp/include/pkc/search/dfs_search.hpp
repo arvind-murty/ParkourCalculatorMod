@@ -23,6 +23,7 @@
 #include "pkc/search/dfs.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/node.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -112,7 +113,7 @@ public:
     Snapshot snapshot(RepairTargets repair = {}) const;
     std::int64_t viability_checked() const { return viability_checked_; }
     std::int64_t viability_excluded() const { return viability_excluded_; }
-    void score_progress(const Value& repair);  // an anchor-leg or finish solve's progress
+    void score_progress(const NodeHooks::Repair& repair);  // an anchor-leg or finish solve's progress
 
 private:
     using FramePtr = std::shared_ptr<Frame>;
@@ -156,7 +157,7 @@ private:
     SolveResult evaluate_leg(Frame& f, const Program& program, const Value& args);  // see DfsHooks::evaluate
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
-    RecordPtr variant_record(Frame& f, const Record& record, const Value& variant);
+    RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
     std::vector<RecordPtr> fallback_sources(Frame& f);
     bool restore_fallback(Frame& f, const Value& recovery);
     void mark_failed(Frame& f, const std::string& candidate);

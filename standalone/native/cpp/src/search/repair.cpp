@@ -24,36 +24,6 @@
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 
-namespace pkc::codec {
-
-PKC_RECORD(RepairBranch);
-
-PKC_RECORD(AcceptedVariant);
-
-template <class R, class V>
-void describe(R& b, V& v, RepairBranch*) {
-    v.req("score", b.score);
-    v.req("rows", b.rows);
-    v.req("passages", b.passages);
-    v.req("hits", b.hits);
-    v.req("warmYaw", b.warm_yaw);
-    v.opt("meta", b.meta);
-    v.opt("cause", b.cause);
-    v.opt("selected", b.selected);
-}
-
-template <class R, class V>
-void describe(R& a, V& v, AcceptedVariant*) {
-    v.req("branch", a.branch);
-    v.req("best", a.best);
-    v.req("family", a.family);
-    v.req("alarmTicks", a.alarm_ticks);
-    v.req("state", a.state);
-    v.opt("confirmation", a.confirmation);
-}
-
-}  // namespace pkc::codec
-
 namespace pkc {
 
 Value to_value(const AcceptedVariant& variant) { return codec::encode(variant); }
@@ -61,6 +31,7 @@ AcceptedVariant accepted_variant_from_value(const Value& value) {
     return codec::from_value<AcceptedVariant>(value, "acceptedVariant");
 }
 Value to_value(const RepairBranch& branch) { return codec::encode(branch); }
+Value to_value(const RepairState& state) { return codec::encode(state); }
 RepairBranch repair_branch_from_value(const Value& value) { return codec::from_value<RepairBranch>(value, "branch"); }
 
 namespace {
@@ -480,82 +451,6 @@ void heapify(std::vector<Entry>& heap) {
 
 }  // namespace
 
-// One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
-struct RepairMember {
-    Value switches;
-    std::string status = "held";
-    Value rank{nullptr}, objective{nullptr};
-    std::vector<RepairBranch> held;
-    std::int64_t pending = 0;
-    std::vector<std::string> keys;
-};
-
-// A branch family climbed one switch tick at a time from its best point.
-struct RepairFamily {
-    OrderedMap<std::shared_ptr<RepairMember>> points;
-    std::vector<std::string> order;
-    Value source{nullptr};
-    bool done = false;
-
-    RepairMember* point(const std::string& name) {
-        auto* found = points.find(name);
-        return found ? found->get() : nullptr;
-    }
-};
-
-// A fixed-allocation collision repair: the branch's solve inputs and its generator's saved state.
-struct RepairSource {
-    Value route, plan, vertical, candidate, score;
-    std::vector<ConstraintRow> rows;
-    Array passages, hits;
-    Value meta;
-    std::optional<Value> state;
-};
-
-}  // namespace pkc
-
-namespace pkc::codec {
-
-PKC_RECORD(RepairMember);
-PKC_RECORD(RepairFamily);
-PKC_RECORD(RepairSource);
-
-template <class R, class V>
-void describe(R& m, V& v, RepairMember*) {
-    v.req("switches", m.switches);
-    v.req("status", m.status);
-    v.req("rank", m.rank);
-    v.req("objective", m.objective);
-    v.req("held", m.held);
-    v.req("pending", m.pending);
-    v.req("keys", m.keys);
-}
-
-template <class R, class V>
-void describe(R& f, V& v, RepairFamily*) {
-    v.req("points", f.points);
-    v.req("order", f.order);
-    v.req("source", f.source);
-    v.req("done", f.done);
-}
-
-template <class R, class V>
-void describe(R& s, V& v, RepairSource*) {
-    v.req("route", s.route);
-    v.req("plan", s.plan);
-    v.req("vertical", s.vertical);
-    v.req("candidate", s.candidate);
-    v.req("score", s.score);
-    v.req("rows", s.rows);
-    v.req("passages", s.passages);
-    v.req("hits", s.hits);
-    v.req("meta", s.meta);
-    v.opt("state", s.state);
-}
-
-}  // namespace pkc::codec
-
-namespace pkc {
 namespace {
 
 using Member = RepairMember;
@@ -606,9 +501,9 @@ private:
     void advance_all();
     void arrive(RepairBranch branch, const Value& selected, const Value& source);
     void settle(const Object& done);
-    Value fallbacks() const;
-    Value snapshot();
-    void publish(const Value* state = nullptr);
+    std::vector<AcceptedVariant> fallbacks() const;
+    std::shared_ptr<const RepairState> snapshot();
+    void publish(const std::shared_ptr<const RepairState>* state = nullptr);
     SolveResult finish(SolveResult result);
     Value build_branch(const RepairBranch& branch, const Value& warm_yaw) const;
     Object audit_point(const RouteBest& best, const Value& branch, const Array& passages);
@@ -619,10 +514,10 @@ private:
     void grow(const Object& collision);
     SolveResult best_result_fields() const;  // best_result with its aliased attempt lists materialized
     // The best result with its termination (and an error), its attempts and contact attempts, finished.
-    SolveResult finish_best(const std::string& termination, const std::optional<Value>& error = std::nullopt);
+    SolveResult finish_best(const std::string& termination, const std::optional<std::string>& error = std::nullopt);
     // A result without a best, with the attempt logs.
     SolveResult finish_without_best(const std::string& status, const std::string& termination,
-                                    const std::optional<Value>& error = std::nullopt);
+                                    const std::optional<std::string>& error = std::nullopt);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
     SolveResult route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
@@ -653,8 +548,7 @@ private:
     };
     std::vector<Source> repair_sources_;
     std::vector<std::pair<std::string, std::int64_t>> completed_source_metrics_;
-    std::vector<std::pair<std::string, Value>> choices_;
-    std::vector<std::pair<std::string, Array>> choice_alternatives_;
+    std::vector<std::pair<std::string, Array>> choices_, choice_alternatives_;
     bool climbing_ = false;
     std::vector<std::pair<std::string, std::unique_ptr<Family>>> families_;
     std::optional<Object> settling_;
@@ -663,16 +557,16 @@ private:
     std::int64_t resumed_branches_ = 0;
     std::set<std::string> generated_;
     Value reference_yaw_{nullptr};
-    Array attempts_;
+    std::vector<ContactAttempt> attempts_;
     std::vector<RouteAttempt> inner_attempts_;
     std::optional<SolveResult> best_result_;
     bool best_aliased_ = false;  // best_result's attempts and contactAttempts are the live lists
     std::optional<RepairBranch> best_branch_;
-    Array completed_;
+    std::vector<CompletedBranch> completed_;
     std::vector<AcceptedVariant> accepted_variants_;
     std::optional<RepairBranch> in_flight_, walking_, interrupted_;
     std::vector<RouteAttempt> resume_attempt_log_;
-    Array resume_contact_log_;
+    std::vector<ContactAttempt> resume_contact_log_;
 
     Family* family(const std::string& name) {
         for (auto& [k, f] : families_)
@@ -680,17 +574,17 @@ private:
         return nullptr;
     }
     const Value& objective() const { return at(route_, "objective"); }
+    static void metrics_add(std::vector<std::pair<std::string, std::int64_t>>& into, const std::string& k,
+                            std::int64_t v) {
+        auto found = std::find_if(into.begin(), into.end(), [&](const auto& e) { return e.first == k; });
+        if (found == into.end())
+            into.emplace_back(k, v);
+        else
+            found->second += v;
+    }
     void metrics_update(std::vector<std::pair<std::string, std::int64_t>>& into, const Value& metrics) const {
         if (!is_object(metrics)) return;
-        for (const auto& field : fields(metrics)) {
-            const std::string& k = field.first;
-            const Value& v = field.second;
-            auto found = std::find_if(into.begin(), into.end(), [&](const auto& e) { return e.first == k; });
-            if (found == into.end())
-                into.emplace_back(k, as_int(v));
-            else
-                found->second += as_int(v);
-        }
+        for (const auto& [k, v] : fields(metrics)) metrics_add(into, k, as_int(v));
     }
 };
 
@@ -704,7 +598,7 @@ void RepairLoop::offer(RepairBranch branch, const Value* selected) {
     const std::string key = branch_key(branch.rows, branch.passages, branch.hits);
     if (selected) {
         if (std::none_of(choices_.begin(), choices_.end(), [&](const auto& c) { return c.first == key; }))
-            choices_.emplace_back(key, *selected);
+            choices_.emplace_back(key, items(*selected));
         auto found = std::find_if(choice_alternatives_.begin(), choice_alternatives_.end(),
                                   [&](const auto& c) { return c.first == key; });
         if (found == choice_alternatives_.end()) {
@@ -850,7 +744,7 @@ SolveResult RepairLoop::best_result_fields() const {
     return out;
 }
 
-SolveResult RepairLoop::finish_best(const std::string& termination, const std::optional<Value>& error) {
+SolveResult RepairLoop::finish_best(const std::string& termination, const std::optional<std::string>& error) {
     best_result_->termination = termination;
     if (error) best_result_->error = *error;
     best_aliased_ = true;
@@ -858,7 +752,7 @@ SolveResult RepairLoop::finish_best(const std::string& termination, const std::o
 }
 
 SolveResult RepairLoop::finish_without_best(const std::string& status, const std::string& termination,
-                                            const std::optional<Value>& error) {
+                                            const std::optional<std::string>& error) {
     SolveResult result;
     result.status = status;
     result.termination = termination;
@@ -868,94 +762,77 @@ SolveResult RepairLoop::finish_without_best(const std::string& status, const std
     return finish(std::move(result));
 }
 
-Value RepairLoop::fallbacks() const {
-    if (!best_result_ || !best_branch_) return array({});
+std::vector<AcceptedVariant> RepairLoop::fallbacks() const {
+    if (!best_result_ || !best_branch_) return {};
     const Value top = candidate_rank(*best_result_->best.value, objective());
     const std::string chosen = branch_key(best_branch_->rows, best_branch_->passages, best_branch_->hits);
-    std::vector<std::pair<Value, Value>> close;
-    for (const AcceptedVariant& v : usable(accepted_variants_))
-        if (v.branch != chosen) close.emplace_back(candidate_rank(v.best, objective()), to_value(v));
+    std::vector<std::pair<Value, const AcceptedVariant*>> close;
+    const std::vector<AcceptedVariant> kept = usable(accepted_variants_);
+    for (const AcceptedVariant& v : kept)
+        if (v.branch != chosen) close.emplace_back(candidate_rank(v.best, objective()), &v);
     std::stable_sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return rank_less(a.first, b.first); });
-    Array out;
+    std::vector<AcceptedVariant> out;
     for (const auto& [rank, v] : close) {
         if (out.size() >= kFallbackLimit) break;
-        if (json_equal(items(rank)[0], items(top)[0]) && d(items(rank)[1]) - d(items(top)[1]) <= kFallbackGap) out.push_back(v);
+        if (json_equal(items(rank)[0], items(top)[0]) && d(items(rank)[1]) - d(items(top)[1]) <= kFallbackGap)
+            out.push_back(*v);
     }
-    return array(std::move(out));
+    return out;
 }
 
-Value RepairLoop::snapshot() {
-    Value saved_best{nullptr};
+std::shared_ptr<const RepairState> RepairLoop::snapshot() {
+    auto state = std::make_shared<RepairState>();
+    RepairState& out = *state;
     if (best_result_) {
         SolveResult kept = *best_result_;
         kept.repair_state.reset();
         kept.repair_resume.reset();
         kept.attempts.reset();
         kept.contact_attempts.reset();
-        saved_best = to_value(kept);
+        out.accepted_result.value = std::move(kept);
     }
-    Array sources;
+    out.context = current_context_;
     for (const auto& s : repair_sources_) {
-        RepairSource record = s.record;
+        RepairSource& record = out.repair_sources.emplace_back(s.record);
         if (s.instance) record.state = s.instance->state();
-        sources.push_back(codec::encode(record));
     }
-    Object metrics;
-    for (const auto& [k, v] : completed_source_metrics_) metrics.emplace_back(k, integer_value(v));
+    for (const auto& [k, v] : completed_source_metrics_) out.sources_completed_metrics.items.emplace_back(k, v);
     std::vector<const Entry*> ordered;
     for (const auto& e : queue_) ordered.push_back(&e);
     std::stable_sort(ordered.begin(), ordered.end(), [](const Entry* a, const Entry* b) { return entry_less(*a, *b); });
-    Array pending;
-    for (const Entry* e : ordered) pending.push_back(to_value(e->branch));
-    Array seen, accepted, choices_out, families;
-    for (const auto& k : seen_) seen.push_back(text(k));
-    for (const auto& v : accepted_variants_) accepted.push_back(to_value(v));
-    Object fams, choice_map, alternative_map;
-    for (const auto& [k, f] : families_) fams.emplace_back(k, codec::encode(*f));
-    for (const auto& [k, v] : choices_) choice_map.emplace_back(k, v);
-    for (const auto& [k, v] : choice_alternatives_) alternative_map.emplace_back(k, array(v));
-    Object out{{"version", integer_value(3)},
-               {"context", current_context_},
-               {"repairSources", array(std::move(sources))},
-               {"sourcesCompletedMetrics", object(std::move(metrics))},
-               {"pending", array(std::move(pending))},
-               {"unresolved", codec::encode(unresolved_)},
-               {"seen", array(std::move(seen))},
-               {"incumbent", best_branch_ ? to_value(*best_branch_) : Value{nullptr}},
-               {"acceptedVariants", array(std::move(accepted))},
-               {"families", object(std::move(fams))}};
-    if (o_.rank_equal_cost) out.emplace_back("fallbackVariants", fallbacks());
-    ConstraintVariants* generator = source();
-    out.emplace_back("acceptedResult", saved_best);
-    out.emplace_back("inFlight", in_flight_ ? to_value(*in_flight_) : Value{nullptr});
-    out.emplace_back("completed", array(completed_));
-    out.emplace_back("referenceWarmYaw", reference_yaw_);
-    out.emplace_back("interactionChoices", object(std::move(choice_map)));
-    out.emplace_back("interactionAlternatives", object(std::move(alternative_map)));
-    out.emplace_back("constraintGeneration", generator ? generator->state() : Value{nullptr});
-    if (generator && generator->conflict_driven()) {
-        Array keys;
-        for (const auto& k : generated_) keys.push_back(text(k));
-        out.emplace_back("generatedBranches", array(std::move(keys)));
+    for (const Entry* e : ordered) out.pending.push_back(e->branch);
+    out.unresolved = unresolved_;
+    out.seen.assign(seen_.begin(), seen_.end());
+    out.incumbent.value = best_branch_;
+    out.accepted_variants = accepted_variants_;
+    for (const auto& [k, f] : families_) {
+        RepairFamily& family = out.families.items.emplace_back(k, *f).second;
+        for (auto& [_, member] : family.points.items) member = std::make_shared<RepairMember>(*member);  // a copy
     }
-    out.emplace_back("attemptLog", codec::encode(joined(resume_attempt_log_, inner_attempts_)));
-    out.emplace_back("contactLog", array(joined(resume_contact_log_, attempts_)));
-    return object(std::move(out));
+    if (o_.rank_equal_cost) out.fallback_variants = fallbacks();
+    ConstraintVariants* generator = source();
+    out.in_flight.value = in_flight_;
+    out.completed = completed_;
+    out.reference_warm_yaw = reference_yaw_;
+    for (const auto& [k, v] : choices_) out.interaction_choices.items.emplace_back(k, v);
+    for (const auto& [k, v] : choice_alternatives_) out.interaction_alternatives.items.emplace_back(k, v);
+    out.constraint_generation = generator ? generator->state() : Value{nullptr};
+    if (generator && generator->conflict_driven()) out.generated_branches.emplace(generated_.begin(), generated_.end());
+    out.attempt_log = joined(resume_attempt_log_, inner_attempts_);
+    out.contact_log = joined(resume_contact_log_, attempts_);
+    return state;
 }
 
-void RepairLoop::publish(const Value* state) {
+void RepairLoop::publish(const std::shared_ptr<const RepairState>* state) {
     if (!o_.on_progress) return;
-    if (state)
-        o_.on_progress(*state);
-    else
-        o_.on_progress(snapshot());
+    o_.on_progress(state ? *state : snapshot());
 }
 
 SolveResult RepairLoop::finish(SolveResult result) {
     // An unfinished walk's next candidate stays in flight: the check is unfinished and a resume re-walks. A branch a
     // cancellation or geometry deadline cut stays in flight too, so a resume repeats it.
     in_flight_ = walking_ ? walking_ : interrupted_;
-    const Value state = snapshot();
+    const std::shared_ptr<const RepairState> state = snapshot();
     result.repair_state = state;
     std::vector<std::pair<std::string, std::int64_t>> metrics = completed_source_metrics_;
     if (ConstraintVariants* generator = source()) metrics_update(metrics, get_or_null(fields(generator->state()), "metrics"));
@@ -971,10 +848,7 @@ SolveResult RepairLoop::finish(SolveResult result) {
     put(avoidance, "generationIncomplete", boolean(!repair_sources_.empty() || !source_exhausted_));
     put(avoidance, "heldUnsolved", integer_value(held));
     result.avoidance_metrics = object(std::move(avoidance));
-    result.repair_resume = object({{"requested", boolean(!is_null(o_.resume_state))},
-                                   {"compatible", boolean(resuming_)},
-                                   {"exact", boolean(exact_resume_)},
-                                   {"resumedBranches", integer_value(resumed_branches_)}});
+    result.repair_resume = RepairResume{o_.resume_state != nullptr, resuming_, exact_resume_, resumed_branches_};
     publish(&state);
     return result;
 }
@@ -1047,12 +921,12 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const Object& check
     const Array& hits = b.hits;
     const Value meta = b.meta.value_or(Value{nullptr});
     const std::string key = branch_key(b.rows, passages, hits);
-    const Value* chosen = nullptr;
+    const Array* chosen = nullptr;
     for (const auto& [k, v] : choices_)
         if (k == key) chosen = &v;
     Array described = passages;
     if (chosen)
-        for (const auto& p : items(*chosen))
+        for (const auto& p : *chosen)
             if (!contains(passages, p)) described.push_back(p);
     best.alternative_rows = b.rows;
     if (!is_null(meta) && get(fields(meta), "branchChoices")) {
@@ -1069,7 +943,7 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const Object& check
     best.blockage_usage = blockage_usage(described);
     const Object& vertical = fields(at(checked, "vertical"));
     best.vertical = at(vertical, "vertical");
-    const Value selected = chosen ? *chosen : array(passages);
+    const Value selected = array(chosen ? *chosen : passages);
     best.selected_interactions = selected;
     Value alternatives = array({selected});
     for (const auto& [k, v] : choice_alternatives_)
@@ -1140,9 +1014,9 @@ Value RepairLoop::examine(std::size_t index) {
     if (status == "cancelled" || status == "error") return Value{nullptr};
     if (!result.best.value) {
         const std::string& variant_branch = accepted_variants_[index].branch;
-        for (auto& c : completed_)
-            if (as_text(at(fields(c), "branch")) == variant_branch) {
-                c = object(with(fields(c), "oracleRejected", boolean(true)));
+        for (CompletedBranch& c : completed_)
+            if (c.branch == variant_branch) {
+                c.oracle_rejected = true;
                 break;
             }
         return text("rejected");
@@ -1212,7 +1086,7 @@ void RepairLoop::grow(const Object& collision) {
     ConstraintVariants* generator = source();
     const auto key = generator->obstacle_key(as_int(at(collision, "solidIndex")), as_int(at(collision, "tick")));
     auto set_termination = [&](const char* termination) {
-        attempts_.back() = object(with(fields(attempts_.back()), "termination", text(termination)));
+        attempts_.back().termination = termination;
     };
     const Obstacles& enumerated = *generator->obstacles();
     if (std::find(enumerated.begin(), enumerated.end(), key) != enumerated.end()) {
@@ -1327,43 +1201,37 @@ SolveResult RepairLoop::run() {
     current_context_ = repair_context(route_, profiles_, o_.geometry,
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
-    const Value& resume = o_.resume_state;
-    resuming_ = is_object(resume) && json_equal(get_or_null(fields(resume), "version"), integer_value(3)) &&
-                compatible(get_or_null(fields(resume), "context"), current_context_);
-    exact_resume_ = resuming_ && json_equal(at(fields(resume), "context"), current_context_);
+    const RepairState* resume = o_.resume_state.get();
+    resuming_ = resume && resume->version == 3 && compatible(resume->context, current_context_);
+    exact_resume_ = resuming_ && json_equal(resume->context, current_context_);
     if (exact_resume_) {
-        const Object& r = fields(resume);
-        metrics_update(completed_source_metrics_, get_or_null(r, "sourcesCompletedMetrics"));
-        for (const auto& s : listed(r, "repairSources"))
-            repair_sources_.push_back({codec::from_value<RepairSource>(s, "repairSource"), nullptr});
-        for (const auto& k : listed(r, "seen")) seen_.insert(as_text(k));
-        for (const auto& k : listed(r, "generatedBranches")) generated_.insert(as_text(k));
-        if (const Value* log = get(r, "attemptLog"))
-            resume_attempt_log_ = codec::from_value<std::vector<RouteAttempt>>(*log, "attemptLog");
-        resume_contact_log_ = listed(r, "contactLog");
+        for (const auto& [k, v] : resume->sources_completed_metrics.items) metrics_add(completed_source_metrics_, k, v);
+        for (const RepairSource& s : resume->repair_sources) repair_sources_.push_back({s, nullptr});
+        seen_.insert(resume->seen.begin(), resume->seen.end());
+        if (resume->generated_branches)
+            generated_.insert(resume->generated_branches->begin(), resume->generated_branches->end());
+        resume_attempt_log_ = resume->attempt_log;
+        resume_contact_log_ = resume->contact_log;
     }
-    if (resuming_) reference_yaw_ = get_or_null(fields(resume), "referenceWarmYaw");
+    if (resuming_) reference_yaw_ = resume->reference_warm_yaw;
 
     if (resuming_) {
-        const Object& r = fields(resume);
-        if (const Value* saved = get(r, "interactionChoices"))
-            for (const auto& [k, v] : fields(*saved)) choices_.emplace_back(k, v);
-        if (const Value* saved = get(r, "interactionAlternatives"))
-            for (const auto& [k, v] : fields(*saved)) choice_alternatives_.emplace_back(k, items(v));
-        if (climbing_) {
-            if (const Value* saved = get(r, "families"))
-                for (const auto& [k, v] : fields(*saved)) {
-                    auto f = std::make_unique<Family>(codec::from_value<Family>(v, "family"));
-                    for (auto& [_, m] : f->points.items) m->pending = 0;
-                    families_.emplace_back(k, std::move(f));
+        choices_ = resume->interaction_choices.items;
+        choice_alternatives_ = resume->interaction_alternatives.items;
+        if (climbing_)
+            for (const auto& [k, saved] : resume->families.items) {
+                auto f = std::make_unique<Family>(saved);
+                for (auto& [_, m] : f->points.items) {
+                    m = std::make_shared<Member>(*m);  // the saved state stays unchanged
+                    m->pending = 0;
                 }
-        }
-        std::vector<RepairBranch> all;
-        for (const auto& b : listed(r, "pending")) all.push_back(repair_branch_from_value(b));
+                families_.emplace_back(k, std::move(f));
+            }
+        std::vector<RepairBranch> all = resume->pending;
         const std::size_t pending = all.size();
-        if (is_truthy(get_or_null(r, "inFlight"))) all.push_back(repair_branch_from_value(at(r, "inFlight")));
+        if (resume->in_flight.value) all.push_back(*resume->in_flight.value);
         // Unresolved branches are infeasible: a log, never retried (user, 2026-11-23).
-        for (const auto& u : listed(r, "unresolved")) unresolved_.push_back(repair_branch_from_value(u));
+        unresolved_.insert(unresolved_.end(), resume->unresolved.begin(), resume->unresolved.end());
         // max(scores, 0.) + 1, keeping the first maximal value.
         Num floor = pending == 0 ? flt(0.) : any_num(all[0].score);
         for (std::size_t i = 0; i < pending; ++i) floor = num_max(floor, any_num(all[i].score));
@@ -1372,7 +1240,7 @@ SolveResult RepairLoop::run() {
         // An accepted branch left in flight is an unfinished walk's candidate: keep its result, re-walk.
         std::vector<std::string> restored;
         if (exact_resume_)
-            for (const auto& v : listed(r, "acceptedVariants")) restored.push_back(as_text(at(fields(v), "branch")));
+            for (const AcceptedVariant& v : resume->accepted_variants) restored.push_back(v.branch);
         for (std::size_t index = 0; index < all.size(); ++index) {
             RepairBranch saved = all[index];
             const std::string key = branch_key(saved.rows, saved.passages, saved.hits);
@@ -1403,13 +1271,10 @@ SolveResult RepairLoop::run() {
               nullptr);
 
     if (exact_resume_) {
-        const Object& r = fields(resume);
-        if (is_truthy(get_or_null(r, "acceptedResult")))
-            best_result_ = solve_result_from_value(at(r, "acceptedResult"));
-        if (is_truthy(get_or_null(r, "incumbent"))) best_branch_ = repair_branch_from_value(at(r, "incumbent"));
-        completed_ = listed(r, "completed");
-        for (const auto& v : listed(r, "acceptedVariants"))
-            accepted_variants_.push_back(accepted_variant_from_value(v));
+        best_result_ = resume->accepted_result.value;
+        best_branch_ = resume->incumbent.value;
+        completed_ = resume->completed;
+        accepted_variants_ = resume->accepted_variants;
     }
     if (best_result_) {
         const RouteBest& saved_best = *best_result_->best.value;
@@ -1599,7 +1464,7 @@ SolveResult RepairLoop::run() {
                 integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), best_result_->best.value->cost)));
         const Value branch = object(std::move(branch_fields));
         std::vector<std::pair<std::string, std::shared_ptr<Object>>> audit_cache;
-        Array audit_errors;
+        std::vector<std::string> audit_errors;
         auto audit = [&](const RouteBest& best) -> std::shared_ptr<Object> {
             // Equal facings with different relaxed accelerations are different trajectories.
             const auto& controls = best.candidate.controls;
@@ -1625,10 +1490,10 @@ SolveResult RepairLoop::run() {
             } catch (const Unsupported&) {
                 throw;
             } catch (const std::invalid_argument& error) {
-                audit_errors.push_back(text(error.what()));
+                audit_errors.push_back(error.what());
                 return;
             } catch (const std::runtime_error& error) {  // Timeout included
-                audit_errors.push_back(text(error.what()));
+                audit_errors.push_back(error.what());
                 return;
             }
             if (!is_truthy(at(*checked, "accepted"))) return;
@@ -1645,7 +1510,7 @@ SolveResult RepairLoop::run() {
             best_result_->best.value = std::move(accepted);
             best_result_->termination = "validated_incumbent";
             best_result_->attempts.emplace();
-            best_result_->contact_attempts = Array{};
+            best_result_->contact_attempts.emplace();
             best_result_->minimum_proven = false;
             best_aliased_ = true;
             publish();
@@ -1664,13 +1529,11 @@ SolveResult RepairLoop::run() {
         const std::vector<RouteAttempt> tried = result.attempts.value_or(std::vector<RouteAttempt>{});
         inner_attempts_.insert(inner_attempts_.end(), tried.begin(), tried.end());
         const bool has_best = result.best.value.has_value();
-        Array hashes;
+        CompletedBranch completion{key, result.status, has_best ? "not_run" : "no_candidate", {}, {}, {}, {}};
         for (const RouteAttempt& a : tried)
-            if (a.problem_hash) hashes.push_back(text(*a.problem_hash));
-        Object completion{{"branch", text(key)}, {"status", text(result.status)},
-                          {"validationStatus", text(has_best ? "not_run" : "no_candidate")}, {"problemHashes", array(std::move(hashes))}};
-        completed_.push_back(object(completion));
-        auto update_completion = [&](const Object& c) { completed_.back() = object(c); };
+            if (a.problem_hash) completion.problem_hashes.push_back(*a.problem_hash);
+        completed_.push_back(completion);
+        auto update_completion = [&](const CompletedBranch& c) { completed_.back() = c; };
         if (has_best) proposal_yaw = numbers(result.best.value->candidate.yaw);
         std::shared_ptr<Object> checked;
         try {
@@ -1678,7 +1541,8 @@ SolveResult RepairLoop::run() {
                 checked = audit(*result.best.value);
                 const Value& accepted_flag = get_or_null(*checked, "accepted");
                 const Value* reason = get(*checked, "reason");
-                put(completion, "validationStatus", is_truthy(accepted_flag) ? text("accepted") : reason ? *reason : text("rejected"));
+                completion.validation_status =
+                    is_truthy(accepted_flag) ? "accepted" : reason ? as_text(*reason) : "rejected";
                 update_completion(completion);
             }
         } catch (const Timeout&) {
@@ -1691,30 +1555,26 @@ SolveResult RepairLoop::run() {
         } catch (const std::exception& error) {
             if (!dynamic_cast<const std::invalid_argument*>(&error) && !dynamic_cast<const std::runtime_error*>(&error)) throw;
             unresolved_.push_back(with_yaw(popped, proposal_yaw, text("geometry_error")));
-            if (best_result_) return finish_best("geometry_error", text(error.what()));
-            return finish_without_best("error", "geometry_check", text(error.what()));
+            if (best_result_) return finish_best("geometry_error", error.what());
+            return finish_without_best("error", "geometry_check", error.what());
         }
         const Array conflicts = checked ? items(at(*checked, "conflicts")) : Array{};
-        Array kinds, conflict_rows;
-        const Value* chosen = nullptr;
+        const Array* chosen = nullptr;
         for (const auto& [k, v] : choices_)
             if (k == key) chosen = &v;
-        for (const auto& p : chosen ? items(*chosen) : passages) kinds.push_back(at(fields(p), "kind"));
+        ContactAttempt& logged = attempts_.emplace_back();
+        logged.branch = key;
+        logged.status = result.status;
+        logged.constraint_count = static_cast<std::int64_t>(rows.size());
+        logged.passage_count = static_cast<std::int64_t>(passages.size());
+        logged.wall_hit_count = static_cast<std::int64_t>(hits.size());
+        for (const auto& p : chosen ? *chosen : passages)
+            logged.passage_kinds.push_back(as_text(at(fields(p), "kind")));
+        logged.incumbent_audit_errors = audit_errors;
         for (const auto& c : conflicts)
-            conflict_rows.push_back(object({{"block", at(fields(at(fields(c), "block")), "id")}, {"state", at(fields(c), "state")},
-                                            {"reason", at(fields(c), "reason")}}));
-        attempts_.push_back(object({{"branch", text(key)},
-                                    {"status", text(result.status)},
-                                    {"constraintCount", integer_value(static_cast<std::int64_t>(rows.size()))},
-                                    {"passageCount", integer_value(static_cast<std::int64_t>(passages.size()))},
-                                    {"wallHitCount", integer_value(static_cast<std::int64_t>(hits.size()))},
-                                    {"wallHitGeneration", object({{"generated", integer_value(0)}, {"candidateDrops", integer_value(0)}})},
-                                    {"passageKinds", array(std::move(kinds))},
-                                    {"incumbentAuditErrors", array(audit_errors)},
-                                    {"conflicts", array(std::move(conflict_rows))},
-                                    {"termination", text(result.termination)}}));
-        auto last_attempt = [&]() -> Object { return fields(attempts_.back()); };
-        auto set_last = [&](Object a) { attempts_.back() = object(std::move(a)); };
+            logged.conflicts.push_back({as_text(at(fields(at(fields(c), "block")), "id")),
+                                        as_int(at(fields(c), "state")), as_text(at(fields(c), "reason"))});
+        logged.termination = result.termination;
         const std::string status = result.status;
         if (status == "error" || status == "cancelled") {
             if (status == "cancelled") {
@@ -1729,10 +1589,10 @@ SolveResult RepairLoop::run() {
             return finish(std::move(result));
         }
         if (!has_best) {
-            Array certificates;
+            std::vector<AttemptCertificate> certificates;
             std::vector<const NumericalDiagnostic*> diagnostics;
             for (const RouteAttempt& a : tried) {
-                if (a.status == "blocked") certificates.push_back(codec::encode(a.certificate.value()));
+                if (a.status == "blocked") certificates.push_back(a.certificate.value());
                 if (a.diagnostics)
                     for (const NumericalDiagnostic& d : *a.diagnostics) diagnostics.push_back(&d);
             }
@@ -1754,9 +1614,9 @@ SolveResult RepairLoop::run() {
                      // Every unsolved or validator-rejected disk result is an infeasible verdict (numerics/disk).
                      t == "disk_finished" || t == "disk_rejected");
             }
-            put(completion, "oracleRejected", boolean(oracle_completed));
-            put(completion, "proven", boolean(proven));
-            put(completion, "certificates", array(certificates));
+            completion.oracle_rejected = oracle_completed;
+            completion.proven = proven;
+            completion.certificates = std::move(certificates);
             update_completion(completion);
             if (status == "unknown" && !oracle_completed && !proven) {
                 if (monotonic() >= deadline_) {
@@ -1772,16 +1632,15 @@ SolveResult RepairLoop::run() {
         }
         if (conflicts.empty()) {
             if (get(*checked, "verdict") && o_.candidate_filter) {
-                Object a = last_attempt();
                 const Object& verdict = fields(at(*checked, "verdict"));
                 Object filter;
                 for (const auto& field : verdict)
                     if (field.first != "alternatives") filter.push_back(field);
                 if (const Value* corridor = get(verdict, "corridorAudit")) {
-                    Object logged = fields(*corridor);
-                    put(logged, "selectedPassages", chosen ? *chosen : array(passages));
-                    put(logged, "selectedHits", array(hits));
-                    put(logged, "extraRows", to_value(rows));
+                    Object audit = fields(*corridor);
+                    put(audit, "selectedPassages", array(chosen ? *chosen : passages));
+                    put(audit, "selectedHits", array(hits));
+                    put(audit, "extraRows", to_value(rows));
                     Array requests;
                     for (const RouteAttempt& t : tried) {
                         Object request;
@@ -1792,21 +1651,18 @@ SolveResult RepairLoop::run() {
                         request.emplace_back("leg", integer_value(t.leg));
                         requests.push_back(object(std::move(request)));
                     }
-                    put(logged, "numericalRequests", array(std::move(requests)));
+                    put(audit, "numericalRequests", array(std::move(requests)));
                     const bool configured = !is_null(o_.geometry);
-                    put(logged, "physicalReplay",
+                    put(audit, "physicalReplay",
                         object({{"status", text(configured ? "not_run" : "not_configured")},
                                 {"reason", text(configured ? "corridor_rejected_before_scene_validation" : "no_scene_configured")}}));
-                    put(filter, "corridorAudit", object(std::move(logged)));
+                    put(filter, "corridorAudit", object(std::move(audit)));
                 }
-                put(a, "candidateFilter", object(std::move(filter)));
-                set_last(std::move(a));
+                attempts_.back().candidate_filter = object(std::move(filter));
             }
             if (const Value* reason = get(*checked, "reason")) {
-                Object a = last_attempt();
-                put(a, "status", text("unknown"));
-                put(a, "termination", *reason);
-                set_last(std::move(a));
+                attempts_.back().status = "unknown";
+                attempts_.back().termination = as_text(*reason);
                 const Value* verdict = get(*checked, "verdict");
                 if (verdict)
                     for (const auto& extra : listed(fields(*verdict), "alternatives"))
@@ -1820,18 +1676,13 @@ SolveResult RepairLoop::run() {
             RouteBest best = *result.best.value;
             if (!is_null(o_.geometry)) {
                 const Object geometry_check = fields(at(*audit_result, "geometryCheck"));
-                Object a = last_attempt();
-                put(a, "geometryCheck", object(geometry_check));
-                set_last(std::move(a));
+                attempts_.back().geometry_check = object(geometry_check);
                 if (!is_truthy(at(geometry_check, "feasible"))) {
-                    Object b = last_attempt();
-                    put(b, "status", text("unknown"));
+                    attempts_.back().status = "unknown";
                     if (!get(geometry_check, "solidIndex")) {
-                        put(b, "termination", at(geometry_check, "reason"));
-                        set_last(std::move(b));
+                        attempts_.back().termination = as_text(at(geometry_check, "reason"));
                         continue;
                     }
-                    set_last(std::move(b));
                     if (source() && source()->conflict_driven()) {
                         grow(geometry_check);
                         continue;

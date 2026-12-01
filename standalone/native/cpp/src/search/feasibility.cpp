@@ -52,23 +52,18 @@ bool solve_due(const SearchNotes& notes, std::int64_t interval) {
 }
 
 Value outcome(const SolveResult& result, const std::string& model, const Value& policy) {
-    const Object& repair =
-        result.repair_state && is_object(*result.repair_state) ? fields(*result.repair_state) : Object{};
-    const Value* completed = get(repair, "completed");
-    const Array complete = completed ? items(*completed) : Array{};
-    const Value& generation = get_or_null(repair, "constraintGeneration");
+    const RepairState empty;
+    const RepairState& repair = result.repair_state ? *result.repair_state : empty;
+    const std::vector<CompletedBranch>& complete = repair.completed;
+    const Value& generation = repair.constraint_generation;
     // An unresolved branch is infeasible: logged in repairState, never retried (user, 2026-11-23).
     std::set<std::string> unresolved;
-    if (const Value* listed = get(repair, "unresolved"))
-        for (const Value& b : items(*listed)) {
-            const RepairBranch branch = repair_branch_from_value(b);
-            unresolved.insert(branch_key(branch.rows, branch.passages, branch.hits));
-        }
-    const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "repairSources")) &&
-                         !is_truthy(get_or_null(repair, "inFlight"));
+    for (const RepairBranch& branch : repair.unresolved)
+        unresolved.insert(branch_key(branch.rows, branch.passages, branch.hits));
+    const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight.value;
     const bool generated = is_null(generation) || is_truthy(get_or_null(fields(generation), "exhausted"));
-    auto rejected = [](const Value& c) {
-        return is_truthy(get_or_null(fields(c), "oracleRejected")) || is_truthy(get_or_null(fields(c), "proven"));
+    auto rejected = [](const CompletedBranch& c) {
+        return c.oracle_rejected.value_or(false) || c.proven.value_or(false);
     };
     std::string status;
     if (result.best.value) {
@@ -76,8 +71,8 @@ Value outcome(const SolveResult& result, const std::string& model, const Value& 
     } else if (result.status == "error") {
         status = "error";
     } else if (is_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
-               generated && std::all_of(complete.begin(), complete.end(), [&](const Value& c) {
-                   return rejected(c) || unresolved.count(as_text(at(fields(c), "branch")));
+               generated && std::all_of(complete.begin(), complete.end(), [&](const CompletedBranch& c) {
+                   return rejected(c) || unresolved.count(c.branch);
                })) {
         status = "oracle_rejected";
     } else if ((!complete.empty() || !unresolved.empty() ||
@@ -90,8 +85,8 @@ Value outcome(const SolveResult& result, const std::string& model, const Value& 
         status = "suspended";
     }
     Array alternatives;
-    for (const auto& c : complete)
-        if (rejected(c)) alternatives.push_back(at(fields(c), "branch"));
+    for (const CompletedBranch& c : complete)
+        if (rejected(c)) alternatives.push_back(text(c.branch));
     return object({{"version", integer_value(1)}, {"status", text(status)}, {"model", text(model)}, {"policy", policy},
                    {"termination", text(result.termination)},
                    {"rejectedAlternatives", array(std::move(alternatives))}});

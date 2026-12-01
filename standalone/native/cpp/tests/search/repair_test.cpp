@@ -181,7 +181,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.rank_equal_cost = true;
     r.optimize_goal = true;
     r.candidate_filter = accepts(true);
-    r.resume_state = o.resume_state;
+    r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
@@ -1016,7 +1016,7 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.rank_equal_cost = false;
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
-        o.resume_state = resume_state;
+        o.resume_state = test::repair_state(resume_state);
         return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
@@ -1031,7 +1031,7 @@ TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
         RepairOptions o = anchor_options(returns(outcome()), true);
         o.repair_scope = scope;
         o.candidate_filter = accepts(true);
-        o.resume_state = resume_state;
+        o.resume_state = test::repair_state(resume_state);
         return to_value(solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");

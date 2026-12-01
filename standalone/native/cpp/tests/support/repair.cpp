@@ -29,6 +29,21 @@ Value attempt(const Value& stub) {
     return object(std::move(out));
 }
 
+// A repair state stub over a default state, its branches and completed branches over theirs.
+Value repair_state_stub(const Value& stub) {
+    Object out = fields(merged(to_value(RepairState{}), stub));
+    const Value branch = codec::encode(RepairBranch{}), completed = codec::encode(CompletedBranch{});
+    for (const auto& [name, defaults] :
+         {std::pair{"pending", branch}, {"unresolved", branch}, {"completed", completed}}) {
+        Array filled;
+        for (const Value& item : items(at(out, name))) filled.push_back(merged(defaults, item));
+        put(out, name, array(std::move(filled)));
+    }
+    for (const char* name : {"inFlight", "incumbent"})
+        if (!is_null(at(out, name))) put(out, name, merged(branch, at(out, name)));
+    return object(std::move(out));
+}
+
 const Value kEvent = json(R"({"leg": 0, "landed": 0, "jump": 0, "landing": null, "runTicks": 0, "kind": "jump"})");
 
 }  // namespace
@@ -50,6 +65,11 @@ RouteBest route_best(const Value& stub) {
     return out;
 }
 
+std::shared_ptr<const RepairState> repair_state(const Value& saved) {
+    if (is_null(saved)) return nullptr;
+    return codec::from_value<std::shared_ptr<const RepairState>>(repair_state_stub(saved), "repairState");
+}
+
 SolveResult solve_result(const Value& stub) {
     const Value& best = get_or_null(fields(stub), "best");
     Object fixed = with(fields(stub), "best", kNull);
@@ -59,6 +79,8 @@ SolveResult solve_result(const Value& stub) {
             for (const Value& a : items(*listed)) attempts.push_back(attempt(a));
             put(fixed, name, array(std::move(attempts)));
         }
+    if (const Value* repair = get(fixed, "repairState"); repair && !is_null(*repair))
+        put(fixed, "repairState", repair_state_stub(*repair));
     SolveResult out = solve_result_from_value(merged(to_value(SolveResult{}), object(std::move(fixed))));
     if (!is_null(best)) out.best.value = route_best(best);
     return out;
@@ -104,9 +126,12 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
     o.rank_equal_cost = true;
     o.optimize_goal = true;
     o.candidate_filter = filter_candidate;
-    o.resume_state = extra.resume_state;
+    o.resume_state = repair_state(extra.resume_state);
     o.repair_scope = extra.repair_scope;
-    o.on_progress = extra.on_progress;
+    if (extra.on_progress)
+        o.on_progress = [&extra](const std::shared_ptr<const RepairState>& state) {
+            extra.on_progress(to_value(*state));
+        };
     o.route_search = [&](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
         work->before_solve();
         return solve_result(find(r, search));

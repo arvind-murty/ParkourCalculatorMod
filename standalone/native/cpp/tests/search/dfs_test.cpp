@@ -649,11 +649,11 @@ Tree recovery_tree(const Recovery& rule) {
                 Array walls = items(key(key(best, "plan"), "walls"));
                 walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")},
                                         {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
-                alternatives.push_back(object(
-                    {{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                     {"best", to_value(test::route_best(object(with(
-                                  fields(best), "plan",
-                                  object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}})))))}}));
+                const RouteBest held = test::route_best(object(
+                    with(fields(best), "plan",
+                         object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}}))));
+                const std::string branch = std::to_string(n) + ":" + std::to_string(i);
+                alternatives.push_back(to_value(AcceptedVariant{branch, held, kNull, array({}), RepairBranch{}, {}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -761,12 +761,11 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                 Array fallback_walls = items(walls);
                 fallback_walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")},
                                                  {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
-                alternatives.push_back(object(
-                    {{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                     {"best", to_value(test::route_best(object(with(
-                                  fields(best), "plan",
-                                  object({{"ticks", integer_value(n)},
-                                          {"walls", array(std::move(fallback_walls))}})))))}}));
+                const RouteBest held = test::route_best(object(with(
+                    fields(best), "plan",
+                    object({{"ticks", integer_value(n)}, {"walls", array(std::move(fallback_walls))}}))));
+                const std::string branch = std::to_string(n) + ":" + std::to_string(i);
+                alternatives.push_back(to_value(AcceptedVariant{branch, held, kNull, array({}), RepairBranch{}, {}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -860,8 +859,8 @@ struct NodeCheck {
         NodeHooks h;
         h.prepare = [](const Program&) { return faked_preparation(); };
         h.begin = [] {};
-        h.assign = [&program](const Value& repair) { program.repair_state = repair; };
-        h.settle = [&program](const Value& repair) { program.repair_state = repair; };
+        h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
+        h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.observe = [](const Value&, const std::string&, double, const Value&) {};
         h.replay = [](const Value&, const Value&) {};
         h.store = [this](const std::string& identity, const Value& record, const Value&, const Value&) {
@@ -1316,7 +1315,8 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
         put(record, "witness", to_value(test::route_best(witness)));
         if (refinement) {
             erase(record, "witness");
-            put(record, "program", set_key(p, "repairState", json(R"({"pending": [{"branch": "unfinished"}]})")));
+            const Value unfinished = to_value(*test::repair_state(json(R"({"pending": [{}]})")));
+            put(record, "program", set_key(p, "repairState", unfinished));
         }
         records.push_back(object(std::move(record)));
     }
@@ -1565,7 +1565,7 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     EXPECT_EQ("suspended", as_text(key(result, "status")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     EXPECT_EQ(nullptr, get(fields(key(result, "program")), "settledThrough"));
-    EXPECT_TRUE(json_eq(json(R"([{"rows": [], "passages": [], "hits": [], "score": 0.0}])"),
+    EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "passages": [], "hits": [], "warmYaw": null}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }
 

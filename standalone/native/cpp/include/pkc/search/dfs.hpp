@@ -35,9 +35,10 @@ struct NodeHooks {
     std::function<std::shared_ptr<const Preparation>(const Program& program)> prepare;
     std::function<void()> begin;  // records the node entry and starts the repair's progress
     std::function<NodeSolve()> begin_solve;
-    std::function<void(const Value& repair)> assign;    // sets the program's repairState
-    std::function<void(const Value& repair)> progress;  // the check's progress callback; empty without on_progress
-    std::function<void(const Value& repair)> settle;    // sets the program's and the node entry's repairState
+    using Repair = std::shared_ptr<const RepairState>;
+    std::function<void(const Repair& repair)> assign;    // sets the program's repairState
+    std::function<void(const Repair& repair)> progress;  // the check's progress callback; empty without on_progress
+    std::function<void(const Repair& repair)> settle;    // sets the program's and the node entry's repairState
     // records the check's observation (observability/turns.hpp)
     std::function<void(const Value& model, const std::string& status, double elapsed, const Value& metrics)> observe;
     // replay the validated positions into the program's ancestors' observations

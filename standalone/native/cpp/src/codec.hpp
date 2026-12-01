@@ -88,6 +88,8 @@ void decode(const Value& value, std::tuple<T...>& out, const Path& path);
 template <class T>
 void decode(const Value& value, std::shared_ptr<T>& out, const Path& path);
 template <class T>
+void decode(const Value& value, std::shared_ptr<const T>& out, const Path& path);
+template <class T>
 void decode(const Value& value, OrderedMap<T>& out, const Path& path);
 template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record);
@@ -176,6 +178,13 @@ void decode(const Value& value, std::shared_ptr<T>& out, const Path& path) {
 }
 
 template <class T>
+void decode(const Value& value, std::shared_ptr<const T>& out, const Path& path) {
+    auto decoded = std::make_shared<T>();
+    decode(value, *decoded, path);
+    out = std::move(decoded);
+}
+
+template <class T>
 void decode(const Value& value, OrderedMap<T>& out, const Path& path) {
     const auto& fields = *as<std::shared_ptr<const Object>>(value, path, "object");
     out.items.clear();
@@ -205,6 +214,13 @@ public:
     void opt(const char* key, std::optional<T>& out) {
         out.reset();
         if (const Value* value = find(key)) decode(*value, out.emplace(), child(path_, key));
+    }
+
+    // A shared immutable record: absent when null.
+    template <class T>
+    void opt(const char* key, std::shared_ptr<const T>& out) {
+        out.reset();
+        if (const Value* value = find(key)) decode(*value, out, child(path_, key));
     }
 
     // Keys no field claimed: an error, or a record's annotations.
@@ -314,6 +330,11 @@ public:
         count += value.has_value();
     }
 
+    template <class T>
+    void opt(const char*, const std::shared_ptr<const T>& value) {
+        count += value != nullptr;
+    }
+
     std::size_t count = 0;
 };
 
@@ -328,6 +349,11 @@ public:
 
     template <class T>
     void opt(const char* key, const std::optional<T>& value) {
+        if (value) fields_->emplace_back(key, encode(*value));
+    }
+
+    template <class T>
+    void opt(const char* key, const std::shared_ptr<const T>& value) {
         if (value) fields_->emplace_back(key, encode(*value));
     }
 
@@ -353,6 +379,12 @@ public:
     void opt(const char*, const std::optional<T>& value) {
         word(value.has_value());
         if (value) add(*value);
+    }
+
+    template <class T>
+    void opt(const char*, const std::shared_ptr<const T>& value) {
+        word(value != nullptr);
+        if (value) add(value);
     }
 
     void add(bool value) { word(10 + value); }
@@ -416,6 +448,12 @@ public:
     void add(const std::shared_ptr<T>& value) {
         add(*value);
     }
+    // A shared immutable record counts by its identity, like a JSON container; the fingerprint keeps it alive.
+    template <class T>
+    void add(const std::shared_ptr<const T>& value) {
+        word(reinterpret_cast<std::uintptr_t>(value.get()));
+        kept_.push_back(value);
+    }
     template <class T>
     void add(const OrderedMap<T>& map) {
         word(map.items.size());
@@ -437,6 +475,7 @@ public:
     }
 
     std::pair<std::uint64_t, std::uint64_t> value() const { return {a_, b_}; }
+    std::vector<std::shared_ptr<const void>> take_kept() { return std::move(kept_); }
 
     void word(std::uint64_t x) {
         a_ = mix(a_ ^ x);
@@ -452,6 +491,7 @@ private:
     }
 
     std::uint64_t a_ = 0x243F6A8885A308D3ULL, b_ = 0x13198A2E03707344ULL;
+    std::vector<std::shared_ptr<const void>> kept_;
 };
 
 template <class T>
@@ -468,7 +508,10 @@ public:
         print.word(typeid(T).hash_code());
         print.add(record);
         auto [entry, inserted] = entries_.try_emplace(print.value());
-        if (inserted) entry->second.json = encode_fields(record);
+        if (inserted) {
+            entry->second.json = encode_fields(record);
+            entry->second.kept = print.take_kept();
+        }
         entry->second.generation = generation_;
         return entry->second.json;
     }
@@ -488,6 +531,7 @@ private:
     };
     struct Entry {
         Value json;
+        std::vector<std::shared_ptr<const void>> kept;  // the shared records the fingerprint counted by identity
         std::uint64_t generation = 0;
     };
     std::unordered_map<std::pair<std::uint64_t, std::uint64_t>, Entry, Key> entries_;

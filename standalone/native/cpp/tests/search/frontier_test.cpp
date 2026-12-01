@@ -20,6 +20,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
@@ -435,20 +436,22 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     std::vector<Value> calls;
     AnchorFrontier source([&calls](Program& p, OrderedMap<Value>&) {
         calls.push_back(items(programs({p})).at(0));
-        p.repair_state = json(R"({"marker": "unfinished"})");
+        auto marked = std::make_shared<RepairState>();
+        marked->context = text("unfinished");
+        p.repair_state = marked;
         return evaluation("suspended", p);
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
     ASSERT_TRUE(saved.node_in_flight.has_value());
-    EXPECT_TRUE(json_eq(text("unfinished"), key(*saved.node_in_flight->repair_state, "marker")));
+    EXPECT_TRUE(json_eq(text("unfinished"), saved.node_in_flight->repair_state->context));
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
         [&calls, &resumed_calls](Program& p, OrderedMap<Value>&) {
             ++resumed_calls;
             EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
-            EXPECT_TRUE(json_eq(text("unfinished"), key(*p.repair_state, "marker")));
+            EXPECT_TRUE(json_eq(text("unfinished"), p.repair_state->context));
             return evaluation("suspended", p);
         },
         saved);

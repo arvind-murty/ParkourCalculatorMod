@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,8 @@
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+struct RepairState;  // search/repair.hpp
 
 // A JSON number that remembers whether it is an integer or a real, because
 // canonical identity encodes 1 and 1.0 differently. Index fields use int64.
@@ -182,7 +185,8 @@ struct Program {
     std::optional<std::vector<Num>> guide_seed_yaw;
     std::optional<std::int64_t> committed_through, settled_through;
     std::optional<std::vector<WalkOff>> walk_offs;
-    std::optional<Value> repair_state, solve_scope;
+    std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
+    std::optional<Value> solve_scope;
     // Keys append_choice sets: the parent's duration and its prefix chain ([state, hex], or null).
     std::optional<std::int64_t> parent_ticks;
     std::optional<Value> prefix_chain;

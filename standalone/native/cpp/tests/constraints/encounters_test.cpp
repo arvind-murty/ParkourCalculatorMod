@@ -852,7 +852,8 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         const std::int64_t through = plan.ticks;
         Array indices;
         for (std::size_t i = 0; i < solids.size(); ++i) indices.push_back(integer_value(static_cast<std::int64_t>(i)));
-        const auto reachable = segment_solids(scene, node_value, fields(profile), through, reachable_faces);
+        const auto reachable =
+            segment_solids(scene, program_from_value(node_value), fields(profile), through, reachable_faces);
         std::map<std::int64_t, std::set<std::int64_t>> reached;
         for (const auto& [begin, members] : reachable) reached[begin] = std::set<std::int64_t>(members.begin(), members.end());
         VariantInputs inputs;

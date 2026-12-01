@@ -124,7 +124,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         o.seconds = 30;
         o.candidate_seconds = .1;
         o.retries = 0;
-        o.resume_state = state;
+        o.resume_state = test::repair_state(state);
         o.oracle_rejection = true;
         o.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool) {
             work->before_solve();

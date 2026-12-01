@@ -525,7 +525,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
     for (const auto& [field, given] : std::vector<std::pair<std::string, Value>>{
              {"pending", json("[{}]")}, {"inFlight", json("{}")}, {"constraintGeneration", json(R"({"exhausted": false})")}}) {
         Value v = given;
-        if (field == "inFlight") v = json(R"({"branch": "future"})");
+        if (field == "inFlight") v = json(R"({"score": 1})");
         const Value other = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
         EXPECT_TRUE(json_eq(json(R"("suspended")"), key(outcome(test::solve_result(other), "m", policy), "status")));
     }
@@ -541,7 +541,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
 TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDoes) {
     const Program p = history(scene(), {"mid"});
     Program q = p;
-    q.repair_state = json(R"({"cursor": 1})");
+    q.repair_state = test::repair_state(json(R"({"seen": ["cursor"]})"));
     EXPECT_EQ(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
     q.solve_scope = json(R"({"purpose": "preliminary"})");
     EXPECT_NE(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
@@ -561,7 +561,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
     const Value restored = json(dumps(result, false, false));
     EXPECT_TRUE(json_eq(verdict, outcome(test::solve_result(restored), "empty-node", policy)));
     for (const auto& [field, v] : std::vector<std::pair<std::string, Value>>{
-             {"pending", json("[{}]")}, {"inFlight", json(R"({"branch": "unfinished"})")},
+             {"pending", json("[{}]")}, {"inFlight", json("{}")},
              {"constraintGeneration", json(R"({"exhausted": false})")}}) {
         const Value unfinished = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
         EXPECT_TRUE(json_eq(json(R"("suspended")"),

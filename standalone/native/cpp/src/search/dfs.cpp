@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "result_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
@@ -135,10 +136,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             if (forward) out.side_outcome = as_text(at(saved, "sideOutcome"));
             return out;
         }
-        const Value& repair = get_or_null(saved, "repairState");
-        if (!is_null(repair)) {
-            program.repair_state = repair;
-            hooks.assign(repair);
+        if (const Value* saved_repair = get(saved, "repairState"); saved_repair && !is_null(*saved_repair)) {
+            program.repair_state = codec::from_value<NodeHooks::Repair>(*saved_repair, "repairState");
+            hooks.assign(program.repair_state);
         }
     }
     // Climb every side family and keep the best, as at a group end: families are compared here.
@@ -150,9 +150,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     const std::shared_ptr<const Preparation> prepared = hooks.prepare(program);
     const double prepared_at = monotonic();
     hooks.begin();
-    std::function<void(const Value&)> on_progress;
+    std::function<void(const NodeHooks::Repair&)> on_progress;
     if (hooks.progress)
-        on_progress = [&](const Value& repair) {
+        on_progress = [&](const NodeHooks::Repair& repair) {
             program.repair_state = repair;
             hooks.progress(repair);
         };
@@ -163,7 +163,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         result.status = "unknown";
         result.termination = "vertical_schedule";
         result.attempts.emplace();
-        result.contact_attempts = Array{};
+        result.contact_attempts.emplace();
         result.work = object({{"solverCalls", integer_value(0)}});
         result.full_scene_validated = false;
     } else {
@@ -182,11 +182,11 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         eo.node_query = true;
         eo.climb_families = true;
         eo.timings = {{"programCompilation", real(prepared_at - t)}};
-        result = evaluate_prepared(scene, to_value(program), route, array(prepared->profiles), prepared->vertical,
+        result = evaluate_prepared(scene, program, route, array(prepared->profiles), prepared->vertical,
                                    evaluate, eo);
     }
-    const Value result_repair = result.repair_state.value_or(Value{nullptr});
-    if (!hooks.progress && !is_null(result_repair)) {
+    const NodeHooks::Repair result_repair = result.repair_state;
+    if (!hooks.progress && result_repair) {
         // Nothing saves progress, so the repair published nothing: leave its final state where progress would.
         program.repair_state = result_repair;
         hooks.settle(result_repair);
@@ -195,13 +195,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     Object query = result.node_feasibility
                        ? fields(*result.node_feasibility)
                        : Object{{"status", text(best ? "feasible" : "suspended")}, {"model", text(identity)}};
-    const Value repair_value = is_truthy(result_repair) ? result_repair : object({});
-    const Object& repair = fields(repair_value);
-    const Value& generation = get_or_null(repair, "constraintGeneration");
+    const RepairState no_repair;
+    const RepairState& repair = result_repair ? *result_repair : no_repair;
+    const Value& generation = repair.constraint_generation;
     const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
     if (json_equal(at(query, "status"), text("feasible")) &&
-        (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight")) ||
-         is_truthy(get_or_null(repair, "repairSources")) ||
+        (!repair.pending.empty() || repair.in_flight.value || !repair.repair_sources.empty() ||
          (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         put(query, "status", text("suspended"));
@@ -209,7 +208,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     hooks.observe(get_or_null(query, "model"), status, monotonic() - t, result.work.value_or(Value{nullptr}));
     std::vector<Program> alternatives;
     bool input_program = true;
-    Value record_repair;
+    NodeHooks::Repair record_repair;
     std::optional<std::string> side_outcome;
     if (status == "feasible") {
         if (forward) {  // the side outcome: within kSideSlack of binding is tight
@@ -271,18 +270,11 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         };
         const Program updated = branch_program(*best);
         // Other branch choices and close switch timings wait, best first, until this branch dies.
-        record_repair = result.repair_state.value_or(object({}));
-        const Object& held_repair = fields(record_repair);
+        record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
         const Value objective = at(fields(best->route.value()), "objective");
-        std::vector<AcceptedVariant> accepted;
-        if (const Value* listed = get(held_repair, "acceptedVariants"))
-            for (const Value& v : items(*listed)) accepted.push_back(accepted_variant_from_value(v));
-        const Value& incumbent_value = get_or_null(held_repair, "incumbent");
-        const std::optional<RepairBranch> incumbent =
-            is_truthy(incumbent_value) ? std::optional<RepairBranch>(repair_branch_from_value(incumbent_value))
-                                       : std::nullopt;
-        for (const AcceptedVariant& variant : node_alternatives(accepted, incumbent, objective)) {
+        for (const AcceptedVariant& variant :
+             node_alternatives(repair.accepted_variants, repair.incumbent.value, objective)) {
             Program held = branch_program(variant.best);
             std::string key = candidate_key(held);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
@@ -297,7 +289,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         hooks.replay(array(std::move(positions)), get_or_null(query, "model"));
         program = updated;
         input_program = false;
-    } else if (!is_null(result_repair)) {
+    } else if (result_repair) {
         program.repair_state = result_repair;
         hooks.assign(result_repair);
     }
@@ -320,7 +312,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         record.emplace_back("alternatives", array(std::move(listed)));
     }
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
-    if (status == "feasible") record.emplace_back("repairState", record_repair);
+    if (status == "feasible") record.emplace_back("repairState", record_repair ? to_value(*record_repair) : object({}));
     if (side_outcome) record.emplace_back("sideOutcome", text(*side_outcome));
     hooks.store(identity, object(std::move(record)),
                 object(with(with(query, "parent", parent), "depth", integer_value(depth))), recovery);

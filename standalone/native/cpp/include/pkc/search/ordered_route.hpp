@@ -5,6 +5,7 @@
 #include <string>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -101,6 +102,37 @@ struct RouteAttempt {
     std::optional<AttemptCertificate> certificate;
 };
 
+// A contact the repair loop's audit found the candidate breaking: the block's id, the state and why.
+struct ContactConflictLog {
+    std::string block;
+    std::int64_t state = 0;
+    std::string reason;
+};
+
+struct WallHitGeneration {
+    std::int64_t generated = 0, candidate_drops = 0;
+};
+
+// One contact branch the repair loop solved: its size, how its solve and audit ended, and the checks that ran on it.
+struct ContactAttempt {
+    std::string branch, status;
+    std::int64_t constraint_count = 0, passage_count = 0, wall_hit_count = 0;
+    WallHitGeneration wall_hit_generation;
+    std::vector<std::string> passage_kinds;
+    std::vector<std::string> incumbent_audit_errors;
+    std::vector<ContactConflictLog> conflicts;
+    std::string termination;
+    std::optional<Value> candidate_filter, geometry_check;
+};
+
+// Whether a repair loop resumed the saved state it was given, and how much of it.
+struct RepairResume {
+    bool requested = false, compatible = false, exact = false;
+    std::int64_t resumed_branches = 0;
+};
+
+struct RepairState;  // search/repair.hpp
+
 // A node solve's result: the route search's (its search fields), which the repair loop (its logs, saved state and
 // metrics) and the node solve extend. A result the repair loop makes itself has only status, best, termination and
 // the attempt logs.
@@ -120,8 +152,11 @@ struct SolveResult {
     std::optional<Value> source;
     std::optional<std::string> validation_level, game_replay;
     std::optional<std::int64_t> mandatory_ground_ticks;
-    std::optional<Array> contact_attempts;
-    std::optional<Value> error, repair_state, avoidance_metrics, repair_resume;
+    std::optional<std::vector<ContactAttempt>> contact_attempts;
+    std::optional<std::string> error;
+    std::shared_ptr<const RepairState> repair_state;  // the repair loop's state when it returned; may be null
+    std::optional<Value> avoidance_metrics;
+    std::optional<RepairResume> repair_resume;
     // The node solve's (engine.cpp evaluate_prepared).
     std::optional<Value> timings, work, solve_scope;
     std::optional<std::string> solve_identity;

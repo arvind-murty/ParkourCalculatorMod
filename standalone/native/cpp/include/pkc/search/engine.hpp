@@ -31,7 +31,7 @@ struct EvaluateHooks {
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
     std::function<Value(const Value& plan, const Value& candidate, const Value& vertical, const Value& scope)> candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
-    std::function<void(const Value& state)> on_progress;  // may be empty
+    std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     std::function<void(const Value& counts)> record_counts;  // adds numerical_counts to the parent and scoped work
     std::function<void(const Value& best)> accepted;  // the parent work's accepted
     std::function<Value()> work_summary;               // the scoped work's local summary
@@ -53,7 +53,7 @@ struct EvaluateOptions {
 
 // evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
 // schedule.
-SolveResult evaluate_prepared(const Scene& scene, const Value& program, const Route& route, const Value& profiles,
+SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route, const Value& profiles,
                         const VerticalCheck& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.

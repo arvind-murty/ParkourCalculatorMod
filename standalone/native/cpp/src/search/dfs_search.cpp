@@ -564,11 +564,10 @@ bool DfsSearch::eligible(const SharedProgram& program, Frame& f) {
 }
 
 bool DfsSearch::numerical_pending(const Record& r) const {
-    if (!r.program->repair_state || !is_object(*r.program->repair_state)) return false;
-    const Value& repair_value = *r.program->repair_state;
-    const Object& repair = fields(repair_value);
-    if (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight"))) return true;
-    const Value& generation = get_or_null(repair, "constraintGeneration");
+    if (!r.program->repair_state) return false;
+    const RepairState& repair = *r.program->repair_state;
+    if (!repair.pending.empty() || repair.in_flight.value) return true;
+    const Value& generation = repair.constraint_generation;
     return is_truthy(generation) && !is_truthy(get_or_null(fields(generation), "exhausted"));
 }
 
@@ -737,7 +736,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
         unscheduled.status = "unknown";
         unscheduled.termination = "vertical_schedule";
         unscheduled.attempts.emplace();
-        unscheduled.contact_attempts = Array{};
+        unscheduled.contact_attempts.emplace();
         unscheduled.work = object({{"solverCalls", integer_value(0)}});
         unscheduled.full_scene_validated = false;
         return unscheduled;
@@ -757,7 +756,8 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
-    if (is_truthy(at(a, "progress"))) evaluate.on_progress = [this](const Value& repair) { score_progress(repair); };
+    if (is_truthy(at(a, "progress")))
+        evaluate.on_progress = [this](const NodeHooks::Repair& repair) { score_progress(repair); };
     EvaluateOptions eo;
     eo.seconds = seconds;
     const Value* candidate_seconds = get(a, "candidateSeconds");
@@ -768,11 +768,11 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const Valu
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(with_goal(options_.scene, landing), to_value(program), route, array(prepared->profiles),
+    return evaluate_prepared(with_goal(options_.scene, landing), program, route, array(prepared->profiles),
                              prepared->vertical, evaluate, eo);
 }
 
-void DfsSearch::score_progress(const Value& repair) {
+void DfsSearch::score_progress(const NodeHooks::Repair& repair) {
     Frame& f = current();
     f.in_flight.value->program->repair_state = repair;
     repair_progress();
@@ -800,8 +800,8 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         throw;
     }
     scoring_ = nullptr;
-    const Value repair_result = result.repair_state.value_or(Value{nullptr});
-    if (!hooks_.progress && !is_null(repair_result)) f.in_flight.value->program->repair_state = repair_result;
+    const NodeHooks::Repair repair_result = result.repair_state;
+    if (!hooks_.progress && repair_result) f.in_flight.value->program->repair_state = repair_result;
     const std::int64_t span = pair_of(*program, f), start = span_info(f).second;
     const Value solve_identity = result.solve_identity ? text(*result.solve_identity) : Value{nullptr};
     const Value model = result.solve_identity ? solve_identity : text(identity);
@@ -828,7 +828,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     }
     auto record = std::make_shared<Record>();
     Program p = *program;
-    if (!is_null(repair_result)) p.repair_state = repair_result;
+    if (repair_result) p.repair_state = repair_result;
     record->id = identity;
     record->program = std::make_shared<Program>(std::move(p));
     record->status = result.status;
@@ -846,16 +846,13 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     record->solve_scope = result.solve_scope.value_or(Value{nullptr});
     record->solve_identity = solve_identity;
     {
-        const std::optional<Value>& repair = result.repair_state;
-        if (repair && is_null(*repair)) throw std::runtime_error("A node solve returned a null repairState");
-        const Object repair_fields = repair ? fields(*repair) : Object{};
-        const Value* attempts = get(repair_fields, "attemptLog");
-        if (attempts)
-            record->numerical_attempts = codec::from_value<std::vector<RouteAttempt>>(*attempts, "attemptLog");
-        else if (result.attempts)
-            record->numerical_attempts = *result.attempts;
-        const Value* contacts = get(repair_fields, "contactLog");
-        record->contact_attempts = contacts ? *contacts : array(result.contact_attempts.value_or(Array{}));
+        if (const RepairState* repair = result.repair_state.get()) {
+            record->numerical_attempts = repair->attempt_log;
+            record->contact_attempts = repair->contact_log;
+        } else {
+            if (result.attempts) record->numerical_attempts = *result.attempts;
+            if (result.contact_attempts) record->contact_attempts = *result.contact_attempts;
+        }
     }
     record->candidate_key = candidate_key(*program);
     if (const std::optional<Value>& restored = notes.restored_run;
@@ -968,9 +965,9 @@ void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
     score(f, pending->program, pending);
 }
 
-DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const Value& variant) {
+DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const AcceptedVariant& variant) {
     const Program source_program = without_repair(*record.program);
-    RouteBest best = route_best_from_value(at(fields(variant), "best"));
+    RouteBest best = variant.best;
     if (!is_null(record.solve_scope)) best.validation_scope = record.solve_scope;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
@@ -1076,10 +1073,9 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
 
 namespace {
 
-Array fallbacks_of(const Record& record) {
-    if (const std::optional<Value>& repair = record.program->repair_state; repair && is_object(*repair))
-        if (const Value* held = get(fields(*repair), "fallbackVariants")) return items(*held);
-    return {};
+std::vector<AcceptedVariant> fallbacks_of(const Record& record) {
+    const RepairState* repair = record.program->repair_state.get();
+    return repair && repair->fallback_variants ? *repair->fallback_variants : std::vector<AcceptedVariant>{};
 }
 
 }  // namespace
@@ -1110,9 +1106,9 @@ void DfsSearch::mark_failed(Frame& f, const std::string& candidate) {
 
 bool DfsSearch::restore_fallback(Frame& f, const Value& recovery) {
     for (const RecordPtr& original : fallback_sources(f)) {
-        const Array fallbacks = fallbacks_of(*original);
+        const std::vector<AcceptedVariant> fallbacks = fallbacks_of(*original);
         while (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks.size())) {
-            const Value variant = fallbacks.at(original->restored_fallbacks.value_or(0));
+            const AcceptedVariant& variant = fallbacks.at(original->restored_fallbacks.value_or(0));
             original->restored_fallbacks = original->restored_fallbacks.value_or(0) + 1;
             RecordPtr alternate = variant_record(f, *original, variant);
             if (alternate) {
@@ -1215,7 +1211,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<Value>& nod
         const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
         entry = {{"status", text("suspended")},
                  {"parent", parent.value ? text(*parent.value) : Value{nullptr}},
-                 {"repairState", program.repair_state.value_or(Value{nullptr})}};
+                 {"repairState", program.repair_state ? to_value(*program.repair_state) : Value{nullptr}}};
         nodes[identity] = object(entry);
         RepairTargets targets;
         std::vector<Array> entries;
@@ -1240,17 +1236,17 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<Value>& nod
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         return solve;
     };
-    h.assign = [&](const Value& repair) { program.repair_state = repair; };
+    h.assign = [&](const NodeHooks::Repair& repair) { program.repair_state = repair; };
     if (hooks_.progress)
-        h.progress = [&](const Value& repair) {
+        h.progress = [&](const NodeHooks::Repair& repair) {
             program.repair_state = repair;
-            put(entry, "repairState", repair);
+            put(entry, "repairState", to_value(*repair));
             nodes[identity] = object(entry);
             repair_progress();
         };
-    h.settle = [&](const Value& repair) {
+    h.settle = [&](const NodeHooks::Repair& repair) {
         program.repair_state = repair;
-        put(entry, "repairState", repair);
+        put(entry, "repairState", to_value(*repair));
         nodes[identity] = object(entry);
     };
     h.observe = [&](const Value& model, const std::string& status, double elapsed, const Value& metrics) {

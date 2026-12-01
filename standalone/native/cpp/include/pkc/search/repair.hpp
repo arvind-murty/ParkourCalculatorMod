@@ -4,11 +4,13 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "pkc/constraints/variants.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
@@ -25,10 +27,11 @@ struct RepairOptions {
     bool improve = false, rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
-    Value geometry, solid_blocks, resume_state, repair_scope, validation_scope;  // each may be null
+    Value geometry, solid_blocks, repair_scope, validation_scope;  // each may be null
+    std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk
     std::function<Value(const Value& plan, const Value& candidate, const Value& vertical)> candidate_filter;  // may be empty
-    std::function<void(const Value& state)> on_progress;  // may be empty
+    std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
     std::function<SolveResult(const Value& request, const SolveHooks& hooks, const RouteSearch& search,
@@ -72,6 +75,72 @@ struct AcceptedVariant {
 
 Value to_value(const AcceptedVariant& variant);
 AcceptedVariant accepted_variant_from_value(const Value& value);
+
+// One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
+struct RepairMember {
+    Value switches;
+    std::string status = "held";
+    Value rank{nullptr}, objective{nullptr};
+    std::vector<RepairBranch> held;
+    std::int64_t pending = 0;
+    std::vector<std::string> keys;
+};
+
+// A branch family climbed one switch tick at a time from its best point.
+struct RepairFamily {
+    OrderedMap<std::shared_ptr<RepairMember>> points;
+    std::vector<std::string> order;
+    Value source{nullptr};
+    bool done = false;
+
+    RepairMember* point(const std::string& name) {
+        auto* found = points.find(name);
+        return found ? found->get() : nullptr;
+    }
+};
+
+// A fixed-allocation collision repair: the branch's solve inputs and its generator's saved state.
+struct RepairSource {
+    Value route, plan, vertical, candidate, score;
+    std::vector<ConstraintRow> rows;
+    Array passages, hits;
+    Value meta;
+    std::optional<Value> state;
+};
+
+// A branch whose route search finished: its status, its validation, and for one without a candidate whether the
+// oracle rejected it or its attempts' certificates prove it.
+struct CompletedBranch {
+    std::string branch, status, validation_status;
+    std::vector<std::string> problem_hashes;
+    std::optional<bool> oracle_rejected, proven;
+    std::optional<std::vector<AttemptCertificate>> certificates;
+};
+
+// The repair loop's saved state: its queue, logs and accepted results, which a later solve of the same context resumes.
+struct RepairState {
+    std::int64_t version = 3;
+    Value context;  // the canonical key of the route, profiles, geometry and scope it repairs
+    std::vector<RepairSource> repair_sources;
+    OrderedMap<std::int64_t> sources_completed_metrics;
+    std::vector<RepairBranch> pending, unresolved;
+    std::vector<std::string> seen;
+    Nullable<RepairBranch> incumbent;
+    std::vector<AcceptedVariant> accepted_variants;
+    OrderedMap<RepairFamily> families;
+    std::optional<std::vector<AcceptedVariant>> fallback_variants;  // with equal-cost ranking
+    Nullable<SolveResult> accepted_result;
+    Nullable<RepairBranch> in_flight;
+    std::vector<CompletedBranch> completed;
+    Value reference_warm_yaw;  // the first accepted yaw, or null
+    OrderedMap<Array> interaction_choices, interaction_alternatives;
+    Value constraint_generation;  // the generator's saved state, or null without one
+    std::optional<std::vector<std::string>> generated_branches;  // with a conflict-driven generator
+    std::vector<RouteAttempt> attempt_log;
+    std::vector<ContactAttempt> contact_log;
+};
+
+Value to_value(const RepairState& state);
 
 // A decision check's held alternatives, best first.
 std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,

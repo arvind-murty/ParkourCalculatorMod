@@ -32,7 +32,7 @@ TEST(FeasibilityTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(repair)));
     EXPECT_TRUE(json_eq(text("oracle_rejected"), status(with(repair, "completed", json("[]")))));
     // A branch with other runnable work left is not decided yet.
-    EXPECT_TRUE(json_eq(text("suspended"), status(with(repair, "pending", json(R"([{"next": "work"}])")))));
+    EXPECT_TRUE(json_eq(text("suspended"), status(with(repair, "pending", json("[{}]")))));
 }
 
 TEST(FeasibilityTests, CompletedDecisionCadenceAndForcedAnchorOrTerminal) {

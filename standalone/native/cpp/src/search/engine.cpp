@@ -35,17 +35,15 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 
 }  // namespace
 
-// segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
 std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Scene& scene, const Value& program, const Object& profile, std::int64_t through,
+    const Scene& scene, const Program& program, const Object& profile, std::int64_t through,
     const std::function<Value(const std::string&)>& reachable_faces) {
     std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
     const auto segments = landing_segments(profile, through);
     if (segments.empty()) return result;
     const AnchorScene anchors(scene);
-    const Program typed = program_from_value(program);
     for (const auto& [begin, end] : segments) {
-        const auto found = anchors.launch(typed, begin, end);
+        const auto found = anchors.launch(program, begin, end);
         if (!found) continue;
         const Value table = reachable_faces(found->second);
         if (end - found->first > as_int(at(fields(table), "ticks"))) continue;
@@ -91,7 +89,7 @@ Value numerical_counts(const std::vector<RouteAttempt>& attempts) {
     return object(std::move(counts));
 }
 
-SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, const Route& route,
+SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
                         const Value& profiles, const VerticalCheck& vertical, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
@@ -101,7 +99,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
         put(timings, name, real(now - marked));
         marked = now;
     };
-    const Object& program = fields(program_value);
+    const Value program_value = to_value(program);
     const Value route_value = to_value(route);
     const Value& policy = options.policy;
     const Value scope_value = solve_scope(scene, program_value, options.supplied_scope);
@@ -116,7 +114,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
         unscheduled.status = "unknown";
         unscheduled.termination = "vertical_schedule";
         unscheduled.attempts.emplace();
-        unscheduled.contact_attempts = Array{};
+        unscheduled.contact_attempts.emplace();
         unscheduled.work = hooks.work_summary();
         unscheduled.solve_scope = scope_value;
         unscheduled.full_scene_validated = false;
@@ -147,7 +145,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
     Array reference_points;
     for (const auto& p : reference_check.positions) reference_points.push_back(array({value(p[0]), value(p[1])}));
     const Value reference = array(std::move(reference_points));
-    const Value walk_offs_value = get_or(program, "walkOffs", array({}));
+    const Value walk_offs_value = get_or(fields(program_value), "walkOffs", array({}));
     const Array& walk_offs = items(walk_offs_value);
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
@@ -166,8 +164,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
         scene, program_value, objective, scope_value,
         object({{"adapter", options.adapter_identity}, {"policy", policy}, {"nodeQuery", boolean(options.node_query)}}),
         coefficients);
-    const Value saved_repair = get_or(program, "repairState", object({}));
-    const Value saved_context = get_or(fields(saved_repair), "context", object({}));
+    const Value saved_context = program.repair_state ? program.repair_state->context : object({});
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
     const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
     const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
@@ -185,13 +182,14 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
     inputs.reference = reference;
     inputs.owners = array(owners);
     inputs.objective = objective;
-    inputs.settled = as_int(get_or(program, "settledThrough", integer_value(0)));
-    inputs.segment_solids = segment_solids(scene, program_value, fields(inputs.profile), through,
+    inputs.settled = program.settled_through.value_or(0);
+    inputs.segment_solids = segment_solids(scene, program, fields(inputs.profile), through,
                                            hooks.reachable_faces);
     inputs.check = hooks.check_generation;
     // Conflict-driven: obstacles join the generator only once a solve hits them.
-    ConstraintVariants variants(std::move(inputs), Obstacles{},
-                                same_policy ? get_or_null(fields(saved_repair), "constraintGeneration") : kNull);
+    const Value saved_generation =
+        same_policy && program.repair_state ? program.repair_state->constraint_generation : kNull;
+    ConstraintVariants variants(std::move(inputs), Obstacles{}, saved_generation);
     if (hooks.observe_variants) hooks.observe_variants(variants);
     mark("eligibilityAndVariantConstruction");
 
@@ -207,7 +205,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Value& program_value, co
     repair.climb_families = options.climb_families;
     repair.geometry = geometry;
     repair.solid_blocks = array(owners);
-    repair.resume_state = get_or_null(program, "repairState");
+    repair.resume_state = program.repair_state;
     repair.repair_scope = object({{"solveIdentity", text(identity)}, {"scope", scope_value}, {"solvePolicy", policy},
                                   {"assemblyVersion", integer_value(14)}});
     repair.validation_scope = scope_value;
