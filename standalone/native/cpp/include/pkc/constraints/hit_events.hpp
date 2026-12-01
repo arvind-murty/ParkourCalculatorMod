@@ -8,7 +8,7 @@ namespace pkc {
 
 void validate_hits(Object& route);
 struct CompiledHits {
-    Array scene_contacts;
+    std::vector<SceneContact> scene_contacts;
     std::vector<ConstraintRow> rows;
 };
 CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& events);

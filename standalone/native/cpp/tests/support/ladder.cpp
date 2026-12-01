@@ -122,7 +122,7 @@ Value schedule_constraints(const Value& schedule, const Value& region, const Val
         codec::from_value<LadderFace>(entry_face, "entry face"),
         is_null(exit_face) ? std::nullopt : std::optional(codec::from_value<LadderFace>(exit_face, "exit face")),
         as_int(start));
-    return array({to_value(built.rows), codec::encode(built.contacts), array(built.scene_contacts)});
+    return array({to_value(built.rows), codec::encode(built.contacts), codec::encode(built.scene_contacts)});
 }
 
 std::pair<Array, Array> own_ceiling_contacts(const Array& contacts, const Array& units) {

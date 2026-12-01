@@ -16,8 +16,6 @@
 
 namespace pkc {
 
-// merge_contacts(contacts, scene=scene) on (state, axis) keys; `axis` stands in for every contact's own.
-Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis = std::nullopt);
 // The contact events merged by input slot (offset, axis), in slot order: events on one slot must agree on plane,
 // direction and surface (std::invalid_argument otherwise), and the first is kept.
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events);
@@ -32,7 +30,8 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int6
 std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t leg, std::int64_t offset);
 struct CompiledContacts {
     std::vector<ConstraintRow> rows;
-    Array horizontal, scene;
+    std::vector<HorizontalContact> horizontal;
+    std::vector<SceneContact> scene;
     std::vector<VerticalContact> vertical;
 };
 CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks);

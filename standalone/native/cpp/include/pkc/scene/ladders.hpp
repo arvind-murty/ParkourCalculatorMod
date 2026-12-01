@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "pkc/numerics/model.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
@@ -19,7 +19,7 @@ namespace pkc {
 struct ScheduleConstraints {
     std::vector<ConstraintRow> rows;
     std::vector<HorizontalContact> contacts;
-    Array scene_contacts;
+    std::vector<SceneContact> scene_contacts;
 };
 
 std::vector<LadderRegion> ladder_columns(const std::vector<BlockCell>& cells);

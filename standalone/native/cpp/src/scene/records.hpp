@@ -138,6 +138,28 @@ PKC_RECORD(LegProfile);
 PKC_RECORD(Route);
 PKC_RECORD(VerticalSetup);
 PKC_RECORD(PlanEvent);
+PKC_RECORD(HorizontalContact);
+PKC_RECORD(SceneContact);
+
+template <class R, class V>
+void describe(R& c, V& v, HorizontalContact*) {
+    v.req("state", c.state);
+    v.req("axis", c.axis);
+    v.req("plane", c.plane);
+    v.req("direction", c.direction);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, SceneContact*) {
+    v.req("state", c.state);
+    v.req("axis", c.axis);
+    v.req("plane", c.plane);
+    v.req("direction", c.direction);
+    v.req("boxes", c.boxes);
+    v.opt("regions", c.regions);
+    v.opt("step", c.step);
+    v.opt("movementCase", c.movement_case);
+}
 
 template <class R, class V>
 void describe(R& s, V& v, VerticalSetup*) {

@@ -82,10 +82,9 @@ std::tuple<Plan, Candidate, VerticalCheck> validation_prefix(Plan plan, Candidat
     cut(plan.grounded, through);
     if (plan.sneak) cut(*plan.sneak, through);
     if (plan.ladder_ticks) cut(*plan.ladder_ticks, through + 1);
-    std::vector<Value> contacts;
-    for (const Value& e : plan.scene_contacts)
-        if (as_int(at(fields(e), "state")) <= through) contacts.push_back(e);
-    plan.scene_contacts = std::move(contacts);
+    std::vector<SceneContact>& contacts = plan.scene_contacts;
+    const auto later = [&](const SceneContact& c) { return c.state > through; };
+    contacts.erase(std::remove_if(contacts.begin(), contacts.end(), later), contacts.end());
     std::vector<SupportCheck> checks;
     for (const SupportCheck& c : plan.support_checks)
         if (std::get<0>(c) < through) checks.push_back(c);

@@ -37,51 +37,6 @@ Region expanded_face(const Box& box, int axis, const Num& clearance) {
             sub(expanded[v + 3], shrink_v)};
 }
 
-Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis) {
-    static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
-                                  "higherHeight", "clearance", "movementCase"};
-    struct Entry {
-        Value first;
-        std::optional<Object> merged;  // first's fields once a scene union extends them
-    };
-    // Keyed by (state, axis): the axis is a number (route contacts) or a name (contact events).
-    struct KeyLess {
-        bool operator()(const std::pair<std::int64_t, Value>& a, const std::pair<std::int64_t, Value>& b) const {
-            if (a.first != b.first) return a.first < b.first;
-            double x, y;
-            if (numeric(a.second, x) && numeric(b.second, y)) return x < y;
-            return as_text(a.second) < as_text(b.second);
-        }
-    };
-    std::map<std::pair<std::int64_t, Value>, Entry, KeyLess> merged;
-    for (const auto& contact_value : contacts) {
-        const auto& contact = fields(contact_value);
-        std::pair<std::int64_t, Value> key{as_int(at(contact, "state")), axis ? integer_value(*axis) : at(contact, "axis")};
-        auto [found, inserted] = merged.try_emplace(key, Entry{contact_value, std::nullopt});
-        if (inserted) continue;
-        Entry& entry = found->second;
-        const Object& previous = entry.merged ? *entry.merged : fields(entry.first);
-        bool conflict = false;
-        for (const char* k : kKeys) conflict |= !json_equal(get_or_null(previous, k), get_or_null(contact, k));
-        if (!scene) conflict |= !json_equal(get_or_null(previous, "surface"), get_or_null(contact, "surface"));
-        if (conflict) fail("Conflicting contacts on one input axis");
-        if (scene) {
-            if (!entry.merged) entry.merged = fields(entry.first);
-            for (const char* field : {"boxes", "regions"}) {
-                Array union_values = items(get_or_insert(*entry.merged, field, array({})));
-                if (const Value* extra = get(contact, field))
-                    for (const auto& v : items(*extra))
-                        if (!contains(union_values, v)) union_values.push_back(v);
-                put(*entry.merged, field, array(std::move(union_values)));
-            }
-        }
-    }
-    Array result;
-    result.reserve(merged.size());
-    for (auto& [key, entry] : merged) result.push_back(entry.merged ? object(std::move(*entry.merged)) : entry.first);
-    return result;
-}
-
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
     const auto surface = [](const ContactEvent& e) { return e.surface ? e.surface->value : std::nullopt; };
     const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(e.plane->value) : std::nullopt; };
@@ -250,29 +205,31 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         const std::string& axis_name = as_text(at(event, "axis"));
         int axis = axis_index(axis_name);
         bool step = as_text(at(event, "role")) == "step";
-        Object scene = {{"state", integer_value(tick + 1)}, {"axis", integer_value(axis)},
-                        {"plane", at(event, "plane")},      {"direction", at(event, "direction")},
-                        {"boxes", at(event, "boxes")},      {"regions", at(event, "regions")}};
-        if (step) scene.emplace_back("step", boolean(true));
-        out.scene.push_back(object(std::move(scene)));
+        const Num plane = num(at(event, "plane"));
+        const std::int64_t direction = as_int(at(event, "direction"));
+        const auto regions = codec::from_value<std::vector<Region>>(at(event, "regions"), "regions");
+        SceneContact& scene = out.scene.emplace_back();
+        scene.state = tick + 1;
+        scene.axis = axis;
+        scene.plane = plane;
+        scene.direction = direction;
+        scene.boxes = codec::from_value<std::vector<Box>>(at(event, "boxes"), "boxes");
+        scene.regions = regions;
+        if (step) scene.step = true;
         if (axis == 1) {
-            VerticalContact vertical{tick + 1, as_int(at(event, "direction")), num(at(event, "plane"))};
+            VerticalContact vertical{tick + 1, direction, plane};
             if (step) vertical.step = true;
             out.vertical.push_back(std::move(vertical));
         } else {
-            out.horizontal.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(axis / 2)},
-                                             {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
+            out.horizontal.push_back({tick + 1, axis / 2, plane, whole(direction)});
         }
         std::int64_t region_offset = offset + (axis_name == "Z" || (axis_name == "Y" && step));
-        const auto regions = codec::from_value<std::vector<Region>>(at(event, "regions"), "regions");
         for (auto& row : finite_rows(axis, bounding_region(regions), jump + region_offset))
             out.rows.push_back(std::move(row));
-        std::int64_t direction = as_int(at(event, "direction"));
         const char* away = direction > 0 ? "LE" : "GE";
         for (const auto& avoid : listed(event, "avoidOffsets"))
             if (axis != 1)
-                out.rows.push_back(ConstraintRow{away, axis_name, "contact:avoid", num(at(event, "plane")),
-                                                 jump + as_int(avoid)});
+                out.rows.push_back(ConstraintRow{away, axis_name, "contact:avoid", plane, jump + as_int(avoid)});
         Array avoidance = listed(event, "avoidBefore");
         for (const auto& row : listed(event, "avoidAfter")) avoidance.push_back(row);
         for (ConstraintRow row : constraint_rows_from_value(array(std::move(avoidance)))) {
@@ -282,7 +239,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         }
         if (as_text(at(event, "role")) == "reversal" && tick + 2 <= ticks)
             out.rows.push_back(ConstraintRow{away, axis_name, "contact:reverse",
-                                             sub(num(at(event, "plane")), mul(whole(direction), margin)), tick + 2});
+                                             sub(plane, mul(whole(direction), margin)), tick + 2});
     }
     return out;
 }

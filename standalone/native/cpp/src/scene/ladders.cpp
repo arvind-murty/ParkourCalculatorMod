@@ -309,27 +309,26 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
                          [&](const Box* x, const Box* y2) { return (*x)[a].value < (*y2)[a].value; });
         struct Corridor {
             Num lo, hi;
-            Array boxes;
+            std::vector<Box> boxes;
         };
         std::vector<Corridor> corridors;
         for (const Box* box : touching) {
             const Num lo = sub((*box)[a], flt(kHalfWidth)), hi = add((*box)[a + 3], flt(kHalfWidth));
-            Array listed;
-            for (const Num& v : *box) listed.push_back(value(v));
             if (!corridors.empty() && lo.value < corridors.back().hi.value) {
                 if (hi.value > corridors.back().hi.value) corridors.back().hi = hi;  // max(prior, hi)
-                corridors.back().boxes.push_back(array(std::move(listed)));
+                corridors.back().boxes.push_back(*box);
             } else {
-                corridors.push_back({lo, hi, {array(std::move(listed))}});
+                corridors.push_back({lo, hi, {*box}});
             }
         }
         const Corridor& corridor =
             corridors[chosen(schedule.face_corridor_choices, tick, corridors.size(), "Invalid finite wall corridor")];
-        out.scene_contacts.push_back(object({{"state", integer_value(state)},
-                                             {"axis", integer_value(axis == 0 ? 0 : 2)},
-                                             {"plane", value(wall.plane)},
-                                             {"direction", integer_value(wall.direction)},
-                                             {"boxes", array(corridor.boxes)}}));
+        SceneContact& scene = out.scene_contacts.emplace_back();
+        scene.state = state;
+        scene.axis = axis == 0 ? 0 : 2;
+        scene.plane = wall.plane;
+        scene.direction = wall.direction;
+        scene.boxes = corridor.boxes;
         row(tangent, start + stage, "GE", add(corridor.lo, margin), "ladder:finite_face");
         row(tangent, start + stage, "LE", sub(corridor.hi, margin), "ladder:finite_face");
     }

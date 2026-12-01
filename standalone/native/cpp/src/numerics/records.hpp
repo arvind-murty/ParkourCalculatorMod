@@ -9,7 +9,6 @@
 
 namespace pkc::codec {
 
-PKC_RECORD(HorizontalContact);
 PKC_RECORD(NumericalObjective);
 PKC_RECORD(Model);
 PKC_RECORD(Problem);
@@ -22,14 +21,6 @@ PKC_RECORD(FrameEndRecord);
 PKC_RECORD(WallReduction);
 PKC_RECORD(WorkerPhase);
 PKC_RECORD(DiskRelaxationProof);
-
-template <class R, class V>
-void describe(R& c, V& v, HorizontalContact*) {
-    v.req("state", c.state);
-    v.req("axis", c.axis);
-    v.req("plane", c.plane);
-    v.req("direction", c.direction);
-}
 
 template <class R, class V>
 void describe(R& o, V& v, NumericalObjective*) {

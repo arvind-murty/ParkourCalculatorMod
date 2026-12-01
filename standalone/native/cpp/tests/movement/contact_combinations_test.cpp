@@ -20,6 +20,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "scene/records.hpp"
 #include "support/ladder.hpp"
 #include "support/values.hpp"
 
@@ -169,11 +170,11 @@ TEST(CombinationTests, DifferentBlocksAndNormalSignsDoNotFilterCombinationTypes)
 }
 
 TEST(CombinationTests, ConflictingPlaneRejectedAndCompatibleDuplicateMerged) {
-    const Value c = json(R"({"state": 1, "axis": 0, "plane": 0.7, "direction": 1})");
-    EXPECT_TRUE(json_eq(array({c}), array(merge_contacts({c, c}, false))));
-    for (const Value& changed : {object(with(fields(c), "plane", real(.8))),
-                                 object(with(fields(c), "direction", integer_value(-1)))})
-        EXPECT_THROW(merge_contacts({c, changed}, false), std::invalid_argument);
+    const HorizontalContact c{1, 0, flt(.7), whole(1)};
+    EXPECT_TRUE(json_eq(codec::encode(std::vector{c}), codec::encode(merge_contacts({c, c}))));
+    for (const HorizontalContact& changed : {HorizontalContact{1, 0, flt(.8), whole(1)},
+                                             HorizontalContact{1, 0, flt(.7), whole(-1)}})
+        EXPECT_THROW(merge_contacts({c, changed}), std::invalid_argument);
     EXPECT_EQ(2u, combinations({ev("X"), ev("X", 0, -1)}, 3, 100).size());
 }
 

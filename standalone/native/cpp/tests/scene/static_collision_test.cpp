@@ -56,7 +56,7 @@ CoefficientRequest airborne_request(std::size_t ticks) {
 
 TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
     CoefficientRequest request = airborne_request(5);
-    request.contacts = {json(R"({"state": 1, "axis": 0})")};
+    request.contacts = {{1, 0}};
     const Coefficients compiled = compile_coefficients(request);
     EXPECT_EQ((std::vector<bool>{true, false, true, true, true}), compiled.movement.value().sprinting);
     EXPECT_EQ((std::vector<bool>{true, true, false, true, true}), compiled.movement.value().air_sprinting);
@@ -131,7 +131,7 @@ TEST(LadderBridgeTests, SharedCompilerRealizesSneakAndRepeatedWallSprintLoss) {
     CoefficientRequest request = airborne_request(4);
     request.sneak = {false, true, false, false};
     for (int state : {1, 2, 3})
-        request.contacts.push_back(object({{"state", integer_value(state)}, {"axis", integer_value(0)}}));
+        request.contacts.push_back({state, 0});
     const CompiledMovement movement = compile_coefficients(request).movement.value();
     EXPECT_TRUE(almost_equal(movement.move_forward.at(1).value, .3 * .98));
     EXPECT_EQ((std::vector<bool>{true, false, false, false}), movement.sprinting);

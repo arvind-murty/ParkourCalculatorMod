@@ -11,6 +11,11 @@
 
 namespace pkc {
 
+// A scene contact's state and axis (1 is vertical): all the coefficient compiler reads of it.
+struct ContactState {
+    std::int64_t state = 0, axis = 0;
+};
+
 // What the coefficient tables are looked up by: the plan's ground and jump schedule and the route's input policy. A
 // shared-movement request adds the scene contacts (each wall contact stops sprinting at its state), the sneak inputs
 // and whether the start is against a wall.
@@ -18,7 +23,7 @@ struct CoefficientRequest {
     std::vector<bool> grounded, jump;
     InputPolicy inputs;
     bool shared_movement = false;
-    std::vector<Value> contacts;
+    std::vector<ContactState> contacts;
     std::optional<std::vector<bool>> sneak;  // absent: no sneaking
     bool previous_horizontal_collision = false;
 };

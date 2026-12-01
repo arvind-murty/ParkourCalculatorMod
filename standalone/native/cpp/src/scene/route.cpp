@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -15,6 +16,7 @@
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/ladder/events.hpp"
 #include "pkc/movement/units.hpp"
+#include "pkc/scene/geometry.hpp"
 #include "pkc/scene/objectives.hpp"
 #include "pkc/vertical.hpp"
 
@@ -69,6 +71,46 @@ Value to_value(const RouteBlock& block) { return codec::encode(block); }
 Value to_value(const Plan& plan) { return codec::encode(plan); }
 Value to_value(const VerticalSetup& setup) { return codec::encode(setup); }
 Plan plan_from_value(const Value& value) { return codec::from_value<Plan>(value, "plan"); }
+
+std::vector<HorizontalContact> merge_contacts(const std::vector<HorizontalContact>& contacts) {
+    std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> merged;
+    for (const HorizontalContact& c : contacts) {
+        auto [found, inserted] = merged.try_emplace({c.state, c.axis}, &c);
+        if (!inserted && (found->second->plane.value != c.plane.value ||
+                          found->second->direction.value != c.direction.value))
+            fail("Conflicting contacts on one input axis");
+    }
+    std::vector<HorizontalContact> result;
+    for (const auto& [slot, c] : merged) result.push_back(*c);
+    return result;
+}
+
+std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contacts) {
+    const auto same_region = [](const Region& a, const Region& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), [](const Num& x, const Num& y) { return x.value == y.value; });
+    };
+    std::map<std::pair<std::int64_t, std::int64_t>, SceneContact> merged;
+    for (const SceneContact& c : contacts) {
+        auto [found, inserted] = merged.try_emplace({c.state, c.axis}, c);
+        if (inserted) continue;
+        SceneContact& m = found->second;
+        if (m.plane.value != c.plane.value || m.direction != c.direction || m.step != c.step ||
+            m.movement_case != c.movement_case)
+            fail("Conflicting contacts on one input axis");
+        for (const Box& box : c.boxes)
+            if (std::none_of(m.boxes.begin(), m.boxes.end(), [&](const Box& b) { return same_box(b, box); }))
+                m.boxes.push_back(box);
+        if (!c.regions) continue;
+        if (!m.regions) m.regions.emplace();
+        for (const Region& region : *c.regions)
+            if (std::none_of(m.regions->begin(), m.regions->end(),
+                             [&](const Region& r) { return same_region(r, region); }))
+                m.regions->push_back(region);
+    }
+    std::vector<SceneContact> result;
+    for (auto& [slot, c] : merged) result.push_back(std::move(c));
+    return result;
+}
 
 Route prepare_route(const Value& request) {
     if (!is_object(request)) fail("Expected a version 1 block route");
@@ -357,7 +399,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     }
     CompiledHits hits = compile_hits(route, events);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
-    Array contacts, scene_contacts = hits.scene_contacts;
+    std::vector<SceneContact> scene_contacts = std::move(hits.scene_contacts);
     Plan plan;
     std::vector<bool> ladder, sneak;
     bool masked = false;  // the plan carries ladderTicks and sneak
@@ -386,10 +428,13 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
                 });
                 if (owned) continue;
             }
-            scene_contacts.push_back(object({{"state", integer_value(offset + c.input + 1)},
-                                             {"axis", integer_value(1)}, {"direction", integer_value(-1)},
-                                             {"plane", value(c.plane)}, {"boxes", codec::encode(c.boxes)},
-                                             {"movementCase", text(c.movement_case)}}));
+            SceneContact& contact = scene_contacts.emplace_back();
+            contact.state = offset + c.input + 1;
+            contact.axis = 1;
+            contact.direction = -1;
+            contact.plane = c.plane;
+            contact.boxes = c.boxes;
+            contact.movement_case = c.movement_case;
         }
         const std::vector<bool>& occupied = profile.ladder_ticks;
         const std::vector<bool>& selected = profile.sneak;
@@ -413,10 +458,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     }
     CompiledContacts compiled = compile_contact_events(route, events, state);
     walls.insert(walls.end(), compiled.rows.begin(), compiled.rows.end());
-    contacts.insert(contacts.end(), compiled.horizontal.begin(), compiled.horizontal.end());
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
-    Array merged_contacts = merge_contacts(contacts, false);
-    Array merged_scene = merge_contacts(scene_contacts, true);
     if (!compiled.vertical.empty()) plan.vertical_contacts = merge_vertical_contacts(compiled.vertical);
     std::vector<std::vector<MovementUnit>> relative;
     if (const std::optional<Value>& units_value = route.movement_units; units_value && !is_null(*units_value)) {
@@ -444,8 +486,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     plan.walls = std::move(walls);
     plan.allocation = allocation;
     plan.stage = stage;
-    plan.contacts = std::move(merged_contacts);
-    plan.scene_contacts = std::move(merged_scene);
+    plan.contacts = merge_contacts(compiled.horizontal);
+    plan.scene_contacts = merge_contacts(scene_contacts);
     return plan;
 }
 

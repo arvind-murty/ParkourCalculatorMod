@@ -469,18 +469,13 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
                                 return e.offset >= exit_state;
                             }))
                             continue;
-                        Array stated;
-                        for (ContactEvent e : combined) {
-                            e.state = e.offset + 1;
-                            stated.push_back(codec::encode(e));
-                        }
-                        Array merged;
+                        for (ContactEvent& e : combined) e.state = e.offset + 1;
+                        LadderSchedule context;
                         try {
-                            merged = merge_contacts(stated, false);
+                            context.contact_events = merge_contact_events(std::move(combined));
                         } catch (const std::invalid_argument&) {
                             continue;
                         }
-                        LadderSchedule context;
                         context.entry_family = entry.family;
                         context.entry_channel = entry.channel;
                         context.entry_state = state;
@@ -493,7 +488,6 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
                         context.exit_state = exit_state;
                         context.exit_kind = kind;
                         context.ticks = finish ? exit_state : max_inputs;
-                        context.contact_events = contact_events_from_value(array(std::move(merged)));
                         contexts.push_back(std::move(context));
                     }
                 }

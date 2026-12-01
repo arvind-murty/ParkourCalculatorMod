@@ -7,9 +7,16 @@
 
 namespace pkc::codec {
 
+PKC_RECORD(ContactState);
 PKC_RECORD(CoefficientRequest);
 PKC_RECORD(CompiledMovement);
 PKC_RECORD(Coefficients);
+
+template <class R, class V>
+void describe(R& c, V& v, ContactState*) {
+    v.req("state", c.state);
+    v.req("axis", c.axis);
+}
 
 template <class R, class V>
 void describe(R& r, V& v, CoefficientRequest*) {

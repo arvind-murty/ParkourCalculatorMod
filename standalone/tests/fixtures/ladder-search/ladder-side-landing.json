@@ -2093,28 +2093,28 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       },
       {
         "state": 7,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       }
     ],
     "ladderTicks": [

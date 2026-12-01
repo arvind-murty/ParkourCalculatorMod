@@ -3,7 +3,6 @@
 
 #include <algorithm>
 
-#include "records.hpp"
 #include "../schema.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/route.hpp"
@@ -19,7 +18,7 @@ Model plan_model(const Route& route, const Plan& plan, const Coefficients& coeff
     model.label = coefficients.label;
     model.ticks = plan.ticks;
     model.walls = plan.walls;
-    model.contacts = codec::from_value<std::vector<HorizontalContact>>(array(plan.contacts), "plan.contacts");
+    model.contacts = plan.contacts;
     model.position = {start.position[0], start.position[2]};
     model.velocity = {start.velocity[0], start.velocity[2]};
     model.threshold = route.physics_threshold.value_or(flt(.005));

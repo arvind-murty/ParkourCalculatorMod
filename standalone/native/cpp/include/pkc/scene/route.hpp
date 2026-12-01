@@ -105,8 +105,31 @@ Value to_value(const VerticalSetup& setup);
 
 using SupportCheck = std::tuple<std::int64_t, std::int64_t, std::string>;  // (state, block index, support kind)
 
+// At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
+struct HorizontalContact {
+    std::int64_t state = 0, axis = 0;
+    Num plane, direction;
+};
+
+// A face the scene check expects the player against at `state`: `axis` 0/1/2 is X/Y/Z, with its member collision
+// boxes and tangent regions. A step or stepping case also names how the player reaches it.
+struct SceneContact {
+    std::int64_t state = 0, axis = 0, direction = 0;
+    Num plane;
+    std::vector<Box> boxes;
+    std::optional<std::vector<Region>> regions;
+    std::optional<bool> step;
+    std::optional<std::string> movement_case;
+};
+
+// The plan's horizontal contacts merged by (state, axis); contacts on one slot must agree (std::invalid_argument).
+std::vector<HorizontalContact> merge_contacts(const std::vector<HorizontalContact>& contacts);
+// The scene contacts merged by (state, axis): contacts on one slot must agree on their face and kind
+// (std::invalid_argument otherwise), and their boxes and regions are united.
+std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contacts);
+
 // A route scheduled for one run-tick allocation: the per-tick inputs, the support and exit checks, the constraint
-// rows and contacts the solver gets. Contacts and units stay JSON until they have records.
+// rows and contacts the solver gets. Movement units stay JSON until they have records.
 struct Plan {
     std::int64_t ticks = 0;
     std::vector<bool> grounded, jump;
@@ -116,7 +139,9 @@ struct Plan {
     std::vector<ConstraintRow> walls;
     std::vector<std::int64_t> allocation;
     std::string stage;
-    std::vector<Value> passage_failures, contacts, scene_contacts;
+    std::vector<Value> passage_failures;
+    std::vector<HorizontalContact> contacts;
+    std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
     std::optional<std::vector<VerticalContact>> vertical_contacts;
     std::vector<Value> movement_units;

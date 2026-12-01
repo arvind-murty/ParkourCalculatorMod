@@ -55,7 +55,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
     vertical.contacts = std::move(merged);
     std::set<std::int64_t> hit_states;
-    for (const auto& c : plan.contacts) hit_states.insert(as_int(at(fields(c), "state")));
+    for (const HorizontalContact& c : plan.contacts) hit_states.insert(c.state);
     const auto ticks = static_cast<std::size_t>(n);
     Problem problem;
     problem.ticks = n;

@@ -53,14 +53,10 @@ Coefficients shared(const CoefficientRequest& request) {
     sneak.resize(n);
     std::vector<bool> hits(n + 1, false);
     hits[0] = request.previous_horizontal_collision;
-    for (const Value& contact_value : request.contacts) {
-        const Object& contact = fields(contact_value);
-        const Value* axis = get(contact, "axis");
-        if (axis && json_equal(*axis, integer_value(1))) continue;
-        const Value* state = get(contact, "state");
-        const auto* tick = state ? std::get_if<std::int64_t>(&state->data) : nullptr;
-        if (!tick || !(0 < *tick && *tick <= static_cast<std::int64_t>(n))) fail("Invalid prescribed wall state");
-        hits[*tick] = true;
+    for (const ContactState& contact : request.contacts) {
+        if (contact.axis == 1) continue;
+        if (contact.state <= 0 || contact.state > static_cast<std::int64_t>(n)) fail("Invalid prescribed wall state");
+        hits[contact.state] = true;
     }
     Coefficients out;
     CompiledMovement movement{kSharedProfileLabel, kSharedCompilerLabel, hits, grounded, {}, {}, {}, {}};
@@ -125,7 +121,7 @@ CoefficientRequest coefficient_request(const Route& route, const Plan& plan) {
     CoefficientRequest request{plan.grounded, plan.jump, route.inputs};
     if (route.shared_movement.value_or(false)) {
         request.shared_movement = true;
-        request.contacts = plan.scene_contacts;
+        for (const SceneContact& c : plan.scene_contacts) request.contacts.push_back({c.state, c.axis});
         request.sneak = plan.sneak;
         if (plan.vertical) request.previous_horizontal_collision = plan.vertical->previous_horizontal_collision;
     }

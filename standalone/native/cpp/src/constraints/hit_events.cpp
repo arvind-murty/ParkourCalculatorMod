@@ -61,10 +61,14 @@ CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& even
         if (leg >= static_cast<std::int64_t>(events.size()) || !events[leg].landing.value) continue;
         std::int64_t jump = events[leg].jump;
         std::int64_t tick = jump + as_int(at(contact, "offset"));
-        out.scene_contacts.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(1)},
-                                             {"plane", at(contact, "plane")}, {"direction", integer_value(1)},
-                                             {"boxes", at(contact, "boxes")}, {"regions", at(contact, "regions")}}));
         const auto regions = codec::from_value<std::vector<Region>>(at(contact, "regions"), "regions");
+        SceneContact& scene = out.scene_contacts.emplace_back();
+        scene.state = tick + 1;
+        scene.axis = 1;
+        scene.plane = num(at(contact, "plane"));
+        scene.direction = 1;
+        scene.boxes = codec::from_value<std::vector<Box>>(at(contact, "boxes"), "boxes");
+        scene.regions = regions;
         for (auto& row : finite_rows(1, bounding_region(regions), tick))
             out.rows.push_back(std::move(row));
         for (ConstraintRow choice : constraint_rows_from_value(array(listed(contact, "avoidBefore")))) {

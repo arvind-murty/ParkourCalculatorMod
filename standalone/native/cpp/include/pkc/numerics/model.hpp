@@ -14,12 +14,6 @@
 
 namespace pkc {
 
-// At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
-struct HorizontalContact {
-    std::int64_t state = 0, axis = 0;
-    Num plane, direction;
-};
-
 struct NumericalObjective {
     std::string axis, sense;  // X or Z; MAX or MIN
     std::optional<Num> custom_yaw;  // scores the position along this facing instead of the axis
