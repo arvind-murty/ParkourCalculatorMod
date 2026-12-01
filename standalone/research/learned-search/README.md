@@ -269,10 +269,10 @@ every decision state lists every move the core's generators build there (unscree
 (the move whose jumps, grounded ticks, case events and contacts agree with the arrival's). Each move carries its
 facts against the frame's anchor guide point (`pkc/frame/moves.hpp`: kind, ticks, whether it jumps, the face it
 lands on, the sides it enters across with whether the departure face reaches past them and their heading against
-the direction of progress, its end region, its progress toward the guide point and its offset from the line to it)
-and the reason the search's screen rules it out, if it does. Each state carries its own facts (`state_facts`: its
-ticks, its trailing grounded and the airborne ticks before them, its face's depth toward the guide point and its
-distance to it). `moves_dataset.py
+the direction of progress, its end region, its progress toward the guide point, its offset from the line to it and
+its progress along the frame's guide points) and the reason the search's screen rules it out, if it does. Each state
+carries its own facts (`state_facts`: its ticks, its trailing grounded and the airborne ticks before them, its face's
+depth toward the guide point, its distance to it and the route left). `moves_dataset.py
 summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
 choice.
 
