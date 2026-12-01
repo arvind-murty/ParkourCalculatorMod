@@ -222,7 +222,7 @@ Store boundary geometry once and reference its ID in compact events. Resume need
 
 ## O6 — Revisit generation deferred; same-block jumps required
 
-Inter-block revisits are not generated. Preserve their design for later in [REVISIT_DISCOVERY_DEFERRED_PLAN.md](REVISIT_DISCOVERY_DEFERRED_PLAN.md). That document records complexity, lazy repetition-family generation, future milestones/tests and resumption requirements; it is not current implementation work.
+Inter-block revisits are not generated. Preserve their design for later in [REVISIT_DISCOVERY_DEFERRED_PLAN.md](../../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md). That document records complexity, lazy repetition-family generation, future milestones/tests and resumption requirements; it is not current implementation work.
 
 Multiple jumps on the current block remain supported:
 
@@ -511,5 +511,5 @@ decision's expansion.
 ## Future work
 
 Solve cadence 2 or 4 (S5), turnaround tuning (S6) and revisit generation (M1, with the
-[deferred revisit plan](REVISIT_DISCOVERY_DEFERRED_PLAN.md)) are in the
+[deferred revisit plan](../../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md)) are in the
 [deferred-work register](../DEFERRED_WORK.md).

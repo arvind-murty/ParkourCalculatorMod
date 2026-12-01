@@ -99,7 +99,7 @@
     },
     {
       "old": "autonomy/GENERATION_RELEVANCE_PLAN.md",
-      "new": "docs/design/GENERATION_RELEVANCE_PLAN.md",
+      "new": "research/design-plans/GENERATION_RELEVANCE_PLAN.md",
       "originalSha256": "77c61704909b6514a3bab2e1e1a86a5999880c6d85cbca6a60997dbac7f89f4a",
       "immutable": false
     },
@@ -165,7 +165,7 @@
     },
     {
       "old": "autonomy/LADDER_STRATEGY_PLAN.md",
-      "new": "docs/design/LADDER_STRATEGY_PLAN.md",
+      "new": "research/design-plans/LADDER_STRATEGY_PLAN.md",
       "originalSha256": "32803fc105bc0fec22a1f789de3d6bf7fe7877700bdb21504a5e0d31bd9a2fb0",
       "immutable": false
     },
@@ -256,7 +256,7 @@
     },
     {
       "old": "autonomy/PRUNING_IMPROVEMENTS_BACKLOG.md",
-      "new": "docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md",
+      "new": "research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md",
       "originalSha256": "a54a1a9f07551f71d7395fa0e6528d3bc15984de5e18e392f21a7cd9a2d7f79a",
       "immutable": false
     },
@@ -296,7 +296,7 @@
     },
     {
       "old": "autonomy/REVISIT_DISCOVERY_DEFERRED_PLAN.md",
-      "new": "docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md",
+      "new": "research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md",
       "originalSha256": "92109a7696e5deed893e88c823978715dad261dbe0ce9a80aed393f0ad538646",
       "immutable": false
     },

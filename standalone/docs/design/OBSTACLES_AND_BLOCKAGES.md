@@ -128,7 +128,7 @@ Left/right is relative to the current approach and onward route, while the colli
 
 ## 3. Hit versus avoid is another branch
 
-The implemented contact slice is narrowed to [one-input side-wall reversals and ceiling hits](OBSTACLES_AND_BLOCKAGES.md). Each selected hit needs finite reach/overlap guards and avoidance before and after it so actual clipping matches the compiled tick. Sustained ladder/vine contact is implemented as a separate family in [LADDER_STRATEGY_PLAN.md](LADDER_STRATEGY_PLAN.md). One input is per hit episode, not per route; contact budgets remain separate from blockage caps.
+The implemented contact slice is narrowed to [one-input side-wall reversals and ceiling hits](OBSTACLES_AND_BLOCKAGES.md). Each selected hit needs finite reach/overlap guards and avoidance before and after it so actual clipping matches the compiled tick. Sustained ladder/vine contact is implemented as a separate family in [LADDER_STRATEGY_PLAN.md](../../research/design-plans/LADDER_STRATEGY_PLAN.md). One input is per hit episode, not per route; contact budgets remain separate from blockage caps.
 
 For a relevant block, retain avoidance and legal contact alternatives. Do not declare every collision a failure or force every apparently useful contact.
 

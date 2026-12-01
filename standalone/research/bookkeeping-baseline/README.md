@@ -26,7 +26,7 @@ tracked full [combined report](../hard-jump-comparisons/2026-11-11/updated-combi
 and its companion are also available for read-only controls at their recorded
 source/domain. The compact refactor witness is not a complete resumable checkpoint.
 
-[Branch scheduling investigation](../../docs/design/BRANCH_SCHEDULING_INVESTIGATION.md)
+[Branch scheduling investigation](../design-plans/BRANCH_SCHEDULING_INVESTIGATION.md)
 is separate: this agent must preserve current traversal/policies while measuring
 and improving bookkeeping. No new run or timing claim is introduced by copying
 these profiles into a durable handoff bundle.

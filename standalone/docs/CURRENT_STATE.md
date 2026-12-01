@@ -42,7 +42,7 @@ solver's own.
 **Improving the avoidance generator**
 1. [Avoidance passages](design/AVOIDANCE_PASSAGES.md): the contract implemented by
    `constraints/encounters` and `constraints/variants`.
-2. [Generation relevance](design/GENERATION_RELEVANCE_PLAN.md): one shared eligibility
+2. [Generation relevance](../research/design-plans/GENERATION_RELEVANCE_PLAN.md): one shared eligibility
    gate; required versus unwanted interactions; screen the whole proposal before truncation.
 3. [Obstacle relevance](design/OBSTACLE_RELEVANCE.md): interval and disk-relaxation reachability screens.
 4. [Obstacles and blockages](design/OBSTACLES_AND_BLOCKAGES.md): Y-X-Z overlap, blockage
@@ -61,11 +61,11 @@ solver's own.
    catalogue and every dispatch and pruning boundary.
 2. [Anchor policy decisions](design/ANCHOR_POLICY_DECISIONS.md): hard transfer, cadence,
    finish bound, protections.
-3. [Hard-jump comparison and reachability record](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md):
+3. [Hard-jump comparison and reachability record](../research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md):
    the canonical comparison rule, `InteractionGate` semantics, duration certificate.
-4. [Branch scheduling](design/BRANCH_SCHEDULING_INVESTIGATION.md) (deferred): when work runs
+4. [Branch scheduling](../research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md) (deferred): when work runs
    and when it is excluded.
-5. [Automatic grouping](design/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving):
+5. [Automatic grouping](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving):
    every interaction type reads one [shared scene geometry](design/SCENE_SURFACES.md)
    (`spatial/surfaces`); grouping itself is to be re-planned on it. Commitment
    and cadence stay deferred. Other pruning gaps stay in the backlog.

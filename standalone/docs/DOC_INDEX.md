@@ -33,17 +33,10 @@ current revision; files under `research/` are dated evidence.
 | [docs/TESTING.md](TESTING.md) | Current navigation / implementation or evidence record: Tests and fixtures |
 | [docs/design/ANCHOR_POLICY_DECISIONS.md](design/ANCHOR_POLICY_DECISIONS.md) | Design contract: Anchor search decisions: DFS, binary turns and observability |
 | [docs/design/AVOIDANCE_PASSAGES.md](design/AVOIDANCE_PASSAGES.md) | Design contract: Geometry-driven avoidance passages |
-| [docs/design/BRANCH_SCHEDULING_INVESTIGATION.md](design/BRANCH_SCHEDULING_INVESTIGATION.md) | Design contract: Concrete solver-orchestration improvements |
-| [docs/design/GENERATION_FOLLOWUPS.md](design/GENERATION_FOLLOWUPS.md) | Design contract: Generation follow-ups: implementation plan |
-| [docs/design/GENERATION_RELEVANCE_PLAN.md](design/GENERATION_RELEVANCE_PLAN.md) | Design contract: Preliminary plan: generate only relevant, distinct interaction models |
 | [docs/design/GENERIC_COMPOSITION.md](design/GENERIC_COMPOSITION.md) | Design contract: Generic movement programs |
-| [docs/design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](design/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | Design contract: Hard-jump comparisons, proposal reachability and transfer-time bounds |
-| [docs/design/LADDER_STRATEGY_PLAN.md](design/LADDER_STRATEGY_PLAN.md) | Design contract: Ladder and vine strategy search |
 | [docs/design/MOVEMENT_UNITS.md](design/MOVEMENT_UNITS.md) | Design contract: Movement units and airborne composition |
 | [docs/design/OBSTACLES_AND_BLOCKAGES.md](design/OBSTACLES_AND_BLOCKAGES.md) | Design contract: Obstacles, contacts and directed blockages |
 | [docs/design/OBSTACLE_RELEVANCE.md](design/OBSTACLE_RELEVANCE.md) | Design contract: Shared block-interaction reachability |
-| [docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md](design/PRUNING_IMPROVEMENTS_BACKLOG.md) | Design contract: Deferred pruning and orchestration improvements |
-| [docs/design/REVISIT_DISCOVERY_DEFERRED_PLAN.md](design/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | Design contract: Deferred plan: physical block revisits and momentum preparation |
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract: Route event evaluation (deprecated) |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | Design contract: Scene surfaces |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract: Search order and node objectives |
@@ -89,6 +82,13 @@ current revision; files under `research/` are dated evidence.
 | [research/cpp-pruning-pilot/README.md](../research/cpp-pruning-pilot/README.md) | Frozen source-era evidence; use research guide for reproduction: C++ pruning pilot |
 | [research/decision-windows/README.md](../research/decision-windows/README.md) | Frozen source-era evidence; use research guide for reproduction: Joint decision windows and objective bands |
 | [research/decision-windows/RESULTS.md](../research/decision-windows/RESULTS.md) | Frozen source-era evidence; use research guide for reproduction: Joint windows: what survives later comparison |
+| [research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md](../research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md) | Frozen source-era evidence; use research guide for reproduction: Concrete solver-orchestration improvements |
+| [research/design-plans/GENERATION_FOLLOWUPS.md](../research/design-plans/GENERATION_FOLLOWUPS.md) | Frozen source-era evidence; use research guide for reproduction: Generation follow-ups: implementation plan |
+| [research/design-plans/GENERATION_RELEVANCE_PLAN.md](../research/design-plans/GENERATION_RELEVANCE_PLAN.md) | Frozen source-era evidence; use research guide for reproduction: Preliminary plan: generate only relevant, distinct interaction models |
+| [research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md](../research/design-plans/HARD_JUMP_TICK_PRUNING_AND_REACHABILITY_PLAN.md) | Frozen source-era evidence; use research guide for reproduction: Hard-jump comparisons, proposal reachability and transfer-time bounds |
+| [research/design-plans/LADDER_STRATEGY_PLAN.md](../research/design-plans/LADDER_STRATEGY_PLAN.md) | Frozen source-era evidence; use research guide for reproduction: Ladder and vine strategy search |
+| [research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md](../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md) | Frozen source-era evidence; use research guide for reproduction: Deferred pruning and orchestration improvements |
+| [research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md](../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md) | Frozen source-era evidence; use research guide for reproduction: Deferred plan: physical block revisits and momentum preparation |
 | [research/dfs-interactions/CALLS.md](../research/dfs-interactions/CALLS.md) | Frozen source-era evidence; use research guide for reproduction: DFS cold/resume worker calls |
 | [research/dfs-interactions/README.md](../research/dfs-interactions/README.md) | Frozen source-era evidence; use research guide for reproduction: Goal-aware DFS and early interaction eligibility |
 | [research/disk-relaxation/2026-11-19/infeasible-5e10cd17/report.md](../research/disk-relaxation/2026-11-19/infeasible-5e10cd17/report.md) | Frozen source-era evidence; use research guide for reproduction: Why request `5e10cd17` is relaxation-feasible but IPOPT-infeasible |

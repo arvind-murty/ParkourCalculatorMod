@@ -329,8 +329,8 @@ replay remain different claims.
 ## Deferred boundary
 
 Solving at every meaningful decision, anchor comparisons and inter-movement retention stay as they are.
-[Automatic grouping](PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving)
+[Automatic grouping](../../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-grouping-joint-constraint-solving)
 means solving coupled constraints together; this generator already does so for
 one fixed program.
-[Commitment](PRUNING_IMPROVEMENTS_BACKLOG.md#commitment-deferred) is deferred (G2).
+[Commitment](../../research/design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#commitment-deferred) is deferred (G2).
 The generator makes no global optimality or arbitrary-world completeness claim.

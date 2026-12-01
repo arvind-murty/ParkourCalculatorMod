@@ -112,7 +112,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 
 ## Related reading
 
-- [Branch scheduling](design/BRANCH_SCHEDULING_INVESTIGATION.md): where earlier T64
+- [Branch scheduling](../research/design-plans/BRANCH_SCHEDULING_INVESTIGATION.md): where earlier T64
   discovery is lost to DFS order, and the overhead and risk list for a scheduler.
 - [Anchor execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md): which work
   reaches which solver and where pruning happens.

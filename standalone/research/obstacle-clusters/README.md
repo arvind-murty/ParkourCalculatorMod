@@ -1,6 +1,6 @@
 # Avoidance on obstacle clusters
 
-2026-11-17. Implements step 2 of the [generation follow-ups](../../docs/design/GENERATION_FOLLOWUPS.md)
+2026-11-17. Implements step 2 of the [generation follow-ups](../design-plans/GENERATION_FOLLOWUPS.md)
 on `perf/early-passage-screen`. The evidence was measured on the uncommitted
 working tree over parent `b2977e0f` (the recorded `source.patch` and runtime
 hashes are in the [cold provenance](2026-11-17/cold-provenance.json) and the
