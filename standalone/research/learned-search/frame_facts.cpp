@@ -194,7 +194,8 @@ int probe(const std::string& case_path, const std::string& entry_text, const std
     std::ifstream in(case_path);
     std::stringstream text_in;
     text_in << in.rdbuf();
-    const Value scene = prepare_scene(at(fields(loads(text_in.str())), "request"));
+    const Value request = at(fields(loads(text_in.str())), "request");
+    const Value scene = prepare_scene(request);
     // A face is "face" or "move:face", the move that lands on it.
     auto held_face = [](const std::string& spec) {
         const auto colon = spec.find(':');
@@ -214,7 +215,17 @@ int probe(const std::string& case_path, const std::string& entry_text, const std
     base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
     const Program start = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
     std::vector<std::pair<frame::HeldStrat, frame::HeldStrat>> strats;  // (held strat, finished on TARGET)
-    for (const frame::HeldStrat& held : frame::held_strats(base, start, held_face(entry_text), faces, takeoff, max_held)) {
+    // The direction of progress: from the initial position to the target block's centre.
+    std::array<double, 2> progress{0., 0.};
+    for (const Value& block : items(at(fields(request), "blocks")))
+        if (as_text(at(fields(block), "id")) == goal.face) {
+            const Array& box = items(items(at(fields(block), "boxes")).at(0));
+            const Array& position = items(at(fields(at(fields(request), "initial")), "position"));
+            progress = {(num(box[0]).value + num(box[3]).value) / 2 - num(position[0]).value,
+                        (num(box[2]).value + num(box[5]).value) / 2 - num(position[2]).value};
+        }
+    for (const frame::HeldStrat& held :
+         frame::held_strats(base, start, held_face(entry_text), faces, takeoff, progress, max_held)) {
         if (target == "-") {  // the held strats alone
             strats.emplace_back(held, held);
             continue;

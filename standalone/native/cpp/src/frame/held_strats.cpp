@@ -10,6 +10,7 @@
 #include <set>
 
 #include "pkc/reachability/service.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc::frame {
@@ -140,6 +141,31 @@ std::vector<HeldStrat> landings_on(const GenerationContext& base, const HeldStra
     return by_shape(std::move(out), kVariantsPerShape);
 }
 
+// Whether the moves `to` appended to `from` keep to the leg's direction (held_strats); records in `to` the furthest
+// plane a forward entry crossed.
+bool keeps_direction(const HeldStrat& from, HeldStrat& to, const std::optional<LegClass>& leg) {
+    if (!leg) return true;
+    const auto& rows = to.program.profile.position_constraints;
+    for (std::size_t i = from.program.profile.position_constraints.size(); i < rows.size(); ++i) {
+        const PositionConstraint& row = rows[i];
+        const std::string& name = row.name ? *row.name : "";
+        if (name.size() <= 8 || name.compare(name.size() - 8, 8, ":outside") != 0 || (row.mode != "X" && row.mode != "Z"))
+            continue;
+        // Outside at or above the plane enters moving down the axis, and the reverse.
+        const std::int64_t sign = row.cmp == "GE" ? -1 : 1;
+        const int a = row.mode == "X" ? 0 : 1;
+        if (!leg->allowed.count({row.mode, sign})) {
+            if (to.forward) return false;
+            continue;
+        }
+        if (leg->heading[a] * static_cast<double>(sign) <= 0.) continue;
+        const double plane = row.rhs.value * static_cast<double>(sign);
+        if (to.forward && plane <= *to.forward + kSameEdge) return false;
+        to.forward = plane;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::string move_of(const MovementChoice& choice) {
@@ -214,8 +240,11 @@ std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& 
 
 std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start, const HeldFace& entry,
                                    const std::vector<std::string>& faces, const std::string& takeoff,
-                                   std::int64_t max_held) {
+                                   const std::array<double, 2>& progress, std::int64_t max_held) {
     const std::set<std::string> set(faces.begin(), faces.end());
+    const std::optional<LegClass> leg =
+        std::hypot(progress[0], progress[1]) > 0. ? std::optional<LegClass>(leg_class(progress[0], progress[1]))
+                                                  : std::nullopt;
     std::vector<HeldStrat> level;
     for (const HeldStrat& entered : landings(base, HeldStrat{start, {}, 0, 0, 0, ""}, entry.face, entry.entry)) {
         const std::int64_t landed = entered.program.profile.duration;
@@ -227,7 +256,8 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
         auto hops = [&](const HeldStrat& strat) {
             std::vector<HeldStrat> out;
             for (HeldStrat hop : landings_on(base, strat, set, ""))
-                if (jumps_after(strat.program, hop.program)) out.push_back(std::move(hop));
+                if (jumps_after(strat.program, hop.program) && keeps_direction(strat, hop, leg))
+                    out.push_back(std::move(hop));
             return out;
         };
         std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
@@ -246,7 +276,9 @@ std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program&
                         ran_onto.count(*onto))
                         continue;
                     if (const std::optional<Program> child = append_screened(base, strat.program, choice)) {
-                        next.push_back(arrive(strat, appended(strat, *child, choice), *onto));
+                        HeldStrat ran = arrive(strat, appended(strat, *child, choice), *onto);
+                        if (!keeps_direction(strat, ran, leg)) continue;
+                        next.push_back(std::move(ran));
                         ran_onto.insert(*onto);
                     }
                 }

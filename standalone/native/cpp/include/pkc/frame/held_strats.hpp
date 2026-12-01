@@ -22,6 +22,7 @@ struct HeldStrat {
     std::string face;                // the face the program ends grounded on, empty before the first landing
     std::vector<std::int64_t> ends;  // the program's duration after each move
     std::size_t entry = 0;           // moves before the first landing on the held set
+    std::optional<double> forward;   // the furthest plane, along the direction of progress, a move entered forward across
 };
 
 struct HeldFace {
@@ -39,12 +40,15 @@ std::vector<HeldStrat> landings(const GenerationContext& base, const HeldStrat& 
 // S12). From `start`, land on `entry`'s face by its entry move (an ordinary move, not held), then over the set run ticks
 // while fewer than the shortest jump from the landing onto a face of the set, then run ticks followed by one, two, ...
 // such jumps (all run ticks first; a slab boost from one face of the set to another is one of these jumps), ending
-// grounded on `takeoff`. Strats of at most `max_held` ticks from the entry landing, ordered by held ticks, then jumps,
-// then most meeting steps (a step across the edge where two faces' regions meet is the natural one; geometry orders,
-// never excludes).
+// grounded on `takeoff`. Moves keep to the direction of `progress` (a horizontal vector; zero for none): a move that
+// enters a region across a plane forward along it (its outside row's side, the leg's class as O10 reads it) must cross
+// one further along than any before, and none enters backward after a forward one; sideways entries are free (user,
+// 2026-11-30: one z+ grind into b15's strip, then any number of x+ grinds). Strats of at most `max_held` ticks from the
+// entry landing, ordered by held ticks, then jumps, then most meeting steps (a step across the edge where two faces'
+// regions meet is the natural one; geometry orders, never excludes).
 std::vector<HeldStrat> held_strats(const GenerationContext& base, const Program& start, const HeldFace& entry,
                                    const std::vector<std::string>& faces, const std::string& takeoff,
-                                   std::int64_t max_held);
+                                   const std::array<double, 2>& progress, std::int64_t max_held);
 
 // A move's facts against the next guide point: its ticks; offset, how far its rows hold the player off the line through
 // the guide point along the direction of progress; distance, how far they hold it from the guide point. Each is the

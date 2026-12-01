@@ -34,7 +34,7 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     base.threshold = Num{0., false};
     base.max_inputs = 60;
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", 4);
+    const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
     // The shortest jump back onto the face that any strat makes, read off the strats themselves.
     std::int64_t shortest = std::numeric_limits<std::int64_t>::max();
@@ -80,15 +80,21 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
     base.threshold = Num{0., false};
     base.max_inputs = 60;
     const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
-    const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", 4);
+    const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
     bool boosted_within = false, ground = false;
     for (const frame::HeldStrat& s : strats) {
         EXPECT_EQ("high", s.face);
-        // A grind names the side it enters the ceiling from.
-        for (const std::string& move : s.moves)
+        // A grind names the side it enters the ceiling from; progress runs +x, so after a move entering from x- (forward)
+        // none enters from x+ (backward).
+        bool forward = false;
+        for (std::size_t m = s.entry; m < s.moves.size(); ++m) {
+            const std::string& move = s.moves[m];
             if (move.rfind("grind", 0) == 0)
                 EXPECT_TRUE(move.rfind("grind x", 0) == 0 || move.rfind("grind z", 0) == 0) << move;
+            if (forward) EXPECT_EQ(std::string::npos, move.find(" x+ ")) << move;
+            forward = forward || move.find(" x- ") != std::string::npos;
+        }
         // Facts per held move: its ticks add up to the held ticks. Against a guide point at high's far x+ edge, a move
         // whose rows allow standing on that edge's line is no offset away from it.
         const auto facts = frame::move_facts(s, s.entry, {4.7, 0.}, {1., 0.});
