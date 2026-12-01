@@ -82,6 +82,24 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
     return result;
 }
 
+std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
+    const auto surface = [](const ContactEvent& e) { return e.surface ? e.surface->value : std::nullopt; };
+    const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(e.plane->value) : std::nullopt; };
+    std::map<std::pair<std::int64_t, std::string>, std::size_t> merged;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        auto [found, inserted] = merged.try_emplace({events[i].offset, events[i].axis}, i);
+        if (inserted) continue;
+        const ContactEvent& previous = events[found->second];
+        if (plane(previous) != plane(events[i]) || previous.direction != events[i].direction ||
+            surface(previous) != surface(events[i]))
+            fail("Conflicting contacts on one input axis");
+    }
+    std::vector<ContactEvent> result;
+    result.reserve(merged.size());
+    for (const auto& [slot, index] : merged) result.push_back(std::move(events[index]));
+    return result;
+}
+
 void validate_contact_events(Object& route) {
     const Value& listed_events = get_or_insert(route, "contactEvents", array({}));
     if (!is_list(listed_events)) fail("contactEvents must be a list");

@@ -134,7 +134,7 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     Object request = fields(fixture);
     put(request, "finishAtExit", boolean(true));
     put(request, "maxSchedules", integer_value(2000));
-    const Value generated = generate_ladder_schedules(object(request));
+    const Value generated = test::generate_ladder_schedules(object(request));
     std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // first-insertion key order, last value wins
     for (const Value& s : items(key(generated, "schedules"))) {
         if (!json_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;

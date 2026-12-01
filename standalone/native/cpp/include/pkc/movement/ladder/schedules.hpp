@@ -45,14 +45,52 @@ struct LadderRequest {
 
 // The checked request with its defaults; an invalid request throws std::invalid_argument.
 LadderRequest prepare_ladder_request(const Value& request);
+// The events as a shared-movement route of one n-tick leg validates them; invalid events throw std::invalid_argument.
+std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events, std::int64_t n);
 
 struct ScheduleStops {
     std::function<bool()> deadline_passed;  // empty: no deadline
     std::function<bool()> cancelled;        // empty: never
 };
 
-// generate_ladder_schedules(request, cancel_event=..., deadline=...): the schedules, the entry windows, the stats
-// and how the run ended, as JSON for the ladder modules that hold it.
-Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops = {});
+// An entry window with the entry states its delay allows inside the input horizon.
+struct EntryWindow {
+    LadderEntry entry;
+    std::vector<std::int64_t> entry_states;
+};
+
+// What a generation run saw: the skeletons proposed, deduplicated and kept, the mask work and vertical traces, the
+// schedules generated, the rejections by reason (in first-seen order) and the entry states the horizon clipped.
+struct ScheduleStats {
+    std::int64_t skeleton_origins = 0, duplicate_skeletons = 0, skeletons = 0, mask_work = 0, vertical_traces = 0,
+                 generated = 0;
+    OrderedMap<std::int64_t> rejected;
+    std::int64_t entry_delay_clipped = 0;
+};
+
+// The schedules of one airtime and post-exit length, by index.
+struct TimingGroup {
+    std::int64_t airtime = 0, post_exit_ticks = 0;
+    std::vector<std::int64_t> schedule_indices;
+};
+
+// How a generation run went: its entry windows, stats, how it ended (exhausted, a limit, the deadline or cancelled)
+// and whether it was complete or a limit dropped work.
+struct GenerationRun {
+    std::vector<EntryWindow> entry_windows;
+    ScheduleStats stats;
+    std::string termination;
+    bool generation_complete = false, heuristic_drops = false;
+};
+
+// A generation run's schedules (vertical checks only; no horizontal solve or ranking ran), the run, and the schedules
+// grouped by timing.
+struct LadderSchedules {
+    std::vector<LadderSchedule> schedules;
+    GenerationRun run;
+    std::vector<TimingGroup> timing_groups;
+};
+
+LadderSchedules generate_ladder_schedules(const LadderRequest& request, const ScheduleStops& stops = {});
 
 }  // namespace pkc

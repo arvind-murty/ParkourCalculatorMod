@@ -108,7 +108,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     const Value request = json(R"({"version": 1, "initial": {"position": 1.2, "velocity": -0.8}, "region": {"minY": 0, "maxY": 5},
         "entries": [{"family": "side", "firstCandidateState": 0}], "finishAtExit": true,
         "exitKinds": ["side"], "exitStates": [2], "maxInputs": 2, "entryDelay": 0, "allowPrimaryClimb": false})");
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value& schedules = key(generated, "schedules");
     std::set<std::vector<bool>> masks;
     for (const Value& s : items(schedules)) {
@@ -133,7 +133,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     const Array& position = items(key(key(still, "trace"), "position"));
     ASSERT_FALSE(position.empty());  // position[-1]
     EXPECT_TRUE(almost_equal(num(position.back()).value, .9));
-    EXPECT_THROW(generate_ladder_schedules(object(with(fields(request), "allowPrimaryClimb", integer_value(1)))),
+    EXPECT_THROW(test::generate_ladder_schedules(object(with(fields(request), "allowPrimaryClimb", integer_value(1)))),
                  std::invalid_argument);
 }
 

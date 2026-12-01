@@ -18,6 +18,9 @@ namespace pkc {
 
 // merge_contacts(contacts, scene=scene) on (state, axis) keys; `axis` stands in for every contact's own.
 Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis = std::nullopt);
+// The contact events merged by input slot (offset, axis), in slot order: events on one slot must agree on plane,
+// direction and surface (std::invalid_argument otherwise), and the first is kept.
+std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events);
 void validate_contact_events(Object& route);  // edits the route in place
 // The smallest rectangle holding every region.
 Region bounding_region(const std::vector<Region>& regions);

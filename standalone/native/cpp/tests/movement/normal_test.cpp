@@ -300,7 +300,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     put(schedule, "trace", trace);
     put(event, "schedule", object(schedule));
     const Array units = items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])"));
-    const Value child = movement_choice_value("ladder_fall", state, fields(trace), {}, units, {object(event)});
+    const Value child = test::movement_choice_value("ladder_fall", state, trace, {}, units, {object(event)});
     ASSERT_FALSE(is_null(child));
     const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
     ASSERT_TRUE(combined.has_value());
@@ -322,7 +322,7 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     Program program = empty_program(key(route, "initial"));
     std::int64_t cut = 0;
     for (const Value& event : items(key(route, "ladderEvents"))) {
-        const Value choice = ladder_event_choice(event, cut);
+        const Value choice = test::ladder_event_choice(event, cut);
         ASSERT_FALSE(is_null(choice));
         auto child = append_choice(program, choice_from_value(choice));
         ASSERT_TRUE(child.has_value());

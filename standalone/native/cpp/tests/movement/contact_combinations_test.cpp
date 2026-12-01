@@ -60,16 +60,12 @@ Value ev(const std::string& axis, std::int64_t tick = 0, std::int64_t direction 
 
 std::vector<Array> combinations(const Array& pool, std::int64_t max_events = 3, std::int64_t limit = 1000,
                                 const Array& ladder_windows = {}) {
-    ContactCombinations stream(pool, max_events, limit, ladder_windows, {}, false);
-    std::vector<Array> out;
-    while (auto chosen = stream.next()) out.push_back(*chosen);
-    return out;
+    return test::contact_combinations(pool, max_events, limit, ladder_windows, false);
 }
 
 Value profiles(const Value& source_top, const Value& target_top, const Array& opportunities, std::int64_t max_inputs,
                std::int64_t max_events, std::int64_t limit) {
-    return generate_contact_profiles(source_top, target_top, opportunities, max_inputs, max_events, limit, std::nullopt,
-                                     std::nullopt, {}, {}, std::nullopt);
+    return test::generate_contact_profiles(source_top, target_top, opportunities, max_inputs, max_events, limit);
 }
 
 Value slice(const Value& list, std::size_t begin, std::size_t end) {
@@ -183,7 +179,7 @@ TEST(CombinationTests, ConflictingPlaneRejectedAndCompatibleDuplicateMerged) {
 
 TEST(CombinationTests, TouchingCoplanarCeilingsAreOneContactWithBothMembers) {
     const Value boxes = json("[[0, 3, 0, 1, 4, 1], [1, 3, 0, 2, 4, 1]]");
-    const Array opportunities = ceiling_opportunities(items(boxes), 12);
+    const Array opportunities = test::ceiling_opportunities(items(boxes), 12);
     EXPECT_EQ(12u, combinations(opportunities, 1).size());
     const Value generated = profiles(real(0.), real(0.), opportunities, 200, 1, 1000);
     const Array& found = items(key(generated, "profiles"));
@@ -303,7 +299,7 @@ TEST(MixedVerticalTests, ProfileRegeneratesAirtimeForWallAndCeilingCombinations)
     const Value c = ev("Y", 0, 1, json("[-2, 3, -2, 3, 4, 3]"));
     ContactProfileOptions options;
     options.max_inputs = 30;
-    const Value profile = contact_profile(integer_value(1), integer_value(1), {h, c}, options);
+    const Value profile = test::contact_profile(integer_value(1), integer_value(1), {h, c}, options);
     EXPECT_TRUE(json_eq(json("3"), key(profile, "duration")));
     EXPECT_TRUE(json_eq(real(kRestCarry), items(key(profile, "velocity")).at(1)));
     EXPECT_EQ((std::set<std::string>{"X", "Y"}), axes(profile));

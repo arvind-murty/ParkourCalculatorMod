@@ -98,6 +98,8 @@ Array listed(const std::vector<MovementUnit>& units) {
     return out;
 }
 
+}  // namespace
+
 Value merged(const Value& base, const Value& given) {
     if (!is_object(base) || !is_object(given)) return given;
     Object out = fields(base);
@@ -108,8 +110,6 @@ Value merged(const Value& base, const Value& given) {
     return object(std::move(out));
 }
 
-}  // namespace
-
 LadderSchedule schedule_of(const Value& schedule) {
     return codec::from_value<LadderSchedule>(merged(codec::encode(LadderSchedule{}), schedule), "schedule");
 }
@@ -119,10 +119,9 @@ Array ladder_units(const Object& schedule, const Value& region) {
                                     is_null(region) ? std::nullopt : std::optional(as_text(region))));
 }
 Array movement_program(std::int64_t ticks, const Array& events) {
-    Array completed;
+    std::vector<LadderEvent> completed;
     for (const Value& event : events)
-        completed.push_back(
-            object(with(fields(event), "schedule", codec::encode(schedule_of(at(fields(event), "schedule"))))));
+        completed.push_back(codec::from_value<LadderEvent>(merged(codec::encode(LadderEvent{}), event), "event"));
     return listed(pkc::movement_program(ticks, completed));
 }
 UnitMasks compile_units(std::int64_t ticks, const Array& units) { return pkc::compile_units(ticks, units_of(units)); }

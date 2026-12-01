@@ -64,7 +64,7 @@ TEST(LadderRegionTests, ExpiredGenerationBudgetRetainsUnknownStatus) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
     ScheduleStops stops;
     stops.deadline_passed = [] { return true; };  // a deadline already past
-    const Value result = generate_ladder_schedules(config, stops);
+    const Value result = test::generate_ladder_schedules(config, stops);
     EXPECT_TRUE(json_eq(text("deadline"), key(result, "termination")));
     EXPECT_FALSE(is_truthy(key(result, "generationComplete")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "schedules")));
@@ -111,7 +111,7 @@ TEST(LadderRegionTests, HorizontalVerticalStripsMergeWithoutDiagonalOrHoleFillin
 // A known failure, disabled so ctest stays green: ladders are not wired into the search (deferred item M6).
 TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
-    const Value generated = generate_ladder_schedules(config);
+    const Value generated = test::generate_ladder_schedules(config);
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules"))) {
         if (found || !json_equal(key(s, "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) ||
@@ -127,9 +127,9 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Value walls = test::climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
     const Value wall = items(walls).at(0);
     const Value ceiling = json("[-2, 4.0, -2, 3, 5, 3]");
-    const Array contacts = test::ceiling_sequence(s, ceiling_options({ceiling}).at(0));
+    const Array contacts = test::ceiling_sequence(s, test::ceiling_options({ceiling}).at(0));
     EXPECT_GT(contacts.size(), 1u);
-    const Value changed = with_contacts(s, contacts, fields(col), fields(wall), integer_value(0), 40);
+    const Value changed = test::with_contacts(s, contacts, col, wall, integer_value(0), 40);
     ASSERT_FALSE(is_null(changed));  // the lines below index it
     EXPECT_FALSE(json_equal(key(key(s, "trace"), "position"), key(key(changed, "trace"), "position")));
     for (const Value& e : items(key(changed, "contactEvents"))) {
@@ -149,7 +149,7 @@ TEST(LadderRegionTests, GeneratorMarksUnprobedTransferEntriesWithoutClaimingVali
     put(e, "firstCandidateState", state);
     entries.at(0) = object(e);
     put(config, "entries", array(entries));
-    const Value generated = generate_ladder_schedules(object(config));
+    const Value generated = test::generate_ladder_schedules(object(config));
     const Value window = items(key(generated, "entryWindows")).at(0);
     EXPECT_EQ(nullptr, get(fields(window), "firstValidatedState"));
     EXPECT_TRUE(json_eq(state, key(window, "firstCandidateState")));

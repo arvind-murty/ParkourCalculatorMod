@@ -65,7 +65,7 @@ TEST(ClimbableContractTests, InvalidCellsSettingsAndConflictingMetadataAreReject
 
 TEST(ClimbableContractTests, FiniteWallMustOverlapTheActualClimbHeight) {
     const Value config = read_json(recorded("fixtures/ladder-schedule-generator.json"));
-    const Value generated = generate_ladder_schedules(config);
+    const Value generated = test::generate_ladder_schedules(config);
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules"))) {
         std::int64_t hits = 0;

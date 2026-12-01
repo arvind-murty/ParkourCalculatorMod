@@ -17,24 +17,20 @@ namespace {
 
 int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
 
-std::vector<std::int64_t> all_members(const Array& solids) {
+std::vector<std::int64_t> all_members(const std::vector<Box>& solids) {
     std::vector<std::int64_t> members;
     for (std::size_t i = 0; i < solids.size(); ++i) members.push_back(static_cast<std::int64_t>(i));
     return members;
 }
 
-std::string solid_names(const FaceOption& option, const std::optional<Array>& block_ids) {
+std::string solid_names(const FaceOption& option, const std::optional<std::vector<std::string>>& block_ids) {
     std::set<std::string> names;
     for (const std::int64_t i : option.members)
-        names.insert(block_ids && !block_ids->empty() ? as_text(block_ids->at(static_cast<std::size_t>(i)))
+        names.insert(block_ids && !block_ids->empty() ? block_ids->at(static_cast<std::size_t>(i))
                                                       : "solid:" + std::to_string(i));
     std::string joined;
     for (const std::string& name : names) joined += (joined.empty() ? "" : "+") + name;
     return joined;
-}
-
-bool is_text(const Value& value, const char* expected) {
-    return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
 }
 
 // A canonical text of a tuple key, numbers compared by value (1 == 1.0).
@@ -63,32 +59,29 @@ std::string key_of(const Array& parts) {
 
 }  // namespace
 
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
-                                              const std::vector<std::int64_t>& members) {
-    const std::vector<Box> boxes = codec::from_value<std::vector<Box>>(array(solids), "solids");
-    const SceneGeometry geometry(boxes);
+std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
+                                              const Num& clearance, const std::vector<std::int64_t>& members) {
+    const SceneGeometry geometry(solids);
     std::vector<FaceOption> out;
     for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, members))
-        out.push_back(face_option(option, boxes));
+        out.push_back(face_option(option, solids));
     return out;
 }
 
-std::pair<double, double> wall_heights(const Array& region, const std::string& axis) {
-    return axis == "X" ? std::pair{num(region[0]).value, num(region[2]).value}
-                       : std::pair{num(region[1]).value, num(region[3]).value};
+std::pair<double, double> wall_heights(const Region& region, const std::string& axis) {
+    return axis == "X" ? std::pair{region[0].value, region[2].value} : std::pair{region[1].value, region[3].value};
 }
 
-std::vector<FaceOption> ceiling_options(const Array& solids) {
+std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids) {
     return solid_contact_options(solids, 1, -1, flt(kSolverMargin), all_members(solids));
 }
 
-Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
+std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, std::int64_t horizon) {
     const std::vector<FaceOption> options = ceiling_options(solids);
-    Array out;
+    std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const FaceOption& option : options)
-            out.push_back(
-                codec::encode(contact_event(option, "Y", 1, tick, "ceiling", solid_names(option, std::nullopt))));
+            out.push_back(contact_event(option, "Y", 1, tick, "ceiling", solid_names(option, std::nullopt)));
     return out;
 }
 
@@ -126,83 +119,83 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
     return selected;
 }
 
-Value contact_profile(const Value& source_top, const Value& target_top, const Array& events,
-                      const ContactProfileOptions& options) {
+std::optional<Profile> contact_profile(const Num& source_top, const std::optional<Num>& target_top,
+                                       const std::vector<ContactEvent>& events, const ContactProfileOptions& options) {
     const std::int64_t n = options.max_inputs;
-    Array ladder = options.ladder ? *options.ladder : Array(static_cast<std::size_t>(n + 1), boolean(false));
-    Array sneak = options.sneak ? *options.sneak : Array(static_cast<std::size_t>(n), boolean(false));
-    while (static_cast<std::int64_t>(ladder.size()) < n + 1) ladder.push_back(boolean(false));
-    while (static_cast<std::int64_t>(sneak.size()) < n) sneak.push_back(boolean(false));
-    Array hit(static_cast<std::size_t>(n), boolean(false)), vertical;
-    for (const Value& e : events) {
-        const Object& event = fields(e);
-        const std::int64_t tick = as_int(at(event, "offset"));
-        if (tick < 0 || tick >= n) return kNull;
-        if (as_text(at(event, "axis")) == "Y") {
-            Object row{{"state", integer_value(tick + 1)}, {"plane", at(event, "plane")}, {"direction", at(event, "direction")}};
-            if (is_text(get_or_null(event, "role"), "step")) put(row, "step", boolean(true));
-            vertical.push_back(object(std::move(row)));
+    const auto size = static_cast<std::size_t>(n);
+    std::vector<bool> ladder = options.ladder.value_or(std::vector<bool>{});
+    std::vector<bool> sneak = options.sneak.value_or(std::vector<bool>{});
+    if (ladder.size() < size + 1) ladder.resize(size + 1, false);
+    if (sneak.size() < size) sneak.resize(size, false);
+    ladder.resize(size + 1);
+    sneak.resize(size);
+    std::vector<bool> hit(size, false);
+    std::vector<VerticalContact> vertical;
+    for (const ContactEvent& event : events) {
+        const std::int64_t tick = event.offset;
+        if (tick < 0 || tick >= n) return std::nullopt;
+        if (event.axis == "Y") {
+            VerticalContact row;
+            row.state = tick + 1;
+            if (!event.plane) fail("A vertical contact event needs its plane");
+            row.plane = *event.plane;
+            row.direction = event.direction;
+            if (event.role == "step") row.step = true;
+            vertical.push_back(std::move(row));
         } else {
-            hit[static_cast<std::size_t>(tick)] = boolean(true);
+            hit[static_cast<std::size_t>(tick)] = true;
         }
     }
-    Array jump{options.jump_at_start ? real(f32(.42)) : kNull};
-    for (std::int64_t t = 1; t < n; ++t) jump.push_back(kNull);
-    const Value velocity = is_null(options.initial_velocity) ? real(-kGravity * kYDrag) : options.initial_velocity;
-    Value trace_value;
+    std::vector<Nullable<Num>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0].value = flt(f32(.42));
+    const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
+    Trace trace;
     try {
         TraceOptions trace_options;
-        if (!is_null(target_top)) trace_options.target_top = num(target_top);
+        trace_options.target_top = target_top;
         trace_options.min_landing_state = options.min_landing_state;
         trace_options.stop_on_landing = true;
-        trace_value = codec::encode(trace_ladder_schedule(
-            ScalarState{options.initial_ground, num(source_top), false, num(velocity)},
-            flag_list(array(Array(ladder.begin(), ladder.begin() + n + 1)), "ladder"),
-            flag_list(array(Array(sneak.begin(), sneak.begin() + n)), "Sneak"), flag_list(array(hit), "hit"),
-            impulse_list(array(jump), static_cast<std::size_t>(n)), vertical_contacts_from_value(array(vertical)),
-            flt(.005), trace_options));
+        trace = trace_ladder_schedule(ScalarState{options.initial_ground, source_top, false, velocity}, ladder, sneak,
+                                      hit, jump, vertical, flt(.005), trace_options);
     } catch (const std::invalid_argument&) {
-        return kNull;
+        return std::nullopt;
     }
-    const Object& trace = fields(trace_value);
-    const std::int64_t ticks = as_int(at(trace, "ticks"));
-    if (as_text(at(trace, "status")) != (is_null(target_top) ? "simulated" : "landed")) return kNull;
-    for (const Value& e : events)
-        if (as_int(at(fields(e), "offset")) >= ticks) return kNull;
-    const Array& position = items(at(trace, "position"));
-    Array checked;
-    for (const Value& e : events) {
-        Object event = fields(e);
-        const std::string& axis = as_text(at(event, "axis"));
-        if (axis != "Y") {
-            const double y = num(position.at(static_cast<std::size_t>(as_int(at(event, "offset")) + 1))).value;
-            Array regions;
-            for (const Value& r : items(at(event, "regions"))) {
-                const auto [lo, hi] = wall_heights(items(r), axis);
+    if (trace.status != (target_top ? "landed" : "simulated")) return std::nullopt;
+    for (const ContactEvent& e : events)
+        if (e.offset >= trace.ticks) return std::nullopt;
+    std::vector<ContactEvent> checked;
+    for (ContactEvent event : events) {
+        if (event.axis != "Y") {
+            const double y = trace.position.at(static_cast<std::size_t>(event.offset + 1)).value;
+            std::vector<Region> regions;
+            if (!event.regions) fail("A horizontal contact event needs its regions");
+            for (const Region& r : *event.regions) {
+                const auto [lo, hi] = wall_heights(r, event.axis);
                 if (lo < y && y < hi) regions.push_back(r);
             }
-            if (regions.empty()) return kNull;
-            put(event, "regions", array(regions));
+            if (regions.empty()) return std::nullopt;
+            event.regions = std::move(regions);
         }
-        checked.push_back(object(std::move(event)));
+        checked.push_back(std::move(event));
     }
-    const Object& vertical_trace = fields(at(trace, "vertical"));
-    Array jumped;
-    for (const Value& v : items(at(vertical_trace, "jumpVelocity"))) jumped.push_back(boolean(!is_null(v)));
-    return object({{"duration", integer_value(ticks)},
-                   {"landingPhase", text("pre")},
-                   {"position", at(trace, "position")},
-                   {"velocity", at(trace, "velocity")},
-                   {"grounded", at(trace, "onGround")},
-                   {"contacts", at(vertical_trace, "contacts")},
-                   {"jump", array(jumped)},
-                   {"sneak", at(trace, "sneak")},
-                   {"ladderTicks", at(trace, "ladderTicks")},
-                   {"contactEvents", array(checked)}});
+    Profile profile;
+    profile.duration = trace.ticks;
+    profile.landing_phase = "pre";
+    profile.composition = "movement_program";
+    profile.position = trace.position;
+    profile.velocity = trace.velocity;
+    profile.grounded = trace.on_ground;
+    profile.contacts = trace.vertical.contacts;
+    for (const Nullable<Num>& v : trace.vertical.jump_velocity) profile.jump.push_back(v.value.has_value());
+    profile.sneak = trace.sneak;
+    profile.ladder_ticks = trace.ladder_ticks;
+    profile.contact_events = std::move(checked);
+    return profile;
 }
 
-Array contact_opportunities(const Array& solids, std::int64_t horizon, const std::optional<Array>& block_ids,
-                            bool ceilings, bool horizontal) {
+std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, std::int64_t horizon,
+                                                const std::optional<std::vector<std::string>>& block_ids,
+                                                bool ceilings, bool horizontal) {
     struct Face {
         std::string axis;
         std::int64_t direction;
@@ -217,19 +210,18 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, const std
                                                             all_members(solids)))
                 faces.push_back({axis, direction, std::move(option)});
         }
-    Array out;
+    std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Face& face : faces)
-            out.push_back(codec::encode(contact_event(face.option, face.axis, face.direction, tick,
-                                                      face.axis == "Y" ? "ceiling" : "contact",
-                                                      solid_names(face.option, block_ids))));
+            out.push_back(contact_event(face.option, face.axis, face.direction, tick,
+                                        face.axis == "Y" ? "ceiling" : "contact", solid_names(face.option, block_ids)));
     return out;
 }
 
 struct ContactCombinations::State {
-    Array pool;
+    std::vector<ContactEvent> pool;
     std::int64_t max_events = 3, limit = 1000, inspected = 0;
-    Array ladder_windows;
+    std::vector<LadderWindow> ladder_windows;
     std::function<bool()> cancelled;
     bool independent = false, finished = false;
     struct Stream {
@@ -255,20 +247,21 @@ struct ContactCombinations::State {
     std::size_t position = 0;
 };
 
-ContactCombinations::ContactCombinations(const Array& opportunities, std::int64_t max_events, std::int64_t limit,
-                                         Array ladder_windows, std::function<bool()> cancelled, bool independent_events)
+ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opportunities, std::int64_t max_events,
+                                         std::int64_t limit, std::vector<LadderWindow> ladder_windows,
+                                         std::function<bool()> cancelled, bool independent_events)
     : state_(std::make_unique<State>()) {
     integer(integer_value(max_events), "maximum combined contacts", 1, 200);
     integer(integer_value(limit), "combination work limit", 1, 2000000);
     State& s = *state_;
     std::set<std::string> seen;
-    for (const Value& e : opportunities) {
-        const Object& event = fields(e);
-        const Value* role = get(event, "role");
-        const std::string key = key_of({at(event, "leg"), at(event, "offset"), at(event, "axis"), at(event, "plane"),
-                                        at(event, "direction"), role ? *role : text("contact"),
-                                        get_or_null(event, "surface"), at(event, "regions"), at(event, "boxes")});
-        if (seen.insert(key).second) s.pool.push_back(e);
+    for (const ContactEvent& event : opportunities) {
+        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset), text(event.axis),
+                                        codec::encode(event.plane.value()), integer_value(event.direction),
+                                        text(event.role.value_or("contact")),
+                                        codec::encode(event.surface.value_or(Nullable<std::string>{})),
+                                        codec::encode(event.regions.value()), codec::encode(event.boxes.value())});
+        if (seen.insert(key).second) s.pool.push_back(event);
     }
     s.max_events = max_events;
     s.limit = limit;
@@ -276,12 +269,13 @@ ContactCombinations::ContactCombinations(const Array& opportunities, std::int64_
     s.cancelled = std::move(cancelled);
     s.independent = independent_events;
     const std::size_t largest = std::min<std::size_t>(static_cast<std::size_t>(max_events), s.pool.size());
-    for (std::size_t size = 1; size <= largest; ++size) s.streams.push_back(std::make_shared<State::Stream>(State::Stream{size, {}, false, false}));
+    for (std::size_t size = 1; size <= largest; ++size)
+        s.streams.push_back(std::make_shared<State::Stream>(State::Stream{size, {}, false, false}));
 }
 
 ContactCombinations::~ContactCombinations() = default;
 
-std::optional<Array> ContactCombinations::next() {
+std::optional<std::vector<ContactEvent>> ContactCombinations::next() {
     State& s = *state_;
     while (!s.finished) {
         if (s.position >= s.pass.size()) {
@@ -299,33 +293,26 @@ std::optional<Array> ContactCombinations::next() {
             return std::nullopt;
         }
         ++s.inspected;
-        Array chosen;
+        std::vector<ContactEvent> chosen;
         for (const std::size_t i : stream->chosen) chosen.push_back(s.pool[i]);
         std::set<std::int64_t> legs;
         std::set<std::pair<std::int64_t, std::string>> slots;
         std::int64_t low = INT64_MAX, high = INT64_MIN;
-        for (const Value& e : chosen) {
-            const Object& event = fields(e);
-            const std::int64_t offset = as_int(at(event, "offset"));
-            legs.insert(as_int(at(event, "leg")));
-            slots.insert({offset, as_text(at(event, "axis"))});
-            low = std::min(low, offset);
-            high = std::max(high, offset);
+        for (const ContactEvent& event : chosen) {
+            legs.insert(event.leg.value());
+            slots.insert({event.offset, event.axis});
+            low = std::min(low, event.offset);
+            high = std::max(high, event.offset);
         }
         if (legs.size() != 1 || slots.size() != chosen.size()) continue;
         const std::int64_t leg = *legs.begin();
         if (!s.independent && high - low > 1 &&
-            std::none_of(s.ladder_windows.begin(), s.ladder_windows.end(), [&](const Value& w) {
-                const Object& window = fields(w);
-                return as_int(at(window, "leg")) == leg && as_int(at(window, "start")) <= low &&
-                       high <= as_int(at(window, "end"));
+            std::none_of(s.ladder_windows.begin(), s.ladder_windows.end(), [&](const LadderWindow& w) {
+                return w.leg == leg && w.start <= low && high <= w.end;
             }))
             continue;
-        Array stated;
-        for (const Value& e : chosen)
-            stated.push_back(object(with(fields(e), "state", integer_value(as_int(at(fields(e), "offset")) + 1))));
         try {
-            merge_contacts(stated, false);
+            merge_contact_events(chosen);
         } catch (const std::invalid_argument&) {
             continue;
         }
@@ -334,40 +321,38 @@ std::optional<Array> ContactCombinations::next() {
     return std::nullopt;
 }
 
-Value generate_contact_profiles(const Value& source_top, const Value& target_top, const Array& opportunities,
-                                std::int64_t max_inputs, std::int64_t max_events, std::int64_t limit,
-                                const std::optional<Array>& ladder, const std::optional<Array>& sneak,
-                                const Array& ladder_windows, std::function<bool()> cancelled,
-                                std::optional<std::int64_t> max_horizontal) {
+ContactProfiles generate_contact_profiles(const Num& source_top, const std::optional<Num>& target_top,
+                                          const std::vector<ContactEvent>& opportunities, std::int64_t max_inputs,
+                                          std::int64_t max_events, std::int64_t limit,
+                                          const std::optional<std::vector<bool>>& ladder,
+                                          const std::optional<std::vector<bool>>& sneak,
+                                          const std::vector<LadderWindow>& ladder_windows,
+                                          std::function<bool()> cancelled, std::optional<std::int64_t> max_horizontal) {
     ContactCombinations combinations(opportunities, max_events, limit, ladder_windows, std::move(cancelled), false);
-    Array profiles;
+    ContactProfiles out;
+    out.work_limit = limit;
     std::set<std::string> seen;
-    std::int64_t attempts = 0;
     ContactProfileOptions options;
     options.max_inputs = max_inputs;
     options.ladder = ladder;
     options.sneak = sneak;
-    while (std::optional<Array> chosen = combinations.next()) {
-        ++attempts;
-        if (max_horizontal &&
-            std::count_if(chosen->begin(), chosen->end(), [](const Value& e) { return as_text(at(fields(e), "axis")) != "Y"; }) >
-                *max_horizontal)
+    while (std::optional<std::vector<ContactEvent>> chosen = combinations.next()) {
+        ++out.attempts;
+        if (max_horizontal && std::count_if(chosen->begin(), chosen->end(), [](const ContactEvent& e) {
+                                  return e.axis != "Y";
+                              }) > *max_horizontal)
             continue;
-        const Value profile = contact_profile(source_top, target_top, *chosen, options);
-        if (is_null(profile)) continue;
+        std::optional<Profile> profile = contact_profile(source_top, target_top, *chosen, options);
+        if (!profile) continue;
         Array key;
-        for (const Value& e : *chosen) {
-            const Object& event = fields(e);
-            key.push_back(array({at(event, "offset"), at(event, "axis"), at(event, "direction"), at(event, "plane"),
-                                 get_or_null(event, "surface"), at(event, "regions")}));
-        }
-        if (seen.insert(key_of(key)).second) profiles.push_back(profile);
+        for (const ContactEvent& event : *chosen)
+            key.push_back(array({integer_value(event.offset), text(event.axis), integer_value(event.direction),
+                                 codec::encode(event.plane.value()),
+                                 codec::encode(event.surface.value_or(Nullable<std::string>{})),
+                                 codec::encode(event.regions.value())}));
+        if (seen.insert(key_of(key)).second) out.profiles.push_back(std::move(*profile));
     }
-    return object({{"profiles", array(profiles)},
-                   {"attempts", integer_value(attempts)},
-                   {"workLimit", integer_value(limit)},
-                   {"complete", boolean(false)},
-                   {"scope", text("bounded_event_combinations_without_route_specific_pruning")}});
+    return out;
 }
 
 }  // namespace pkc

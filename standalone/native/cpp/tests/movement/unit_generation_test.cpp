@@ -12,6 +12,7 @@
 #include "pkc/movement/ladder/schedules.hpp"
 #include "pkc/movement/units.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
 
@@ -156,7 +157,7 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     const Value request = json(R"({"version": 1, "initial": {"position": 0.5, "velocity": 0}, "region": {"minY": 0, "maxY": 4},
         "entries": [{"family": "front", "firstCandidateState": 1}], "finishAtExit": true,
         "maxInputs": 8, "entryDelay": 0, "exitStates": [6], "exitKinds": ["side"]})");
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules")))
         if (!found && any_of(key(s, "hit"))) found = s;

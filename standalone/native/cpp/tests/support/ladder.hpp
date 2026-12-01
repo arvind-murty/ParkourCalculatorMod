@@ -3,9 +3,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/contact_profiles.hpp"
+#include "pkc/movement/contacts.hpp"
+#include "pkc/movement/ladder/schedules.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc::test {
@@ -39,5 +44,34 @@ Value own_schedule_ceilings(const Value& schedule, const Value& region_id);
 Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option, std::int64_t start,
                                 std::optional<std::int64_t> end);
 Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start = 0);
+
+// The ladder schedule, contact and choice functions on fixture JSON, each result as JSON (null for none). Fixture
+// events and schedules are completed from the records' defaults.
+LadderEvent event_of(const Value& event);
+Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops = {});
+Value mixed_schedule_pool(const Value& request, const Array& solids, const Array& schedules, std::int64_t max_variants,
+                          std::int64_t max_events, const ContactStops& stops);
+// Seeds are ladder schedules or {ticks, trace, ladderTicks} traces.
+Value contact_variants(const Array& solids, std::int64_t horizon, const Array& seeds, std::int64_t start,
+                       std::optional<std::int64_t> end, const Array& existing, std::int64_t max_variants,
+                       std::int64_t max_events, const ContactStops& stops);
+std::vector<Array> contact_combinations(const Array& pool, std::int64_t max_events, std::int64_t limit,
+                                        const Array& ladder_windows, bool independent);
+// {profiles, attempts, workLimit}.
+Value generate_contact_profiles(const Value& source_top, const Value& target_top, const Array& opportunities,
+                                std::int64_t max_inputs, std::int64_t max_events, std::int64_t limit);
+Value contact_profile(const Value& source_top, const Value& target_top, const Array& events,
+                      const ContactProfileOptions& options);
+Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
+Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceilings, bool horizontal);
+std::vector<FaceOption> ceiling_options(const Array& solids);
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
+                                              const std::vector<std::int64_t>& members);
+std::string contact_signature(const Array& events);
+Value ladder_event_choice(const Value& event, std::int64_t start = 0);
+Value with_contacts(const Value& schedule, const Array& extra, const Value& column, const Value& wall,
+                    const Value& target_top, std::int64_t max_inputs);
+Value movement_choice_value(const std::string& kind, const Value& initial, const Value& trace, const Array& contacts,
+                            const Array& units, const Array& ladder_events);
 
 }  // namespace pkc::test

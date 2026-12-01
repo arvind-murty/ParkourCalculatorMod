@@ -118,27 +118,19 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
     return units;
 }
 
-std::vector<MovementUnit> movement_program(std::int64_t ticks, const Array& events_value) {
+std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector<LadderEvent>& events_value) {
     if (events_value.empty()) return movement_program(ticks);
     integer(integer_value(ticks), "movement program ticks", 1, 200);
-    std::vector<const Object*> events;
-    for (const auto& e : events_value) events.push_back(&fields(e));
-    std::stable_sort(events.begin(), events.end(), [](const Object* a, const Object* b) {
-        return as_int(at(fields(at(*a, "schedule")), "entryState")) < as_int(at(fields(at(*b, "schedule")), "entryState"));
+    std::vector<const LadderEvent*> events;
+    for (const LadderEvent& e : events_value) events.push_back(&e);
+    std::stable_sort(events.begin(), events.end(), [](const LadderEvent* a, const LadderEvent* b) {
+        return a->schedule.entry_state < b->schedule.entry_state;
     });
     std::vector<MovementUnit> units;
     std::int64_t cursor = 0;
-    for (const Object* event : events) {
-        const Object& column = fields(at(*event, "column"));
-        std::string region_id;
-        if (const Value* id = get(column, "id")) {
-            region_id = as_text(*id);
-        } else {
-            region_id = "(" + std::to_string(as_int(at(column, "x"))) + ", " +
-                        std::to_string(as_int(at(column, "minY"))) + ", " + std::to_string(as_int(at(column, "z"))) +
-                        ", " + std::to_string(as_int(at(column, "maxY"))) + ")";
-        }
-        const LadderSchedule s = codec::from_value<LadderSchedule>(at(*event, "schedule"), "schedule");
+    for (const LadderEvent* event : events) {
+        const std::string& region_id = event->column.id;
+        const LadderSchedule& s = event->schedule;
         const std::optional<std::vector<MovementUnit>>& templates =
             s.generated_units ? s.generated_units : s.movement_units;
         std::vector<MovementUnit> segment;
@@ -195,11 +187,11 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const Array& even
     }
     if (cursor > ticks) fail("Movement unit exceeds program horizon");
     if (cursor < ticks) units.push_back(movement_unit("normal", cursor, ticks));
-    const Array& sneak = items(at(fields(at(fields(events_value[0]), "schedule")), "sneak"));
+    const std::vector<bool>& sneak = events_value[0].schedule.sneak;
     for (MovementUnit& unit : units) {
         std::vector<std::int64_t> sneaks;
         for (std::int64_t t = unit.start; t < unit.end; ++t)
-            if (is_truthy(sneak.at(t))) sneaks.push_back(t);
+            if (sneak.at(static_cast<std::size_t>(t))) sneaks.push_back(t);
         unit.sneak_inputs = std::move(sneaks);
     }
     return units;

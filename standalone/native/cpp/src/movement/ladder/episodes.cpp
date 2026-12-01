@@ -87,34 +87,45 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     if (!is_null(target_top)) preview_options.target_top = num(target_top);
     preview_options.min_landing_state = last_exit;
     preview_options.stop_on_landing = true;
-    const Value preview_value = codec::encode(trace_ladder_schedule(
+    const Trace preview = trace_ladder_schedule(
         initial_y_state(initial), ladder, flag_list(array(sneak), "Sneak"), flag_list(array(flags), "hit"),
         impulse_list(array(jump), jump.size()), vertical_contacts_from_value(array(vertical)), flt(.005),
-        preview_options));
-    const Object& preview = fields(preview_value);
+        preview_options);
     const char* expected = is_null(target_top) ? "simulated" : "landed";
-    if (as_text(at(preview, "status")) != expected) return kNull;
-    const std::size_t preview_ticks = static_cast<std::size_t>(as_int(at(preview, "ticks")));
+    if (preview.status != expected) return kNull;
+    const auto preview_ticks = static_cast<std::size_t>(preview.ticks);
     for (const auto& [episode, local] : templates) {
         try {
-            const Value hit = array(flag_values(local, std::min(preview_ticks, local.size())));
-            const Array climbs = climb_contacts(fields(object({{"hit", hit}, {"trace", preview_value}})), fields(at(*episode, "wall")));
-            selected.insert(selected.end(), climbs.begin(), climbs.end());
+            const std::vector<bool> hit(local.begin(), local.begin() + std::min(preview_ticks, local.size()));
+            for (const ContactEvent& climb :
+                 climb_contacts(hit, preview, codec::from_value<ClimbWall>(at(*episode, "wall"), "wall")))
+                selected.push_back(codec::encode(climb));
         } catch (const std::invalid_argument&) {
             return kNull;
         }
     }
     ContactProfileOptions profile_options;
     profile_options.max_inputs = max_inputs;
-    profile_options.ladder = flag_values(ladder, ladder.size());
-    profile_options.sneak = sneak;
-    profile_options.initial_velocity = velocity;
+    profile_options.ladder = ladder;
+    profile_options.sneak = flag_list(array(sneak), "Sneak");
+    profile_options.initial_velocity = num(velocity);
     profile_options.initial_ground = options.initial_ground;
     profile_options.jump_at_start = options.jump_at_start;
     profile_options.min_landing_state = last_exit;
-    const Value profile_value = contact_profile(source_top, target_top, selected, profile_options);
-    if (is_null(profile_value)) return kNull;
-    Object profile = fields(profile_value);
+    const std::optional<Profile> contact = contact_profile(
+        num(source_top), is_null(target_top) ? std::nullopt : std::optional(num(target_top)),
+        contact_events_from_value(array(selected)), profile_options);
+    if (!contact) return kNull;
+    Object profile{{"duration", integer_value(contact->duration)},
+                   {"landingPhase", text(contact->landing_phase)},
+                   {"position", codec::encode(contact->position)},
+                   {"velocity", codec::encode(contact->velocity)},
+                   {"grounded", codec::encode(contact->grounded)},
+                   {"contacts", codec::encode(contact->contacts)},
+                   {"jump", codec::encode(contact->jump)},
+                   {"sneak", codec::encode(contact->sneak)},
+                   {"ladderTicks", codec::encode(contact->ladder_ticks)},
+                   {"contactEvents", codec::encode(contact->contact_events)}};
     const std::int64_t n = as_int(at(profile, "duration"));
     Array hits, profile_jump;
     for (std::int64_t t = 0; t < n; ++t)
@@ -166,7 +177,9 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
         if (const Value* window = get(episode, "climbWindow"); window && !is_null(*window)) put(s, "climbWindow", *window);
         if (const Value* units = get(episode, "generatedUnits")) put(s, "generatedUnits", *units);
         try {
-            climb_contacts(s, fields(at(episode, "wall")));
+            climb_contacts(codec::from_value<std::vector<bool>>(at(s, "hit"), "hit"),
+                           codec::from_value<Trace>(at(s, "trace"), "trace"),
+                           codec::from_value<ClimbWall>(at(episode, "wall"), "wall"));
         } catch (const std::invalid_argument&) {
             return kNull;
         }
@@ -179,7 +192,8 @@ Value compose_ladder_episodes(const Value& source_top, const Value& target_top, 
     put(profile, "contactEvents", array(options.contacts));
     Array units;
     try {
-        units = items(codec::encode(movement_program(n, events)));
+        units = items(codec::encode(
+            movement_program(n, codec::from_value<std::vector<LadderEvent>>(array(events), "ladderEvents"))));
     } catch (const std::invalid_argument&) {
         return kNull;
     }

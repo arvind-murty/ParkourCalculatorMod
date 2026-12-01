@@ -46,19 +46,11 @@ bool unique(const Array& values) {
     return true;
 }
 
-// The events as validate_contact_events leaves them on a shared-movement route of one n-tick leg.
 std::vector<ContactEvent> checked_events(const Value& events, std::int64_t n) {
     Object route{{"contactEvents", events}, {"airtimes", array({integer_value(n)})}, {"sharedMovement", boolean(true)}};
     validate_contact_events(route);
     return contact_events_from_value(at(route, "contactEvents"));
 }
-
-struct Stats {
-    std::int64_t skeleton_origins = 0, duplicate_skeletons = 0, skeletons = 0, mask_work = 0, vertical_traces = 0,
-                 generated = 0, entry_delay_clipped = 0;
-    OrderedMap<std::int64_t> rejected;  // counts by reason, in first-seen order
-    void reject(const std::string& reason) { rejected[reason] += 1; }
-};
 
 // A schedule before its sneaks: the context's fields and a unit program's climb, with the program's units.
 struct Skeleton {
@@ -82,7 +74,7 @@ UnitContext unit_context(const LadderSchedule& context) {
 // The context merged with each variant that has a new hit mask.
 class ContextSkeletons {
 public:
-    ContextSkeletons(LadderSchedule context, Stats& stats) : context_(std::move(context)), stats_(stats) {}
+    ContextSkeletons(LadderSchedule context, ScheduleStats& stats) : context_(std::move(context)), stats_(stats) {}
 
     std::optional<Skeleton> next() {
         if (!variants_) variants_.emplace(unit_context(context_));
@@ -107,7 +99,7 @@ public:
 
 private:
     LadderSchedule context_;
-    Stats& stats_;
+    ScheduleStats& stats_;
     std::optional<UnitPrograms> variants_;
     std::vector<std::vector<bool>> seen_;
 };
@@ -291,6 +283,10 @@ private:
 
 }  // namespace
 
+std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events, std::int64_t n) {
+    return checked_events(codec::encode(events), n);
+}
+
 LadderRequest prepare_ladder_request(const Value& request) {
     if (!is_object(request)) fail("Expected a ladder schedule request");
     Object config = fields(request);
@@ -404,13 +400,12 @@ LadderRequest prepare_ladder_request(const Value& request) {
     return out;
 }
 
-Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops) {
-    const LadderRequest config = prepare_ladder_request(request);
+LadderSchedules generate_ladder_schedules(const LadderRequest& config, const ScheduleStops& stops) {
     const std::int64_t max_inputs = config.max_inputs, delay = config.entry_delay;
     const bool finish = config.finish_at_exit;
-    Stats stats;
+    LadderSchedules out;
+    ScheduleStats& stats = out.run.stats;
     std::vector<LadderSchedule> contexts;
-    Array windows;
     std::vector<std::int64_t> exit_states = config.exit_states;
     std::sort(exit_states.begin(), exit_states.end());
     for (const LadderEntry& entry : config.entries) {
@@ -420,7 +415,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
         for (std::int64_t d = 0; d <= delay; ++d)
             if (first + d < max_inputs) states.push_back(first + d);
         stats.entry_delay_clipped += delay + 1 - static_cast<std::int64_t>(states.size());
-        windows.push_back(object(with(fields(codec::encode(entry)), "entryStates", codec::encode(states))));
+        out.run.entry_windows.push_back({entry, states});
         const std::vector<ContactEvent> own = entry.contact_events.value_or(std::vector<ContactEvent>{});
         for (const std::int64_t state : states) {
             for (const std::int64_t exit_state : exit_states) {
@@ -482,10 +477,10 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
     std::vector<std::shared_ptr<MaskWork>> work;
     for (Skeleton& skeleton : skeletons) work.push_back(std::make_shared<MaskWork>(std::move(skeleton), config));
     RoundRobin<MaskWork, MaskItem> masks(std::move(work));
-    Array schedules;
+    std::vector<LadderSchedule>& schedules = out.schedules;
     std::string termination = "exhausted";
     bool work_limited = false;
-    std::map<std::pair<std::int64_t, std::int64_t>, Array> groups;
+    std::map<std::pair<std::int64_t, std::int64_t>, std::vector<std::int64_t>> groups;
     const auto max_schedules = static_cast<std::size_t>(config.max_schedules);
     while (std::optional<MaskItem> item = masks.next()) {
         if (stops.deadline_passed && stops.deadline_passed()) {
@@ -505,7 +500,7 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
         ++stats.mask_work;
         if (!item->schedule) {
             ++stats.vertical_traces;
-            if (item->rejection) stats.reject(*item->rejection);
+            if (item->rejection) stats.rejected[*item->rejection] += 1;
             continue;
         }
         if (schedules.size() >= max_schedules) {
@@ -513,43 +508,22 @@ Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops
             work_limited = true;
             break;
         }
-        Value schedule;
         try {
-            schedule = codec::encode(own_schedule_ceilings(*item->schedule, std::nullopt));
+            schedules.push_back(own_schedule_ceilings(std::move(*item->schedule), std::nullopt));
         } catch (const std::invalid_argument&) {
-            stats.reject("ladder_ceiling_successor");
+            stats.rejected["ladder_ceiling_successor"] += 1;
             continue;
         }
-        groups[{item->schedule->ticks, item->schedule->post_exit_ticks}].push_back(
-            integer_value(static_cast<std::int64_t>(schedules.size())));
-        schedules.push_back(std::move(schedule));
+        groups[{schedules.back().ticks, schedules.back().post_exit_ticks}].push_back(
+            static_cast<std::int64_t>(schedules.size()) - 1);
     }
     if (termination == "exhausted" && skeleton_limited) termination = "skeleton_limit";
     stats.generated = static_cast<std::int64_t>(schedules.size());
-    Array timing;
-    for (const auto& [key, indices] : groups)
-        timing.push_back(object({{"airtime", integer_value(key.first)},
-                                 {"postExitTicks", integer_value(key.second)},
-                                 {"scheduleIndices", array(indices)}}));
-    const Value stats_value = object({{"skeletonOrigins", integer_value(stats.skeleton_origins)},
-                                      {"duplicateSkeletons", integer_value(stats.duplicate_skeletons)},
-                                      {"skeletons", integer_value(stats.skeletons)},
-                                      {"maskWork", integer_value(stats.mask_work)},
-                                      {"verticalTraces", integer_value(stats.vertical_traces)},
-                                      {"generated", integer_value(stats.generated)},
-                                      {"rejected", codec::encode(stats.rejected)},
-                                      {"entryDelayClipped", integer_value(stats.entry_delay_clipped)}});
-    return object({{"status", text("generated")},
-                   {"schedules", array(schedules)},
-                   {"entryWindows", array(windows)},
-                   {"stats", stats_value},
-                   {"termination", text(termination)},
-                   {"generationComplete", boolean(termination == "exhausted")},
-                   {"heuristicDrops", boolean(skeleton_limited || work_limited)},
-                   {"timingGroups", array(timing)},
-                   {"validationLevel", text("vertical_schedule_only")},
-                   {"horizontalSolve", text("not_run")},
-                   {"horizontalRanking", text("not_run")}});
+    for (auto& [key, indices] : groups) out.timing_groups.push_back({key.first, key.second, std::move(indices)});
+    out.run.termination = termination;
+    out.run.generation_complete = termination == "exhausted";
+    out.run.heuristic_drops = skeleton_limited || work_limited;
+    return out;
 }
 
 }  // namespace pkc

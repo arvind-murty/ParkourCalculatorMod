@@ -107,31 +107,10 @@ bool same_numbers(const std::vector<Num>& a, const std::vector<Num>& b) {
     return true;
 }
 
-std::optional<std::string> surface_of(const ContactEvent& event) {  // the event's surface, if any
-    return event.surface ? event.surface->value : std::nullopt;
-}
-
-bool same_plane(const std::optional<Num>& a, const std::optional<Num>& b) {
-    return a.has_value() == b.has_value() && (!a || a->value == b->value);
-}
-
-// The contact events merged by state (offset + 1) and surface, without a state key.
+// The contact events merged by slot, without a state key.
 std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
-    std::map<std::pair<std::int64_t, std::string>, std::size_t> merged;
-    for (std::size_t i = 0; i < events.size(); ++i) {
-        auto [found, inserted] = merged.try_emplace({events[i].offset, events[i].axis}, i);
-        if (inserted) continue;
-        const ContactEvent& previous = events[found->second];
-        if (!same_plane(previous.plane, events[i].plane) || previous.direction != events[i].direction ||
-            surface_of(previous) != surface_of(events[i]))
-            pkc::fail("Conflicting contacts on one input axis");
-    }
-    std::vector<ContactEvent> result;
-    result.reserve(merged.size());
-    for (const auto& [key, index] : merged) {
-        result.push_back(std::move(events[index]));
-        result.back().state.reset();
-    }
+    std::vector<ContactEvent> result = merge_contact_events(std::move(events));
+    for (ContactEvent& e : result) e.state.reset();
     return result;
 }
 
@@ -159,31 +138,6 @@ void own_ceilings_without_ladders(const std::vector<ContactEvent>& contacts, std
         if (owner && owner->type == "ladder_climb") throw Unsupported("ladder ceiling contact");
         if (contact.effect == "ladder_ceiling") pkc::fail("Ladder ceiling requires a climbing owner");
     }
-}
-
-// _profile
-Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
-                         std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         const std::string& landing_phase, std::vector<RegionChoice> region_choices) {
-    Profile p;
-    p.duration = trace.ticks;
-    p.position = trace.position;
-    p.velocity = trace.velocity;
-    p.grounded = trace.on_ground;
-    p.jump.reserve(trace.vertical.jump_velocity.size());
-    for (const auto& v : trace.vertical.jump_velocity) p.jump.push_back(v.value.has_value());
-    p.sneak = trace.sneak;
-    p.ladder_ticks = trace.ladder_ticks;
-    p.contacts = trace.vertical.contacts;
-    p.contact_events = std::move(contacts);
-    p.case_events = std::move(cases);
-    p.position_constraints = std::move(constraints);
-    p.landing_phase = landing_phase;
-    p.composition = "movement_program";
-    p.generated_units = std::move(units);
-    if (!region_choices.empty()) p.region_choices = std::move(region_choices);
-    if (trace.vertical.threshold.value != kDefaultThreshold.value) p.threshold = trace.vertical.threshold;
-    return p;
 }
 
 template <class T>
@@ -410,7 +364,10 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         std::vector<MovementUnit> kept;
         for (const MovementUnit& u : templates)
             if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
-        unit_list = overlay_program(movement_program(as_int(at(trace, "ticks")), events), kept);
+        unit_list = overlay_program(
+            movement_program(as_int(at(trace, "ticks")),
+                             codec::from_value<std::vector<LadderEvent>>(array(events), "ladderEvents")),
+            kept);
         for (MovementUnit& unit : unit_list) {
             if (unit.type.rfind("ladder_", 0) == 0) {
                 std::vector<MovementUnit> effects;
@@ -754,6 +711,30 @@ std::string program_physics_key(const Program& program) {
     Value tail = array({object(std::move(rest)), encode(program.terminal_support),
                         encode(program.threshold.value_or(kDefaultThreshold)), encode(program.ladder_events)});
     return hex(sha256(h + canonical_json(tail)));
+}
+
+Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
+                         std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
+                         const std::string& landing_phase, std::vector<RegionChoice> region_choices) {
+    Profile p;
+    p.duration = trace.ticks;
+    p.position = trace.position;
+    p.velocity = trace.velocity;
+    p.grounded = trace.on_ground;
+    p.jump.reserve(trace.vertical.jump_velocity.size());
+    for (const auto& v : trace.vertical.jump_velocity) p.jump.push_back(v.value.has_value());
+    p.sneak = trace.sneak;
+    p.ladder_ticks = trace.ladder_ticks;
+    p.contacts = trace.vertical.contacts;
+    p.contact_events = std::move(contacts);
+    p.case_events = std::move(cases);
+    p.position_constraints = std::move(constraints);
+    p.landing_phase = landing_phase;
+    p.composition = "movement_program";
+    p.generated_units = std::move(units);
+    if (!region_choices.empty()) p.region_choices = std::move(region_choices);
+    if (trace.vertical.threshold.value != kDefaultThreshold.value) p.threshold = trace.vertical.threshold;
+    return p;
 }
 
 // The unit program of a profile's own timeline.

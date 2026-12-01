@@ -27,6 +27,8 @@ Value stepping_fixture(const std::string& name);  // a stepping case fixture by 
 std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal = "goal",
                                       const std::optional<std::set<std::string>>& cases = std::nullopt);
 
+// `given` over `defaults`, objects merged key by key.
+Value merged(const Value& defaults, const Value& given);
 // A fixture's ladder schedule; the fields it leaves out take LadderSchedule's defaults.
 LadderSchedule schedule_of(const Value& schedule);
 

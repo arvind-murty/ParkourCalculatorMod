@@ -8,6 +8,8 @@
 
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
+#include "../contact_records.hpp"
+#include "schedule_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
@@ -235,13 +237,14 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
          {"maxSkeletons", integer_value(16000)},
          {"maxSchedules", integer_value(std::min<std::int64_t>(200000, options.max_programs * 32))},
          {"maxMaskWork", integer_value(200000)}});
-    Object pool = fields(generate_ladder_schedules(request, {stops.deadline_passed, stops.cancelled}));
-    const Value mixed = mixed_schedule_pool(request, options.solids, items(at(pool, "schedules")),
-                                            options.max_contact_variants, options.max_events,
-                                            {stops.deadline_passed, stops.cancelled, {}});
-    Array schedules = items(at(pool, "schedules"));
-    for (const Value& m : items(at(fields(mixed), "schedules"))) schedules.push_back(m);
-    put(pool, "schedules", array(schedules));
+    const LadderRequest prepared = prepare_ladder_request(request);
+    const LadderSchedules generated = generate_ladder_schedules(prepared, {stops.deadline_passed, stops.cancelled});
+    const MixedSchedulePool mixed =
+        mixed_schedule_pool(prepared, codec::from_value<std::vector<Box>>(array(options.solids), "solids"),
+                            generated.schedules, options.max_contact_variants, options.max_events,
+                            {stops.deadline_passed, stops.cancelled, {}});
+    Array schedules = items(codec::encode(generated.schedules));
+    for (const LadderSchedule& m : mixed.schedules) schedules.push_back(codec::encode(m));
     const std::string first_channel = as_text(at(fields(faces.at(0)), "channel"));
     std::vector<std::pair<std::tuple<bool, std::int64_t, std::int64_t>, Value>> ranked;
     for (const Value& s_value : schedules) {
@@ -283,7 +286,7 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     Array ordered;
     for (const Group* g : by_rank) ordered.push_back(g->members.at(0));
     for (const Group* g : by_key) ordered.insert(ordered.end(), g->members.begin() + 1, g->members.end());
-    ordered = interleave_families(
+    ordered = interleave_families<Value>(
         ordered, [](const Value& s) { return dumps(signature_value(events_of(fields(s))), false, true); },
         [](const Value& s) { return dumps(at(fields(s), "entryState"), false, true); });
     Array programs;
@@ -313,8 +316,8 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     }
     return object({{"programs", array(programs)},
                    {"generated", integer_value(static_cast<std::int64_t>(schedules.size()))},
-                   {"generation", without(pool, {"schedules", "timingGroups"})},
-                   {"mixedContacts", without(fields(mixed), {"schedules"})},
+                   {"generation", codec::encode(generated.run)},
+                   {"mixedContacts", without(fields(codec::encode(mixed)), {"schedules"})},
                    {"unprobedEntries", boolean(std::any_of(entries.begin(), entries.end(), [](const Value& e) {
                         return get(fields(e), "firstCandidateState") != nullptr;
                     }))},
@@ -349,10 +352,13 @@ Value finish_programs(const Value& prefix_value, const Value& target_top, const 
     }
     const std::int64_t ticks = as_int(at(fields(seed), "ticks"));
     if (cut >= ticks) return result();
-    const Value variants = contact_variants(solids, ticks, {seed}, cut, std::nullopt,
-                                            items(at(fields(at(prefix, "profile")), "contactEvents")),
-                                            std::min<std::int64_t>(256, max_contact_variants), max_events,
-                                            {stops.deadline_passed, stops.cancelled, {}});
+    const ContactSeed typed_seed{ticks, codec::from_value<Trace>(at(fields(seed), "trace"), "trace"),
+                                 codec::from_value<std::vector<bool>>(at(fields(seed), "ladderTicks"), "ladderTicks"),
+                                 {}};
+    const Value variants = codec::encode(contact_variants(
+        codec::from_value<std::vector<Box>>(array(solids), "solids"), ticks, {typed_seed}, cut, std::nullopt,
+        contact_events_from_value(at(fields(at(prefix, "profile")), "contactEvents")),
+        std::min<std::int64_t>(256, max_contact_variants), max_events, {stops.deadline_passed, stops.cancelled, {}}));
     put(report, "phase", text("final_air"));
     for (const auto& [key, value] : fields(variants))
         if (key != "variants") put(report, key, value);

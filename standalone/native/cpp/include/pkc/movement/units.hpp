@@ -30,8 +30,8 @@ bool is_ladder_type(const std::string& type);  // throws for an unknown type
 MovementUnit movement_unit(const std::string& kind, std::int64_t start, std::int64_t end);
 // A leg without ladders: one normal unit.
 std::vector<MovementUnit> movement_program(std::int64_t ticks);
-// A leg's units around its ladder events (each with its column and schedule).
-std::vector<MovementUnit> movement_program(std::int64_t ticks, const Array& events);
+// A leg's units around its ladder events.
+std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector<LadderEvent>& events);
 // The units of a ladder schedule, in `region` when given.
 std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region);
 // Whether a ladder exit of `kind` (side, top or bottom) at height y leaves the region's heights [min_y, max_y).

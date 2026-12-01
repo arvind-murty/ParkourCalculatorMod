@@ -406,6 +406,10 @@ Program truncate_program(const Program& program, std::int64_t ticks);
 // The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 
+// The profile of a trace with its contact and case events, rows, units, landing phase and region choices.
+Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
+                         std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
+                         const std::string& landing_phase, std::vector<RegionChoice> region_choices);
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 

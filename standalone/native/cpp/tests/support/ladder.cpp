@@ -7,6 +7,10 @@
 
 #include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/ladder/ceiling.hpp"
+#include "pkc/movement/ladder/choices.hpp"
+#include "movement/contact_records.hpp"
+#include "movement/ladder/choices_internal.hpp"
+#include "movement/ladder/schedule_records.hpp"
 #include "pkc/movement/ladder/episodes.hpp"
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -139,6 +143,105 @@ Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option,
 Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start) {
     const LadderSchedule s = schedule_of(schedule);
     return items(codec::encode(pkc::ceiling_sequence(s.ticks, s.trace, s.ladder_ticks, option, start)));
+}
+
+namespace {
+
+std::vector<Box> boxes_of(const Array& solids) { return codec::from_value<std::vector<Box>>(array(solids), "solids"); }
+std::optional<Num> top_of(const Value& top) { return is_null(top) ? std::nullopt : std::optional(num(top)); }
+template <class T>
+Value value_or_null(const std::optional<T>& found) {
+    return found ? codec::encode(*found) : kNull;
+}
+
+}  // namespace
+
+LadderEvent event_of(const Value& event) {
+    return codec::from_value<LadderEvent>(merged(codec::encode(LadderEvent{}), event), "event");
+}
+Value generate_ladder_schedules(const Value& request, const ScheduleStops& stops) {
+    return codec::encode(pkc::generate_ladder_schedules(prepare_ladder_request(request), stops));
+}
+Value mixed_schedule_pool(const Value& request, const Array& solids, const Array& schedules, std::int64_t max_variants,
+                          std::int64_t max_events, const ContactStops& stops) {
+    std::vector<LadderSchedule> typed;
+    for (const Value& s : schedules) typed.push_back(schedule_of(s));
+    return codec::encode(pkc::mixed_schedule_pool(prepare_ladder_request(request), boxes_of(solids), typed,
+                                                  max_variants, max_events, stops));
+}
+Value contact_variants(const Array& solids, std::int64_t horizon, const Array& seeds, std::int64_t start,
+                       std::optional<std::int64_t> end, const Array& existing, std::int64_t max_variants,
+                       std::int64_t max_events, const ContactStops& stops) {
+    std::vector<ContactSeed> typed;
+    for (const Value& seed : seeds)
+        typed.push_back(get(fields(seed), "entryState")
+                            ? schedule_seed(schedule_of(seed))
+                            : ContactSeed{as_int(at(fields(seed), "ticks")),
+                                          codec::from_value<Trace>(at(fields(seed), "trace"), "trace"),
+                                          codec::from_value<std::vector<bool>>(at(fields(seed), "ladderTicks"),
+                                                                               "ladderTicks"),
+                                          {}});
+    return codec::encode(pkc::contact_variants(boxes_of(solids), horizon, typed, start, end,
+                                               contact_events_from_value(array(existing)), max_variants, max_events,
+                                               stops));
+}
+std::vector<Array> contact_combinations(const Array& pool, std::int64_t max_events, std::int64_t limit,
+                                        const Array& ladder_windows, bool independent) {
+    std::vector<LadderWindow> windows;
+    for (const Value& w : ladder_windows)
+        windows.push_back({as_int(at(fields(w), "leg")), as_int(at(fields(w), "start")), as_int(at(fields(w), "end"))});
+    ContactCombinations stream(contact_events_from_value(array(pool)), max_events, limit, windows, {}, independent);
+    std::vector<Array> out;
+    while (auto chosen = stream.next()) out.push_back(items(codec::encode(*chosen)));
+    return out;
+}
+Value generate_contact_profiles(const Value& source_top, const Value& target_top, const Array& opportunities,
+                                std::int64_t max_inputs, std::int64_t max_events, std::int64_t limit) {
+    const ContactProfiles generated =
+        pkc::generate_contact_profiles(num(source_top), top_of(target_top),
+                                       contact_events_from_value(array(opportunities)), max_inputs, max_events, limit,
+                                       std::nullopt, std::nullopt, {}, {}, std::nullopt);
+    return object({{"profiles", codec::encode(generated.profiles)},
+                   {"attempts", integer_value(generated.attempts)},
+                   {"workLimit", integer_value(generated.work_limit)}});
+}
+Value contact_profile(const Value& source_top, const Value& target_top, const Array& events,
+                      const ContactProfileOptions& options) {
+    return value_or_null(
+        pkc::contact_profile(num(source_top), top_of(target_top), contact_events_from_value(array(events)), options));
+}
+Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
+    return items(codec::encode(pkc::ceiling_opportunities(boxes_of(solids), horizon)));
+}
+Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceilings, bool horizontal) {
+    return items(
+        codec::encode(pkc::contact_opportunities(boxes_of(solids), horizon, std::nullopt, ceilings, horizontal)));
+}
+std::vector<FaceOption> ceiling_options(const Array& solids) { return pkc::ceiling_options(boxes_of(solids)); }
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
+                                              const std::vector<std::int64_t>& members) {
+    return pkc::solid_contact_options(boxes_of(solids), axis, sign, clearance, members);
+}
+std::string contact_signature(const Array& events) {
+    return pkc::contact_signature(contact_events_from_value(array(events)));
+}
+Value ladder_event_choice(const Value& event, std::int64_t start) {
+    return value_or_null(pkc::ladder_event_choice(event_of(event), start));
+}
+Value with_contacts(const Value& schedule, const Array& extra, const Value& column, const Value& wall,
+                    const Value& target_top, std::int64_t max_inputs) {
+    return value_or_null(pkc::with_contacts(schedule_of(schedule), contact_events_from_value(array(extra)),
+                                            codec::from_value<LadderRegion>(column, "column"),
+                                            codec::from_value<ClimbWall>(wall, "wall"), top_of(target_top),
+                                            max_inputs));
+}
+Value movement_choice_value(const std::string& kind, const Value& initial, const Value& trace, const Array& contacts,
+                            const Array& units, const Array& ladder_events) {
+    std::vector<LadderEvent> events;
+    for (const Value& e : ladder_events) events.push_back(event_of(e));
+    return value_or_null(ladder_choice(kind, initial_y_state(initial), codec::from_value<Trace>(trace, "trace"),
+                                       contact_events_from_value(array(contacts)),
+                                       codec::from_value<std::vector<MovementUnit>>(array(units), "units"), events));
 }
 
 }  // namespace pkc::test

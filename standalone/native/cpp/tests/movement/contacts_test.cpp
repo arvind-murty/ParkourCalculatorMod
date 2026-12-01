@@ -112,12 +112,12 @@ Value ceiling(double x0, double y0, double z0, double x1, double y1, double z1) 
 
 Value pool(const Value& request, const Array& solids, const Array& schedules, std::int64_t max_variants,
            std::int64_t max_events = 3) {
-    return mixed_schedule_pool(request, solids, schedules, max_variants, max_events, ContactStops{});
+    return test::mixed_schedule_pool(request, solids, schedules, max_variants, max_events, ContactStops{});
 }
 
 Value variants(const Array& solids, std::int64_t horizon, std::int64_t max_variants, std::int64_t max_events = 3,
                const Array& existing = {}, const ContactStops& stops = {}) {
-    return contact_variants(solids, horizon, {}, 0, std::nullopt, existing, max_variants, max_events, stops);
+    return test::contact_variants(solids, horizon, {}, 0, std::nullopt, existing, max_variants, max_events, stops);
 }
 
 using test::number;
@@ -138,7 +138,7 @@ bool almost_equal(double a, double b) { return std::abs(a - b) < 0.5e-7; }
 
 TEST(MovementContactTests, CeilingRegeneratesExitTimeInsteadOfRequiringOldExitToWork) {
     const Value request = small_request();
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     EXPECT_TRUE(std::any_of(items(baseline).begin(), items(baseline).end(),
                             [](const Value& s) { return json_eq(json("2"), key(s, "exitState")); }));
@@ -166,7 +166,7 @@ TEST(MovementContactTests, ContactAssistedEntryIsGeneratedEvenWithoutABaselineSc
     entries.at(0) = with_field(entries.at(0), "firstCandidateState", integer_value(1));
     put(request, "entries", array(entries));
     const Value r = object(request);
-    const Value generated = generate_ladder_schedules(r);
+    const Value generated = test::generate_ladder_schedules(r);
     EXPECT_TRUE(json_eq(json("[]"), key(generated, "schedules")));
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(r, {c}, {}, 16);
@@ -187,7 +187,7 @@ TEST(MovementContactTests, RepeatedCeilingClipsDuringClimbingAreGeneratedAsOneSe
     put(request, "exitKinds", json(R"(["side"])"));
     put(request, "exitStates", json("[5]"));
     const Value r = object(request);
-    const Value generated = generate_ladder_schedules(r);
+    const Value generated = test::generate_ladder_schedules(r);
     const Value baseline = key(generated, "schedules");
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(r, {c}, items(baseline), 16, 2);
@@ -208,7 +208,7 @@ TEST(MovementContactTests, RepeatedCeilingClipsDuringClimbingAreGeneratedAsOneSe
 
 TEST(MovementContactTests, SmallSharedMaskBudgetCanEmitAValidRegeneratedSchedule) {
     const Value request = with_field(small_request(), "maxMaskWork", integer_value(128));
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(request, {c}, items(baseline), 8);
@@ -253,9 +253,9 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
                                  {"regions", array({test::face_region(items(box), index, flt(1e-6))})}}));
     }
     auto has_pair = [&](bool independent) {  // some combination of at most two events has two
-        ContactCombinations combinations(events, 2, 1000, {}, {}, independent);
         bool found = false;
-        while (std::optional<Array> chosen = combinations.next()) found = found || chosen->size() == 2;
+        for (const Array& chosen : test::contact_combinations(events, 2, 1000, {}, independent))
+            found = found || chosen.size() == 2;
         return found;
     };
     EXPECT_FALSE(has_pair(false));

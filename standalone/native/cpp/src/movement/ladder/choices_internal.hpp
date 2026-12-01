@@ -2,13 +2,16 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
-#include "pkc/value.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
-// A movement choice as JSON, with optional units and ladder events.
-Value movement_choice_value(const std::string& kind, const Value& initial, const Object& trace, const Array& contacts,
-                            const Array& units, const Array& ladder_events);
+// A ladder movement choice over the given units and ladder events, landing after its trace: none for an invalid
+// trace.
+std::optional<MovementChoice> ladder_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
+                                            std::vector<ContactEvent> contacts, std::vector<MovementUnit> units,
+                                            std::vector<LadderEvent> ladder_events);
 
 }  // namespace pkc
