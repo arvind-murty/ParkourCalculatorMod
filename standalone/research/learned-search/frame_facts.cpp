@@ -101,6 +101,126 @@ int tight(const std::string& report_path, const std::string& out_path) {
     return failed == 0 ? 0 : 1;
 }
 
+// The moves a program schedules up to `ticks`, as far as the generators decide them: its jump inputs, which ticks it
+// is grounded, its case events and its contact events (axis, direction, role and surface). Two programs that agree on
+// this took the same moves.
+std::string move_signature(const Program& program, std::int64_t ticks) {
+    const Program cut = ticks == program.profile.duration ? program : truncate_program(program, ticks);
+    std::string out;
+    for (bool j : cut.profile.jump) out += j ? 'J' : '-';
+    out += '|';
+    for (bool g : cut.profile.grounded) out += g ? 'G' : '-';
+    for (const CaseEvent& e : cut.profile.case_events) out += "|case:" + e.movement_case + "@" + std::to_string(e.input);
+    for (const ContactEvent& e : cut.profile.contact_events) {
+        const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
+        out += "|contact:" + e.axis + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
+    }
+    return out;
+}
+
+// frame_facts moves REPORT OUT: the per-move dataset. For every feasible anchor arrival (record) of the run, walks its
+// program from the frame's start: at each decision state the generators build every move from there (all of them,
+// unscreened), and the move whose program agrees with the arrival's (move_signature) is the one taken. One JSON line
+// per (frame, state): the state's tick, every move offered (described, with its generator and ticks) and, per move
+// taken, the records that took it. States shared by several records are written once.
+int moves(const std::string& report_path, const std::string& out_path) {
+    const Value report = read_report(report_path);
+    const Object& result = fields(at(fields(report), "result"));
+    const Value scene = prepare_scene(at(result, "effectiveRequest"));
+    GenerationContext base;
+    base.scene = std::make_shared<const GenerationScene>(scene);
+    base.threshold = Num{0., false};
+    base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
+    const Array& frames = items(at(fields(at(fields(at(result, "searchState")), "dfs")), "frames"));
+    std::map<std::string, Program> record_programs;
+    for (const Value& frame : frames)
+        for (const Value& record : items(at(fields(frame), "records")))
+            if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
+                record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
+    const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
+    struct State {
+        std::int64_t frame = 0, tick = 0;
+        Array moves;
+        std::map<std::int64_t, std::set<std::string>> taken;  // move index -> the records that took it
+    };
+    std::map<std::pair<std::int64_t, std::string>, State> states;
+    std::vector<std::pair<std::int64_t, std::string>> order;
+    int walked = 0, unmatched = 0, ambiguous = 0;
+    for (const Value& frame_value : frames) {
+        const Object& frame = fields(frame_value);
+        const std::int64_t frame_id = as_int(at(frame, "id"));
+        const Value& parent = get_or_null(frame, "parent");
+        const Value candidate = is_null(parent) ? kNull : get_or_null(fields(parent), "candidate");
+        const auto start_found = is_null(candidate) ? record_programs.end() : record_programs.find(as_text(candidate));
+        if (!is_null(candidate) && start_found == record_programs.end()) continue;
+        const Program& start = start_found == record_programs.end() ? initial : start_found->second;
+        for (const Value& record_value : items(at(frame, "records"))) {
+            const Object& record = fields(record_value);
+            if (as_text(at(record, "status")) != "feasible") continue;
+            const std::string id = as_text(at(record, "id"));
+            const Program& arrival = record_programs.at(id);
+            Program program = start;
+            ++walked;
+            while (program.profile.duration < arrival.profile.duration) {
+                GenerationContext context = base;
+                context.program = std::make_shared<const Program>(program);
+                context.state = boundary_state(program);
+                context.max_inputs = base.max_inputs - program.profile.duration;
+                const auto key = std::make_pair(frame_id, move_signature(program, program.profile.duration) + "#" +
+                                                              std::to_string(program.profile.duration));
+                auto [entry, fresh] = states.try_emplace(key);
+                State& state = entry->second;
+                std::vector<Program> children;
+                std::vector<std::int64_t> matches;
+                for (const char* kind : {"normal", "stepping", "ceiling"})
+                    for (const MovementChoice& choice : generate_choices(kind, context)) {
+                        std::optional<Program> child = append_choice(program, choice);
+                        if (!child) continue;
+                        const auto index = static_cast<std::int64_t>(children.size());
+                        if (fresh)
+                            state.moves.push_back(object({{"move", text(frame::describe(choice))},
+                                                          {"kind", text(kind)},
+                                                          {"ticks", integer_value(choice.profile.duration)}}));
+                        if (child->profile.duration <= arrival.profile.duration &&
+                            move_signature(*child, child->profile.duration) ==
+                                move_signature(arrival, child->profile.duration))
+                            matches.push_back(index);
+                        children.push_back(std::move(*child));
+                    }
+                if (fresh) {
+                    state.frame = frame_id;
+                    state.tick = program.profile.duration;
+                    order.push_back(key);
+                }
+                if (matches.empty()) {
+                    ++unmatched;
+                    break;
+                }
+                if (matches.size() > 1) ++ambiguous;
+                for (auto m : matches) state.taken[m].insert(id);
+                program = std::move(children[static_cast<std::size_t>(matches.front())]);
+            }
+        }
+    }
+    std::ofstream out(out_path);
+    for (const auto& key : order) {
+        State& state = states.at(key);
+        Array taken;
+        for (const auto& [index, records] : state.taken) {
+            Array ids;
+            for (const auto& r : records) ids.push_back(text(r));
+            taken.push_back(object({{"move", integer_value(index)}, {"records", array(std::move(ids))}}));
+        }
+        out << dumps(object({{"frame", integer_value(state.frame)}, {"tick", integer_value(state.tick)},
+                             {"taken", array(std::move(taken))}, {"moves", array(std::move(state.moves))}}),
+                     false, true)
+            << '\n';
+    }
+    std::cerr << walked << " arrivals walked, " << order.size() << " states, " << unmatched << " unmatched, " << ambiguous
+              << " ambiguous steps\n";
+    return 0;
+}
+
 // frame_facts choices CASE: every choice the core's generators build from the case's initial state, one per line.
 int choices(const std::string& case_path) {
     std::ifstream in(case_path);
@@ -431,11 +551,12 @@ int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "choices" && argc == 3) return choices(argv[2]);
+    if (command == "moves" && argc == 4) return moves(argv[2], argv[3]);
     if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
     if (command == "probe" && argc == 11)
         return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
                      std::stod(argv[10]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT | choices CASE | probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | sequence CASE MOVES OUT SECONDS | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }

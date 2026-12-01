@@ -263,6 +263,13 @@ the node solves below it, infeasible ones included. The search reopens frames fr
 by index; the module docstring has the exact definitions. `python research/learned-search/labels_test.py` checks
 them on a hand-built run.
 
+`moves_dataset.py collect LABEL_DIR OUT_DIR` builds the per-move dataset the proposal model trains on (plan "Next
+steps" 1): `frame_facts moves REPORT OUT` walks each feasible anchor arrival's program from its frame's start, and at
+every decision state lists every move the core's generators build there (unscreened) and the one the arrival took
+(the move whose jumps, grounded ticks, case events and contacts agree with the arrival's). `moves_dataset.py
+summarize LABEL_DIR OUT_DIR` joins the taken moves with the arrivals' labels and counts the states that give a real
+choice.
+
 `features.py LABEL_DIR` adds baseline features from recorded solver values only: the parent's solved state (the
 hold decision comes before the candidate's own solve) and what the candidate's program fixes beforehand.
 `train.py LABEL_DIR` (needs LightGBM and numpy, a separate environment from the solver's) trains a hold model with
