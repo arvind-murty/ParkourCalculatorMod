@@ -18,6 +18,7 @@ physical choices and owned constraint rows. Its horizontal facings remain contin
 variables. A **proposal** appends a movement choice. A **constraint variant** chooses
 concrete obstacle-side/contact/tick rows for that program. One program can produce
 several variants and numerical calls. Neither is the same unit as a spatial route.
+The opt-in [search records](design/SEARCH_RECORDS.md) log every checked proposal and each later change of its fate.
 
 A frame searches one [encounter group](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups):
 consecutive anchor pairs S→E (start/finish supports are implicit anchors) whose

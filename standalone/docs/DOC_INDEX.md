@@ -50,6 +50,7 @@ control work; inclusion here is not authorization to implement a historical plan
 | [docs/design/ROUTE_EVENT_EVALUATION.md](design/ROUTE_EVENT_EVALUATION.md) | Design contract; check decisions index for implemented/deferred scope: Route event evaluation (deprecated) |
 | [docs/design/SCENE_SURFACES.md](design/SCENE_SURFACES.md) | Design contract; check decisions index for implemented/deferred scope: Scene surfaces |
 | [docs/design/SEARCH_OBJECTIVE.md](design/SEARCH_OBJECTIVE.md) | Design contract; check decisions index for implemented/deferred scope: Search order: total ticks, then objective |
+| [docs/design/SEARCH_RECORDS.md](design/SEARCH_RECORDS.md) | Design contract; check decisions index for implemented/deferred scope: Search records |
 | [docs/design/STEPPING_CASES.md](design/STEPPING_CASES.md) | Design contract; check decisions index for implemented/deferred scope: Stepping terminology and cases |
 | [docs/design/TIME_PROGRESS_FRONTIER.md](design/TIME_PROGRESS_FRONTIER.md) | Design contract; check decisions index for implemented/deferred scope: Time and progress comparisons: two distinct goals |
 | [docs/reference/MOVEMENT_PORT.md](reference/MOVEMENT_PORT.md) | Detailed reusable contract / implementation reference: Movement port status and limitations |
