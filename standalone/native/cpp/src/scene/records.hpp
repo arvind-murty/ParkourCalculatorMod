@@ -10,6 +10,12 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<ScheduleStage> {
+    inline static constexpr std::array<std::pair<ScheduleStage, std::string_view>, 2> values{{
+        {ScheduleStage::jump, "jump"}, {ScheduleStage::run, "run"}}};
+};
+
+template <>
 struct EnumNames<ObjectiveSense> {
     inline static constexpr std::array<std::pair<ObjectiveSense, std::string_view>, 2> values{{
         {ObjectiveSense::maximize, "MAX"}, {ObjectiveSense::minimize, "MIN"}}};

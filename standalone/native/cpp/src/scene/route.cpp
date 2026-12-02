@@ -269,14 +269,14 @@ Route prepare_route(const Value& request) {
     return prepared;
 }
 
-Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage) {
+Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, ScheduleStage stage) {
     if (!route.ladder_events.empty())
         throw Unsupported("a route with ladder events is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
     const std::vector<std::int64_t>& airtimes = route.airtimes;
     const std::vector<std::string>& kinds = route.kinds;
     const std::vector<RouteBlock>& blocks = route.blocks;
-    if ((stage != "jump" && stage != "run") || allocation.empty() || allocation.size() > airtimes.size())
+    if (allocation.empty() || allocation.size() > airtimes.size())
         fail("Invalid allocation or stage");
     const std::vector<LegProfile> no_profiles;
     const std::vector<LegProfile>& profiles = route.vertical_profiles ? *route.vertical_profiles : no_profiles;
@@ -301,7 +301,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         auto event = [&](std::optional<std::int64_t> landed_at) {
             return PlanEvent{static_cast<std::int64_t>(i), landing, fire, {landed_at}, extra, kinds[i]};
         };
-        if (stage == "run" && i == allocation.size() - 1) {
+        if (stage == ScheduleStage::run && i == allocation.size() - 1) {
             events.push_back(event(std::nullopt));
             break;
         }

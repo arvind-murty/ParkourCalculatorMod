@@ -138,8 +138,10 @@ std::vector<HorizontalContact> merge_contacts(const std::vector<HorizontalContac
 // (std::invalid_argument otherwise), and their boxes and regions are united.
 std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contacts);
 
+enum class ScheduleStage { jump, run };
+
 // A route scheduled for one run-tick allocation: the per-tick inputs, the support and exit checks, the constraint
-// rows and contacts the solver gets. Movement units stay JSON until they have records.
+// rows and contacts the solver gets.
 struct Plan {
     std::int64_t ticks = 0;
     std::vector<bool> grounded, jump;
@@ -148,7 +150,7 @@ struct Plan {
     std::vector<std::array<std::int64_t, 2>> exit_checks;  // (state, block index)
     std::vector<ConstraintRow> walls;
     std::vector<std::int64_t> allocation;
-    std::string stage;
+    ScheduleStage stage = ScheduleStage::jump;
     std::vector<HorizontalContact> contacts;
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
@@ -170,7 +172,7 @@ Value to_value(const Route& route);
 Value to_value(const RouteBlock& block);
 
 // The plan of `allocation` run ticks per leg; stage "run" stops at the last allocated leg's run-up.
-Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage = "jump");
+Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, ScheduleStage stage = ScheduleStage::jump);
 bool supports(const RouteBlock& block, double x, double z, const std::string& kind = "landing");
 Region center_bounds(const RouteBlock& block, const std::string& kind = "landing");
 // The solver's starting yaws for the plan; parent may be null.

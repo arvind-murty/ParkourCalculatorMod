@@ -220,7 +220,7 @@ TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
     for (const Value& w : walls_where(a, contact)) x.push_back(integer_value(as_int(key(w, "t1")) + 3));
     for (const Value& w : walls_where(b, contact)) y.push_back(key(w, "t1"));
     EXPECT_TRUE(json_eq(array(x), array(y)));
-    EXPECT_TRUE(schedule(r, {3}, "run").scene_contacts.empty());
+    EXPECT_TRUE(schedule(r, {3}, ScheduleStage::run).scene_contacts.empty());
     EXPECT_TRUE(walls_where(a, [](const std::string& n) { return n.find("reverse") != std::string::npos; }).empty());
 }
 

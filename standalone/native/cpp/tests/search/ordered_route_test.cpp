@@ -378,9 +378,9 @@ Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false
                   bool cancelled = false) {
     SolveHooks hooks;
     if (cancelled) hooks.cancelled = [] { return true; };
-    const RouteEvaluate typed = [&](const Allocation& allocation, const std::string& stage, const Candidate* parent,
+    const RouteEvaluate typed = [&](const Allocation& allocation, ScheduleStage stage, const Candidate* parent,
                                     double seconds) {
-        const Value result = evaluate(allocation, stage, parent ? to_value(*parent) : kNull, seconds);
+        const Value result = evaluate(allocation, as_text(codec::encode(stage)), parent ? to_value(*parent) : kNull, seconds);
         RouteProbe probe;
         probe.attempt.status = as_text(key(result, "status"));
         if (const Value* candidate = get(fields(result), "candidate")) {

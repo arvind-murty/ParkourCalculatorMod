@@ -140,7 +140,7 @@ struct AttemptCertificate {
 struct RouteAttempt {
     std::string status;
     std::vector<std::int64_t> allocation;
-    std::string stage;
+    ScheduleStage stage = ScheduleStage::jump;
     std::int64_t leg = 0;
     std::optional<std::string> problem_hash, error;
     std::optional<std::vector<NumericalDiagnostic>> diagnostics;

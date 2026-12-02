@@ -25,6 +25,8 @@ repeated jumps on the current face are generated.
    screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
    The gate builds a typed one-leg route directly from the scene and program, using the shared start-support,
    contact-event and movement-unit checks; JSON is used only when serializing the preparation.
+   Route allocation probes and their plans share `ScheduleStage`: `run` stops after the final run-up, while
+   `jump` includes the flight. Support-check kinds describe which footprint must contain the player separately.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
    (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
    to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve

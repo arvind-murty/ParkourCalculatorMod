@@ -107,7 +107,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
         }
         return false;
     };
-    auto probe = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent) {
+    auto probe = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent) {
         RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
         static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
         RouteAttempt& logged = result.attempt;
@@ -136,7 +136,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 const Candidate* seed = parent;
                 RouteProbe run;
                 if (extra) {
-                    run = probe(allocation, "run", parent);
+                    run = probe(allocation, ScheduleStage::run, parent);
                     const std::string& status = run.attempt.status;
                     if (status == "error") {
                         stopped = "error";
@@ -150,7 +150,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                     seed = run.candidate ? &*run.candidate : nullptr;
                 }
                 if (interrupted()) return;
-                const RouteProbe result = probe(allocation, "jump", seed);
+                const RouteProbe result = probe(allocation, ScheduleStage::jump, seed);
                 const std::string& status = result.attempt.status;
                 if (status == "error") {
                     stopped = "error";
@@ -246,7 +246,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
         probe.attempt.status = std::move(status);
         return probe;
     };
-    auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Candidate* parent,
+    auto evaluate = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent,
                         double available) -> RouteProbe {
         const double start = monotonic();
         Plan scheduled = schedule(route, allocation, stage);
@@ -270,7 +270,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 coefficient_request(route, scheduled), std::max(0.001, std::min(available, search.candidate_seconds)));
             Problem problem = numerical_problem(route, scheduled, coefficients, parent);
             if (hooks.work_proposal) hooks.work_proposal(problem);
-            const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
+            const bool polish = search.optimize_goal && stage == ScheduleStage::jump && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const std::vector<Num> fallback =
                 polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
@@ -303,7 +303,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 return candidate;
             };
             auto publish = [&](const Candidate& candidate) {
-                if (!search.on_candidate || stage != "jump" || allocation.size() != legs) return;
+                if (!search.on_candidate || stage != ScheduleStage::jump || allocation.size() != legs) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
                 search.on_candidate(RouteBest{allocation, sum(allocation), std::move(*checked),

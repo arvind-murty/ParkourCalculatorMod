@@ -361,7 +361,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
         const std::vector<LegProfile>& profiles = *route.vertical_profiles;
         EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(b)).feasible);
-        const Value partial = to_value(schedule(route, {2}, "run"));
+        const Value partial = to_value(schedule(route, {2}, ScheduleStage::run));
         EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
         EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(partial)).feasible);
         Array typed;

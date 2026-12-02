@@ -24,7 +24,7 @@ struct RouteProbe {
     RouteAttempt attempt;
 };
 
-using RouteEvaluate = std::function<RouteProbe(const std::vector<std::int64_t>& allocation, const std::string& stage,
+using RouteEvaluate = std::function<RouteProbe(const std::vector<std::int64_t>& allocation, ScheduleStage stage,
                                                const Candidate* parent, double seconds)>;
 
 // The run-tick allocation search over the route's run bounds; evaluate(allocation, stage, parent, seconds) scores one.

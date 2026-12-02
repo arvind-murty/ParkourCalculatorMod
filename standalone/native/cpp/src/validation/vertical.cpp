@@ -73,7 +73,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     problem.vertical = vertical;
     Candidate checked = validate(problem, problem.yaw);
     bool terminal_ground = true;
-    if (!profiles.empty() && plan.stage == "jump") {
+    if (!profiles.empty() && plan.stage == ScheduleStage::jump) {
         // the profile of the plan's last event; no events reads the last profile.
         const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
         const Profile& last_profile = profiles.at(last).profile;

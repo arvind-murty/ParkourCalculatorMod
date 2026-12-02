@@ -265,7 +265,7 @@ TEST(ScheduleTests, RunTicksShiftAllLaterEventsAndRequireGroundSupport) {
     EXPECT_TRUE(json_eq(json("[13, 27]"), column(key(plan, "events"), "landing")));
     EXPECT_TRUE(has_check(plan, R"([13, 1, "run"])"));
     EXPECT_TRUE(has_check(plan, R"([14, 1, "run"])"));
-    const Value probe = to_value(schedule(r, {1, 2}, "run"));
+    const Value probe = to_value(schedule(r, {1, 2}, ScheduleStage::run));
     EXPECT_TRUE(json_eq(json("15"), key(probe, "ticks")));
     EXPECT_TRUE(json_eq(json("[1]"), true_indices(key(probe, "jump"))));
 }
