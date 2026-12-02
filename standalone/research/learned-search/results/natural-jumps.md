@@ -104,6 +104,6 @@ of the full-speed reach beyond the no-input drift (|L - c| / B).
 - **Standing hops on the start block (65):** queued, not held. Rebuilding O11's own test (room along the guide leg's
   heading against 0.7 of the full-speed jump) passes for 63: room 2.8 blocks for a 2.9 block jump. The other 2 are jumps
   onto b2 at tick 0, not hops.
-- **Miss is not the smallest overshoot:** with no allowed heading, `natural_jump` reports the miss of the heading
-  toward the target, not the least miss over all headings, so the overshoot deciles above overstate how far some
-  jumps miss.
+- **Miss is the aimed jump's:** with no allowed heading, `natural_jump` keeps the heading toward the target and reports
+  that jump's miss, as the natural jump is defined (aimed at the guide point; fit measures its miss). O11's same-face
+  test instead holds the guide leg's 22.5 degree class heading and cuts at 0.7 of the reach.
