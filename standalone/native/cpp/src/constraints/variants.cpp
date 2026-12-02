@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <string>
 #include <tuple>
@@ -14,6 +15,7 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
+#include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -402,9 +404,26 @@ Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
     const std::int64_t direction = i64(at(face, "direction"));
     const Value& plane_value = at(face, "plane");
     const Num plane = std::holds_alternative<std::int64_t>(plane_value.data) ? whole(i64(plane_value)) : flt(d(plane_value));
-    // The name lists the solids whose face this is, so the row's obstacle is read off the row, never guessed.
+    // The name lists the merged faces the row holds the player beyond, as the scene's contacts label them (every
+    // solid a member), so the row's obstacle is read off the row, never guessed.
+    const int axis = as_text(at(face, "axis")) == "X" ? 0 : 2;
+    if (face_ids_built_.insert({axis, direction}).second) {
+        std::vector<std::int64_t> all(geometry_->boxes().size());
+        std::iota(all.begin(), all.end(), 0);
+        const Value options = geometry_->contact_options(axis, direction, real(kSolverMargin), all);
+        for (const Value& option : items(options)) {
+            const Array& row = items(option);  // [surface, plane, members, regions]
+            for (const Value& member : items(row[2]))
+                face_ids_[{axis, direction, d(row[1]), i64(member)}].push_back(as_text(row[0]));
+        }
+    }
+    std::set<std::string> ids;
+    for (const auto& owner : items(at(face, "owners")))
+        if (const auto found = face_ids_.find({axis, direction, plane.value, i64(owner)}); found != face_ids_.end())
+            ids.insert(found->second.begin(), found->second.end());
+    if (ids.empty()) fail("An avoidance side lies on no merged face");
     std::string name = "avoidance:";
-    for (const auto& owner : items(at(face, "owners"))) name += (name.back() == ':' ? "" : ",") + std::to_string(i64(owner));
+    for (const auto& id : ids) name += (name.back() == ':' ? "" : ",") + id;
     return object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", at(face, "axis")},
                    {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
                    {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text(name)}});
