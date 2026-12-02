@@ -1535,7 +1535,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"alternativeBranchKey", text("a")},
                        {"repairState", object({{"incumbent", to_value(RepairBranch{})},
                                                {"acceptedVariants",
-                                                array({accepted(branch_key({}, {}, {}), winner),
+                                                array({accepted(branch_key({}), winner),
                                                        accepted("other", other)})}})}});
     };
     const Scene s = scene();
@@ -1560,14 +1560,14 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
         return object({{"walls", array({})},
                        {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
                                                  {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
-                       {"repairState", json(R"({"pending": [{"rows": [], "passages": [], "hits": [], "score": 0.0}], "completed": []})")}});
+                       {"repairState", json(R"({"pending": [{"rows": [], "score": 0.0}], "completed": []})")}});
     };
     const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     EXPECT_EQ(nullptr, get(fields(key(result, "program")), "settledThrough"));
-    EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "passages": [], "hits": [], "warmYaw": null}])"),
+    EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "warmYaw": null}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }
 

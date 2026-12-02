@@ -53,6 +53,14 @@ Value geometry_check(const Value& geometry, const Object& plan, const Object& ca
 
 Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }
 
+Route evidence_route(const Value& route) {
+    Object current = fields(route);
+    erase(current, "passages");
+    erase(current, "hitEvents");
+    put(current, "ladderEvents", array({}));
+    return route_from_value(object(std::move(current)));
+}
+
 SolveHooks route_compiler() {
     SolveHooks h;
     h.compile = [](const CoefficientRequest& request, double seconds) {

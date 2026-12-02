@@ -871,7 +871,7 @@ TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) 
         return v;
     };
     const std::vector<AcceptedVariant> accepted = {
-        variant(branch_key({}, {}, {}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
+        variant(branch_key({}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
         variant("a2", "a", real(9.8)),                         variant("a3", "a", real(9.75)),
         variant("b0", "b", real(9.95)),                        variant("b1", "b", real(9.0)),
         variant("b2", "b", real(9.9)),                         variant("c0", "c", real(5.))};
@@ -1024,7 +1024,7 @@ TEST(RepairResumeTests, WithoutClimbingEveryAlternativeIsSolved) {
 
 // One repair with an incumbent seed, without work hooks.
 Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error = false, bool cancel = false) {
-    const Value request = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+    const Value request = json(R"({"constraints": [], "maxTotalRunTicks": 0,
                                    "objective": {"axis": "X", "sense": "MAX"}})");
     std::vector<Value> calls;
     RepairOptions o;

@@ -76,7 +76,6 @@ struct Route {
     std::int64_t max_total_run_ticks = 0;
     std::vector<std::array<std::int64_t, 2>> run_bounds;
     std::vector<ConstraintRow> constraints;
-    std::vector<Value> passages, hit_events;
     std::vector<LadderEvent> ladder_events;
     std::vector<CeilingEvent> ceiling_events;
     std::optional<std::vector<std::vector<MovementUnit>>> movement_units;  // per leg

@@ -23,6 +23,7 @@
 #include "pkc/scene/ladders.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
+#include "support/repair.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
@@ -179,7 +180,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         // The evidence predates plans carrying movement units and the current ladder event record; the vertical check
         // reads neither.
         const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
-        const Route saved_route = route_from_value(test::with_field(key(e, "route"), "ladderEvents", array({})));
+        const Route saved_route = test::evidence_route(key(e, "route"));
         const std::vector<LegProfile> saved_profiles = test::leg_profiles(key(e, "profiles"));
         EXPECT_TRUE(validate_vertical_schedule(saved_route, saved_profiles, saved_plan).feasible);
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
@@ -197,7 +198,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         }
         if (name == "contact-blockage") {
             const Array gates =
-                authored_gate_timeline(items(key(key(e, "route"), "passages")), items(key(key(e, "plan"), "events")));
+                test::authored_gate_timeline(items(key(key(e, "route"), "passages")),
+                                             items(key(key(e, "plan"), "events")));
             ASSERT_FALSE(gates.empty());
             EXPECT_TRUE(json_eq(key(items(key(key(e, "plan"), "sceneContacts")).at(0), "state"), key(gates[0], "firstState")));
             EXPECT_EQ(2u, gates.size());

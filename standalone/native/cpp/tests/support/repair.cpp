@@ -1,6 +1,9 @@
 #include "support/repair.hpp"
 
+#include <algorithm>
+
 #include "pkc/search/repair.hpp"
+#include "schema.hpp"
 #include "search/result_records.hpp"
 #include "work_records.hpp"
 #include "support/values.hpp"
@@ -52,6 +55,43 @@ const Value kEvent = json(R"({"leg": 0, "landed": 0, "jump": 0, "landing": null,
 }  // namespace
 
 Route repair_route(const Value& stub) { return route_from_value(merged(to_value(Route{}), stub)); }
+
+Array authored_gate_timeline(const Array& passages, const Array& events) {
+    const auto order = [](const std::string& axis) { return axis == "Y" ? 0 : axis == "X" ? 1 : axis == "Z" ? 2 : -1; };
+    std::vector<Object> timeline;
+    for (const auto& p_value : passages) {
+        const Object& passage = fields(p_value);
+        const Array& faces = items(at(passage, "faces"));
+        const std::int64_t leg = as_int(at(passage, "leg"));
+        if (leg >= static_cast<std::int64_t>(events.size())) continue;
+        const Object& event = fields(events[leg]);
+        if (is_null(at(event, "landing"))) continue;
+        const Array& gates = items(at(passage, "gates"));
+        for (std::size_t i = 0; i + 1 < faces.size() && i < gates.size(); ++i) {
+            const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
+            const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
+            if (order(fa) < 0 || order(sa) < 0) fail("Unknown face axis '" + (order(fa) < 0 ? fa : sa) + "'");
+            const std::int64_t state = as_int(at(event, "jump")) + as_int(gates[i]);
+            const Value& block = get_or_null(passage, "blockId");
+            const Value& solid = get_or_null(passage, "solidIndex");
+            const Value block_id = get(passage, "blockId") ? block
+                : text("solid:" + (is_null(solid) ? std::string("null") : std::to_string(as_int(solid))));
+            timeline.push_back({{"blockId", block_id}, {"solidIndex", solid}, {"leg", at(passage, "leg")},
+                                {"firstState", integer_value(state)},
+                                {"secondState", integer_value(state + (order(fa) > order(sa)))},
+                                {"type", text(fa + "->" + sa)},
+                                {"kind", text(fa == "Y" || sa == "Y" ? "vertical" : "horizontal")}});
+        }
+    }
+    std::stable_sort(timeline.begin(), timeline.end(), [](const Object& a, const Object& b) {
+        for (const char* key : {"firstState", "secondState", "blockId", "leg"})
+            if (int c = json_compare(at(a, key), at(b, key))) return c < 0;
+        return false;
+    });
+    Array out;
+    for (auto& g : timeline) out.push_back(object(std::move(g)));
+    return out;
+}
 
 Candidate candidate(const Value& stub) { return candidate_from_value(merged(to_value(Candidate{}), stub)); }
 

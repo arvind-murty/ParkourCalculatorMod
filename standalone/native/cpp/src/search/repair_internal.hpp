@@ -23,6 +23,5 @@ std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& 
                                                const Candidate& candidate);
 // The timeline of the passages' gates over the events.
 std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const std::vector<PlanEvent>& events);
-Array authored_gate_timeline(const Array& passages, const Array& events);
 
 }  // namespace pkc

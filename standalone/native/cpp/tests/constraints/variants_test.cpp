@@ -134,7 +134,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
                 "diagnostics": [{"status": "unknown", "termination": "worker_finished",
                                  "workerStatus": "Infeasible_Problem_Detected"}]}]})"));
         };
-        const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+        const Value route = json(R"({"constraints": [], "maxTotalRunTicks": 0,
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
         return to_value(solve_contact_branches(test::repair_route(route), {}, {}, hooks, o, variants));
     };

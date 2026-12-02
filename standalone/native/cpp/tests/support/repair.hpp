@@ -20,6 +20,8 @@ RouteBest route_best(const Value& stub);
 // A Route from a test's partial route JSON, the fields it leaves out at their defaults.
 Route repair_route(const Value& stub);
 Candidate candidate(const Value& stub);
+// Decode the authored integer-gate passages kept in historical evidence fixtures.
+Array authored_gate_timeline(const Array& passages, const Array& events);
 // A saved repair state from a test's partial repairState JSON (the fields it leaves out at their defaults), or null
 // for null.
 std::shared_ptr<const RepairState> repair_state(const Value& saved);

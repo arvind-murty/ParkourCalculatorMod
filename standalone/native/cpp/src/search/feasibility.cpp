@@ -62,7 +62,7 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     // An unresolved branch is infeasible: logged in repairState, never retried (user, 2026-11-23).
     std::set<std::string> unresolved;
     for (const RepairBranch& branch : repair.unresolved)
-        unresolved.insert(branch_key(branch.rows, branch.passages, branch.hits));
+        unresolved.insert(branch_key(branch.rows));
     const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight.value;
     const bool generated = !generation || generation->exhausted;
     auto rejected = [](const CompletedBranch& c) {

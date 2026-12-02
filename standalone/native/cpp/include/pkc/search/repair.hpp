@@ -64,13 +64,12 @@ struct BranchMeta {
     std::string branch_key;
 };
 
-// A contact branch: the rows a solve adds to the route and the route's hits, with its queue score, the yaw it
+// A contact branch: the rows a solve adds to the route, with its queue score, the yaw it
 // warm-starts from (null: the route's own), its family meta, why it ended unresolved (`cause`) and a held branch's
 // selected passages.
 struct RepairBranch {
     Num score;
     std::vector<ConstraintRow> rows;
-    Array passages, hits;
     Nullable<std::vector<Num>> warm_yaw;
     std::optional<BranchMeta> meta;
     std::optional<std::string> cause;
@@ -81,7 +80,7 @@ Value to_value(const RepairBranch& branch);
 RepairBranch repair_branch_from_value(const Value& value);
 
 // The key of a contact branch.
-std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& passages, const Array& hits);
+std::string branch_key(const std::vector<ConstraintRow>& rows);
 
 // A branch whose solve the repair loop accepted: its witness, branch family (null outside one), the alarm ticks a
 // confirmation walk re-solves, and the branch itself. The walk adds its outcome: the confirmed point, or null when
@@ -130,7 +129,6 @@ struct RepairSource {
     Candidate candidate;
     Num score;
     std::vector<ConstraintRow> rows;
-    Array passages, hits;
     Nullable<BranchMeta> meta;
     std::shared_ptr<const ConstraintVariants::State> state;  // the generator's saved state once it started
 };

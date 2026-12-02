@@ -244,46 +244,6 @@ std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const
     return timeline;
 }
 
-// The gates of authored route passages (the deprecated passage requests the ladder episodes still build): each
-// switch at its gate tick after the leg's jump, by first state.
-Array authored_gate_timeline(const Array& passages, const Array& events) {
-    static const auto order = [](const std::string& axis) { return axis == "Y" ? 0 : axis == "X" ? 1 : axis == "Z" ? 2 : -1; };
-    std::vector<Object> timeline;
-    for (const auto& p_value : passages) {
-        const Object& passage = fields(p_value);
-        const Array& faces = items(at(passage, "faces"));
-        const std::int64_t leg = as_int(at(passage, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& event = fields(events[leg]);
-        if (is_null(at(event, "landing"))) continue;
-        const Array& gates = items(at(passage, "gates"));
-        for (std::size_t i = 0; i + 1 < faces.size() && i < gates.size(); ++i) {
-            const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
-            const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
-            if (order(fa) < 0 || order(sa) < 0) fail("Unknown face axis '" + (order(fa) < 0 ? fa : sa) + "'");
-            const std::int64_t state = as_int(at(event, "jump")) + as_int(gates[i]);
-            const Value& block = get_or_null(passage, "blockId");
-            const Value block_id = get(passage, "blockId") ? block
-                                                           : text("solid:" + (is_null(get_or_null(passage, "solidIndex"))
-                                                                                  ? std::string("null")
-                                                                                  : std::to_string(as_int(at(passage, "solidIndex")))));
-            timeline.push_back({{"blockId", block_id}, {"solidIndex", get_or_null(passage, "solidIndex")}, {"leg", at(passage, "leg")},
-                                {"firstState", integer_value(state)},
-                                {"secondState", integer_value(state + (order(fa) > order(sa)))},
-                                {"type", text(fa + "->" + sa)},
-                                {"kind", text(fa == "Y" || sa == "Y" ? "vertical" : "horizontal")}});
-        }
-    }
-    std::stable_sort(timeline.begin(), timeline.end(), [](const Object& a, const Object& b) {
-        for (const char* key : {"firstState", "secondState", "blockId", "leg"})
-            if (int c = json_compare(at(a, key), at(b, key))) return c < 0;
-        return false;
-    });
-    Array out;
-    for (auto& g : timeline) out.push_back(object(std::move(g)));
-    return out;
-}
-
 namespace {
 
 // Each block's blockage counts over the passages through it, in first-passage order.
@@ -515,7 +475,7 @@ private:
     void publish(const std::shared_ptr<const RepairState>* state = nullptr);
     SolveResult finish(SolveResult result);
     Route build_branch(const RepairBranch& branch, const Yaw& warm_yaw) const;
-    PointAudit audit_point(const RouteBest& best, const Route& branch, const Array& passages);
+    PointAudit audit_point(const RouteBest& best, const Route& branch);
     RouteBest enrich_point(const RouteBest& best, const PointAudit& checked, const Route& branch,
                            const RepairBranch& b);
     SceneCheck scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
@@ -608,7 +568,7 @@ Member* RepairLoop::point(const std::optional<BranchMeta>& meta) {
 }
 
 void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected) {
-    const std::string key = branch_key(branch.rows, branch.passages, branch.hits);
+    const std::string key = branch_key(branch.rows);
     if (selected) {
         if (std::none_of(choices_.begin(), choices_.end(), [&](const auto& c) { return c.first == key; }))
             choices_.emplace_back(key, *selected);
@@ -638,7 +598,7 @@ void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected
 bool RepairLoop::exhausted(const Family& f) const {
     if (!f.source.value) return source_exhausted_;
     return std::none_of(repair_sources_.begin(), repair_sources_.end(), [&](const Source& s) {
-        return branch_key(s.record.rows, s.record.passages, s.record.hits) == *f.source.value;
+        return branch_key(s.record.rows) == *f.source.value;
     });
 }
 
@@ -727,7 +687,7 @@ void RepairLoop::arrive(RepairBranch branch, const std::vector<Passage>& selecte
         f->points.items.emplace_back(name, std::move(created));
         f->order.push_back(name);
     }
-    member->keys.push_back(branch_key(branch.rows, branch.passages, branch.hits));
+    member->keys.push_back(branch_key(branch.rows));
     const bool first = f->points.items.size() == 1 && member->held.empty();
     if (first || member->status != "held") {
         offer(std::move(branch), &selected);
@@ -782,7 +742,7 @@ SolveResult RepairLoop::finish_without_best(const std::string& status, const std
 std::vector<AcceptedVariant> RepairLoop::fallbacks() const {
     if (!best_result_ || !best_branch_) return {};
     const CandidateRank top = candidate_rank(*best_result_->best.value, sense());
-    const std::string chosen = branch_key(best_branch_->rows, best_branch_->passages, best_branch_->hits);
+    const std::string chosen = branch_key(best_branch_->rows);
     std::vector<std::pair<CandidateRank, const AcceptedVariant*>> close;
     const std::vector<AcceptedVariant> kept = usable(accepted_variants_);
     for (const AcceptedVariant& v : kept)
@@ -874,8 +834,6 @@ SolveResult RepairLoop::finish(SolveResult result) {
 Route RepairLoop::build_branch(const RepairBranch& b, const Yaw& warm_yaw) const {
     Route branch = route_;
     branch.constraints.insert(branch.constraints.end(), b.rows.begin(), b.rows.end());
-    branch.passages = b.passages;
-    branch.hit_events = b.hits;
     if (warm_yaw.value) branch.warm_yaw = *warm_yaw.value;
     return branch;
 }
@@ -894,7 +852,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     return g;
 }
 
-PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, const Array& passages) {
+PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
     PointAudit checked;
     checked.conflicts = contact_conflicts(checks_, best.plan, best.candidate);
     if (!checked.conflicts.empty()) return checked;
@@ -903,9 +861,6 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, c
         checked.reason = "vertical_schedule_mismatch";
         return checked;
     }
-    if (!passages.empty())
-        throw Unsupported("the passage Y check is not supported (deprecated; see "
-                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
     const FilterVerdict& verdict =
         checked.verdict.emplace(o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
                                                     : FilterVerdict{true});
@@ -927,10 +882,7 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, c
 RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& checked, const Route& branch,
                                    const RepairBranch& b) {
     RouteBest best = best_in;
-    const Array& passages = b.passages;
-    const Array& hits = b.hits;
-    const std::string key = branch_key(b.rows, passages, hits);
-    // branch_key refuses route passages, so a branch describes exactly the passages its variant selected.
+    const std::string key = branch_key(b.rows);
     std::vector<Passage> described;
     for (const auto& [k, v] : choices_)
         if (k == key) described = v;
@@ -943,7 +895,6 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     best.profiles = profiles_;
     best.contact_checks = checks_;
     best.passages = described;
-    best.hit_events = hits;
     best.ceiling_events = branch.ceiling_events;
     best.blockage_timeline = gate_timeline(described, best.plan.events);
     best.blockage_usage = blockage_usage(described);
@@ -1026,7 +977,7 @@ std::optional<Nullable<RouteBest>> RepairLoop::examine(std::size_t index) {
     }
     PointAudit checked;
     try {
-        checked = audit_point(*result.best.value, branch, saved.passages);
+        checked = audit_point(*result.best.value, branch);
     } catch (const Unsupported&) {
         throw;
     } catch (const std::invalid_argument&) {
@@ -1102,7 +1053,7 @@ void RepairLoop::grow(const SceneCheck& collision) {
     source_exhausted_ = false;
     std::vector<Entry> kept;
     for (auto& entry : queue_) {
-        const std::string k = branch_key(entry.branch.rows, entry.branch.passages, entry.branch.hits);
+        const std::string k = branch_key(entry.branch.rows);
         if (generated_.count(k))
             seen_.erase(k);
         else
@@ -1150,7 +1101,6 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     inputs.route = typed_route;
     inputs.route.contact_events = contacts;
     profile.contact_events = std::move(contacts);
-    inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();
     inputs.solids = o_.geometry.value().solids;
     inputs.envelopes = reachable_envelopes(analysed, vertical.y, std::nullopt);
@@ -1232,7 +1182,7 @@ SolveResult RepairLoop::run() {
             for (const AcceptedVariant& v : resume->accepted_variants) restored.push_back(v.branch);
         for (std::size_t index = 0; index < all.size(); ++index) {
             RepairBranch saved = all[index];
-            const std::string key = branch_key(saved.rows, saved.passages, saved.hits);
+            const std::string key = branch_key(saved.rows);
             if (std::find(restored.begin(), restored.end(), key) != restored.end()) continue;
             restored.push_back(key);
             seen_.erase(key);
@@ -1254,10 +1204,9 @@ SolveResult RepairLoop::run() {
         m = first ? flt(0.) : num_min(m, flt(0.));
         return sub(m, whole(1));
     };
-    const Array route_passages = route_.passages, route_hits = route_.hit_events;
     const Yaw route_yaw{route_.warm_yaw};
     if (!exact_resume_ && !source_)
-        offer(RepairBranch{min_score_less_one(), {}, route_passages, route_hits, route_yaw}, nullptr);
+        offer(RepairBranch{min_score_less_one(), {}, route_yaw}, nullptr);
 
     if (exact_resume_) {
         best_result_ = resume->accepted_result.value;
@@ -1276,8 +1225,8 @@ SolveResult RepairLoop::run() {
         if (!accepted) {
             best_result_.reset();
             best_branch_.reset();
-            seen_.erase(branch_key({}, route_passages, route_hits));
-            offer(RepairBranch{whole(-1), {}, route_passages, route_hits, route_yaw}, nullptr);
+            seen_.erase(branch_key({}));
+            offer(RepairBranch{whole(-1), {}, route_yaw}, nullptr);
         }
     }
 
@@ -1325,11 +1274,11 @@ SolveResult RepairLoop::run() {
                 if (state) metrics_update(completed_source_metrics_, state->metrics);
                 if (state && !state->uncertain_interactions.empty()) {
                     const RepairSource& r = record.record;
-                    RepairBranch unknown{r.score, r.rows, r.passages, r.hits, Yaw{r.candidate.yaw}, r.meta.value,
+                    RepairBranch unknown{r.score, r.rows, Yaw{r.candidate.yaw}, r.meta.value,
                                          "uncertain_interactions"};
-                    const std::string key = branch_key(unknown.rows, unknown.passages, unknown.hits);
+                    const std::string key = branch_key(unknown.rows);
                     if (std::none_of(unresolved_.begin(), unresolved_.end(), [&](const RepairBranch& b) {
-                            return branch_key(b.rows, b.passages, b.hits) == key;
+                            return branch_key(b.rows) == key;
                         }))
                         unresolved_.push_back(std::move(unknown));
                 }
@@ -1363,11 +1312,10 @@ SolveResult RepairLoop::run() {
                 }
             }
             const RepairSource& r = record.record;
-            const std::string source_key = branch_key(r.rows, r.passages, r.hits);
+            const std::string source_key = branch_key(r.rows);
             const BranchMeta meta = variant_meta(v, digest(array({text(source_key), text(v.family)})));
             const Num score = add(r.score, mul(whole(v.score), flt(1e-9)));
-            arrive(RepairBranch{score, joined_rows(r.rows, converted), r.passages, r.hits,
-                                Yaw{r.candidate.yaw}, meta},
+            arrive(RepairBranch{score, joined_rows(r.rows, converted), Yaw{r.candidate.yaw}, meta},
                    selected, Nullable<std::string>{source_key});
             continue;
         }
@@ -1384,10 +1332,9 @@ SolveResult RepairLoop::run() {
                 advance_all();
             } else {
                 const Variant& v = *variant;
-                const Array passages;  // the generator selects passages, it never adds route passages
-                generated_.insert(branch_key(v.rows, passages, route_hits));
+                generated_.insert(branch_key(v.rows));
                 const bool reference = reference_yaw_.value && !reference_yaw_.value->empty();
-                arrive(RepairBranch{min_score_less_one(), v.rows, passages, route_hits,
+                arrive(RepairBranch{min_score_less_one(), v.rows,
                                     reference ? reference_yaw_ : route_yaw, variant_meta(v, v.family)},
                        v.selected_passages, {});
             }
@@ -1410,13 +1357,12 @@ SolveResult RepairLoop::run() {
         const RepairBranch popped = heap_pop(queue_).branch;
         const Num& score = popped.score;
         const std::vector<ConstraintRow>& rows = popped.rows;
-        const Array &passages = popped.passages, &hits = popped.hits;
         Yaw proposal_yaw = popped.warm_yaw;
         const std::optional<BranchMeta>& meta = popped.meta;
         in_flight_ = popped;
         if (point(meta)) settling_ = Settling{meta, {}, {}};
         publish();
-        const std::string key = branch_key(rows, passages, hits);
+        const std::string key = branch_key(rows);
         Route branch = build_branch(popped, reference_yaw_.value ? reference_yaw_ : proposal_yaw);
         if (best_result_)
             branch.max_total_run_ticks = std::min(branch.max_total_run_ticks, best_result_->best.value->cost);
@@ -1432,7 +1378,7 @@ SolveResult RepairLoop::run() {
                       false, true);
             for (const auto& [cached_key, cached] : audit_cache)
                 if (cached_key == k) return cached;
-            auto checked = std::make_shared<PointAudit>(audit_point(best, branch, passages));
+            auto checked = std::make_shared<PointAudit>(audit_point(best, branch));
             audit_cache.emplace_back(k, checked);
             return checked;
         };
@@ -1521,9 +1467,7 @@ SolveResult RepairLoop::run() {
         logged.branch = key;
         logged.status = result.status;
         logged.constraint_count = static_cast<std::int64_t>(rows.size());
-        logged.passage_count = static_cast<std::int64_t>(passages.size());
-        logged.wall_hit_count = static_cast<std::int64_t>(hits.size());
-        if (chosen)  // branch_key refuses route passages, so only selected passages have kinds
+        if (chosen)
             for (const Passage& p : *chosen) logged.passage_kinds.push_back(p.kind);
         logged.incumbent_audit_errors = audit_errors;
         for (const ContactConflict& c : conflicts)
@@ -1595,8 +1539,7 @@ SolveResult RepairLoop::run() {
                 attempts_.back().termination = *checked->reason;
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
-                        offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), passages, hits,
-                                           proposal_yaw, meta},
+                        offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta},
                               nullptr);
                 continue;
             }
@@ -1617,7 +1560,7 @@ SolveResult RepairLoop::run() {
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
                     RepairSource record{branch, best.plan, checked->vertical.value(), best.candidate, score, rows,
-                                        passages, hits, {meta}};
+                                        {meta}};
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }
@@ -1665,7 +1608,7 @@ SolveResult RepairLoop::run() {
         const double x = position[0].value, z = position[1].value;
         for (const auto& row : avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, x, z)) {
             const double delta = std::fabs(position[row.mode == "X" ? 0 : 1].value - row.rhs.value);
-            offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), passages, hits, proposal_yaw, meta},
+            offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta},
                   nullptr);
         }
     }
@@ -1681,22 +1624,12 @@ SolveResult RepairLoop::run() {
 
 }  // namespace
 
-std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& passages, const Array& hits) {
-    if (!passages.empty())
-        throw Unsupported("a passage branch key is not supported (deprecated; see "
-                          "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    std::vector<Value> row_tuples, hit_tuples;
+std::string branch_key(const std::vector<ConstraintRow>& rows) {
+    std::vector<Value> row_tuples;
     for (const ConstraintRow& row : rows)
         row_tuples.push_back(array({integer_value(row.leg.value()), integer_value(row.offset.value()), text(row.mode),
                                     text(row.cmp), value(row.rhs)}));
-    for (const auto& h : hits) {
-        const Object& hit = fields(h);
-        hit_tuples.push_back(array({at(hit, "leg"), at(hit, "offset"), at(hit, "axis"), at(hit, "direction"), at(hit, "solidIndex")}));
-    }
-    std::vector<Value> sorted_hits = hit_tuples;
-    std::stable_sort(sorted_hits.begin(), sorted_hits.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
-    return dumps(array({sorted_set(std::move(row_tuples)), array({}), array(Array(sorted_hits.begin(), sorted_hits.end()))}),
-                 true, false);
+    return dumps(sorted_set(std::move(row_tuples)), true, false);
 }
 
 SolveResult solve_contact_branches(const Route& route, const std::vector<LegProfile>& profiles,
@@ -1710,7 +1643,7 @@ SolveResult solve_contact_branches(const Route& route, const std::vector<LegProf
 std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
                                                const std::optional<RepairBranch>& incumbent, const std::string& sense) {
     std::optional<std::string> chosen;
-    if (incumbent) chosen = branch_key(incumbent->rows, incumbent->passages, incumbent->hits);
+    if (incumbent) chosen = branch_key(incumbent->rows);
     using Entry = std::pair<CandidateRank, AcceptedVariant>;
     // Keyed by alternativeBranchKey, first seen first.
     std::vector<std::pair<std::optional<std::string>, std::vector<Entry>>> classes;

@@ -31,6 +31,8 @@ Value geometry_check(const Value& geometry, const Object& plan, const Object& ca
 // A saved evidence plan for geometry_check, which reads no movement units: the evidence predates plans carrying the
 // current ones.
 Object evidence_plan(const Value& plan);
+// Historical route events are retained in evidence JSON but do not enter its vertical replay.
+Route evidence_route(const Value& route);
 // find_route's services, each reply within its budget, with the solve on the IPOPT worker.
 SolveHooks route_compiler();
 // The same services with check_scene as check_geometry calls it.

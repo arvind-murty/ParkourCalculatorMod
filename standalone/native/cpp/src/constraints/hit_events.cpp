@@ -14,6 +14,7 @@ void validate_hits(Object& route) {
     if (!items(hits).empty())
         throw Unsupported("a route with wall hits is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
+    erase(route, "hitEvents");
     get_or_insert(route, "ceilingEvents", array({}));
 }
 

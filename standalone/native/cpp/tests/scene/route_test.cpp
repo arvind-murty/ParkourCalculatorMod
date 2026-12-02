@@ -293,8 +293,7 @@ TEST(ScheduleTests, UnsupportedPhysicsIsNotSilentlyIgnored) {
     }
 }
 
-// The deprecated route events (docs/design/ROUTE_EVENT_EVALUATION.md) are refused, both when a route is prepared and
-// when a saved route that skipped preparation is scheduled.
+// Unsupported requests stay explicit even when their obsolete saved fields are no longer stored.
 TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
     const Route prepared = prepare_route(route());
     auto refused = [](const auto& call) {
@@ -309,12 +308,13 @@ TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
         SCOPED_TRACE(field);
         EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, json(R"([{"leg": 0}])"))); }));
     }
-    Route with_passage = prepared, with_hit = prepared, with_ladder = prepared;
-    with_passage.passages = {json(R"({"leg": 0})")};
-    with_hit.hit_events = {json(R"({"leg": 0})")};
+    for (const char* field : {"passages", "hitEvents"}) {
+        const Value encoded = to_value(prepare_route(with_field(route(), field, json("[]"))));
+        EXPECT_EQ(get(fields(encoded), field), nullptr);
+    }
+    Route with_ladder = prepared;
     with_ladder.ladder_events.emplace_back();
-    for (const Route* saved : {&with_passage, &with_hit, &with_ladder})
-        EXPECT_TRUE(refused([&] { schedule(*saved, {0, 0}); }));
+    EXPECT_TRUE(refused([&] { schedule(with_ladder, {0, 0}); }));
 }
 
 }  // namespace

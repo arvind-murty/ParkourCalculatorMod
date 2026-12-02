@@ -49,7 +49,6 @@ PKC_RECORD(AttemptCertificate);
 PKC_RECORD(RouteAttempt);
 PKC_RECORD(RouteBest);
 PKC_RECORD(ContactConflictLog);
-PKC_RECORD(WallHitGeneration);
 PKC_RECORD(ContactAttempt);
 PKC_RECORD(RepairResume);
 PKC_RECORD(BranchMeta);
@@ -162,7 +161,6 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("profiles", b.profiles);
     v.opt("contactChecks", b.contact_checks);
     v.opt("passages", b.passages);
-    v.opt("hitEvents", b.hit_events);
     v.opt("ceilingEvents", b.ceiling_events);
     v.opt("blockageTimeline", b.blockage_timeline);
     v.opt("blockageUsage", b.blockage_usage);
@@ -215,19 +213,10 @@ void describe(R& c, V& v, ContactConflictLog*) {
 }
 
 template <class R, class V>
-void describe(R& g, V& v, WallHitGeneration*) {
-    v.req("generated", g.generated);
-    v.req("candidateDrops", g.candidate_drops);
-}
-
-template <class R, class V>
 void describe(R& a, V& v, ContactAttempt*) {
     v.req("branch", a.branch);
     v.req("status", a.status);
     v.req("constraintCount", a.constraint_count);
-    v.req("passageCount", a.passage_count);
-    v.req("wallHitCount", a.wall_hit_count);
-    v.req("wallHitGeneration", a.wall_hit_generation);
     v.req("passageKinds", a.passage_kinds);
     v.req("incumbentAuditErrors", a.incumbent_audit_errors);
     v.req("conflicts", a.conflicts);
@@ -268,8 +257,6 @@ template <class R, class V>
 void describe(R& b, V& v, RepairBranch*) {
     v.req("score", b.score);
     v.req("rows", b.rows);
-    v.req("passages", b.passages);
-    v.req("hits", b.hits);
     v.req("warmYaw", b.warm_yaw);
     v.opt("meta", b.meta);
     v.opt("cause", b.cause);
@@ -313,8 +300,6 @@ void describe(R& s, V& v, RepairSource*) {
     v.req("candidate", s.candidate);
     v.req("score", s.score);
     v.req("rows", s.rows);
-    v.req("passages", s.passages);
-    v.req("hits", s.hits);
     v.req("meta", s.meta);
     v.opt("state", s.state);
 }

@@ -301,8 +301,6 @@ void describe(R& r, V& v, Route*) {
     v.req("maxTotalRunTicks", r.max_total_run_ticks);
     v.req("runBounds", r.run_bounds);
     v.req("constraints", r.constraints);
-    v.req("passages", r.passages);
-    v.req("hitEvents", r.hit_events);
     v.req("ceilingEvents", r.ceiling_events);
     v.req("ladderEvents", r.ladder_events);
     v.opt("movementUnits", r.movement_units);

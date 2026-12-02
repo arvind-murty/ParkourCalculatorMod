@@ -45,6 +45,7 @@ void validate_passages(Object& route) {
     if (!items(passages).empty())
         throw Unsupported("a route with passages is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
+    erase(route, "passages");
 }
 
 }  // namespace pkc

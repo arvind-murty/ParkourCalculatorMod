@@ -102,7 +102,6 @@ struct RouteBest {
     std::optional<std::vector<LegProfile>> profiles;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
-    std::optional<Array> hit_events;
     std::optional<std::vector<CeilingEvent>> ceiling_events;
     std::optional<std::vector<GateEvent>> blockage_timeline;
     std::optional<std::vector<BlockageUsage>> blockage_usage;
@@ -165,15 +164,10 @@ struct ContactConflictLog {
     std::string reason;
 };
 
-struct WallHitGeneration {
-    std::int64_t generated = 0, candidate_drops = 0;
-};
-
 // One contact branch the repair loop solved: its size, how its solve and audit ended, and the checks that ran on it.
 struct ContactAttempt {
     std::string branch, status;
-    std::int64_t constraint_count = 0, passage_count = 0, wall_hit_count = 0;
-    WallHitGeneration wall_hit_generation;
+    std::int64_t constraint_count = 0;
     std::vector<std::string> passage_kinds;
     std::vector<std::string> incumbent_audit_errors;
     std::vector<ContactConflictLog> conflicts;
