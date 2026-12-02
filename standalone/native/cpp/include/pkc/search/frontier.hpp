@@ -188,9 +188,9 @@ private:
     bool complete(const Program& program) const;
     bool restore();
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
-                const Value& node);
+                const Nullable<std::string>& node);
     void minimum_runs(ExpansionState& e);
-    void hold_minimum_runs(ExpansionState& e, const Value& node, const std::vector<MinimumRunLog>& log,
+    void hold_minimum_runs(ExpansionState& e, const Nullable<std::string>& node, const std::vector<MinimumRunLog>& log,
                            const std::vector<HeldMinimumRun>& reserves);
     void hold_same_face(ExpansionState& e);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);

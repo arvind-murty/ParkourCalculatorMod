@@ -33,10 +33,6 @@ bool restored_here(const Program& p, std::int64_t frame_id) {
     return p.notes.restored_run && p.notes.restored_run->frame == frame_id;
 }
 
-Value nullable_text(const std::optional<Nullable<std::string>>& v) {
-    return v && v->value ? text(*v->value) : Value{nullptr};
-}
-
 Nullable<std::string> present(const std::optional<Nullable<std::string>>& v) {
     return v.value_or(Nullable<std::string>{});
 }
@@ -192,7 +188,7 @@ void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, No
     frame.excluded_runs.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
     // linked) the node being expanded, else the frame start.
-    const Value decision = program.notes.decision_node ? nullable_text(program.notes.decision_node) : f.expanding_node;
+    const Nullable<std::string> decision = program.notes.decision_node.value_or(f.expanding_node);
     const std::optional<bool>& turnaround = program.notes.priority_turnaround;
     MinimumRunExclusion reserved;
     reserved.frame = f.frame_id;
@@ -200,7 +196,7 @@ void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, No
     reserved.proof = proof;
     reserved.program = program;
     reserved.span = f.anchor_index;
-    reserved.decision = is_truthy(decision) ? as_text(decision) : kFrameStart;
+    reserved.decision = decision.value && !decision.value->empty() ? *decision.value : kFrameStart;
     reserved.is_turnaround = turnaround.value_or(false);
     reserved.latch_revision = f.latch_revision;
     effects.minimum_run_exclusions.push_back(std::move(reserved));

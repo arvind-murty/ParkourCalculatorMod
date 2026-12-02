@@ -22,15 +22,8 @@ Nullable<std::string> node_id(const Program& program) {
     return program.notes.decision_node.value_or(Nullable<std::string>{});
 }
 
-Value node_of(const Program& program) {  // node_id as JSON, for keys
-    const Nullable<std::string> node = node_id(program);
+Value node_value(const Nullable<std::string>& node) {  // a node id as JSON, for keys
     return node.value ? text(*node.value) : Value{nullptr};
-}
-
-Nullable<std::string> nullable_text(const Value& value) {
-    Nullable<std::string> out;
-    if (!is_null(value)) out.value = as_text(value);
-    return out;
 }
 
 Nullable<std::string> parent_of(const Program& program) {
@@ -69,9 +62,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
     const OrderedMap<Nullable<std::string>>& parents = *state.decision_parents;
     std::set<std::string> alive;
     const auto live = [&](const Program& program) {
-        const Value first = node_of(program);
-        std::optional<std::string> node;
-        if (is_truthy(first)) node = as_text(first);
+        std::optional<std::string> node = node_id(program).value;
         while (node && !node->empty() && !alive.count(*node)) {
             alive.insert(*node);
             const Nullable<std::string>* parent = parents.find(*node);
@@ -105,7 +96,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         if (keep) continue;
         const Program program = held.programs.at(static_cast<std::size_t>(held.next));
         ++held.next;
-        held.restored.push_back(as_text(node_of(program)));
+        held.restored.push_back(node_id(program).value.value());
         state.pending.push_back(program);
         // Entries after this one see it alive: a held launch-face jump waits for a run-tick reserve restored now.
         live(program);
@@ -198,7 +189,7 @@ bool Frontier::restore() {
 
 void Frontier::record(const Program& program, const char* fate, Object extra) const {
     if (!hooks_.record) return;
-    Object event{{"event", text("fate")}, {"candidate", text(candidate_key(program))}, {"node", node_of(program)},
+    Object event{{"event", text("fate")}, {"candidate", text(candidate_key(program))}, {"node", node_value(node_id(program))},
                  {"fate", text(fate)}};
     for (auto& field : extra) event.push_back(std::move(field));
     hooks_.record(object(std::move(event)));
@@ -206,43 +197,43 @@ void Frontier::record(const Program& program, const char* fate, Object extra) co
 
 // Each exclusion names the decision node whose expansion generated it, for the solve report.
 void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened,
-                      std::int64_t policy_rejections, const Value& node) {
+                      std::int64_t policy_rejections, const Nullable<std::string>& node) {
     for (FrontierExclusion exclusion : exclusions) {
-        exclusion.node = nullable_text(node);
+        exclusion.node = node;
         state_->exclusions.push_back(std::move(exclusion));
     }
     state_->screened += screened;
     state_->policy_rejections += policy_rejections;
 }
 
-void Frontier::hold_minimum_runs(ExpansionState& e, const Value& node, const std::vector<MinimumRunLog>& log,
-                                 const std::vector<HeldMinimumRun>& reserves) {
+void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>& node,
+                                 const std::vector<MinimumRunLog>& log, const std::vector<HeldMinimumRun>& reserves) {
     // Log a minimum-run search's candidates and hold each reserved run count as an alternative of the decision.
     if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
     state_->minimum_run_candidates->insert(state_->minimum_run_candidates->end(), log.begin(), log.end());
     for (const HeldMinimumRun& reserve : reserves) {
-        const std::string key = digest(array({node, text("minimumRunTicks"), codec::encode(reserve.search)}));
+        const std::string key = digest(array({node_value(node), text("minimumRunTicks"), codec::encode(reserve.search)}));
         if (state_->alternatives->contains(key)) continue;
         Program held = e.program;
         held.notes.needs_node_solve.reset();
         held.notes.minimum_run_search = reserve.search;
         held.notes.decision_node = Nullable<std::string>{key};
-        held.notes.decision_parent = nullable_text(node);
+        held.notes.decision_parent = node;
         HeldAlternative alternative;
         alternative.programs.push_back(std::move(held));
         // A copy of the solved decision, whose candidate id the node solve changed: named here for its later events.
         record(alternative.programs.back(), "runs_reserved",
-               {{"decision", node}, {"reserve", codec::encode(reserve.search)}});
+               {{"decision", node_value(node)}, {"reserve", codec::encode(reserve.search)}});
         alternative.watch = reserve.watch;
         (*state_->alternatives)[key] = std::move(alternative);
-        (*state_->decision_parents)[key] = nullable_text(node);
+        (*state_->decision_parents)[key] = node;
     }
 }
 
 void Frontier::minimum_runs(ExpansionState& e) {
     // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
-    const Value node = minimum_run_search(e.program) ? codec::encode(e.program.notes.minimum_run_search->node)
-                                                     : node_of(e.program);
+    const Nullable<std::string> node =
+        minimum_run_search(e.program) ? e.program.notes.minimum_run_search->node : node_id(e.program);
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const MinimumRuns result =
@@ -256,7 +247,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
         commit(found.exclusions, found.screened, found.policy_rejections, node);
     for (const MinimumRuns::Queued& queued : result.queued) {
         const Program& child = queued.child;
-        if (queued.meaningful) (*state_->decision_parents)[as_text(node_of(child))] = *child.notes.decision_parent;
+        if (queued.meaningful) (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
         seen_.insert(queued.identity);
         state_->seen.push_back(queued.identity);
         queue_child(e, *queued.parent, queued.side_variant, child);
@@ -267,7 +258,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
 void Frontier::hold_same_face(ExpansionState& e) {
     // Hold each jump back onto the launch face of an ordinary decision P that does not fit it (O11) until P is
     // exhausted: nothing below P's node pending, the search's reserves included (restore_alternatives).
-    const Value node = node_of(e.program);
+    const Nullable<std::string> node = node_id(e.program);
     const std::vector<HeldSameFace> held = e.held.value_or(std::vector<HeldSameFace>{});
     e.held.reset();
     for (const HeldSameFace& h : held) {
@@ -276,12 +267,12 @@ void Frontier::hold_same_face(ExpansionState& e) {
         HeldAlternative alternative;
         alternative.programs.push_back(child);
         alternative.watch = std::vector<Nullable<std::string>>{
-            Nullable<std::string>{is_truthy(node) ? as_text(node) : std::string(kFrameStart)}};
-        (*state_->alternatives)[digest(array({node, text("sameFace"), node_of(child)}))] =
+            Nullable<std::string>{node.value && !node.value->empty() ? *node.value : std::string(kFrameStart)}};
+        (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-        MinimumRunLog log{nullable_text(node), dumps(array({text("same_face"), text(fit.face.value())}), false, false),
-                          {0}, {fit.total.value()}, {}, {}, 0, 0, "held", {nullable_text(node_of(child))}};
+        MinimumRunLog log{node, dumps(array({text("same_face"), text(fit.face.value())}), false, false),
+                          {0}, {fit.total.value()}, {}, {}, 0, 0, "held", {node_id(child)}};
         log.room = fit.room;
         log.jump = fit.jump;
         state_->minimum_run_candidates->push_back(std::move(log));
@@ -357,7 +348,7 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
         if (reserve.outcomes.items.size() < reserve.forwards.size()) continue;
         removed.push_back(i);
         std::set<std::string> children;
-        for (const Program& p : reserve.programs) children.insert(as_text(node_of(p)));
+        for (const Program& p : reserve.programs) children.insert(node_id(p).value.value());
         for (SideVariantRecord& record : *state_->side_variants)
             if (children.count(record.child.value.value())) record.outcomes = reserve.outcomes;
         std::vector<std::string> slack;
@@ -378,10 +369,10 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
         for (const std::string& n : slack) watch.push_back(Nullable<std::string>{n});
         for (const std::string& n : slack)
             if (const HeldAlternative* held = state_->alternatives->find(n))
-                for (const Program& p : held->programs) watch.push_back(nullable_text(node_of(p)));
+                for (const Program& p : held->programs) watch.push_back(node_id(p));
         for (const Program& child : reserve.programs) {
             record(child, "side_settled", {{"outcome", text("held")}});
-            const std::string key = digest(array({node_of(child), text("sideVariant")}));
+            const std::string key = digest(array({node_value(node_id(child)), text("sideVariant")}));
             HeldAlternative alternative;
             alternative.programs = {child};
             alternative.watch = watch;
@@ -405,7 +396,7 @@ void Frontier::expand(ExpansionState& e) {
                     options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
                     max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
-    const Value node = node_of(e.program);
+    const Nullable<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {
         if (hooks_.record) hooks_.record(record.candidate);
         ++state_->generated;
@@ -414,7 +405,7 @@ void Frontier::expand(ExpansionState& e) {
         Program child;
         if (record.outcome == "queued" || record.outcome == "held") {
             child = *record.child;
-            if (record.meaningful) (*state_->decision_parents)[as_text(node_of(child))] = *child.notes.decision_parent;
+            if (record.meaningful) (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
             const std::string identity = program_search_key(*record.child);
             seen_.insert(identity);
             state_->seen.push_back(identity);
@@ -428,9 +419,9 @@ void Frontier::expand(ExpansionState& e) {
             if (e.reached) {
                 const ProposalRecord::Ordinary& found = record.ordinary.value();
                 for (const std::string& target : found.targets)
-                    (*e.reached)[target].push_back({nullable_text(node_of(child)), found.landed});
+                    (*e.reached)[target].push_back({node_id(child), found.landed});
                 for (ExpansionLanding landing : found.landings) {
-                    landing.node = nullable_text(node_of(child));
+                    landing.node = node_id(child);
                     e.landings->push_back(std::move(landing));
                 }
             }
@@ -544,11 +535,11 @@ std::optional<Program> Frontier::run() {
                         Array alternatives;
                         for (const Program& h : result.alternatives)
                             alternatives.push_back(
-                                object({{"candidate", text(candidate_key(h))}, {"node", node_of(h)}}));
+                                object({{"candidate", text(candidate_key(h))}, {"node", node_value(node_id(h))}}));
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
                         Object query;
-                        const Value solved = node_of(program);
-                        const NodeEntry* stored = is_truthy(solved) ? s.nodes->find(as_text(solved)) : nullptr;
+                        const std::optional<std::string> solved = node_id(program).value;
+                        const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
                         if (stored && stored->query) {
                             const NodeFeasibility& q = *stored->query;
                             query.emplace_back("status", text(q.status));
@@ -568,13 +559,13 @@ std::optional<Program> Frontier::run() {
                         continue;
                     }
                     // Other branch choices at this node wait until this branch dies (restore_alternatives).
-                    const std::string node = as_text(node_of(program));
+                    const std::string node = node_id(program).value.value();
                     if (!result.alternatives.empty() && !s.alternatives->contains(node)) {
                         HeldAlternative alternative;
                         alternative.programs = result.alternatives;
                         (*s.alternatives)[node] = std::move(alternative);
                         for (const Program& h : result.alternatives)
-                            (*s.decision_parents)[as_text(node_of(h))] = parent_of(h);
+                            (*s.decision_parents)[node_id(h).value.value()] = parent_of(h);
                     }
                     settle_sides(node_id(program), &result);
                     program.notes.needs_node_solve.reset();

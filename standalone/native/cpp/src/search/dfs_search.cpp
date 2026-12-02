@@ -51,9 +51,8 @@ bool lands_in(const Program& program, const std::vector<std::string>& blocks) {
 }
 
 // The program's decision node, null when it has none.
-Value node_of(const Program& program) {
-    const auto& node = program.notes.decision_node;
-    return node && node->value ? text(*node->value) : Value{nullptr};
+Nullable<std::string> node_of(const Program& program) {
+    return program.notes.decision_node.value_or(Nullable<std::string>{});
 }
 
 
@@ -820,8 +819,8 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const std::optional<RouteBest>& best = result.best.value;
     if (best) replay_ancestors(*program, best->candidate.positions, model);
     const SearchNotes& notes = program->notes;
-    const Value decision_node = node_of(*program);
-    const std::string node_id = is_truthy(decision_node) ? as_text(decision_node) : identity;
+    const std::optional<std::string> decision_node = node_of(*program).value;
+    const std::string node_id = decision_node && !decision_node->empty() ? *decision_node : identity;
     {
         NodeResult node;
         node.verdict = feasibility;
@@ -1171,10 +1170,9 @@ std::vector<Program> DfsSearch::live_programs(Frame& f) {
     // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves and fallbacks
     // not yet released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
     // A reserve or fallback stands in as an empty program at its node.
-    const auto at_node = [](const Value& node) {
+    const auto at_node = [](const Nullable<std::string>& node) {
         Program marker;
-        marker.notes.decision_node = Nullable<std::string>{
-            is_null(node) ? std::nullopt : std::optional<std::string>(as_text(node))};
+        marker.notes.decision_node = node;
         return marker;
     };
     std::vector<Program> out;
@@ -1184,7 +1182,7 @@ std::vector<Program> DfsSearch::live_programs(Frame& f) {
         if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
         if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
-            out.push_back(at_node(text(r.decision)));
+            out.push_back(at_node(Nullable<std::string>{r.decision}));
     for (const RecordPtr& r : fallback_sources(f)) out.push_back(at_node(node_of(r->child ? **r->child : *r->program)));
     return out;
 }
@@ -1195,9 +1193,7 @@ void DfsSearch::succeed(Frame& f, const Program& program) {
     if (!continuation || !continuation->succeeded_nodes) return;
     std::vector<std::string>& nodes = *continuation->succeeded_nodes;
     std::set<std::string> done(nodes.begin(), nodes.end());
-    const Value first = node_of(program);
-    std::optional<std::string> node;
-    if (is_truthy(first)) node = as_text(first);
+    std::optional<std::string> node = node_of(program).value;
     while (node && !node->empty() && !done.count(*node)) {
         nodes.push_back(*node);
         done.insert(*node);
@@ -1214,7 +1210,8 @@ bool DfsSearch::restore_alternatives(Frame& f) {
     const std::size_t before = continuation->pending.size();
     if (!pkc::restore_alternatives(*continuation, live_programs(f), by_priority)) return false;
     for (std::size_t i = before; i < continuation->pending.size(); ++i)
-        record(f, candidate_key(continuation->pending[i]), "released", {{"node", node_of(continuation->pending[i])}});
+        record(f, candidate_key(continuation->pending[i]), "released",
+               {{"node", codec::encode(node_of(continuation->pending[i]))}});
     continuation->exhausted = false;
     f.source_exhausted = false;
     return true;
@@ -1226,7 +1223,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     // The decision check (search/dfs.hpp), recording into the frame's continuation and this search's state.
     stage(f);  // the check's adapter
     const std::int64_t span = pair_of(program, f), start = span_info(f).second;
-    const std::string identity = as_text(node_of(program));
+    const std::string identity = node_of(program).value.value();
     NodeEntry entry;
     NodeHooks h;
     h.prepare = [&](const Program&) { return hooks_.prepare(program); };
@@ -1406,9 +1403,8 @@ bool DfsSearch::improves(const Record& record) const {
 }
 
 void DfsSearch::commit_finish(Frame& f, Record& chosen) {
-    const Value node = node_of(*chosen.program);
-    if (std::holds_alternative<std::string>(node.data))
-        if (ObservationDecision* event = state_.observations.decisions.find(as_text(node)))
+    if (const std::optional<std::string> node = node_of(*chosen.program).value)
+        if (ObservationDecision* event = state_.observations.decisions.find(*node))
             event->selected = event->selected.value_or(0) + 1;
     Transition chose;
     chose.candidate = chosen.id;
@@ -1621,9 +1617,8 @@ std::string DfsSearch::run() {
                     commit_finish(*f, *chosen);
                     continue;
                 }
-                const Value node = node_of(*chosen->program);
-                if (std::holds_alternative<std::string>(node.data))
-                    if (ObservationDecision* event = state_.observations.decisions.find(as_text(node)))
+                if (const std::optional<std::string> node = node_of(*chosen->program).value)
+                    if (ObservationDecision* event = state_.observations.decisions.find(*node))
                         event->selected = event->selected.value_or(0) + 1;
                 Transition chose;
                 chose.candidate = chosen->id;

@@ -40,7 +40,7 @@ struct NodeFrame {
     std::int64_t tick_peer_revision = 0;
     std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
-    Value expanding_node;                    // the decision node of the program the frontier is expanding, or null
+    Nullable<std::string> expanding_node;    // the decision node of the program the frontier is expanding
     std::set<std::string> hard_latches;  // the latched anchor pairs, "source→target"
     TransferBounds transfers;
     std::int64_t latch_revision = 0;
