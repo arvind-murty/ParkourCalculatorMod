@@ -71,3 +71,21 @@ feasible by the search.
   landings are about as far from it (6.6 against 7.0).
 - Route jumps preceded by a run tick (1,120): at 1,100 (98%) the same landing did not fit at the tick before. Of the
   19 where the same move fit a tick earlier, 16 are 2-tick jumps onto air; one fails to fit at its own tick.
+
+### Braking jumps by overshoot
+
+`braking.py`, `braking_turn.py` and `braking_summary.txt` in the same directory. Overshoot: how far past its landing
+region a full-speed jump held in one direction lands (the natural jump's miss), and where the solve lands as a share
+of the full-speed reach beyond the no-input drift (|L - c| / B).
+
+- Size: 88 land at 0.9 or more of full speed (overshoot deciles start at 0.15 blocks), 287 below.
+- Where they are: every one lands on a 1x1 block (312) or the 1x3 start block (63).
+- Turnarounds: at 115 the next block the route lands on lies more than 90 degrees off the take-off velocity (77 of
+  the 88 small ones). 65 start from standing on the start block. 180 have the next block ahead (within 90 degrees),
+  every one with a gap of 3.44 to 4.69 blocks to it: hops on a 1x1 block to get a run-up before a long jump. 7 have
+  no later block on the route.
+- Options: 255 are the only jump the screen passes at their state; at 100 other jumps are offered and none fits (the
+  taken jump overshoots least at 86); at 20 another offered jump fits, and at all 20 the taken jump lands nearer the
+  anchor guide point than every fitting one.
+- The search's own turnaround flag does not mark these: in p2a seed10 every observed decision has `isTurnaround`
+  false, since its guide has no turn boundaries.
