@@ -57,7 +57,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 38151 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 11283 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 29633 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 317134 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 317136 |
 | [docs/IPOPT_CONSTRAINT_REDUCTION.md](IPOPT_CONSTRAINT_REDUCTION.md) | 5575 |
 | [docs/IPOPT_FEASIBILITY_MODE.md](IPOPT_FEASIBILITY_MODE.md) | 5131 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5335 |
@@ -202,7 +202,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/validation/numerical.hpp](../native/cpp/include/pkc/validation/numerical.hpp) | 3383 |
 | [native/cpp/include/pkc/validation/vertical.hpp](../native/cpp/include/pkc/validation/vertical.hpp) | 893 |
 | [native/cpp/include/pkc/value.hpp](../native/cpp/include/pkc/value.hpp) | 693 |
-| [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 3782 |
+| [native/cpp/include/pkc/vertical.hpp](../native/cpp/include/pkc/vertical.hpp) | 3654 |
 | [native/cpp/include/pkc/work.hpp](../native/cpp/include/pkc/work.hpp) | 2613 |
 | [native/cpp/src/angles.hpp](../native/cpp/src/angles.hpp) | 254 |
 | [native/cpp/src/canonical.cpp](../native/cpp/src/canonical.cpp) | 15067 |
@@ -332,7 +332,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/validation/numerical_internal.hpp](../native/cpp/src/validation/numerical_internal.hpp) | 163 |
 | [native/cpp/src/validation/vertical.cpp](../native/cpp/src/validation/vertical.cpp) | 5075 |
 | [native/cpp/src/value_ops.hpp](../native/cpp/src/value_ops.hpp) | 7457 |
-| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 14155 |
+| [native/cpp/src/vertical.cpp](../native/cpp/src/vertical.cpp) | 13754 |
 | [native/cpp/src/work.cpp](../native/cpp/src/work.cpp) | 3363 |
 | [native/cpp/src/work_records.hpp](../native/cpp/src/work_records.hpp) | 597 |
 | [native/cpp/tests/CMakeLists.txt](../native/cpp/tests/CMakeLists.txt) | 1827 |

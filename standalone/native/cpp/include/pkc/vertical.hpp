@@ -44,9 +44,8 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
 // One tick's movement from `velocity`: none under the threshold, the jump impulse on a jump tick, and on a ladder at
 // least -0.15 and none downward while sneaking.
 Num vertical_move(const Num& threshold, const Nullable<Num>& jump, bool sneak, const Num& velocity, bool on_ladder);
-// The same on a vertical trace's (or JSON vertical config's) threshold, jumpVelocity and sneak at `tick`.
+// The same on a vertical trace's threshold, jump velocity and sneak at `tick`.
 Num vertical_move(const VerticalTrace& config, std::int64_t tick, const Num& velocity, bool on_ladder);
-Value vertical_move(const Object& config, std::int64_t tick, const Value& velocity, bool on_ladder);
 
 Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal_collision);
 

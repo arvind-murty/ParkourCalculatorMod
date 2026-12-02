@@ -51,12 +51,6 @@ Num vertical_move(const VerticalTrace& config, std::int64_t tick, const Num& vel
     return vertical_move(config.threshold, config.jump_velocity.at(t), config.sneak.at(t), velocity, on_ladder);
 }
 
-Value vertical_move(const Object& config, std::int64_t tick, const Value& velocity, bool on_ladder) {
-    const Value& jump = items(at(config, "jumpVelocity")).at(tick);
-    return value(vertical_move(num(at(config, "threshold")), is_null(jump) ? Nullable<Num>{} : Nullable<Num>{num(jump)},
-                               is_truthy(items(at(config, "sneak")).at(tick)), num(velocity), on_ladder));
-}
-
 StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
                          const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
                          const Num& velocity, bool on_ladder, bool grounded, double tolerance,
