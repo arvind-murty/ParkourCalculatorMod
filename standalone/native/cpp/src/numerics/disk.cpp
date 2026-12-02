@@ -105,7 +105,8 @@ struct Cost {
 };
 
 Cost cost_of(const Value* objective_value, std::int64_t n, std::size_t columns,
-             const std::function<std::size_t(int, std::int64_t)>& pos, const std::vector<Num>& position) {
+             const std::function<std::size_t(int, std::int64_t)>& pos,
+             const std::function<std::size_t(int, std::int64_t)>& vel, const std::vector<Num>& position) {
     Cost out{std::vector<double>(columns, 0.)};
     if (!objective_value || is_null(*objective_value)) return out;
     const Object& objective = fields(*objective_value);
@@ -117,10 +118,13 @@ Cost cost_of(const Value* objective_value, std::int64_t n, std::size_t columns,
         const double angle = radians(num(custom).value);
         const double weights[2] = {-std::sin(angle), std::cos(angle)};
         const bool motion = is_one(get_or_null(objective, "type"), "MOTION") && tick > 0;
+        // A coast objective projects position + coast * velocity (velocity columns are absolute, not offsets).
+        const double coast = is_one(get_or_null(objective, "type"), "COAST") ? num(at(objective, "coast")).value : 0.;
         out.offset = motion ? 0. : weights[0] * position[0].value + weights[1] * position[1].value;
         for (int axis = 0; axis < 2; ++axis) {
             out.cost[pos(axis, tick)] += out.sign * weights[axis];
             if (motion) out.cost[pos(axis, tick - 1)] -= out.sign * weights[axis];
+            if (coast != 0.) out.cost[vel(axis, tick)] += out.sign * coast * weights[axis];
         }
     } else {
         const int axis = as_text(at(objective, "axis")) == "X" ? 0 : 1;
@@ -140,7 +144,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
     const std::int64_t n = as_int(at(content, "ticks"));
     const std::size_t width = 3 * n + 2;
     std::function<std::size_t(int, std::int64_t)> pos = [&](int axis, std::int64_t t) { return axis * width + t; };
-    auto vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
+    std::function<std::size_t(int, std::int64_t)> vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
     auto control = [&](int axis, std::int64_t t) { return axis * width + 2 * (n + 1) + t; };
     Block equalities, inequalities;
     const std::vector<Num> position = [&] {
@@ -218,7 +222,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         inequalities.row({{control(0, cut.tick), -cut.nx}, {control(1, cut.tick), -cut.nz}}, -cut.rhs);
     const std::size_t columns = 2 * width;
     if (level) {
-        const Cost weights = cost_of(&level->objective, n, columns, pos, position);
+        const Cost weights = cost_of(&level->objective, n, columns, pos, vel, position);
         const bool maximized = as_text(at(fields(level->objective), "sense")) == "MAX";
         std::vector<std::pair<std::size_t, double>> entries;
         for (std::size_t i = 0; i < columns; ++i)
@@ -257,7 +261,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         }
         colptr[c + 1] = rowval.size();
     }
-    Cost objective = cost_of(get(content, "objective"), n, columns, pos, position);
+    Cost objective = cost_of(get(content, "objective"), n, columns, pos, vel, position);
     cost_ = std::move(objective.cost);
     offset_ = objective.offset;
     sense_ = objective.sign;
@@ -411,6 +415,7 @@ Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value
         Object selected;
         for (const char* key : {"tick", "axis", "sense", "customYaw", "type"})
             selected.emplace_back(key, get_or_null(*objective, key));
+        if (const Value* coast = get(*objective, "coast")) selected.emplace_back("coast", *coast);  // coast objectives only
         result.emplace_back("objective", object(std::move(selected)));
     }
     return object(std::move(result));

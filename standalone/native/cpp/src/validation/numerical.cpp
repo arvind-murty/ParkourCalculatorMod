@@ -236,6 +236,10 @@ Object replay(const Object& problem, const Array& yaw_values, const std::vector<
         Pair point = positions[tick];
         if (as_text(at(objective, "type")) == "MOTION" && tick > 0)
             point = {sub(point[0], positions[tick - 1][0]), sub(point[1], positions[tick - 1][1])};
+        if (as_text(at(objective, "type")) == "COAST") {
+            const Num coast = num(at(objective, "coast"));
+            point = {add(point[0], mul(coast, velocities[tick][0])), add(point[1], mul(coast, velocities[tick][1]))};
+        }
         score = flt(-std::sin(angle) * point[0].value + std::cos(angle) * point[1].value);
     }
     finite(score, "objective");

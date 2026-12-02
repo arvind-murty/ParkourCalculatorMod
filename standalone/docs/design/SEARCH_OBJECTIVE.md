@@ -7,7 +7,8 @@
   a ranking key.
 - Every node solve maximizes **position** along one horizontal direction at the program's last tick. The objective is
   `{axis: "X", sense: "MAX", customYaw}` (`direction_objective`), its tick set to the program's ticks
-  (`search/engine.cpp`, `numerics/disk.cpp`), its type `POSITION` by default (`numerics/model.cpp`). It does not
+  (`search/engine.cpp`, `numerics/disk.cpp`), its type `POSITION` by default (`numerics/model.cpp`; the types are
+  in the [numerical solver reference](../reference/NUMERICAL_SOLVER.md)). It does not
   optimize speed: the witness's velocity is the kept witness's, not the program's fastest speed or its position/velocity
   trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).

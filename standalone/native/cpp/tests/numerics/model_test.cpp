@@ -118,6 +118,19 @@ TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
     EXPECT_TRUE(almost_equal(number(key(result, "objective")), 0.05));
 }
 
+TEST(ModelTests, CoastObjectiveProjectsPositionPlusCoastedVelocity) {
+    Object request = problem();
+    const Value coast = updated(at(request, "objective"), {{"customYaw", integer_value(-90)},
+                                                           {"type", text("COAST")}, {"coast", real(2.)}});
+    put(request, "objective", coast);
+    // x2 = 0.1 + 0.05 and vx2 = 0.025 (friction 0.5, no acceleration): 0.15 + 2 * 0.025.
+    EXPECT_TRUE(almost_equal(number(key(check(request, json("[0, 0]")), "objective")), 0.2));
+    put(request, "objective", updated(coast, {{"coast", real(-1.)}}));
+    EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+    put(request, "objective", updated(coast, {{"customYaw", kNull}}));
+    EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+}
+
 TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
     const Value request = prepare_problem(object(problem()));
     const Value yaws[] = {json("[0]"), array({integer_value(0), real(NAN)}), array({integer_value(0), real(INFINITY)}),

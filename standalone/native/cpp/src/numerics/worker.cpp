@@ -321,6 +321,7 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         const double angle = radians(num(custom).value);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
         if (as_text(at(objective, "type")) == "MOTION" && tick > 0) point = p[tick] - p[tick - 1];
+        if (as_text(at(objective, "type")) == "COAST") point = point + SX(num(at(objective, "coast")).value) * v[tick];
         cost = dot(direction, point);
     } else {
         cost = point(as_text(at(objective, "axis")) == "X" ? 0 : 1);
