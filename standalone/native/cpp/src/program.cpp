@@ -417,15 +417,8 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
 }
 
 bool skip_repair_state(const RepairState& state) {  // a repair state scoped to a solve identity is not inherited
-    if (!is_object(state.context)) return false;
-    const Value* scope = get(fields(state.context), "scope");
-    if (!scope || !is_truthy(*scope)) return false;
-    const Object& outer = fields(*scope);
-    if (const Value* identity = get(outer, "solveIdentity"); identity && is_truthy(*identity)) return true;
-    const Value* inner = get(outer, "scope");
-    if (!inner || !is_truthy(*inner)) return false;
-    const Value* identity = get(fields(*inner), "solveIdentity");
-    return identity && is_truthy(*identity);
+    return state.context.value && state.context.value->scope.scope.value &&
+           !state.context.value->scope.scope.value->solve_identity.empty();
 }
 
 std::string hex(const std::array<std::uint8_t, 32>& bytes) {

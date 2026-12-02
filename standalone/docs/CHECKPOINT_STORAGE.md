@@ -21,6 +21,11 @@ report.
 
 ## What is stored
 
+Repair contexts are typed records of the stable route, geometry, scope, objective, policy and probe constraints.
+Supported added constraints and extensions of the same vertical profile can reuse repair work; exact resume
+requires an unchanged context. Checkpoints encode the same fields the compatibility check reads.
+New stable route fields must also enter the repair context so resume cannot ignore them.
+
 Archived windows are stored once; repeated programs, long seen-key strings, witnesses and diagnostics share stored
 content. The runtime still keeps audit history in memory: the store removes repeated stored content and serialization
 work, not in-memory copies. It does not hash or alter the search's seen-key semantics or canonicalize solver rows.

@@ -445,21 +445,22 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     AnchorFrontier source([&calls](Program& p, OrderedMap<NodeEntry>&) {
         calls.push_back(items(programs({p})).at(0));
         auto marked = std::make_shared<RepairState>();
-        marked->context = text("unfinished");
+        marked->context.value.emplace();
+        marked->context.value->route.blocks.emplace_back().id = "unfinished";
         p.repair_state = marked;
         return evaluation("suspended", p);
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
     ASSERT_TRUE(saved.node_in_flight.has_value());
-    EXPECT_TRUE(json_eq(text("unfinished"), saved.node_in_flight->repair_state->context));
+    EXPECT_EQ("unfinished", saved.node_in_flight->repair_state->context.value.value().route.blocks.at(0).id);
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
         [&calls, &resumed_calls](Program& p, OrderedMap<NodeEntry>&) {
             ++resumed_calls;
             EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
-            EXPECT_TRUE(json_eq(text("unfinished"), p.repair_state->context));
+            EXPECT_EQ("unfinished", p.repair_state->context.value.value().route.blocks.at(0).id);
             return evaluation("suspended", p);
         },
         saved);

@@ -671,7 +671,8 @@ TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
 
 TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
     const Value first =
-        invoke(route(), returns(json(kUnknown)), accepts(true), resuming(kNull, nullptr, json(R"({"corridor": 1})")));
+        invoke(route(), returns(json(kUnknown)), accepts(true),
+               resuming(kNull, nullptr, json(R"({"solveIdentity": "corridor1"})")));
     for (const std::string change : {"start", "scope"}) {
         SCOPED_TRACE(change);
         Value request = route();
@@ -679,7 +680,7 @@ TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
             const Object initial = with(fields(key(request, "initial")), "velocity", json("[0.1, 0, 0]"));
             request = object(with(fields(request), "initial", object(initial)));
         }
-        const Value scope = object({{"corridor", integer_value(change == "scope" ? 2 : 1)}});
+        const Value scope = object({{"solveIdentity", text(change == "scope" ? "corridor2" : "corridor1")}});
         std::vector<Value> seen;
         const Find find = [&](const Value& r, const RouteSearch&) {
             seen.push_back(r);
@@ -1133,10 +1134,9 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
 
 TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
-        const Value scope =
-            object({{"solvePolicy", codec::encode(policy_spec(object({{"numerical", text(backend)}}), false))}});
         RepairOptions o = anchor_options(returns(outcome()), true);
-        o.repair_scope = scope;
+        o.repair_scope.emplace();
+        o.repair_scope->solve_policy = policy_spec(object({{"numerical", text(backend)}}), false);
         o.candidate_filter = accepts(true);
         o.resume_state = test::repair_state(resume_state);
         return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));

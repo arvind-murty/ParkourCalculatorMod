@@ -61,6 +61,11 @@ PKC_RECORD(RepairFamily);
 PKC_RECORD(RepairSource);
 PKC_RECORD(CompletedBranch);
 PKC_RECORD(RepairState);
+PKC_RECORD(RepairScope);
+PKC_RECORD(RepairRouteContext);
+PKC_RECORD(RepairContextPolicy);
+PKC_RECORD(RepairContextScope);
+PKC_RECORD(RepairContext);
 PKC_RECORD(SolveScope);
 PKC_RECORD(SolvePolicy);
 
@@ -312,6 +317,58 @@ void describe(R& c, V& v, CompletedBranch*) {
     v.opt("oracleRejected", c.oracle_rejected);
     v.opt("proven", c.proven);
     v.opt("certificates", c.certificates);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, RepairScope*) {
+    v.req("solveIdentity", s.solve_identity);
+    v.req("scope", s.scope);
+    v.req("solvePolicy", s.solve_policy);
+    v.req("assemblyVersion", s.assembly_version);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, RepairRouteContext*) {
+    v.req("version", r.version);
+    v.req("initial", r.initial);
+    v.req("blocks", r.blocks);
+    v.req("inputs", r.inputs);
+    v.req("kinds", r.kinds);
+    v.req("landingPhases", r.landing_phases);
+    v.req("contactEntries", r.contact_entries);
+    v.req("walkOffExits", r.walk_off_exits);
+    v.req("maxTotalRunTicks", r.max_total_run_ticks);
+    v.req("runBounds", r.run_bounds);
+    v.req("ladderEvents", r.ladder_events);
+    v.opt("sharedMovement", r.shared_movement);
+    v.opt("physicsThreshold", r.physics_threshold);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, RepairContextPolicy*) {
+    v.req("stopOnFeasible", p.stop_on_feasible);
+    v.req("optimizeGoal", p.optimize_goal);
+    v.req("rankEqualCost", p.rank_equal_cost);
+    v.req("oracleRejection", p.oracle_rejection);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, RepairContextScope*) {
+    v.req("scope", s.scope);
+    v.req("solvePolicy", s.solve_policy);
+    v.req("avoidancePolicy", s.avoidance_policy);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, RepairContext*) {
+    v.req("route", c.route);
+    v.req("constraints", c.constraints);
+    v.req("profiles", c.profiles);
+    v.req("geometry", c.geometry);
+    v.req("scope", c.scope);
+    v.req("objective", c.objective);
+    v.req("terminalSupportRequired", c.terminal_support_required);
+    v.req("probeConstraints", c.probe_constraints);
 }
 
 template <class R, class V>

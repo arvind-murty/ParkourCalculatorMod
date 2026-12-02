@@ -23,6 +23,51 @@ namespace pkc {
 SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, const Candidate& candidate,
                           const VerticalCheck& vertical, const SolveHooks& hooks, double seconds);
 
+struct RepairScope {
+    std::string solve_identity;
+    SolveScope scope;
+    SolvePolicy solve_policy;
+    std::int64_t assembly_version = 14;
+};
+
+// The route fields a compatible repair cannot change; retimed profiles and added constraints are checked separately.
+struct RepairRouteContext {
+    std::int64_t version = 1;
+    SceneInitial initial;
+    std::vector<RouteBlock> blocks;
+    InputPolicy inputs;
+    std::vector<std::string> kinds, landing_phases;
+    std::vector<Nullable<ContactEntry>> contact_entries;
+    std::vector<Nullable<WalkOffExit>> walk_off_exits;
+    std::int64_t max_total_run_ticks = 0;
+    std::vector<std::array<std::int64_t, 2>> run_bounds;
+    std::vector<LadderEvent> ladder_events;
+    std::optional<bool> shared_movement;
+    std::optional<Num> physics_threshold;
+};
+
+struct RepairContextPolicy {
+    Nullable<bool> stop_on_feasible;
+    bool optimize_goal = false, rank_equal_cost = false, oracle_rejection = false;
+};
+
+struct RepairContextScope {
+    Nullable<RepairScope> scope;
+    RepairContextPolicy solve_policy;
+    std::int64_t avoidance_policy = 14;
+};
+
+struct RepairContext {
+    RepairRouteContext route;
+    std::vector<ConstraintRow> constraints;
+    std::vector<LegProfile> profiles;
+    Nullable<CollisionScene> geometry;
+    RepairContextScope scope;
+    Objective objective;
+    bool terminal_support_required = true;
+    std::vector<ConstraintRow> probe_constraints;
+};
+
 struct RepairOptions {
     double seconds = 0, candidate_seconds = 0;
     std::int64_t retries = 0;
@@ -31,7 +76,7 @@ struct RepairOptions {
     bool oracle_rejection = false, climb_families = false;
     std::optional<CollisionScene> geometry;
     std::optional<std::vector<std::string>> solid_blocks;  // each solid's block
-    Value repair_scope;  // may be null
+    std::optional<RepairScope> repair_scope;
     std::optional<SolveScope> validation_scope;  // the solve's scope, when it models less than the whole scene
     std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk
@@ -145,7 +190,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, logs and accepted results, which a later solve of the same context resumes.
 struct RepairState {
     std::int64_t version = 3;
-    Value context;  // the canonical key of the route, profiles, geometry and scope it repairs
+    Nullable<RepairContext> context;
     std::vector<RepairSource> repair_sources;
     OrderedMap<std::int64_t> sources_completed_metrics;
     std::vector<RepairBranch> pending, unresolved;

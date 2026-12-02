@@ -187,7 +187,9 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
     o.optimize_goal = true;
     o.candidate_filter = filter_candidate;
     o.resume_state = repair_state(extra.resume_state);
-    o.repair_scope = extra.repair_scope;
+    if (!is_null(extra.repair_scope))
+        o.repair_scope = codec::from_value<RepairScope>(merged(codec::encode(RepairScope{}), extra.repair_scope),
+                                                       "repairScope");
     if (extra.on_progress)
         o.on_progress = [&extra](const std::shared_ptr<const RepairState>& state) {
             extra.on_progress(to_value(*state));

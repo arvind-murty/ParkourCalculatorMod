@@ -10,8 +10,6 @@
 
 #include "../constraints/variant_state.hpp"
 #include "../schema.hpp"
-#include "result_records.hpp"
-#include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/numerics/builders.hpp"
@@ -29,11 +27,6 @@ namespace {
 
 double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-const Value& get_or(const Object& object, const char* key, const Value& fallback) {
-    const Value* found = get(object, key);
-    return found ? *found : fallback;
 }
 
 }  // namespace
@@ -94,9 +87,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         marked = now;
     };
     const SolvePolicy& policy = options.policy;
-    const Value policy_value = codec::encode(policy);  // for the repair context
     const SolveScope scope = solve_scope(scene, program);
-    const Value scope_value = codec::encode(scope);  // for the repair context
     const std::int64_t through = scope.through;
     std::vector<std::string> owners;
     for (const Support& b : scene.blocks) owners.push_back(b.source_block.value());
@@ -139,10 +130,16 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     }
     const std::string identity =
         solve_identity(scene, program, route.guide_objective.value_or(route.objective), scope, options, coefficients);
-    const Value saved_context = program.repair_state ? program.repair_state->context : object({});
-    const Value& saved_scope = get_or_null(fields(saved_context), "scope");
-    const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
-    const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy_value);
+    const RepairContext* saved_context =
+        program.repair_state && program.repair_state->context.value ? &*program.repair_state->context.value : nullptr;
+    const RepairScope* saved_scope =
+        saved_context && saved_context->scope.scope.value ? &*saved_context->scope.scope.value : nullptr;
+    const SolvePolicy* previous = saved_scope ? &saved_scope->solve_policy : nullptr;
+    const bool same_policy = previous && previous->version == policy.version && previous->purpose == policy.purpose &&
+                             previous->stop_on_feasible == policy.stop_on_feasible &&
+                             previous->rank_equal_cost == policy.rank_equal_cost &&
+                             previous->oracle_rejection == policy.oracle_rejection &&
+                             previous->numerical == policy.numerical;
     const Route& repair_route = options.final_route ? *options.final_route : route;
 
     VariantInputs inputs;
@@ -181,10 +178,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.geometry = scene.collision_scene;
     repair.solid_blocks = owners;
     repair.resume_state = program.repair_state;
-    repair.repair_scope = object({{"solveIdentity", text(identity)},
-                                  {"scope", scope_value},
-                                  {"solvePolicy", policy_value},
-                                  {"assemblyVersion", integer_value(14)}});
+    repair.repair_scope = RepairScope{identity, scope, policy, 14};
     repair.validation_scope = scope;
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;

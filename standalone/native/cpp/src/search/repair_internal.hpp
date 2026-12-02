@@ -12,6 +12,9 @@
 
 namespace pkc {
 
+struct RepairContext;
+bool compatible_repair_context(const RepairContext& previous, const RepairContext& current);
+
 // The contact conflicts of the candidate against the plan's checks.
 // A checked floor the candidate's position lands inside at plan state `state`.
 struct ContactConflict {

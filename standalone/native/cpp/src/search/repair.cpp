@@ -8,6 +8,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -61,30 +62,10 @@ Num any_num(const Value& v) {
     return flt(d(v));
 }
 
-Array listed(const Object& object, const char* key) {
-    const Value* value = get(object, key);
-    return value ? items(*value) : Array{};
-}
-
 template <class T>
 std::vector<T> joined(std::vector<T> a, const std::vector<T>& b) {
     a.insert(a.end(), b.begin(), b.end());
     return a;
-}
-
-Value sorted_keys(const Value& value) {  // every object's keys sorted, recursively
-    if (is_object(value)) {
-        Object out;
-        for (const auto& [k, v] : fields(value)) out.emplace_back(k, sorted_keys(v));
-        std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        return object(std::move(out));
-    }
-    if (is_list(value)) {
-        Array out;
-        for (const auto& v : items(value)) out.push_back(sorted_keys(v));
-        return array(std::move(out));
-    }
-    return value;
 }
 
 // Sorted distinct tuples: equal tuples (1 == 1.0) keep the first seen.
@@ -96,45 +77,53 @@ Value sorted_set(std::vector<Value> tuples) {
     return array(std::move(unique));
 }
 
-// The repair's resume context of a route, its profiles, geometry and scope.
-const char* kVariableRouteFields[] = {"airtimes", "constraints", "objective", "guideObjective", "warmYaw",
-                                      "verticalProfiles", "movementUnits", "contactEvents", "ceilingEvents",
-                                      "terminalSupportRequired", "profileDerivation"};
+bool probe_row(const ConstraintRow& row) { return row.name && row.name->rfind("checkpoint_probe:", 0) == 0; }
 
-bool probe_row(const Value& row) {
-    const Value& name = get_or_null(fields(row), "name");
-    return is_object(row) && std::holds_alternative<std::string>(name.data) &&
-           as_text(name).rfind("checkpoint_probe:", 0) == 0;
+RepairContext repair_context(const Route& route, const std::vector<LegProfile>& profiles,
+                             const RepairOptions& options) {
+    RepairContext out;
+    out.route = {route.version, route.initial, route.blocks, route.inputs, route.kinds, route.landing_phases,
+                 route.contact_entries, route.walk_off_exits, route.max_total_run_ticks, route.run_bounds,
+                 route.ladder_events, route.shared_movement, route.physics_threshold};
+    for (const ConstraintRow& row : route.constraints)
+        (probe_row(row) ? out.probe_constraints : out.constraints).push_back(row);
+    out.profiles = profiles;
+    out.geometry.value = options.geometry;
+    out.scope.scope.value = options.repair_scope;
+    out.scope.solve_policy = {{options.stop_on_feasible}, options.optimize_goal,
+                              options.rank_equal_cost, options.oracle_rejection};
+    out.objective = route.guide_objective.value_or(route.objective);
+    out.terminal_support_required = route.terminal_support_required.value_or(true);
+    return out;
 }
 
-Value repair_context(const Object& route, const Value& profiles, const Value& geometry, const Value& scope) {
-    Object kept;
-    for (const auto& field : route)
-        if (std::none_of(std::begin(kVariableRouteFields), std::end(kVariableRouteFields),
-                         [&](const char* f) { return field.first == f; }))
-            kept.emplace_back(field.first, field.second);
-    Array constraints, probes;
-    for (const auto& r : items(at(route, "constraints"))) (probe_row(r) ? probes : constraints).push_back(r);
-    const Value* guide = get(route, "guideObjective");
-    const Value* terminal = get(route, "terminalSupportRequired");
-    return sorted_keys(object({{"route", object(std::move(kept))},
-                               {"constraints", array(std::move(constraints))},
-                               {"profiles", profiles},
-                               {"geometry", geometry},
-                               {"scope", scope},
-                               {"objective", guide ? *guide : at(route, "objective")},
-                               {"terminalSupportRequired", terminal ? *terminal : boolean(true)},
-                               {"probeConstraints", array(std::move(probes))}}));
+// Resume equality treats numeric storage tags alike; row-subset keys below intentionally retain them.
+template <class T>
+std::string comparison_key(const T& record) {
+    const auto normalize = [](const auto& self, const Value& v) -> Value {
+        double number;
+        if (numeric(v, number)) return real(number == 0. ? 0. : number);
+        if (is_list(v)) {
+            Array out;
+            for (const Value& item : items(v)) out.push_back(self(self, item));
+            return array(std::move(out));
+        }
+        if (is_object(v)) {
+            Object out;
+            for (const auto& [key, item] : fields(v)) out.emplace_back(key, self(self, item));
+            return object(std::move(out));
+        }
+        return v;
+    };
+    return digest(normalize(normalize, codec::encode(record)));
 }
 
-std::set<std::string> row_keys(const Array& rows) {  // the rows' canonical keys
+std::set<std::string> row_keys(const std::vector<ConstraintRow>& rows) {
     std::set<std::string> out;
-    for (const auto& r : rows) {
-        if (probe_row(r)) continue;
-        Object row;
-        for (const auto& field : fields(r))
-            if (field.first != "name") row.push_back(field);
-        out.insert(dumps(object(std::move(row)), true, false));
+    for (ConstraintRow row : rows) {
+        if (probe_row(row)) continue;
+        row.name.reset();
+        out.insert(dumps(codec::encode(row), true, false));
     }
     return out;
 }
@@ -143,52 +132,54 @@ bool subset(const std::set<std::string>& a, const std::set<std::string>& b) {
     return std::includes(b.begin(), b.end(), a.begin(), a.end());
 }
 
-Array without_anchors(const Array& events, const char* time_key, std::int64_t n, bool inclusive, bool filter) {
-    Array out;
-    for (const auto& e : events) {
-        const Object& event = fields(e);
-        if (filter) {
-            const std::int64_t t = as_int(at(event, time_key));
-            if (!(inclusive ? t <= n : t < n)) continue;
-        }
-        Object kept;
-        for (const auto& field : event)
-            if (field.first != "anchors") kept.push_back(field);
-        out.push_back(object(std::move(kept)));
-    }
-    return out;
+template <class T, class Tick>
+std::vector<T> events_through(const std::vector<T>& events, std::int64_t n, Tick tick, bool inclusive) {
+    std::vector<T> kept;
+    for (const T& event : events)
+        if (inclusive ? tick(event) <= n : tick(event) < n) kept.push_back(event);
+    return kept;
 }
 
-// Whether a saved repair context can resume under the current one.
-bool compatible(const Value& previous_value, const Value& current_value) {
-    if (!is_object(previous_value)) return false;
-    const Object &previous = fields(previous_value), &current = fields(current_value);
-    for (const char* key : {"route", "geometry", "scope"})
-        if (!json_equal(get_or_null(previous, key), at(current, key))) return false;
-    for (const char* key : {"objective", "probeConstraints", "terminalSupportRequired"})
-        if (!json_equal(get_or_null(previous, key), get_or_null(current, key))) return false;
-    if (!subset(row_keys(listed(previous, "constraints")), row_keys(items(at(current, "constraints"))))) return false;
-    const Array old_profiles = listed(previous, "profiles");
-    const Array& new_profiles = items(at(current, "profiles"));
-    if (json_equal(array(old_profiles), array(new_profiles))) return true;
-    if (old_profiles.size() != 1 || new_profiles.size() != 1) return false;
-    const Object &old = fields(old_profiles[0]), &now = fields(new_profiles[0]);
-    const std::int64_t n = as_int(at(old, "duration"));
-    if (n > as_int(at(now, "duration"))) return false;
-    for (const char* key : {"position", "velocity", "grounded", "ladderTicks", "jump", "sneak"}) {
-        const Array &a = items(at(old, key)), &b = items(at(now, key));
-        if (a.size() > b.size() || !json_equal(a, Array(b.begin(), b.begin() + a.size()))) return false;
-    }
-    const std::tuple<const char*, const char*, bool> events[] = {
-        {"contacts", "state", true}, {"contactEvents", "offset", false}, {"caseEvents", "input", false}};
-    for (const auto& [key, time_key, inclusive] : events)
-        if (!json_equal(without_anchors(listed(old, key), time_key, n, inclusive, false),
-                      without_anchors(listed(now, key), time_key, n, inclusive, true)))
-            return false;
-    return subset(row_keys(listed(old, "positionConstraints")), row_keys(listed(now, "positionConstraints")));
+template <class T>
+bool prefix_equal(const std::vector<T>& before, const std::vector<T>& after) {
+    if (before.size() > after.size()) return false;
+    return std::equal(before.begin(), before.end(), after.begin(), [](const T& a, const T& b) {
+        if constexpr (std::is_same_v<T, Num>) return a.value == b.value;
+        else return a == b;
+    });
+}
+
+std::string invariant_key(RepairContext context) {
+    context.constraints.clear();
+    context.profiles.clear();
+    return comparison_key(context);
 }
 
 }  // namespace
+
+bool compatible_repair_context(const RepairContext& previous, const RepairContext& current) {
+    if (invariant_key(previous) != invariant_key(current)) return false;
+    if (!subset(row_keys(previous.constraints), row_keys(current.constraints))) return false;
+    if (comparison_key(previous.profiles) == comparison_key(current.profiles)) return true;
+    if (previous.profiles.size() != 1 || current.profiles.size() != 1) return false;
+    const Profile &old = previous.profiles[0].profile, &now = current.profiles[0].profile;
+    const std::int64_t n = old.duration;
+    if (n > now.duration || !prefix_equal(old.position, now.position) || !prefix_equal(old.velocity, now.velocity) ||
+        !prefix_equal(old.grounded, now.grounded) || !prefix_equal(old.ladder_ticks, now.ladder_ticks) ||
+        !prefix_equal(old.jump, now.jump) || !prefix_equal(old.sneak, now.sneak))
+        return false;
+    const auto contacts = events_through(now.contacts, n, [](const VerticalContact& c) { return c.state; }, true);
+    const auto events = events_through(now.contact_events, n, [](const ContactEvent& c) { return c.offset; }, false);
+    auto cases = events_through(now.case_events, n, [](const CaseEvent& c) { return c.input; }, false);
+    auto old_cases = old.case_events;
+    for (CaseEvent& c : cases) c.anchors.clear();
+    for (CaseEvent& c : old_cases) c.anchors.clear();
+    if (comparison_key(old.contacts) != comparison_key(contacts) ||
+        comparison_key(old.contact_events) != comparison_key(events) ||
+        comparison_key(old_cases) != comparison_key(cases))
+        return false;
+    return subset(row_keys(old.position_constraints), row_keys(now.position_constraints));
+}
 
 // The contact conflicts of the candidate against the plan's checks: the checked floors its position lands inside.
 std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& checks, const Plan& plan,
@@ -525,7 +516,7 @@ private:
     bool climbing_ = false;
     std::vector<std::pair<std::string, std::unique_ptr<Family>>> families_;
     std::optional<Settling> settling_;
-    Value current_context_;
+    RepairContext current_context_;
     bool resuming_ = false, exact_resume_ = false;
     std::int64_t resumed_branches_ = 0;
     std::set<std::string> generated_;
@@ -767,7 +758,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
         kept.contact_attempts.reset();
         out.accepted_result.value = std::move(kept);
     }
-    out.context = current_context_;
+    out.context.value = current_context_;
     for (const auto& s : repair_sources_) {
         RepairSource& record = out.repair_sources.emplace_back(s.record);
         if (s.instance) record.state = std::make_shared<const ConstraintVariants::State>(s.instance->state());
@@ -1132,17 +1123,11 @@ SolveResult RepairLoop::run() {
     deadline_ = monotonic() + o_.seconds;
     source_exhausted_ = !source_ || source_->exhausted();
     climbing_ = o_.climb_families && o_.rank_equal_cost;
-    const Value policy = object({{"stopOnFeasible", o_.stop_on_feasible ? boolean(*o_.stop_on_feasible) : Value{nullptr}},
-                                 {"optimizeGoal", boolean(o_.optimize_goal)},
-                                 {"rankEqualCost", boolean(o_.rank_equal_cost)},
-                                 {"oracleRejection", boolean(o_.oracle_rejection)}});
-    current_context_ = repair_context(fields(to_value(route_)), codec::encode(profiles_),
-                                      o_.geometry ? to_value(*o_.geometry) : kNull,
-                                      object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
-                                              {"avoidancePolicy", integer_value(14)}}));
+    current_context_ = repair_context(route_, profiles_, o_);
     const RepairState* resume = o_.resume_state.get();
-    resuming_ = resume && resume->version == 3 && compatible(resume->context, current_context_);
-    exact_resume_ = resuming_ && json_equal(resume->context, current_context_);
+    resuming_ = resume && resume->version == 3 && resume->context.value &&
+                compatible_repair_context(*resume->context.value, current_context_);
+    exact_resume_ = resuming_ && comparison_key(*resume->context.value) == comparison_key(current_context_);
     if (exact_resume_) {
         for (const auto& [k, v] : resume->sources_completed_metrics.items) metrics_add(completed_source_metrics_, k, v);
         for (const RepairSource& s : resume->repair_sources) repair_sources_.push_back({s, nullptr});
