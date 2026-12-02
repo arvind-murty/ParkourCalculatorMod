@@ -196,8 +196,8 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
     const MovementDomain domain = movement_settings(scene).domain;
     const std::int64_t max_inputs = domain.max_inputs;
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    const Value empty = empty_program(to_value(scene.initial), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", text(scene.start_block))));
+    Program root = empty_program(scene.initial, 0.);
+    root.terminal_support.value = scene.start_block;
     std::vector<Program> found, pending{root};
     std::set<std::string> seen;
     while (!pending.empty() && found.size() < limit) {
@@ -301,7 +301,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.scene = scene;
     options.settings = settings;
     options.initial_programs =
-        initial ? *initial : std::vector<Program>{program_from_value(empty_program(to_value(scene.initial), 0.))};
+        initial ? *initial : std::vector<Program>{empty_program(scene.initial, 0.)};
     options.policy_context.reset();
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
@@ -438,7 +438,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     cfg.domain.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    Object root = fields(empty_program(to_value(scene.initial), 0.));
+    Object root = fields(to_value(empty_program(scene.initial, 0.)));
     put(root, "terminalSupport", text(scene.start_block));
     const std::vector<Program> initial{program_from_value(object(root))};
     const auto recording = [](std::vector<std::string>& screened) {

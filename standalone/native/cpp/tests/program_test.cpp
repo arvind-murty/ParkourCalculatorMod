@@ -203,7 +203,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
         return out;
     };
-    std::vector<Program> level = {program_from_value(empty_program(to_value(scene.initial), 0.))};
+    std::vector<Program> level = {empty_program(scene.initial, 0.)};
     for (int depth = 0; depth < 3; ++depth) {
         std::vector<Program> parents = level;
         for (const Program& p : level)
@@ -252,7 +252,7 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
-    const Program start = program_from_value(empty_program(to_value(scene.initial), 0.));
+    const Program start = empty_program(scene.initial, 0.);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 30;

@@ -82,7 +82,7 @@ Value solid_of(const Scene& s, const std::string& block) {
 
 // The empty program on the start block.
 Value empty_history(const Scene& s) {
-    Object p = fields(empty_program(to_value(s.initial), 0.));
+    Object p = fields(to_value(empty_program(s.initial, 0.)));
     Object profile = fields(key(object(p), "profile"));
     put(profile, "duration", integer_value(0));
     put(profile, "position", filled(real(1.), 1));
@@ -314,7 +314,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     out.task_block = session.data.task.value.value().block;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
-    Object seed = fields(empty_program(to_value(scene.initial), 0.));
+    Object seed = fields(to_value(empty_program(scene.initial, 0.)));
     put(seed, "terminalSupport", text(scene.start_block));
     Object state;
     if (!is_null(resume)) {
@@ -597,8 +597,8 @@ Value setup_arrival(const Scene& prepared) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program parent = program_from_value(object(with(fields(empty_program(to_value(base.initial), 0.)), "terminalSupport",
-                                                    text("start"))));
+    Program parent = empty_program(base.initial, 0.);
+    parent.terminal_support.value = "start";
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
 }

@@ -264,7 +264,7 @@ struct Settings {
 };
 
 // The empty program at a scene's vector initial state.
-Value empty_program(const Value& initial_value, double threshold);
+Program empty_program(const SceneInitial& initial, double threshold);
 // The ordinary jump from `source_top` to `target_top`: (duration, positions), or nullopt when it never lands.
 std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
                                                                                   const Num& target_top,

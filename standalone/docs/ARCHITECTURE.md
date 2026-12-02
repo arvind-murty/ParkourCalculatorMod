@@ -52,6 +52,9 @@ budget, compiler, gate, node solves, transfer-time bounds, final replay), and ru
 The report and checkpoints are written by the checkpoint store (`io/store`); `--records` adds the
 [search records](design/SEARCH_RECORDS.md) (`io/search_records`).
 
+The solve entry constructs its zero-input `Program` directly from the typed scene initial state. The DFS root and
+transfer-bound approaches share this builder.
+
 Every node solve starts at the original state with all earlier facings free. Feasible rows, selected contacts and
 yaw seeds carry forward; endpoint, velocity and facing equalities are not introduced. A failed child never assigns
 a status to an unqueried ancestor. Hard-jump latches are global and survive backtracking; slower comparable

@@ -232,7 +232,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
 using test::stepping_fixture;
 
 // The empty program at the scene's initial state with the default threshold.
-Program default_program(const Scene& scene) { return program_from_value(pkc::empty_program(to_value(scene.initial), .005)); }
+Program default_program(const Scene& scene) { return pkc::empty_program(scene.initial, .005); }
 
 TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
     for (const std::string name :
@@ -351,7 +351,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.scene = scene;
     options.settings = settings;
     options.initial_programs = {program_from_value(object(
-        with(fields(pkc::empty_program(to_value(scene.initial), .005)), "terminalSupport", text(scene.start_block))))};
+        with(fields(to_value(pkc::empty_program(scene.initial, .005))), "terminalSupport", text(scene.start_block))))};
     options.policy_context.reset();
     options.threshold = .005;
     options.comparison_policy = kComparisonPolicyVersion;

@@ -72,48 +72,22 @@ const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_s
 // ---- movement and bounds helpers
 
 // The empty program at a scene's vector initial state.
-Value empty_program(const Value& initial_value, double threshold) {
-    const Object& initial = fields(initial_value);
-    const Array &position = items(at(initial, "position")), &velocity = items(at(initial, "velocity"));
-    const Value* ground = get(initial, "onGround");
-    const Value* hit = get(initial, "previousHorizontalCollision");
-    const Value scalar = object({{"position", position.at(1)},
-                                 {"velocity", velocity.at(1)},
-                                 {"onGround", ground ? *ground : boolean(true)},
-                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
-    const Object& s = fields(scalar);
-    Object profile{{"duration", integer_value(0)},
-                   {"position", array({at(s, "position")})},
-                   {"velocity", array({at(s, "velocity")})},
-                   {"grounded", array({at(s, "onGround")})},
-                   {"jump", array({})},
-                   {"sneak", array({})},
-                   {"ladderTicks", array({boolean(false)})},
-                   {"contacts", array({})},
-                   {"contactEvents", array({})},
-                   {"caseEvents", array({})},
-                   {"positionConstraints", array({})},
-                   {"generatedUnits", array({})},
-                   {"landingPhase", text("post")}};
-    Object program{{"initial", scalar},
-                   {"profile", object(std::move(profile))},
-                   {"ladderEvents", array({})},
-                   {"movementUnits", array({})},
-                   {"terminal", text("open")},
-                   {"terminalSupport", kNull},
-                   {"interactions", integer_value(0)},
-                   {"trace", kNull}};
-    if (threshold != .005) put(program, "threshold", real(threshold));
-    return object(std::move(program));
+Program empty_program(const SceneInitial& initial, double threshold) {
+    Program program;
+    program.initial = {initial.on_ground.value_or(true), initial.position[1],
+                       initial.previous_horizontal_collision.value_or(false), initial.velocity[1]};
+    program.profile.position = {program.initial.position};
+    program.profile.velocity = {program.initial.velocity};
+    program.profile.grounded = {program.initial.on_ground};
+    program.profile.ladder_ticks = {false};
+    program.profile.landing_phase = "post";
+    program.terminal = "open";
+    // Omitting the default preserves the root's saved form.
+    if (threshold != .005) program.threshold = Num{threshold, false};
+    return program;
 }
 
 namespace {
-
-ScalarState scalar_state(const Value& program) {
-    const Object& initial = fields(at(fields(program), "initial"));
-    return ScalarState{is_truthy(at(initial, "onGround")), num(at(initial, "position")),
-                       is_truthy(at(initial, "previousHorizontalCollision")), num(at(initial, "velocity"))};
-}
 
 // The scene's motion bound, from a sampled coefficient compile.
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
@@ -298,11 +272,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         family_scene.initial.velocity = {flt(0.), flt(rest_carry()), flt(0.)};
         family_scene.start_block = source;
         family_scene.goal_block = target;
-        const Value initial_value = to_value(family_scene.initial);
-        const Value prefix_value = object(with(fields(empty_program(initial_value, 0.)), "terminalSupport", text(source)));
+        Program prefix = empty_program(family_scene.initial, 0.);
+        prefix.terminal_support.value = source;
         GenerationContext context;
-        context.program = std::make_shared<const Program>(program_from_value(prefix_value));
-        context.state = scalar_state(prefix_value);
+        context.state = prefix.initial;
+        context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
         context.threshold = flt(0.);
         const std::optional<MovementChoice> choice =
@@ -522,7 +496,7 @@ EventCorridor search_corridor(const RouteDomain& data) {
 // The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
 GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Nullable<DfsState>& resume,
                         const Value& outer_state) {
-    Program seed = program_from_value(empty_program(to_value(s.scene.initial), 0.));
+    Program seed = empty_program(s.scene.initial, 0.);
     seed.terminal_support.value = s.scene.start_block;
     const std::vector<Program> roots = resume.value ? resume.value->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");

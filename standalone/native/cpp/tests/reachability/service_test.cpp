@@ -250,7 +250,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
 TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Scene scene = test::flat_scene();
     test::FrontierRun run(scene);
-    Program root = program_from_value(pkc::empty_program(to_value(scene.initial), 0.));
+    Program root = pkc::empty_program(scene.initial, 0.);
     root.terminal_support.value = scene.start_block;
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);

@@ -167,7 +167,7 @@ Value flight(const Scene& base, std::int64_t runs) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program p = program_from_value(empty_program(to_value(base.initial), 0.));
+    Program p = empty_program(base.initial, 0.);
     for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
     return to_value(step(p, true, "goal"));
 }

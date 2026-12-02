@@ -272,7 +272,7 @@ using test::number;
 
 // The frontier's default seed: the empty program at the scene's initial state on the start block.
 Program root(const Scene& scene) {
-    Object r = fields(empty_program(to_value(scene.initial), 0.));
+    Object r = fields(to_value(empty_program(scene.initial, 0.)));
     put(r, "terminalSupport", text(scene.start_block));
     return program_from_value(object(r));
 }
@@ -470,7 +470,7 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
 
 TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
     const Scene s = flat_scene();
-    Object root = fields(empty_program(to_value(s.initial), 0.));
+    Object root = fields(to_value(empty_program(s.initial, 0.)));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
     const Region region = expanded_face(typed, 1, Num{1e-6, false});
@@ -589,7 +589,7 @@ SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
     const Scene s = prepare_scene(moved_request(o.name, key(raw, "request")));
     const std::string start_block = s.start_block;
-    Object start_value = fields(empty_program(to_value(s.initial), 0.));
+    Object start_value = fields(to_value(empty_program(s.initial, 0.)));
     put(start_value, "terminalSupport", text(start_block));
     const Program start = program_from_value(object(start_value));
     GenerationContext context;

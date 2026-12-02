@@ -72,8 +72,8 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
     const auto landed = [&](const std::optional<Program>& p) {
         return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
     };
-    const Value empty = pkc::empty_program(to_value(scene.initial), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", text(scene.start_block))));
+    Program root = pkc::empty_program(scene.initial, 0.);
+    root.terminal_support.value = scene.start_block;
     std::vector<Program> result;
     GenerationContext first_context = context(root);
     first_context.cases = cases;

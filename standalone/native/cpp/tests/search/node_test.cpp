@@ -175,7 +175,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     if (o.initial) {
         initial = *o.initial;
     } else {
-        Object root = fields(empty_program(to_value(scene.initial), 0.));
+        Object root = fields(to_value(empty_program(scene.initial, 0.)));
         put(root, "terminalSupport", text(scene.start_block));
         initial = {program_from_value(object(root))};
     }
@@ -377,7 +377,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
         {block("start", box({0, 0, 0, 1, 1, 1})), block("pad", box({2, 0, 0, 3, 1, 1})), block("rest", box({3, 0, 0, 4, 1, 1})),
          block("goal", box({12, 0, 0, 13, 1, 1}))},
         R"({"types": ["normal"], "maxInputs": 40})"));
-    Object root_value = fields(empty_program(to_value(s.initial), 0.));
+    Object root_value = fields(to_value(empty_program(s.initial, 0.)));
     put(root_value, "terminalSupport", text("start"));
     const Program root = program_from_value(object(root_value));
     GenerationContext context;

@@ -816,7 +816,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     Scene s = course(integer_value(2));
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const Program root = program_from_value(
-        object(with(fields(empty_program(to_value(s.initial), 0.)), "terminalSupport", text("start"))));
+        object(with(fields(to_value(empty_program(s.initial, 0.))), "terminalSupport", text("start"))));
     using Child = std::pair<MovementChoice, Program>;
     // The open generators' choices of `kinds` from `p` over the current scene `s` (no gate).
     auto generated = [&](const Program& p, const std::vector<MovementType>& kinds) {
