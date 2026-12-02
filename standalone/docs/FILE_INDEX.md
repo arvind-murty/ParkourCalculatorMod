@@ -195,7 +195,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/ordered_route.hpp](../native/cpp/include/pkc/search/ordered_route.hpp) | 12528 |
 | [native/cpp/include/pkc/search/repair.hpp](../native/cpp/include/pkc/search/repair.hpp) | 8047 |
 | [native/cpp/include/pkc/spatial/cells.hpp](../native/cpp/include/pkc/spatial/cells.hpp) | 2185 |
-| [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5861 |
+| [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5894 |
 | [native/cpp/include/pkc/spatial/passage.hpp](../native/cpp/include/pkc/spatial/passage.hpp) | 2552 |
 | [native/cpp/include/pkc/spatial/regions.hpp](../native/cpp/include/pkc/spatial/regions.hpp) | 2824 |
 | [native/cpp/include/pkc/spatial/surfaces.hpp](../native/cpp/include/pkc/spatial/surfaces.hpp) | 2518 |
@@ -317,7 +317,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/sha256.cpp](../native/cpp/src/sha256.cpp) | 3234 |
 | [native/cpp/src/spatial/cells.cpp](../native/cpp/src/spatial/cells.cpp) | 15873 |
 | [native/cpp/src/spatial/event_route_records.hpp](../native/cpp/src/spatial/event_route_records.hpp) | 4580 |
-| [native/cpp/src/spatial/event_routes.cpp](../native/cpp/src/spatial/event_routes.cpp) | 18243 |
+| [native/cpp/src/spatial/event_routes.cpp](../native/cpp/src/spatial/event_routes.cpp) | 18051 |
 | [native/cpp/src/spatial/passage_records.hpp](../native/cpp/src/spatial/passage_records.hpp) | 2343 |
 | [native/cpp/src/spatial/region_records.hpp](../native/cpp/src/spatial/region_records.hpp) | 1522 |
 | [native/cpp/src/spatial/regions.cpp](../native/cpp/src/spatial/regions.cpp) | 14296 |

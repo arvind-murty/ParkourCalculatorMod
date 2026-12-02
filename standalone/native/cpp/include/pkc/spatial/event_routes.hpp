@@ -99,7 +99,7 @@ struct SupportEpisode {
     std::vector<std::string> owners;
     std::vector<std::int64_t> solids;
     std::vector<std::string> surfaces;
-    std::optional<Value> event;
+    std::optional<CaseEvent> event;  // a named case's own event
     std::string classification;
 };
 

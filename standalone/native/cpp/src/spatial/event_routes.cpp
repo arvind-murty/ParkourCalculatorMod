@@ -186,27 +186,21 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
                     current.insert(s.id);
                     break;
                 }
-    // A landing contact or a named case, with its boxes and its compact sorted-key JSON.
+    // A landing contact or a named case, with its boxes; its compact sorted-key JSON orders ties.
     struct Event {
         std::int64_t tick;
         int named;
         std::string json;
-        Value value;
         const std::vector<Box>* boxes;
         const CaseEvent* named_case;
     };
     std::vector<Event> events;
     for (const ContactEvent& e : profile.contact_events)
-        if (e.axis == "Y" && e.direction == -1) {
-            Value v = codec::encode(e);
-            std::string json = dumps(v, true, true);
-            events.push_back({e.offset, 0, std::move(json), std::move(v), e.boxes ? &*e.boxes : nullptr, nullptr});
-        }
-    for (const CaseEvent& e : profile.case_events) {
-        Value v = codec::encode(e);
-        std::string json = dumps(v, true, true);
-        events.push_back({e.input, 1, std::move(json), std::move(v), &e.boxes, &e});
-    }
+        if (e.axis == "Y" && e.direction == -1)
+            events.push_back(
+                {e.offset, 0, dumps(codec::encode(e), true, true), e.boxes ? &*e.boxes : nullptr, nullptr});
+    for (const CaseEvent& e : profile.case_events)
+        events.push_back({e.input, 1, dumps(codec::encode(e), true, true), &e.boxes, &e});
     std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) {
         return std::tie(a.tick, a.named, a.json) < std::tie(b.tick, b.named, b.json);
     });
@@ -241,7 +235,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
         if (event.named_case) {
             episode.kind = "named_contact";
             episode.movement_case = event.named_case->movement_case;
-            episode.event = event.value;
+            episode.event = *event.named_case;
             episode.classification = "observed_program";
             result.push_back(std::move(episode));
         } else {
