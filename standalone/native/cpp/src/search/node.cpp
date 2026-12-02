@@ -156,7 +156,7 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     label.basis = complete ? "anchor_arrival" : "open_prefix";
     label.scope = Nullable<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal_block;
-    label.landing_phase = program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase;
+    label.landing_phase = program.profile.landing_phase;
     label.validated = false;
     const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
                                                   label.mode};

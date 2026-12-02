@@ -180,7 +180,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     }
     Profile profile;
     profile.duration = trace.ticks;
-    profile.landing_phase = "pre";
+    profile.landing_phase = LandingPhase::pre;
     profile.position = trace.position;
     profile.velocity = trace.velocity;
     profile.grounded = trace.on_ground;

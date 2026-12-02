@@ -76,6 +76,7 @@ enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
 enum class ConstraintMode { dxz, dzx, facing, x, y, z };
 enum class MovementPhase { x, y, z, state };
+enum class LandingPhase { post, pre };
 
 constexpr ConstraintMode coordinate_mode(Axis axis) {
     return axis == Axis::x ? ConstraintMode::x : axis == Axis::y ? ConstraintMode::y : ConstraintMode::z;
@@ -177,7 +178,7 @@ struct Profile {
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
     std::optional<std::vector<RegionChoice>> region_choices;
-    std::string landing_phase;
+    LandingPhase landing_phase = LandingPhase::pre;
     std::optional<Num> threshold;
 };
 
@@ -465,7 +466,7 @@ ScalarState boundary_state(const Program& program, bool on_ladder = false);
 // The profile of a trace with its contact and case events, rows, units, landing phase and region choices.
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                          std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         const std::string& landing_phase, std::vector<RegionChoice> region_choices);
+                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices);
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
@@ -474,7 +475,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile);
 std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
-                                              std::optional<std::string> support, const std::string& landing_phase,
+                                              std::optional<std::string> support, LandingPhase landing_phase,
                                               std::vector<RegionChoice> region_choices);
 
 }  // namespace pkc

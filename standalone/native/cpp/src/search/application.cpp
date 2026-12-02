@@ -80,7 +80,7 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     program.profile.velocity = {program.initial.velocity};
     program.profile.grounded = {program.initial.on_ground};
     program.profile.ladder_ticks = {false};
-    program.profile.landing_phase = "post";
+    program.profile.landing_phase = LandingPhase::post;
     program.terminal = "open";
     // Omitting the default preserves the root's saved form.
     if (threshold != .005) program.threshold = Num{threshold, false};
@@ -180,7 +180,7 @@ std::optional<Profile> ordinary_jump_program_profile(const Num& source_top, cons
     p.sneak.assign(static_cast<std::size_t>(jump->duration), false);
     p.ladder_ticks.assign(static_cast<std::size_t>(jump->duration) + 1, false);
     for (const VerticalContactRow& c : jump->contacts) p.contacts.push_back({c.state, c.direction, c.plane});
-    p.landing_phase = "pre";
+    p.landing_phase = LandingPhase::pre;
     return p;
 }
 
@@ -984,7 +984,7 @@ SearchTask prepare_search_task(const Value& fixture_value) {
     Scene scene = prepare_scene(request_value);
     if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
         throw std::invalid_argument("Intentional wall-hit experiments are excluded");
-    if (scene.scene_model != "collision_boxes" || (scene.climbable_cells && !scene.climbable_cells->empty()))
+    if (scene.scene_model != SceneModel::collision_boxes || (scene.climbable_cells && !scene.climbable_cells->empty()))
         throw std::invalid_argument("Checkpoint search requires non-ladder collision geometry with maxWallHits=0");
     if (scene.movement_search && scene.movement_search->types)
         for (MovementType t : *scene.movement_search->types)

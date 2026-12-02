@@ -109,7 +109,7 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     f.jump.assign(n, true);
     f.sneak.assign(n, false);
     f.ladder_ticks.assign(n + 1, false);
-    f.landing_phase = "post";
+    f.landing_phase = LandingPhase::post;
     for (std::size_t i = 0; i < n; ++i) {
         ContactEvent e;
         e.offset = static_cast<std::int64_t>(i);

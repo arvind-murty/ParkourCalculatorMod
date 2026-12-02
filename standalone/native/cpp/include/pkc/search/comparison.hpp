@@ -39,7 +39,8 @@ struct ComparisonLabel {
     Nullable<std::int64_t> J, R, A, tick_cost;
     std::optional<std::string> comparison_context, basis;
     std::optional<Nullable<ScopeRequest>> scope;
-    std::optional<std::string> milestone, landing_phase;
+    std::optional<std::string> milestone;
+    std::optional<LandingPhase> landing_phase;
     std::optional<bool> validated;
     std::optional<RemainingFinishBound> remaining_finish_bound;
 };

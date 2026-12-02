@@ -59,8 +59,6 @@ Route compile_program(const Scene& scene, const Program& program, bool require_c
     route.warm_yaw = program.guide_seed_yaw;
     if (program.profile.duration < 1 || program.profile.duration > 200)
         fail("airtime is out of range");
-    if (program.profile.landing_phase != "pre" && program.profile.landing_phase != "post")
-        fail("Landing phases must be pre or post");
     if (program.threshold && program.threshold->value < 0) fail("physicsThreshold must be nonnegative");
     validate_route_start(route);
     validate_contact_events(route.contact_events, route.airtimes, true);

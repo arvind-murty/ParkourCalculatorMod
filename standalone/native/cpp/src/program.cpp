@@ -598,7 +598,7 @@ std::string program_physics_key(const Program& program) {
     const Profile& profile = program.profile;
     std::string h = chain(profile, profile.duration, anchor_of(program)).second;
     Object rest{{"duration", integer_value(profile.duration)},
-                {"landingPhase", text(profile.landing_phase)}};
+                {"landingPhase", encode(profile.landing_phase)}};
     if (profile.threshold) rest.emplace_back("threshold", encode(*profile.threshold));
     Value tail = array({object(std::move(rest)), encode(program.terminal_support),
                         encode(program.threshold.value_or(kDefaultThreshold)), encode(program.ladder_events)});
@@ -607,7 +607,7 @@ std::string program_physics_key(const Program& program) {
 
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                          std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         const std::string& landing_phase, std::vector<RegionChoice> region_choices) {
+                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices) {
     Profile p;
     p.duration = trace.ticks;
     p.position = trace.position;
@@ -637,7 +637,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
 std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
-                                              std::optional<std::string> support, const std::string& landing_phase,
+                                              std::optional<std::string> support, LandingPhase landing_phase,
                                               std::vector<RegionChoice> region_choices) {
     if (trace.status == "invalid") return std::nullopt;
     std::int64_t owner = 0;
@@ -735,7 +735,7 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     profile.position_constraints = std::move(rows);
     profile.constraint_owners = std::move(kept_owners);
     profile.generated_units = profile_units(profile);
-    profile.landing_phase = "post";
+    profile.landing_phase = LandingPhase::post;
     result.movement_units = profile.generated_units;
     result.terminal = "open";
     result.terminal_support.value.reset();

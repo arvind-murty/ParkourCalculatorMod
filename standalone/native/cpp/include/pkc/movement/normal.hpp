@@ -33,7 +33,7 @@ struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<CaseEvent> cases;
     std::vector<ConstraintRow> constraints;
     std::optional<std::string> support;
-    std::string landing_phase = "post";
+    LandingPhase landing_phase = LandingPhase::post;
     std::vector<RegionChoice> region_choices;
 };
 

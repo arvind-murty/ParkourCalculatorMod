@@ -521,7 +521,7 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
     label.basis = complete ? "anchor_arrival" : "open_prefix";
     label.scope = Nullable<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal.block;
-    label.landing_phase = program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase;
+    label.landing_phase = program.profile.landing_phase;
     label.validated = validated;
     return label;
 }

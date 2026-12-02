@@ -10,6 +10,14 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<SceneModel> {
+    inline static constexpr std::array<std::pair<SceneModel, std::string_view>, 3> values{{
+        {SceneModel::collision_boxes, "collision_boxes"},
+        {SceneModel::coplanar_support_planes, "coplanar_support_planes"},
+        {SceneModel::support_planes, "support_planes"}}};
+};
+
+template <>
 struct EnumNames<ScheduleStage> {
     inline static constexpr std::array<std::pair<ScheduleStage, std::string_view>, 2> values{{
         {ScheduleStage::jump, "jump"}, {ScheduleStage::run, "run"}}};

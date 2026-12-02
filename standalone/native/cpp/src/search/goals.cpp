@@ -81,9 +81,9 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
             if (holds(e.boxes, box) && e.input == tick - 1 && (e.movement_case == "normal_step" || e.movement_case == "blip"))
                 step = true;
         if (step) {
-            candidate.program.profile.landing_phase = "post";
+            candidate.program.profile.landing_phase = LandingPhase::post;
         } else if (landing) {
-            candidate.program.profile.landing_phase = "pre";
+            candidate.program.profile.landing_phase = LandingPhase::pre;
         }
         out.push_back(std::move(candidate));
     }

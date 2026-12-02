@@ -322,7 +322,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         }
         state += airtime;
         if (terminal || i + 1 < airtimes.size()) {
-            bool post = route.landing_phases[i] == "post";
+            bool post = route.landing_phases[i] == LandingPhase::post;
             supports_at.emplace_back(post ? state : state - 1, i + 1, "landing");
         }
         events.push_back(event(state));

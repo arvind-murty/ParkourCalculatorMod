@@ -83,7 +83,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             parts.region_choices = region_choices(context, event, name);
             parts.finite = {std::move(event)};
             parts.support = name;
-            parts.landing_phase = "pre";
+            parts.landing_phase = LandingPhase::pre;
             if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
                                            std::move(parts)))
                 out.push_back(std::move(*choice));

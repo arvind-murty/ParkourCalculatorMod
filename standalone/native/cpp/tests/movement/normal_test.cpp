@@ -412,7 +412,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
                                                    std::nullopt});
             const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005, false});
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         "post", {});
+                                                                         LandingPhase::post, {});
             if (choice) out.push_back(*choice);
         }
         return out;

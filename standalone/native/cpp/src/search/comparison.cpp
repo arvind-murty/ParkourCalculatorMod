@@ -134,7 +134,7 @@ ComparisonDecision assess(const ComparisonLabel& label, const TickPeers& peers, 
 
 bool remember_peer(TickPeers& peers, const ComparisonLabel& label) {
     const auto peer_key = std::make_tuple(Nullable<std::string>{label.comparison_context}, label.mode,
-                                          Nullable<std::string>{label.landing_phase}, label.J, label.tick_cost);
+                                          Nullable<LandingPhase>{label.landing_phase}, label.J, label.tick_cost);
     const std::string key = dumps(codec::encode(peer_key), false, false);
     ComparisonLabel* old = peers.find(key);
     // Keeps old unless the label's priority key orders strictly first.

@@ -30,6 +30,12 @@ struct EnumNames<MovementPhase> {
 };
 
 template <>
+struct EnumNames<LandingPhase> {
+    inline static constexpr std::array<std::pair<LandingPhase, std::string_view>, 2> values{{
+        {LandingPhase::post, "post"}, {LandingPhase::pre, "pre"}}};
+};
+
+template <>
 struct EnumNames<Comparison> {
     inline static constexpr std::array<std::pair<Comparison, std::string_view>, 3> values{{
         {Comparison::equal, "EQ"}, {Comparison::greater_equal, "GE"}, {Comparison::less_equal, "LE"}}};

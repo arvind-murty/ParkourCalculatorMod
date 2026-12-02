@@ -52,7 +52,7 @@ std::optional<MovementChoice> ladder_choice(MovementType kind, const ScalarState
                                             std::vector<LadderEvent> ladder_events) {
     if (trace.status == "invalid") return std::nullopt;
     MovementChoice choice;
-    choice.profile = assemble_profile(trace, std::move(contacts), {}, {}, std::move(units), "post", {});
+    choice.profile = assemble_profile(trace, std::move(contacts), {}, {}, std::move(units), LandingPhase::post, {});
     choice.profile.constraint_owners = std::vector<std::int64_t>{};
     const std::vector<MovementUnit>& generated = choice.profile.generated_units;
     const auto unit =
@@ -205,7 +205,7 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
         for (std::int64_t& t : *s.climb_window->value) t -= start;
     if (s.stop_inputs)
         for (std::int64_t& t : *s.stop_inputs) t -= start;
-    const Profile profile = assemble_profile(trace, finite, {}, {}, {}, "post", {});
+    const Profile profile = assemble_profile(trace, finite, {}, {}, {}, LandingPhase::post, {});
     const std::vector<MovementUnit> program_units =
         overlay_program(movement_program(n, std::vector<LadderEvent>{local}), profile_units(profile));
     std::vector<ContactEvent> owned_contacts;

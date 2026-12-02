@@ -30,6 +30,8 @@ repeated jumps on the current face are generated.
    Physical selectors share `Axis` and guide moves pair an axis with a direction. Constraint rows use
    `ConstraintMode` for coordinate, facing and cross-axis rows; `MovementPhase` identifies a state or collision
    sweep. Encounter sides use `EncounterAxis`, whose `XZ` corner has two physical axes rather than one.
+   Prepared scenes use `SceneModel`; profiles, routes and comparison labels share `LandingPhase` for the
+   pre- or post-movement landing state. Their names are converted at serialization boundaries.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
    (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
    to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve

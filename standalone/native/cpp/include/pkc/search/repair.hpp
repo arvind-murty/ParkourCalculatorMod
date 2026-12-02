@@ -36,7 +36,8 @@ struct RepairRouteContext {
     SceneInitial initial;
     std::vector<RouteBlock> blocks;
     InputPolicy inputs;
-    std::vector<std::string> kinds, landing_phases;
+    std::vector<std::string> kinds;
+    std::vector<LandingPhase> landing_phases;
     std::vector<Nullable<ContactEntry>> contact_entries;
     std::vector<Nullable<WalkOffExit>> walk_off_exits;
     std::int64_t max_total_run_ticks = 0;

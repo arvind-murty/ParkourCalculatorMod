@@ -61,9 +61,11 @@ struct MovementSearch {
     std::optional<std::vector<MovementType>> types;
 };
 
+enum class SceneModel { collision_boxes, coplanar_support_planes, support_planes };
+
 struct Scene {
     std::int64_t version = 1;
-    std::string scene_model;  // support_planes, coplanar_support_planes or collision_boxes
+    SceneModel scene_model = SceneModel::support_planes;
     std::optional<Box> geometry_bounds;
     SceneInitial initial;
     std::string start_block, goal_block;
