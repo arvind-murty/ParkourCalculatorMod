@@ -189,7 +189,9 @@ bool Frontier::restore() {
 
 void Frontier::record(const Program& program, const char* fate, Object extra) const {
     if (!hooks_.record) return;
-    Object event{{"event", text("fate")}, {"candidate", text(candidate_key(program))}, {"node", node_value(node_id(program))},
+    Object event{{"event", text("fate")},
+                 {"candidate", text(candidate_key(program))},
+                 {"node", node_value(node_id(program))},
                  {"fate", text(fate)}};
     for (auto& field : extra) event.push_back(std::move(field));
     hooks_.record(object(std::move(event)));
@@ -212,7 +214,8 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>&
     if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
     state_->minimum_run_candidates->insert(state_->minimum_run_candidates->end(), log.begin(), log.end());
     for (const HeldMinimumRun& reserve : reserves) {
-        const std::string key = digest(array({node_value(node), text("minimumRunTicks"), codec::encode(reserve.search)}));
+        const std::string key =
+            digest(array({node_value(node), text("minimumRunTicks"), codec::encode(reserve.search)}));
         if (state_->alternatives->contains(key)) continue;
         Program held = e.program;
         held.notes.needs_node_solve.reset();
@@ -405,7 +408,8 @@ void Frontier::expand(ExpansionState& e) {
         Program child;
         if (record.outcome == "queued" || record.outcome == "held") {
             child = *record.child;
-            if (record.meaningful) (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
+            if (record.meaningful)
+                (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
             const std::string identity = program_search_key(*record.child);
             seen_.insert(identity);
             state_->seen.push_back(identity);
