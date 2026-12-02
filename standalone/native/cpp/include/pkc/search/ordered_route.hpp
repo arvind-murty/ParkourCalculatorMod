@@ -35,7 +35,9 @@ using NumericalSolve =
 // std::runtime_error.
 struct SolveHooks {
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
-    std::function<Value(const Value& route, double seconds)> derive_footprints, derive_standing_footprints;
+    // each support's derived footprint (route_footprints), and its standing footprint
+    std::function<std::vector<Region>(const std::vector<RouteBlock>& blocks, double seconds)> derive_footprints,
+        derive_standing_footprints;
     // the compiler's scene check of the replayed positions, movement and ground
     std::function<SceneCheck(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds)>
         check_scene;
@@ -180,6 +182,19 @@ struct ContactAttempt {
     std::optional<SceneCheck> geometry_check;
 };
 
+// The repair's avoidance counters by name, whether its generation stopped before exhausting, and how many held
+// family branches it left unsolved.
+struct AvoidanceMetrics {
+    bool generation_incomplete = false;
+    std::int64_t held_unsolved = 0;
+    OrderedMap<std::int64_t> counts;
+};
+
+// The node solve's reachability analysis: how many interaction groups its constraint generator enumerated.
+struct SolveReachability {
+    std::int64_t interaction_groups = 0;
+};
+
 // Whether a repair loop resumed the saved state it was given, and how much of it.
 struct RepairResume {
     bool requested = false, compatible = false, exact = false;
@@ -229,7 +244,7 @@ struct SolveResult {
     std::optional<std::vector<ContactAttempt>> contact_attempts;
     std::optional<std::string> error;
     std::shared_ptr<const RepairState> repair_state;  // the repair loop's state when it returned; may be null
-    std::optional<Value> avoidance_metrics;
+    std::optional<AvoidanceMetrics> avoidance_metrics;
     std::optional<RepairResume> repair_resume;
     // The node solve's (engine.cpp evaluate_prepared).
     std::optional<OrderedMap<Num>> timings;  // seconds by phase
@@ -240,7 +255,7 @@ struct SolveResult {
     std::optional<std::string> objective_mode;
     std::optional<NodeFeasibility> node_feasibility;
     std::optional<bool> full_scene_validated;
-    std::optional<Value> reachability;
+    std::optional<SolveReachability> reachability;
 };
 
 Value to_value(const RouteBest& best);

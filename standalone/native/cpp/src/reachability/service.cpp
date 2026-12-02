@@ -400,19 +400,16 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
-    Array blocks;
-    for (const RouteBlock& block : route.blocks) blocks.push_back(to_value(block));
-    const Value footprints = route_footprints(array(blocks), false);
+    const std::vector<Region> footprints = route_footprints(route.blocks, false);
     bool standing = false;
     for (std::size_t i = 0; i < route.blocks.size(); ++i) {
         standing = standing || route.blocks[i].standing_bounds;
-        route.blocks[i].derived_footprint = codec::from_value<Region>(items(footprints).at(i), "footprint");
+        route.blocks[i].derived_footprint = footprints.at(i);
     }
     if (standing) {
-        const Value standing_footprints = route_footprints(array(blocks), true);
+        const std::vector<Region> standing_footprints = route_footprints(route.blocks, true);
         for (std::size_t i = 0; i < route.blocks.size(); ++i)
-            route.blocks[i].derived_standing_footprint =
-                codec::from_value<Region>(items(standing_footprints).at(i), "standing footprint");
+            route.blocks[i].derived_standing_footprint = standing_footprints.at(i);
     }
     Plan plan = schedule(route, {0});
     plan.vertical = prepared->result.plan.vertical;

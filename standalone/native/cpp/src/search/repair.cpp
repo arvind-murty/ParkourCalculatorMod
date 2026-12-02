@@ -862,11 +862,10 @@ SolveResult RepairLoop::finish(SolveResult result) {
     std::int64_t held = 0;
     for (const auto& [_, f] : families_)
         for (const auto& [__, m] : f->points.items) held += static_cast<std::int64_t>(m->held.size());
-    Object avoidance;
-    for (const auto& [k, v] : metrics) avoidance.emplace_back(k, integer_value(v));
-    put(avoidance, "generationIncomplete", boolean(!repair_sources_.empty() || !source_exhausted_));
-    put(avoidance, "heldUnsolved", integer_value(held));
-    result.avoidance_metrics = object(std::move(avoidance));
+    AvoidanceMetrics& avoidance = result.avoidance_metrics.emplace();
+    avoidance.generation_incomplete = !repair_sources_.empty() || !source_exhausted_;
+    avoidance.held_unsolved = held;
+    avoidance.counts.items = std::move(metrics);
     result.repair_resume = RepairResume{o_.resume_state != nullptr, resuming_, exact_resume_, resumed_branches_};
     publish(&state);
     return result;

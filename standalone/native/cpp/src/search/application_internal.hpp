@@ -67,9 +67,9 @@ public:
         return invoke("compile", seconds, [&] { return compile_coefficients(request); });
     }
 
-    Value footprints(const Value& route, double seconds, bool standing) {
+    std::vector<Region> footprints(const std::vector<RouteBlock>& blocks, double seconds, bool standing) {
         return invoke(standing ? "derive_standing_footprints" : "derive_footprints", seconds,
-                      [&] { return route_footprints(at(fields(route), "blocks"), standing); });
+                      [&] { return route_footprints(blocks, standing); });
     }
 
     SceneCheck check_scene(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
@@ -85,8 +85,12 @@ public:
     SolveHooks hooks() {
         SolveHooks h;
         h.compile = [this](const CoefficientRequest& request, double seconds) { return compile(request, seconds); };
-        h.derive_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, false); };
-        h.derive_standing_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, true); };
+        h.derive_footprints = [this](const std::vector<RouteBlock>& blocks, double seconds) {
+            return footprints(blocks, seconds, false);
+        };
+        h.derive_standing_footprints = [this](const std::vector<RouteBlock>& blocks, double seconds) {
+            return footprints(blocks, seconds, true);
+        };
         h.check_scene = [this](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
             return check_scene(geometry, request, seconds);
         };

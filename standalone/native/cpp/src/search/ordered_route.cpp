@@ -64,22 +64,18 @@ namespace {
 
 // Derives the route's footprints through the compiler.
 void derive_footprints(Route& route, const SolveHooks& hooks, double seconds) {
-    const Value footprints = hooks.derive_footprints(to_value(route), seconds);
     std::vector<RouteBlock>& blocks = route.blocks;
-    if (items(footprints).size() != blocks.size()) fail("The footprint compiler returned the wrong number of supports");
+    const std::vector<Region> footprints = hooks.derive_footprints(blocks, seconds);
+    if (footprints.size() != blocks.size()) fail("The footprint compiler returned the wrong number of supports");
     bool standing = false;
     for (std::size_t i = 0; i < blocks.size(); ++i) {
-        const Value& footprint = items(footprints)[i];
-        if (!is_list(footprint) || items(footprint).size() != 4) fail("Invalid derived footprint");
-        for (const auto& v : items(footprint)) number(v, "derived footprint");
-        blocks[i].derived_footprint = codec::from_value<Region>(footprint, "derived footprint");
+        blocks[i].derived_footprint = footprints[i];
         standing = standing || blocks[i].standing_bounds;
     }
     if (standing) {
-        const Value standing_footprints = hooks.derive_standing_footprints(to_value(route), seconds);
-        for (std::size_t i = 0; i < std::min(blocks.size(), items(standing_footprints).size()); ++i)
-            blocks[i].derived_standing_footprint =
-                codec::from_value<Region>(items(standing_footprints)[i], "derived standing footprint");
+        const std::vector<Region> standing_footprints = hooks.derive_standing_footprints(blocks, seconds);
+        for (std::size_t i = 0; i < std::min(blocks.size(), standing_footprints.size()); ++i)
+            blocks[i].derived_standing_footprint = standing_footprints[i];
     }
 }
 

@@ -233,7 +233,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.node_feasibility = std::move(feasibility);
     result.full_scene_validated = has_best && complete;
     const auto groups = static_cast<std::int64_t>(variants.item_count());
-    result.reachability = object({{"interactionGroups", integer_value(groups)}});
+    result.reachability = SolveReachability{groups};
     if (has_best) result.best.value->validation_scope = scope;
     return result;
 }

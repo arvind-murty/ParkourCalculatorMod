@@ -54,13 +54,6 @@ Value geometry_check(const Value& geometry, const Object& plan, const Object& ca
 Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }
 
 SolveHooks route_compiler() {
-    const auto within = [](double seconds, const std::function<Value()>& call) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = call();
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
-        return result;
-    };
     SolveHooks h;
     h.compile = [](const CoefficientRequest& request, double seconds) {
         const auto deadline = deadline_after(seconds);
@@ -68,12 +61,14 @@ SolveHooks route_compiler() {
         check_budget(deadline);
         return result;
     };
-    h.derive_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
-    };
-    h.derive_standing_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
-    };
+    for (const bool standing : {false, true})
+        (standing ? h.derive_standing_footprints : h.derive_footprints) =
+            [standing](const std::vector<RouteBlock>& blocks, double seconds) {
+                const auto deadline = deadline_after(seconds);
+                std::vector<Region> footprints = route_footprints(blocks, standing);
+                check_budget(deadline);
+                return footprints;
+            };
     h.check_scene = [](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
         const auto deadline = deadline_after(seconds);
         const SceneCheck result = check_scene(geometry, request, seconds);

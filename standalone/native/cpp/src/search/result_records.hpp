@@ -54,6 +54,8 @@ PKC_RECORD(ContactAttempt);
 PKC_RECORD(RepairResume);
 PKC_RECORD(BranchMeta);
 PKC_RECORD(RepairBranch);
+PKC_RECORD(AvoidanceMetrics);
+PKC_RECORD(SolveReachability);
 PKC_RECORD(AcceptedVariant);
 PKC_RECORD(RepairMember);
 PKC_RECORD(RepairFamily);
@@ -240,6 +242,18 @@ void describe(R& r, V& v, RepairResume*) {
     v.req("compatible", r.compatible);
     v.req("exact", r.exact);
     v.req("resumedBranches", r.resumed_branches);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, AvoidanceMetrics*) {
+    v.req("generationIncomplete", m.generation_incomplete);
+    v.req("heldUnsolved", m.held_unsolved);
+    v.extra(m.counts);
+}
+
+template <class R, class V>
+void describe(R& r, V& v, SolveReachability*) {
+    v.req("interactionGroups", r.interaction_groups);
 }
 
 template <class R, class V>
