@@ -1,5 +1,4 @@
-// The anchor adapter's stage services for the search: one adapter's domain, event graph, anchor policy and guide
-// plan.
+// The anchor adapter's stage services for the search: one scene's task, anchor policy and guide plan.
 #pragma once
 
 #include <cstdint>
@@ -15,9 +14,9 @@ namespace pkc {
 
 class AnchorAdapter {
 public:
-    // data, graph, anchor_policy and guide_plan are the adapter's; policy_settings is semantic_settings(anchor_policy).
-    AnchorAdapter(Value data, Value graph, Value anchor_policy, Value guide_plan, Value policy_settings,
-                  std::shared_ptr<AnchorScene> scene);
+    // The cursor is {schema, anchorIndex, groupEnd, spanStart}; policy_settings is semantic_settings(anchor_policy).
+    AnchorAdapter(Value scene, Value task, Value anchor_policy, Value guide_plan, Value policy_settings,
+                  std::shared_ptr<AnchorScene> anchors);
 
     using Candidate = std::function<Value(const Value& plan, const Value& candidate, const Value& vertical,
                                           const Value& scope)>;
@@ -29,7 +28,7 @@ public:
                      const std::function<void()>& check) const;
     // for_goal(request, cursor)'s facts: {guide, scoreContext, cursor, objective, corridor}.
     Value stage(const Value& request, const Value& cursor) const;
-    // advance(cursor, child, observed_route(data, child's profile, witness, after=request's afterTick), request).
+    // The cursor after `child` reached the request's group end.
     Value advance(const Value& cursor, const Value& child, const Value& witness, const Value& request) const;
     // The stage view for (request, cursor), bound to `program` (for_node(program) when node_query), as its
     // partial candidate check scoped to each call's scope.
@@ -40,7 +39,7 @@ public:
     std::int64_t required_event_rejections() const { return required_event_rejections_; }
 
 private:
-    Value data_, graph_, guide_plan_, policy_settings_;
+    Value scene_value_, task_, guide_plan_, policy_settings_;
     std::vector<std::string> anchors_;
     std::shared_ptr<AnchorScene> scene_;
     std::int64_t event_audits_ = 0, required_event_rejections_ = 0;

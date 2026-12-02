@@ -13,12 +13,12 @@ repeated jumps on the current face are generated.
 
 ## The three layers
 
-1. **Geometry and route domain.** `spatial/surfaces` builds one `SceneGeometry` per scene: merged faces, free
-   rectangles and obstacle clusters ([scene surfaces](design/SCENE_SURFACES.md)). `spatial/regions` and
-   `spatial/event_routes` build the route domain and its event graph. The anchor adapter (`search/anchors/adapter`)
-   chooses the required milestones and builds the guide plan with its encounter groups (`search/anchors/policy`).
-   A guide point is a soft objective and turn cue, not a solver wall; the domain alone does not decide dynamics,
-   contact schedule or travel time.
+1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene: the face table (every
+   merged player-space face, uniquely named), free rectangles and obstacle clusters
+   ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
+   into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
+   (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry
+   alone does not decide dynamics, contact schedule or travel time.
 2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and

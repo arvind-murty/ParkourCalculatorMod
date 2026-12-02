@@ -9,32 +9,49 @@
 
 namespace pkc {
 
-Value compile_program(const Value& scene_value, const Program& program, bool require_complete) {
+namespace {
+
+// The bounding rectangle [minX, maxX, minZ, maxZ] of a top face's cover (tangent rectangles [x0, z0, x1, z1]).
+Value cover_bounds(const Face& face) {
+    Num x0, z0, x1, z1;
+    bool first = true;
+    for (const Value& r : face.cover) {
+        const Array& c = items(r);
+        if (first || num(c[0]).value < x0.value) x0 = num(c[0]);
+        if (first || num(c[1]).value < z0.value) z0 = num(c[1]);
+        if (first || num(c[2]).value > x1.value) x1 = num(c[2]);
+        if (first || num(c[3]).value > z1.value) z1 = num(c[3]);
+        first = false;
+    }
+    return array({value(x0), value(x1), value(z0), value(z1)});
+}
+
+}  // namespace
+
+Value compile_program(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
+                      bool require_complete) {
     const Object& scene = fields(scene_value);
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
-    const std::string& goal = as_text(at(scene, "goalBlock"));
+    const Face &start = geometry.start_face(scene_value), &goal = geometry.goal_face(scene_value);
     if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
-                             *program.terminal_support.value != goal))
+                             *program.terminal_support.value != goal.name))
         fail("An open prefix is not a completed goal route");
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    // the one-leg route from the start support to the goal support
-    const std::string& start_id = as_text(at(scene, "startBlock"));
+    // The one-leg route from the start face to the goal face. Faces are player space, so the route takes each one's
+    // cover bounds as its centre region (the compiler does not widen it again). Its only start row is the fixed
+    // initial position's; on a face of several rectangles the landing rows bound the cover's bounding box and the
+    // landing contact's region choice holds the player on the face.
     Array blocks;
     std::size_t index = 0;
-    for (const std::string* id : {&start_id, &goal}) {
-        const Object* found = nullptr;  // the last block with the id
-        for (const auto& block : items(at(scene, "blocks")))
-            if (json_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
-        if (!found) fail("Unknown block '" + *id + "'");
-        blocks.push_back(object({{"id", text(*id + "@" + std::to_string(index++))},
-                                 {"bounds", at(*found, "bounds")},
-                                 {"top", at(*found, "top")}}));
-    }
+    for (const Face* face : {&start, &goal})
+        blocks.push_back(object({{"id", text(face->name + "@" + std::to_string(index++))},
+                                 {"centerBounds", cover_bounds(*face)},
+                                 {"top", face->plane}}));
     Object profile = fields(to_value(program.profile));
-    put(profile, "sourceBlock", at(fields(blocks[0]), "id"));
-    put(profile, "targetBlock", at(fields(blocks[1]), "id"));
+    put(profile, "sourceFace", at(fields(blocks[0]), "id"));
+    put(profile, "targetFace", at(fields(blocks[1]), "id"));
     put(profile, "profileKind", text("movement"));
     Object route = {{"version", integer_value(1)},
                     {"initial", at(scene, "initial")},
@@ -75,8 +92,9 @@ Value compile_program(const Value& scene_value, const Program& program, bool req
                    {"profiles", array({object(std::move(profile))})}});
 }
 
-std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
-    const Value compiled_value = compile_program(scene_value, program, require_complete);
+std::optional<Value> gate_prepare(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
+                                  bool require_complete) {
+    const Value compiled_value = compile_program(scene_value, geometry, program, require_complete);
     const Object& compiled = fields(compiled_value);
     Object profile = fields(items(at(compiled, "profiles")).at(0));
     // InteractionGate.prepare's build

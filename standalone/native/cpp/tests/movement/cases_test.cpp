@@ -334,7 +334,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         const Value data = fixture(name);
         const Value scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
-        const Value compiled = compile_program(scene, program, true);
+        const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
         Object request = fields(key(compiled, "route"));
         put(request, "maxTotalRunTicks", integer_value(2));
         put(request, "runBounds", json("[[0, 2]]"));
@@ -464,15 +464,14 @@ using test::route_compiler;
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
 Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
-    const Value compiled = compile_program(scene, program, true);
+    const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
-                                      items(profiles), nullptr);
+    const Array checks = floor_checks(scene, items(profiles), nullptr);
     return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
 }
 

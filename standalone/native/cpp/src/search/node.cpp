@@ -111,7 +111,7 @@ Value NodeSearch::hard_bound(const Program& program) const {
     for (std::int64_t k = first; k <= last; ++k) any = any || latched(f, k);
     if (!any) return Value{nullptr};
     const Audit arrivals = anchors->audit(program, f.anchors);
-    const bool completed = supported_by(program, f.goal_blocks);
+    const bool completed = supported_by(program, {f.goal_face});
     const Array& names = items(at(fields(f.guide_plan), "anchors"));
     for (std::int64_t k = first; k <= std::min(arrivals.reached, last); ++k) {
         if (!latched(f, k)) continue;
@@ -133,14 +133,14 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
         return Value{nullptr};
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
-    if (!hard_latched || !supported_by(program, f.goal_blocks)) return Value{nullptr};
+    if (!hard_latched || !supported_by(program, {f.goal_face})) return Value{nullptr};
     const Object context{{"purpose", text("hard_anchor")}, {"backend", text("automatic_anchor")},
                          {"localDeferralEnabled", boolean(true)}, {"hardLatched", boolean(true)},
                          {"comparisonContextId", f.comparison_context_set ? f.comparison_context_id : Value{nullptr}}};
     // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
-    const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
+    const bool complete = supported_by(program, {f.goal_face}) && program.profile.grounded.back();
     const std::string identity = candidate_key(program);
     // A copy: the annotations below can move the program's annotation storage.
     const Value* noted = note(program, "priorityTurnaround");
@@ -150,7 +150,7 @@ Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
         {{"comparisonContext", f.comparison_context_id},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", program.solve_scope.value_or(Value{nullptr})},
-         {"milestone", text(f.goal_block)},
+         {"milestone", text(f.goal_face)},
          {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
         {{"validated", boolean(false)}});
     const Object& l = fields(label);
@@ -221,22 +221,22 @@ Value NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
 }
 
 bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
-                     std::int64_t anchor_index, const std::string& task_block, const Program& program) {
+                     std::int64_t anchor_index, const std::string& task_face, const Program& program) {
     const std::string target = group_end < static_cast<std::int64_t>(anchors.size())
                                    ? anchors[group_end]
-                                   : task_block;
+                                   : task_face;
     const bool landed = program.terminal_support.value && *program.terminal_support.value == target;
     const std::int64_t reached = landed ? std::min<std::int64_t>(group_end + 1, anchors.size()) : anchor_index;
     return !scene.audit(program, anchors, reached).reason;
 }
 
 std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene, const std::vector<std::string>& anchors,
-                                                        std::int64_t group_end, const std::string& task_block,
+                                                        std::int64_t group_end, const std::string& task_face,
                                                         const Program& program) {
     std::set<std::string> excluded;
     for (const auto& d : scene.visit_state(program).departed) excluded.insert(d);
     for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(anchors[a]);
-    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(task_block);
+    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(task_face);
     return [excluded](const std::string& name) { return !excluded.count(name); };
 }
 
@@ -277,7 +277,7 @@ Value NodeSearch::refusal(const Program& program) const {
         }
         if (!(first ? ok : p.duration <= latest)) return object({{"reason", text("initial_jump_inputs")}});
     }
-    if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block, program))
+    if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face, program))
         return object({{"reason", text("stage_policy")}});
     return Value{nullptr};
 }
@@ -288,8 +288,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     std::optional<Program> projected;
     const Value* owned = note(program, "ownedEndpoint");
     if (!(owned && json_equal(*owned, integer_value(program.profile.duration)))) {
-        for (const auto& block : f.goal_blocks)
-            for (auto& prefix : landing_prefixes(f.scene, program, block, false))
+        for (auto& prefix : landing_prefixes(program, gate->geometry().face(f.goal_face), false))
                 if (!projected || prefix.program.profile.duration < projected->profile.duration)
                     projected = std::move(prefix.program);
     }
@@ -300,7 +299,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (!is_truthy(bound)) bound = run_bound(bounded, effects);
     if (!is_null(bound)) return bound;
     std::vector<std::string> required;
-    if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
+    if (f.goal_kind == "landing" && !supported_by(bounded, {f.goal_face})) required.push_back(f.goal_face);
     const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
     if (is_truthy(at(fields(viability), "dead"))) {
@@ -350,7 +349,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.decision_point = get_or_null(decision.annotations, "decisionPoint");
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
-    context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_block, *program);
+    context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
     const Value* turnaround = get(decision.annotations, "decisionTurnaround");
     if (!(turnaround && is_truthy(*turnaround))) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
@@ -390,8 +389,8 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     const Value* turnaround = get(parent.annotations, "decisionTurnaround");
     annotate(*out.full, "priorityTurnaround", turnaround ? *turnaround : boolean(false));
     std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
-    for (const auto& block : supports)
-        for (auto& prefix : landing_prefixes(search.frame.scene, *out.full, block, true))
+    for (const auto& name : supports)
+        for (auto& prefix : landing_prefixes(*out.full, search.gate->geometry().face(name), true))
             if (!best || std::make_pair(prefix.program.profile.duration, *prefix.program.terminal_support.value) <
                              std::make_pair(best->program.profile.duration, *best->program.terminal_support.value))
                 best = std::move(prefix);
@@ -510,7 +509,7 @@ Value candidate_event(const NodeSearch& search, const Program& parent, const Mov
 
 std::optional<std::string> terminal_face(const NodeSearch& search, const Program& p) {
     if (!p.terminal_support.value) return std::nullopt;
-    return search.anchors->support_face(*p.terminal_support.value);
+    return *p.terminal_support.value;
 }
 
 // The merged top faces a grounded program stands on at its feet.
@@ -600,19 +599,18 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 }  // namespace
 
 Expansion expand_type(const NodeSearch& search, const Program& parent_program, const std::string& kind, std::int64_t cursor,
-                      const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
+                      const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     auto parent = std::make_shared<const Program>(parent_program);
     const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
-    const std::vector<std::string> supports =
-        stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
+    const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
-    const std::string next_owner = ordinary ? search.anchors->next_anchor(*parent, f.anchors, f.task_block) : std::string();
+    const std::string next_owner = ordinary ? search.anchors->next_anchor(*parent, f.anchors, f.task_face) : std::string();
     auto target_keys = [&](const Program& child) {
         Array keys;
         for (const auto& [kind_name, name] : search.anchors->advantageous_targets(*parent, child, next_owner))
@@ -745,6 +743,15 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         for (const auto& v : items(solids.at(as_int(at(fields(b), "solidIndex"))))) key.push_back(num(v).value);
         by_box[key] = as_text(at(fields(b), "id"));
     }
+    // The reachability table lists blocks: each names its top face (a block with no single top keeps its id).
+    auto top_name = [&](const std::string& block) {
+        for (const Value& b : items(at(scene, "blocks")))
+            if (as_text(at(fields(b), "id")) == block) {
+                const auto faces = gate.geometry().faces_of(as_int(at(fields(b), "solidIndex")), 1, 1);
+                return faces.size() == 1 ? faces.front()->name : block;
+            }
+        return block;
+    };
     const Value* hits = get(scene, "ceilingHits");
     const std::vector<Face> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
                                                    ? gate.geometry().contact_faces(1, -1)
@@ -872,8 +879,8 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     if (enabled("stepping"))
         for (const auto& b : kinds.stepping)
             if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
-                add_jump("slab_boost", text(anchors.support_face(b)), 2);
-                add_jump("corner_jump_cancel", text(anchors.support_face(b)), corner_airtime(b));
+                add_jump("slab_boost", text(top_name(b)), 2);
+                add_jump("corner_jump_cancel", text(top_name(b)), corner_airtime(b));
             }
     std::map<std::string, Object> entries;  // sorted by key
     auto add = [&](const Value& key_list, std::int64_t airtime, Value via, Object bound) {
@@ -889,12 +896,12 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
     candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
     for (const auto& b : candidates) {
-        const std::string name = anchors.support_face(b);
+        const std::string name = top_name(b);
         const double u = tops.at(b).value;
         if (launch && name == *launch) continue;
         if (enabled("normal") && kinds.landing.count(b) && (u < top.value || (u == top.value && name == next_owner))) {
             const auto t = first_descent(fall, u);
-            const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return anchors.support_face(c) == name; }));
+            const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return top_name(c) == name; }));
             if (!t || !limit) continue;
             add(array({text("landing"), text(name)}), *t, text(name), {{"limit", integer_value(*limit)}});
         } else if (enabled("stepping") && kinds.stepping.count(b) && 0 < u - top.value && u - top.value <= f32(.6)) {
@@ -907,13 +914,11 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
 }
 
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const Value& reached_value,
-                         const Value& landings_value, const std::vector<std::string>& stop_supports,
-                         const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+                         const Value& landings_value, const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
                          const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     const std::int64_t max_runs = max_advantageous_run_ticks();
-    const std::vector<std::string> supports =
-        stop_supports.empty() ? std::vector<std::string>{as_text(at(fields(f.scene), "goalBlock"))} : stop_supports;
+    const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
@@ -921,12 +926,12 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
     const Value* search_fields = get(program.annotations, "minimumRunSearch");
     const bool held = search_fields && !is_null(*search_fields);
     const Value node = held ? at(fields(*search_fields), "node") : get_or_null(program.annotations, "decisionNode");
-    const std::string upcoming = search.anchors->next_anchor(program, f.anchors, f.task_block);
+    const std::string upcoming = search.anchors->next_anchor(program, f.anchors, f.task_face);
     const std::optional<std::string> here = terminal_face(search, program);
     auto lands = [&](const Program& child) { return child.profile.grounded.back() ? terminal_face(search, child) : std::nullopt; };
     auto text_or_null = [](const std::optional<std::string>& v) { return v ? text(*v) : Value{nullptr}; };
     auto target_keys = [&](const Program& base, const Program& child) {
-        const std::string next = search.anchors->next_anchor(base, f.anchors, f.task_block);
+        const std::string next = search.anchors->next_anchor(base, f.anchors, f.task_face);
         std::set<std::string> keys;
         for (const auto& [kind, name] : search.anchors->advantageous_targets(base, child, next))
             keys.insert(dumps(array({text(kind), text_or_null(name)}), false, false));

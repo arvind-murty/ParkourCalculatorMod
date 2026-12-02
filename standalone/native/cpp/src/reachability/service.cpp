@@ -230,7 +230,7 @@ std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_
     const std::string key = sha256_hex(std::string("{\"complete\": ") + (require_complete ? "true" : "false") +
                                        ", \"program\": \"" + physics + "\", \"scene\": " + scene_json_ + "}");
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
-        auto result = gate_prepare(scene_, *program, require_complete);
+        auto result = gate_prepare(scene_, geometry_, *program, require_complete);
         if (!result) return nullptr;
         return std::make_shared<const GatePrepared>(GatePrepared{program, std::move(*result), key});
     });

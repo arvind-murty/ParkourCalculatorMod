@@ -518,6 +518,24 @@ SceneGeometry scene_geometry(const Value& scene) {
     return SceneGeometry(solids, std::move(ids));
 }
 
+const Face& SceneGeometry::block_top(const std::string& block) const {
+    const auto solid = std::find(block_ids_.begin(), block_ids_.end(), block);
+    if (solid == block_ids_.end()) fail("No block '" + block + "'");
+    const std::vector<const Face*> tops = faces_of(solid - block_ids_.begin(), 1, 1);
+    if (tops.size() != 1) fail("Block '" + block + "' has " + std::to_string(tops.size()) + " top faces; expected one");
+    return *tops.front();
+}
+
+const Face& SceneGeometry::start_face(const Value& scene) const {
+    if (const Value* face = get(fields(scene), "startFace")) return this->face(as_text(*face));
+    return block_top(as_text(at(fields(scene), "startBlock")));
+}
+
+const Face& SceneGeometry::goal_face(const Value& scene) const {
+    if (const Value* face = get(fields(scene), "goalFace")) return this->face(as_text(*face));
+    return block_top(as_text(at(fields(scene), "goalBlock")));
+}
+
 Value SceneGeometry::faces_value() const {
     Array out;
     for (const auto& direction_faces : faces_)

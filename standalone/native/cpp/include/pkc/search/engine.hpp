@@ -37,7 +37,8 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    Value supplied_scope, required_landing, final_route;  // each may be null
+    Value supplied_scope, final_route;  // each may be null
+    Value required_landing;  // the plane a frame's solve must end grounded on, or null
     Value policy;            // the validated policy (policy_spec)
     Value adapter_identity;  // the adapter's corridor JSON, or null
     bool node_query = false, climb_families = false;

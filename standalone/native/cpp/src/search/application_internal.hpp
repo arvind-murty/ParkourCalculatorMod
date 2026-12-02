@@ -182,7 +182,7 @@ public:
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
         const Value prepared = cached("prepared\x1f" + key, "preparation", [&] {
-            const std::optional<Value> result = gate_prepare(scene, typed, require_complete);
+            const std::optional<Value> result = gate_prepare(scene, core->geometry(), typed, require_complete);
             if (!result) return Value{nullptr};
             Object out{{"key", text(key)}};
             for (const auto& [name, field] : fields(*result)) out.emplace_back(name, field);
@@ -337,8 +337,6 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
                      const Object& motion, Gate& gate, const std::function<void()>& check);
 // The summary of the state's decision observations.
 Value turns_summary(const Value& observations);
-// The checks on a saved route domain.
-void check_route_domain(const Value& domain);
 // The checkpoint route search for a run with an initial-jump domain.
 Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
                             const Value& initial_jump_inputs, const Value& checkpoint_identity);

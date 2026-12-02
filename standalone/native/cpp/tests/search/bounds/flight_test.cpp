@@ -17,6 +17,7 @@
 #include "pkc/search/application.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/vertical.hpp"
+#include "pkc/search/goals.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "search/bounds/remaining_internal.hpp"
@@ -25,6 +26,8 @@
 
 namespace pkc {
 namespace {
+
+using test::with_event_faces;
 
 using test::json;
 using test::key;
@@ -51,7 +54,8 @@ Real11 real11() {
     const Value& x = data();
     Value s = prepare_scene(key(x, "request"));
     s = with_field(s, "movementSearch", with_field(key(s, "movementSearch"), "types", json(R"(["normal", "ceiling", "stepping"])")));
-    const Value g = build_guides(key(x, "domain"), key(x, "policy"));
+    const Value task = goal_spec(s, object({{"kind", text("landing")}, {"block", key(key(key(x, "domain"), "task"), "block")}}));
+    const Value g = build_guides(s, task, key(x, "policy"));
     return {s, g, transfer_bounds(s, g, key(x, "motion"), kNull)};
 }
 
@@ -105,7 +109,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
 
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
     const Real11 r = real11();
-    const Program parent = program_from_value(key(key(key(data(), "contexts"), "b3->b4"), "parent"));
+    const Program parent = program_from_value(with_event_faces(key(key(key(data(), "contexts"), "b3->b4"), "parent"), r.s));
     GenerationContext ctx;  // maxInputs 3, threshold 0 (event_choice reads it)
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
@@ -189,14 +193,19 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
     GateCache cache;
     Gate service(std::make_shared<InteractionGate>(s), cache, compiler, 1);
     EXPECT_TRUE(json_eq(json("0"), key(transfer_bound(s, fields(g), "start", "goal", {}, service, {}), "ticks")));
-    Array blocks = items(key(s, "blocks"));
+    // A goal 4 high: no ordinary jump reaches it (the gate reads the raised solid).
+    Array blocks = items(key(s, "blocks")), solids = items(key(key(s, "collisionScene"), "solids"));
     for (Value& b : blocks)
         if (as_text(key(b, "id")) == "goal") {
+            Array box = items(solids.at(static_cast<std::size_t>(as_int(key(b, "solidIndex")))));
+            box[4] = real(4.);
+            solids.at(static_cast<std::size_t>(as_int(key(b, "solidIndex")))) = array(box);
             b = with_field(b, "top", real(4.));
-            break;
         }
-    s = with_field(s, "blocks", array(blocks));
-    const Value r = transfer_bound(s, fields(g), "start", "goal", {}, service, {});
+    s = with_field(with_field(s, "blocks", array(blocks)), "collisionScene",
+                   with_field(key(s, "collisionScene"), "solids", array(solids)));
+    Gate raised(std::make_shared<InteractionGate>(s), cache, compiler, 1);
+    const Value r = transfer_bound(s, fields(g), "start", "goal", {}, raised, {});
     EXPECT_TRUE(json_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
 }
 

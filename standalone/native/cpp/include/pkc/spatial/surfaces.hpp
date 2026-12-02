@@ -55,6 +55,13 @@ public:
     const Face* face_by_id(const std::string& id) const;
     std::vector<const Face*> faces_of(std::int64_t solid, int axis, std::int64_t sign) const;
     const std::string& block_id(std::int64_t solid) const { return block_ids_.at(static_cast<std::size_t>(solid)); }
+    // The top face holding a block's top. Anchors, the start and the goal are declared as blocks and are assumed to
+    // sit on different faces, each face possibly merged but never split; same-face anchors may be supported later.
+    const Face& block_top(const std::string& block) const;
+    // The scene's start face and goal face: a search's `startFace` and `goalFace` (a frame's or a transfer's), else the
+    // start and goal blocks' tops.
+    const Face& start_face(const Value& scene) const;
+    const Face& goal_face(const Value& scene) const;
     Value faces_value() const;  // every face as {name, id, axis, sign, plane, members (block ids), cover, regions}
 
     // contact_options(axis, sign, clearance=..., members=...) as [[surface, plane, members, regions], ...].

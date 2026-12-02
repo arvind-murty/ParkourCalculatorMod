@@ -303,10 +303,9 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     hooks.node_search = [scene, settings, &gate, &anchors, choices, screen](Value&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
-        f.scene = scene;
-        f.goal_block = as_text(key(scene, "goalBlock"));
-        f.goal_blocks = {f.goal_block};
-        f.task_block = f.goal_block;
+        f.goal_face = gate.geometry().goal_face(scene).name;
+        f.scene = object(with(fields(scene), "goalFace", text(f.goal_face)));
+        f.task_face = f.goal_face;
         f.hard_latches = json("{}");
         f.transfers = json("{}");
         f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");

@@ -150,8 +150,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
     const Array& solid_indices = items(at(scope, "solidIndices"));
-    for (const auto& c_value : floor_checks(scene_value, {as_text(at(scene, "startBlock")), as_text(at(scene, "goalBlock"))},
-                                            items(profiles), &envelopes)) {
+    for (const auto& c_value : floor_checks(scene_value, items(profiles), &envelopes)) {
         const Object& c = fields(c_value);
         const Value& solid = at(fields(at(c, "block")), "solidIndex");
         if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
@@ -216,7 +215,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         const Value verdict = hooks.candidate(p, c, v, scope_value);
         if (is_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
-            !landing_satisfied(scene_value, as_text(options.required_landing), full_vertical))
+            !landing_satisfied(options.required_landing, full_vertical))
             return object(with(with(fields(verdict), "accepted", boolean(false)), "reason",
                                text("spatial_goal_not_satisfied")));
         return verdict;

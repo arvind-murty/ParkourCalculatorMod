@@ -11,6 +11,7 @@
 
 #include "../schema.hpp"
 #include "../value_ops.hpp"
+#include "anchors/policy_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/variants.hpp"
@@ -37,8 +38,6 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/spatial/surfaces.hpp"
-#include "pkc/spatial/event_routes.hpp"
-#include "pkc/spatial/regions.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
@@ -307,21 +306,25 @@ Array state_covers(const Object& guides, const std::string& name, const Object& 
 Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,
                      const Object& motion, Gate& gate, const std::function<void()>& check) {
     const Object& scene = fields(scene_value);
-    const Value* a = nullptr;
-    const Value* b = nullptr;
-    for (const Value& block : items(at(scene, "blocks"))) {
-        const std::string& id = as_text(at(fields(block), "id"));
-        if (id == source) a = &block;
-        if (id == target) b = &block;
+    const SceneGeometry& geometry = gate.core->geometry();
+    const Face &from = geometry.face(source), &to = geometry.face(target);
+    // The start: the source face's cover point nearest the cover bounding box's centre.
+    Array covered;
+    for (const Value& r : from.cover) {
+        const Array& c = items(r);
+        covered.push_back(array({c[0], from.plane, c[1], c[2], from.plane, c[3]}));
     }
-    if (!a || !b) throw std::out_of_range("transfer bound block");
-    const Object &from = fields(*a), &to = fields(*b);
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
-    Object record{{"version", integer_value(1)},
+    double x0 = INFINITY, z0 = INFINITY, x1 = -INFINITY, z1 = -INFINITY;
+    for (const Value& b : covered) {
+        x0 = std::min(x0, num(items(b)[0]).value), z0 = std::min(z0, num(items(b)[2]).value);
+        x1 = std::max(x1, num(items(b)[3]).value), z1 = std::max(z1, num(items(b)[5]).value);
+    }
+    const Value start = nearest(covered, array({real((x0 + x1) / 2), from.plane, real((z0 + z1) / 2)}));
+    Object record{{"version", integer_value(2)},
                   {"source", text(source)},
                   {"target", text(target)},
-                  {"sourceTop", at(from, "top")},
-                  {"sourceBox", solids.at(static_cast<std::size_t>(as_int(at(from, "solidIndex"))))},
+                  {"sourcePlane", from.plane},
+                  {"sourceCover", array(from.cover)},
                   {"threshold", real(0.)},
                   {"assumption", text("hard_transfer_without_stepping")},
                   {"ticks", integer_value(0)},
@@ -329,23 +332,21 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
                   {"proofIds", array({})},
                   {"ceilings", array({})}};
     const auto with_reason = [&](const char* reason) { return object(with(record, "reason", text(reason))); };
-    const auto profile = ordinary_jump_profile(num(at(from, "top")), num(at(to, "top")), flt(0.));
+    const auto profile = ordinary_jump_profile(num(from.plane), num(to.plane), flt(0.));
     if (!profile) return with_reason("no_ordinary_profile");
     const auto& [duration, positions] = *profile;
     put(record, "ordinaryTicks", integer_value(duration));
-    const double body = f32(1.8);  // the player's height
-    struct Possible {
-        std::int64_t solid;
-        Value box;
+    struct Possible {  // an underside the ordinary jump's head could reach between two ticks
+        const Face* face;
         std::int64_t tick;
     };
     std::vector<Possible> possible;
-    for (std::size_t i = 0; i < solids.size(); ++i) {
+    for (const Face& f : geometry.faces(1, -1)) {
         if (check) check();
-        const double plane = num(items(solids[i]).at(1)).value - body;
+        const double plane = num(f.plane).value;  // the feet' height at which the head meets it
         for (std::int64_t t = 0; t + 1 < duration; ++t)
             if (positions[t] <= plane && plane < positions[t + 1]) {
-                possible.push_back({static_cast<std::int64_t>(i), solids[i], t});
+                possible.push_back({&f, t});
                 break;
             }
     }
@@ -375,16 +376,14 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
     for (const Value& cover_value : covers) {
         if (check) check();
         const Array& cover = items(cover_value);
-        const Array& bounds = items(at(from, "bounds"));
         Object initial = fields(at(scene, "initial"));
-        put(initial, "position", array({real((num(bounds[0]).value + num(bounds[1]).value) / 2), at(from, "top"),
-                                        real((num(bounds[2]).value + num(bounds[3]).value) / 2)}));
+        put(initial, "position", start);
         put(initial, "velocity", array({real(0.), real(rest_carry()), real(0.)}));
         const Value initial_value = object(std::move(initial));
         Object family = scene;
         put(family, "initial", initial_value);
-        put(family, "startBlock", text(source));
-        put(family, "goalBlock", text(target));
+        put(family, "startFace", text(source));
+        put(family, "goalFace", text(target));
         const Value family_scene = object(std::move(family));
         const Value prefix_value = object(with(fields(empty_program(initial_value, 0.)), "terminalSupport", text(source)));
         GenerationContext context;
@@ -405,23 +404,26 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
         const Value analysis = gate.analyze_open(at(p, "route"), at(p, "plan"), at(p, "vertical"), intervals);
         const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
         for (const Possible& c : possible) {
-            if (check) check();
-            const Value request = object(
-                {{"box", c.box},
-                 {"role", text("approach_prerequisite")},
-                 {"interior", boolean(false)},
-                 {"owner", integer_value(c.solid)},
-                 {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
-            const Value proof = query_interaction(request, context_value);
-            const Object& q = fields(proof);
-            ceiling_records.push_back(object({{"solid", integer_value(c.solid)},
-                                              {"input", integer_value(c.tick)},
-                                              {"status", at(q, "status")},
-                                              {"proof", at(q, "id")}}));
-            proof_ids.push_back(at(q, "id"));
-            put(record, "ceilings", list_of(ceiling_records));
-            put(record, "proofIds", list_of(proof_ids));
-            if (as_text(at(q, "status")) != "absent") return with_reason("shortening_ceiling_not_excluded");
+            // The underside is out of reach only when every member solid's box is.
+            for (std::size_t k = 0; k < c.face->members.size(); ++k) {
+                if (check) check();
+                const Value request = object(
+                    {{"box", c.face->boxes.at(k)},
+                     {"role", text("approach_prerequisite")},
+                     {"interior", boolean(false)},
+                     {"owner", integer_value(c.face->members[k])},
+                     {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
+                const Value proof = query_interaction(request, context_value);
+                const Object& q = fields(proof);
+                ceiling_records.push_back(object({{"face", text(c.face->name)},
+                                                  {"input", integer_value(c.tick)},
+                                                  {"status", at(q, "status")},
+                                                  {"proof", at(q, "id")}}));
+                proof_ids.push_back(at(q, "id"));
+                put(record, "ceilings", list_of(ceiling_records));
+                put(record, "proofIds", list_of(proof_ids));
+                if (as_text(at(q, "status")) != "absent") return with_reason("shortening_ceiling_not_excluded");
+            }
         }
     }
     put(record, "ticks", integer_value(duration));
@@ -524,15 +526,6 @@ Value replay_witness(const Value& scene, const Value& best, Compiler& compiler);
 
 }  // namespace
 
-// RouteDomain.from_dict(value)'s checks on a saved domain.
-void check_route_domain(const Value& domain) {
-    const Object& d = fields(domain);
-    if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
-    const Value& identity = get_or_null(d, "domainId");
-    if (!json_equal(identity, text(geometry_key(without_key(domain, "domainId")))))
-        throw std::invalid_argument("Event domain content does not match domainId");
-}
-
 namespace {
 
 // A node solve's services: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
@@ -616,7 +609,8 @@ Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that o
 }
 
 struct Session {
-    Value scene, cfg, motion, data, graph, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
+    Value scene, cfg, motion, task, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
+    Value faces_id;  // the digest of the scene's face table, naming the geometry frames and goals refer to
     Object caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
@@ -631,7 +625,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
                    const Value& outer_state) {
     const Object& scene = fields(s.scene);
     Object seed = fields(empty_program(at(scene, "initial"), 0.));
-    put(seed, "terminalSupport", at(scene, "startBlock"));
+    put(seed, "terminalSupport", text(scene_geometry(s.scene).start_face(s.scene).name));
     const Value seed_value = object(std::move(seed));
     Array roots;
     if (!is_null(resume_state)) {
@@ -683,7 +677,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     }
     const Value corridor = object({{"kind", text("event_guidance")},
                                    {"schema", integer_value(1)},
-                                   {"domainId", at(fields(s.data), "domainId")},
+                                   {"faces", s.faces_id},
                                    {"request", text("")},
                                    {"guide", text("")}});
     Object domain = fields(s.cfg);
@@ -751,7 +745,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     get_or_insert(state, "timeBoundExclusions", array({}));
     get_or_insert(state, "minimumRunExclusions", array({}));
 
-    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, policy_settings, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(s.scene, s.task, s.anchor_policy, s.guide_plan, policy_settings, anchors);
     const Value scene_value = s.scene;
     DfsHooks h;
     h.monotonic = [] { return seconds_now(); };
@@ -787,7 +781,7 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     };
     h.prepare = [&gate, scene_value](const Value& program) { return gate.prepare(program, scene_value, false); };
     h.prepare_leg = [&gate, scene_value](const Value& program, const Value& landing) {
-        return gate.prepare(program, object(with(fields(scene_value), "goalBlock", landing)), true);
+        return gate.prepare(program, object(with(fields(scene_value), "goalFace", landing)), true);
     };
     h.begin_solve = [&run, &gate, &s, work](const Value&) {
         return solve_services(run, gate, work, s.numerical_backend,
@@ -805,9 +799,9 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.guide_plan = s.guide_plan;
     o.anchor_policy = s.anchor_policy;
     o.policy_settings = policy_settings;
-    o.domain_id = at(fields(s.data), "domainId");
+    o.faces_id = s.faces_id;
     o.roots = std::vector<Value>(roots.begin(), roots.end());
-    o.task_block = as_text(at(fields(at(fields(s.data), "task")), "block"));
+    o.task_face = as_text(at(fields(s.task), "face"));
     o.initial_jump_inputs = s.initial_jump_inputs;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
@@ -841,9 +835,8 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     Object adapter_summary{{"eventAudits", integer_value(s.event_audits)},
                            {"requiredEventRejections", integer_value(s.required_event_rejections)},
                            {"backend", text("anchor_goals_v1")},
-                           {"domainId", at(fields(s.data), "domainId")},
+                           {"faces", s.faces_id},
                            {"filtering", text("physical_constraints_and_required_events")},
-                           {"coverage", at(fields(s.data), "coverage")},
                            {"anchorPolicy", s.anchor_policy},
                            {"guidePlan", s.guide_plan},
                            {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
@@ -962,27 +955,20 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     const Value& saved = run.options.resume_state;
     if (!is_null(saved)) {
         const Object& s = fields(saved);
-        if (!json_equal(get_or_null(s, "schema"), integer_value(2)) ||
-            !json_equal(get_or_null(s, "kind"), text("event_route_search")) ||
+        if (!json_equal(get_or_null(s, "schema"), integer_value(3)) ||
+            !json_equal(get_or_null(s, "kind"), text("anchor_search")) ||
             !json_equal(get_or_null(s, "context"), text(context)))
-            throw std::invalid_argument(
-                "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
+            throw std::invalid_argument("Incompatible automatic event continuation: another scene, task or policy");
     }
-    Value data;
     Object state;
     if (!is_null(saved)) {
         state = fields(saved);
-        data = at(state, "domain");
-        check_route_domain(data);
         request_value = at(state, "effectiveRequest");
         scene = object(with(fields(prepare_scene(request_value)), "movementSearch", cfg_value));
     } else {
-        data = build_route_domain(scene, task, deadline - seconds_now(), 20000, kMovementTypes);
-        state = Object{{"schema", integer_value(2)},
-                       {"kind", text("event_route_search")},
+        state = Object{{"schema", integer_value(3)},
+                       {"kind", text("anchor_search")},
                        {"context", text(context)},
-                       {"domain", data},
-                       {"graph", build_event_graph(data)},
                        {"dfs", kNull},
                        {"initialRoots", kNull},
                        {"effectiveRequest", request_value},
@@ -1007,15 +993,14 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                               std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
         put(state, "motion", motion);
     }
-    // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
+    // The anchor adapter's guide plan, with its encounter groups over the scene's faces.
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
-    Object guide_plan = fields(build_guides(data, anchor_policy));
+    Object guide_plan = fields(build_guides(scene, task, anchor_policy));
     {
-        const Value& domain_scene = at(fields(data), "scene");
-        InteractionGate tables(domain_scene);  // its face tables only
+        InteractionGate tables(scene);  // its face tables only
         std::vector<std::string> names;
         for (const Value& n : items(at(guide_plan, "anchors"))) names.push_back(as_text(n));
-        put(guide_plan, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+        put(guide_plan, "groups", encounter_groups(names, tables));
     }
     const Value guide_plan_value = object(std::move(guide_plan));
     put(state, "anchorPolicy", anchor_policy);
@@ -1024,8 +1009,8 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     Session s;
     s.scene = scene;
     s.motion = motion;
-    s.data = data;
-    s.graph = at(state, "graph");
+    s.task = task;
+    s.faces_id = text("faces:" + digest(scene_geometry(scene).faces_value()));
     s.anchor_policy = anchor_policy;
     s.guide_plan = guide_plan_value;
     s.checkpoint_identity = checkpoint_identity;
@@ -1128,12 +1113,9 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     put(report, "elapsedSeconds", real(seconds_now() - started));
     put(report, "compiler", run.counted.summary());
     put(report, "backend", text("event_goals_v1"));
-    const Object& domain = fields(data);
     Object route_generation{{"backend", text("event_goals_v1")},
-                            {"events", integer_value(static_cast<std::int64_t>(items(at(fields(s.graph), "events")).size()))},
                             {"expansions", integer_value(used_expansions)},
                             {"materializations", integer_value(used_materializations)},
-                            {"coverage", at(domain, "coverage")},
                             {"completeEnumeration", boolean(false)}};
     put(report, "routeAttempts", array(allocations));
     const Value& dfs_value = at(state, "dfs");
@@ -1354,14 +1336,24 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
         }
         put(candidate, "rawMovement", array(std::move(raw)));
     }
+    // Each support check holds the position on its route entry's face ("<face name>@<index>"): inside one of the
+    // cover's player-space rectangles.
     bool support = true;
+    const SceneGeometry geometry = scene_geometry(scene_value);
     const Array& blocks = items(at(route, "blocks"));
     const Array& positions = items(at(candidate, "positions"));
     for (const Value& check : items(at(plan, "supportChecks"))) {
         const Array& c = items(check);
         const Array& at_tick = items(positions.at(static_cast<std::size_t>(as_int(c.at(0)))));
-        support = support && supports(fields(blocks.at(static_cast<std::size_t>(as_int(c.at(1))))),
-                                      num(at_tick.at(0)).value, num(at_tick.at(1)).value, as_text(c.at(2)));
+        const std::string& id = as_text(at(fields(blocks.at(static_cast<std::size_t>(as_int(c.at(1))))), "id"));
+        const double x = num(at_tick.at(0)).value, z = num(at_tick.at(1)).value;
+        bool on = false;
+        for (const Value& r : geometry.face(id.substr(0, id.rfind('@'))).cover) {
+            const Array& rect = items(r);
+            on = on || (num(rect[0]).value <= x && x <= num(rect[2]).value && num(rect[1]).value <= z &&
+                        z <= num(rect[3]).value);
+        }
+        support = support && on;
         if (!support) break;
     }
     put(candidate, "friction", at(problem, "friction"));

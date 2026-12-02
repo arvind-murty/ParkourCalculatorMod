@@ -362,10 +362,9 @@ Frontier persistent_programs(Generation& generation, const Value& scene, const V
     hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](Value&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
-        f.scene = scene;
-        f.goal_block = as_text(key(scene, "goalBlock"));
-        f.goal_blocks = {f.goal_block};
-        f.task_block = f.goal_block;
+        f.goal_face = gate.geometry().goal_face(scene).name;
+        f.scene = object(with(fields(scene), "goalFace", text(f.goal_face)));
+        f.task_face = f.goal_face;
         f.hard_latches = json("{}");
         f.transfers = json("{}");
         f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");
@@ -479,15 +478,14 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
 // checks.
 Value numerical_solve(const Value& scene, const Program& program) {
-    const Value compiled = compile_program(scene, program, true);
+    const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
-                                      items(profiles), nullptr);
+    const Array checks = floor_checks(scene, items(profiles), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr);
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);

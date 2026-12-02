@@ -53,22 +53,9 @@ void annotate(const SharedValue& program, std::string_view key, Value value) {
 const Object& profile_of(const Value& program) { return fields(at(fields(program), "profile")); }
 std::int64_t duration_of(const Value& program) { return as_int(at(profile_of(program), "duration")); }
 
-// The goal's blocks, else its one block.
-std::vector<std::string> goal_blocks(const Value& goal) {
-    std::vector<std::string> out;
-    const Object& g = fields(goal);
-    if (const Value* blocks = get(g, "blocks")) {
-        for (const Value& b : items(*blocks)) out.push_back(as_text(b));
-    } else {
-        out.push_back(as_text(at(g, "block")));
-    }
-    return out;
-}
-
-bool lands_in(const Value& program, const std::vector<std::string>& blocks) {
-    const Value& support = get_or_null(fields(program), "terminalSupport");
-    if (!std::holds_alternative<std::string>(support.data)) return false;
-    return std::find(blocks.begin(), blocks.end(), as_text(support)) != blocks.end();
+// Whether the program ends supported by the goal's face.
+bool lands_in(const Value& program, const Value& goal) {
+    return json_equal(get_or_null(fields(program), "terminalSupport"), at(fields(goal), "face"));
 }
 
 Value frame_parent(const Nullable<FrameParent>& parent) {
@@ -287,7 +274,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Value
     Array keys;
     for (const Value& p : parents) keys.push_back(text(candidate_key(p)));
     const std::string owner = digest(object({{"parents", array(std::move(keys))}, {"cursor", cursor},
-                                             {"physics", options_.motion}, {"domain", options_.domain_id}}));
+                                             {"physics", options_.motion}, {"faces", options_.faces_id}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
     state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, Value{nullptr}, false};
     state_.goal_owners[owner] = {};
@@ -341,13 +328,6 @@ void DfsSearch::expand_discovery(Discovery& discovery) {
     discovery.exhausted = is_truthy(at(fields(discovery.continuation), "exhausted"));
     for (const Value& request_value : items(at(r, "requests"))) {
         const Object& request = fields(request_value);
-        if (const Value* alias = get(request, "localSetupAlias"); alias && is_truthy(*alias)) {
-            // Current-support hops/runs remain in the movement source for every next goal. They do not need an
-            // extra comparison frame.
-            if (!state_.local_setup_aliases) state_.local_setup_aliases.emplace();
-            state_.local_setup_aliases->push_back(LocalSetupAlias{discovery.owner, at(request, "id")});
-            continue;
-        }
         FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, at(request, "goal"),
                                 request_value, discovery.cursor, discovery.owner);
         state_.goal_owners[discovery.owner].push_back(f->id);
@@ -435,11 +415,10 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     search.gate = gate_.get();
     search.anchors = anchors_.get();
     NodeFrame& n = search.frame;
-    n.scene = set_key(options_.scene, "goalBlock", at(fields(f.goal), "block"));
+    n.scene = set_key(options_.scene, "goalFace", at(fields(f.goal), "face"));
     n.frame_id = integer_value(f.id);
     n.goal_kind = as_text(at(fields(f.goal), "kind"));
-    n.goal_block = as_text(at(fields(f.goal), "block"));
-    n.goal_blocks = goal_blocks(f.goal);
+    n.goal_face = as_text(at(fields(f.goal), "face"));
     const Object& cursor = fields(view.cursor);
     n.anchor_index = as_int(at(cursor, "anchorIndex"));
     n.group_end = as_int(at(cursor, "groupEnd"));
@@ -474,7 +453,7 @@ NodeSearch DfsSearch::node_search(Frame& f, Value* context_id, const Value& poli
     n.motion = options_.motion;
     n.turnaround_margin = at(fields(at(fields(options_.anchor_policy), "turnaround")), "spatialMargin");
     n.anchors = anchor_names_;
-    n.task_block = options_.task_block;
+    n.task_face = options_.task_face;
     n.request = options_.caps;
     n.max_inputs = as_int(at(fields(options_.cfg), "maxInputs"));
     for (const Value& t : items(at(fields(options_.cfg), "types"))) n.types.push_back(as_text(t));
@@ -544,7 +523,7 @@ Value DfsSearch::tick_label(const Value& program, Frame& f, const std::string& i
                                                  {"score", stage(f).score_context}}));
     }
     const Program typed = program_from_value(program);
-    const bool complete = lands_in(program, goal_blocks(f.goal)) && typed.profile.grounded.back();
+    const bool complete = lands_in(program, f.goal) && typed.profile.grounded.back();
     const Value& turnaround = get_or_null(fields(program), "priorityTurnaround");
     return comparison_label(
         typed, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
@@ -552,7 +531,7 @@ Value DfsSearch::tick_label(const Value& program, Frame& f, const std::string& i
         {{"comparisonContext", text(*f.comparison_context_id)},
          {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
          {"scope", get_or_null(fields(program), "solveScope")},
-         {"milestone", at(fields(f.goal), "block")},
+         {"milestone", at(fields(f.goal), "face")},
          {"landingPhase", text(typed.profile.landing_phase.empty() ? "pre" : typed.profile.landing_phase)}},
         {{"validated", boolean(validated)}});
 }
@@ -618,7 +597,7 @@ bool DfsSearch::numerical_pending(const Record& r) const {
 // ---- generation
 
 void DfsSearch::generate(Frame& f) {
-    const Value target_scene = set_key(options_.scene, "goalBlock", at(fields(f.goal), "block"));
+    const Value target_scene = set_key(options_.scene, "goalFace", at(fields(f.goal), "face"));
     const auto expanded_of = [&f] {
         const Continuation* continuation = f.generation.continuation();
         return continuation ? continuation->expanded : 0;
@@ -658,7 +637,6 @@ void DfsSearch::generate(Frame& f) {
     frontier_options.scene = target_scene;
     frontier_options.settings = settings;
     frontier_options.initial_programs = f.parents;
-    if (get(fields(f.goal), "blocks")) frontier_options.stop_supports = goal_blocks(f.goal);
     frontier_options.policy_context = policy_context;
     frontier_options.comparison_policy = options_.comparison_policy;
     FrontierHooks h;
@@ -749,12 +727,7 @@ void DfsSearch::generate(Frame& f) {
 
 Object DfsSearch::evaluation_args(Frame& f, const Value& program) {
     stage(f);  // the solve's adapter
-    const Value& support = get_or_null(fields(program), "terminalSupport");
-    const Value* listed = get(fields(f.goal), "blocks");
-    bool in_blocks = false;
-    if (listed && std::holds_alternative<std::string>(support.data))
-        for (const Value& b : items(*listed)) in_blocks = in_blocks || as_text(b) == as_text(support);
-    const Value landing = in_blocks ? support : at(fields(f.goal), "block");
+    const Value& landing = at(fields(f.goal), "face");
     const bool final = final_frame(f);
     const Value policy = object({{"purpose", text(final ? "terminal" : "anchor")}, {"stopOnFeasible", boolean(false)},
                                  {"rankEqualCost", boolean(true)}, {"oracleRejection", boolean(true)},
@@ -814,13 +787,13 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     eo.seconds = seconds;
     const Value* candidate_seconds = get(a, "candidateSeconds");
     eo.candidate_seconds = candidate_seconds ? budget(*candidate_seconds) : options_.candidate_seconds;
-    eo.required_landing = landing;
+    eo.required_landing = gate_->geometry().face(as_text(landing)).plane;
     eo.final_route = final_route;
     eo.policy = policy;
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
-    return evaluate_prepared(object(with(fields(options_.scene), "goalBlock", landing)), program, object(std::move(route)),
+    return evaluate_prepared(object(with(fields(options_.scene), "goalFace", landing)), program, object(std::move(route)),
                              at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
 }
 
@@ -1111,7 +1084,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
             prior->preparation_deferral.reset();
             prior->tried = false;
             cached = true;
-        } else if (lands_in(p, goal_blocks(f.goal))) {
+        } else if (lands_in(p, f.goal)) {
             f.ready.push_back(std::make_shared<Value>(p));
         } else {
             if (Continuation* continuation = f.generation.continuation()) {
@@ -1455,9 +1428,10 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
     Incumbent candidate{*chosen.child, Value{}, fields(*chosen.witness)};
     erase(candidate.annotations, "movementProgram");
-    erase(candidate.annotations, "blockIds");
+    erase(candidate.annotations, "faceIds");
     const Object& scene = fields(options_.scene);
-    candidate.block_ids = array({at(scene, "startBlock"), at(scene, "goalBlock")});
+    candidate.face_ids = array({text(gate_->geometry().start_face(options_.scene).name),
+                                text(gate_->geometry().goal_face(options_.scene).name)});
     const Value objective = at(scene, "objective");
     const Value candidate_value = to_value(candidate);
     if (!state_.best.value || json_compare(candidate_rank(candidate_value, objective),

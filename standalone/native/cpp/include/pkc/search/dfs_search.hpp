@@ -87,9 +87,9 @@ struct DfsHooks {
 struct DfsOptions {
     Value scene, cfg, motion, guide_plan, anchor_policy;  // anchor_policy: the adapter's
     Value policy_settings;         // the anchor policy's semantic settings
-    Value domain_id;               // the adapter domain's domainId
+    Value faces_id;                // the digest of the scene's face table
     std::vector<Value> roots;      // the first frame's parents
-    std::string task_block;
+    std::string task_face;
     Value initial_jump_inputs;  // the program filter's initial jump inputs, or null
     Object caps;                // the accepted program caps
     bool minimum_run_pruning = false;

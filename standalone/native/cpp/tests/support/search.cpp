@@ -68,14 +68,14 @@ NodeSearch FrontierRun::node_search() {
     NodeSearch search;
     search.records = static_cast<bool>(record);
     NodeFrame& f = search.frame;
-    f.scene = scene;
-    f.goal_block = as_text(key(scene, "goalBlock"));
-    f.goal_blocks = {f.goal_block};
-    f.task_block = f.goal_block;
+    f.goal_face = gate.geometry().goal_face(scene).name;
+    f.scene = object(with(fields(scene), "goalFace", text(f.goal_face)));
+    f.task_face = f.goal_face;
     f.hard_latches = latched ? object({{"start→goal", json(R"({"revision": 1})")}}) : json("{}");
     f.latch_revision = latched ? 1 : 0;
     f.transfers = json("{}");
-    f.guide_plan = object({{"anchors", array({key(scene, "startBlock"), text(f.goal_block)})}, {"points", array(guide_points)}});
+    f.guide_plan = object({{"anchors", array({text(gate.geometry().start_face(scene).name), text(f.goal_face)})},
+                           {"points", array(guide_points)}});
     f.turnaround_margin = real(.3);
     f.motion = json("{}");
     f.request = caps;

@@ -50,14 +50,6 @@ double cover_distance(const std::vector<Cover>& left, const std::vector<Cover>& 
     return best;
 }
 
-bool same_box(const Value& a, const Value& b) {
-    const Array &x = items(a), &y = items(b);
-    if (x.size() != y.size()) return false;
-    for (std::size_t i = 0; i < x.size(); ++i)
-        if (n(x[i]) != n(y[i])) return false;
-    return true;
-}
-
 }  // namespace
 
 Value remaining_bound(const Value& guides_value, std::int64_t span, const Program& program, const Value& motion,
@@ -109,26 +101,21 @@ Value remaining_bound(const Value& guides_value, std::int64_t span, const Progra
         if (i == span && !vertical_reached) {
             if (p.position.empty() || p.velocity.empty()) continue;
             if (p.grounded.back() && supported_by(i)) {
-                if (std::fabs(p.position.back().value - n(at(r, "sourceTop"))) > 1e-7 ||
+                if (std::fabs(p.position.back().value - n(at(r, "sourcePlane"))) > 1e-7 ||
                     std::fabs(p.velocity.back().value - (-kGravity * kYDrag)) > 1e-7)
                     continue;
                 reason = "grounded_source";
             } else if (!p.grounded.back()) {
-                std::int64_t boundary = 0;
-                const Value& source_box = get_or_null(r, "sourceBox");
+                std::int64_t boundary = 0;  // after the last landing on the source face
                 for (const auto& e : p.contact_events)
-                    if (e.axis == "Y" && e.direction == -1 && e.boxes)
-                        for (const auto& box : *e.boxes) {
-                            Array b;
-                            for (const Num& v : box) b.push_back(value(v));
-                            if (!is_null(source_box) && same_box(array(b), source_box)) boundary = std::max(boundary, e.offset + 1);
-                        }
+                    if (e.axis == "Y" && e.direction == -1 && e.face == as_text(at(r, "source")))
+                        boundary = std::max(boundary, e.offset + 1);
                 std::vector<std::int64_t> launches;
                 for (std::int64_t t = boundary; t < n_ticks; ++t)
                     if (p.grounded[t] && p.jump[t]) launches.push_back(t);
                 if (launches.size() != 1) continue;
                 const std::int64_t launch = launches[0];
-                if (std::fabs(p.position[launch].value - n(at(r, "sourceTop"))) > 1e-7) continue;
+                if (std::fabs(p.position[launch].value - n(at(r, "sourcePlane"))) > 1e-7) continue;
                 if (std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input >= launch; }))
                     continue;
                 if (std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const ContactEvent& e) {

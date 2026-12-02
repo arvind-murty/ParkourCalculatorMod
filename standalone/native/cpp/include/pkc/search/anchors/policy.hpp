@@ -41,8 +41,6 @@ class AnchorScene {
 public:
     explicit AnchorScene(Value scene);
 
-    std::optional<std::string> face(const std::vector<Box>& boxes) const;  // the top face holding the boxes' solids
-    std::string support_face(const std::string& support) const;
     std::vector<Visit> visits(const Program& program) const;
     std::optional<Visit> launch(const Program& program, std::optional<std::int64_t> begin = std::nullopt,
                                 std::optional<std::int64_t> end = std::nullopt) const;
@@ -69,8 +67,6 @@ public:
 private:
     Value scene_;
     SceneGeometry geometry_;  // with its face table
-    std::map<std::string, std::int64_t> block_solid_;     // first block of an id: its solid
-    std::map<std::vector<double>, std::int64_t> solid_index_;  // owned solids by their box (the last of equal boxes)
     std::map<std::vector<double>, std::string> box_owner_;     // box_owners: the last block on a box names it
 };
 
@@ -93,14 +89,14 @@ struct LegClass {
 LegClass leg_class(double dx, double dz);
 
 // The guide plan over the start, the anchors and the task.
-Value build_guides(const Value& data, const Value& policy);
+Value build_guides(const Value& scene, const Value& task, const Value& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
 Value anchor_settings(const Value& value, const Value& scene);
 // The anchor policy's settings that affect search semantics.
 Value semantic_settings(const Value& policy);
-// The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
-Value encounter_groups(const Value& scene, const std::vector<std::string>& names, InteractionGate& gate,
-                       const AnchorScene& anchors);
+// The encounter groups of the named faces (the start, the anchors and the goal), over the faces of `gate`'s scene and
+// their reachability tables.
+Value encounter_groups(const std::vector<std::string>& names, InteractionGate& gate);
 
 }  // namespace pkc

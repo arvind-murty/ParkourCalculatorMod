@@ -126,11 +126,6 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
                          {"settings", object(std::move(hashed_settings))},
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
-    if (options_.stop_supports) {
-        Array supports;
-        for (const std::string& s : *options_.stop_supports) supports.push_back(text(s));
-        put(context_value, "stopSupports", array(std::move(supports)));
-    }
     put(context_value, "version", integer_value(4));
     put(context_value, "decisionPolicy", options_.policy_context);
     const std::string context = digest(object(std::move(context_value)));
@@ -155,11 +150,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     const double x = num(position.at(0)).value, z = num(position.at(2)).value;
     initial_bounds_ = {x, x, z, z};
     for (const Value& t : items(at(settings, "types"))) types_.push_back(as_text(t));
-    if (options_.stop_supports && !options_.stop_supports->empty()) {
-        goal_blocks_ = *options_.stop_supports;
-    } else {
-        goal_blocks_ = {as_text(at(fields(options_.scene), "goalBlock"))};
-    }
+    goal_face_ = scene_geometry(options_.scene).goal_face(options_.scene).name;
     max_prefixes_ = as_int(at(settings, "maxPrefixes"));
     max_queued_prefixes_ = as_int(at(settings, "maxQueuedPrefixes"));
     max_choices_per_type_ = as_int(at(settings, "maxChoicesPerType"));
@@ -171,9 +162,7 @@ bool Frontier::complete(const Value& p) const {
     const Object& profile = profile_of(p);
     if (!is_truthy(items(at(profile, "grounded")).back())) return false;
     const Value& support = get_or_null(fields(p), "terminalSupport");
-    if (!std::holds_alternative<std::string>(support.data) ||
-        std::find(goal_blocks_.begin(), goal_blocks_.end(), as_text(support)) == goal_blocks_.end())
-        return false;
+    if (!std::holds_alternative<std::string>(support.data) || as_text(support) != goal_face_) return false;
     return num(at(profile, "duration")).value > 0;
 }
 
@@ -256,8 +245,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
     Value context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const MinimumRuns result =
-        pkc::minimum_runs(native, program_from_value(e.program), reached, landings,
-                          options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
+        pkc::minimum_runs(native, program_from_value(e.program), reached, landings, initial_bounds_, max_inputs_,
                           seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
@@ -427,7 +415,7 @@ void Frontier::expand(ExpansionState& e) {
     const NodeSearch search = hooks_.node_search(context_id);
     const Expansion batch =
         expand_type(search, program_from_value(e.program), types_.at(static_cast<std::size_t>(e.kind)), e.cursor,
-                    options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
+                    initial_bounds_, max_inputs_,
                     max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const Value node = node_of(e.program);

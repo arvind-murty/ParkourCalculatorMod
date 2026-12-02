@@ -119,7 +119,6 @@ struct FrontierOptions {
     Value scene;     // the target scene
     Value settings;  // movementSearch settings, maxPrefixes already reduced by the search's expansions
     std::vector<Value> initial_programs;
-    std::optional<std::vector<std::string>> stop_supports;
     Value policy_context;
     double threshold = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
@@ -159,7 +158,7 @@ private:
     std::int64_t expanded_ = 0;
     std::array<double, 4> initial_bounds_{};
     std::vector<std::string> types_;
-    std::vector<std::string> goal_blocks_;  // the stop supports, else the scene's goalBlock
+    std::string goal_face_;  // the scene's goalFace: the frame's goal
     std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0,
                  max_interactions_ = 0;
     bool finished_ = false;

@@ -24,8 +24,7 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 struct NodeFrame {
     Value scene;  // the frame's target scene
     Value frame_id;
-    std::string goal_kind, goal_block;
-    std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
+    std::string goal_kind, goal_face;  // the frame's goal: a landing on this face
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
     Value comparison_context_id, tick_peers;
     // Whether the frame already holds comparisonContextId: run_bound reads it before tick_label first sets it.
@@ -39,7 +38,7 @@ struct NodeFrame {
     bool minimum_run_pruning = false;
     Value guide_plan, motion, turnaround_margin;
     std::vector<std::string> anchors;  // the anchor policy's
-    std::string task_block;
+    std::string task_face;  // the task goal's face
     Object request;  // the declared caps and initialJumpInputs (search/domain.InitialJumpDomain; null: any)
     std::int64_t max_inputs = 0;
     std::vector<std::string> types;
@@ -100,7 +99,7 @@ struct MinimumRuns {
     Array candidates;  // with NodeSearch::records: a candidate event per checked proposal, in check order
 };
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const Value& reached, const Value& landings,
-                         const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
+                         const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
@@ -136,7 +135,7 @@ struct Expansion {
     bool finished = false;
 };
 Expansion expand_type(const NodeSearch& search, const Program& parent, const std::string& kind, std::int64_t cursor,
-                      const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
+                      const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget);
 

@@ -81,19 +81,21 @@ B7: [729, 0, -1095, 730, 7, -1093]
      xmin ymin zmin xmax ymax zmax
 ```
 
-The terminal guide point is the physical +Z edge, X midpoint:
+The terminal anchor guide point is the goal face's player-space +Z edge, X midpoint: the point of the face's cover
+nearest the middle of the cover bounding box's far edge along the objective (on a rectangular face, that edge's
+midpoint; on a notched face, still on the face):
 
 ```text
-q_finish = (729.5, 7, -1093)
+q_finish = (729.5, 7, -1092.7)  # the block edge -1093 plus the half-width
 ```
 
 X midpoint is a neutral guide choice because the objective has no X preference. Actual finite support still imposes horizontal landing bounds; the task has no X<729.7 inequality or virtual height goal.
 
-Existing support semantics allow player-body overlap rather than requiring the center strictly inside the solid. Consequently the physical guide edge Z=−1093 is not necessarily the maximum legal player-center Z: the ordinary center bound extends by the player half-width, approximately 0.3, subject to clearance/exposed-region checks. Reuse [`route.center_bounds`](../../native/cpp/include/pkc/scene/route.hpp) and existing finite contact regions. Do not add a new center cap at the guide point or remove normal overhang support merely to make the picture and optimum coincide.
+Support allows player-body overlap, so the player-space edge is the legal player-centre bound, subject to the solver clearance on the face's regions. Do not add a new centre cap at the guide point or remove normal overhang support merely to make the picture and optimum coincide.
 
 ### Guide recursion and objective
 
-Guide points are inferred backward from this finite endpoint, projecting each successor guide point into the previous anchor's allowed landing cover. Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
+Anchor guide points are inferred backward from this finite endpoint, projecting each successor point into the previous anchor face's cover (player space, from the scene's face table). Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
 
 At arrival E, optimize in the onward direction to the next guide point N:
 
@@ -168,12 +170,12 @@ Detect guide turns >110° as already agreed. For E between S/N, construct one ho
 u_S = normalize_xz(q_E - q_S)
 u_N = normalize_xz(q_E - q_N)
 n = normalize(u_S + u_N)  # approach bisector; away from S/N
-c = min(dot(n, v) for v in physical_top_footprint(E))
+c = min(dot(n, v) for v in player_space_footprint(E))  # the corners of E's face cover bounding box
 m = 0.3  # initial spatial margin; configurable and logged
 is_turnaround = dot(n, decision_point_xz) >= c - m
 ```
 
-The line n·p=c is E's approach-facing support edge. If the approach is diagonal, it is the imaginary diagonal edge supporting the footprint on that side. Move it toward S/N by m. At an axis-aligned reversal with E starting at X=10, the boundary is X=9.7. For a diagonal normal `(1,1)/sqrt(2)` and footprint `[10,12]×[10,12]`, the boundary is X+Z=20−0.3sqrt(2). Use physical footprint geometry, without adding player half-width a second time. The margin is heuristic geometry, not a new collision clearance.
+The line n·p=c is E's approach-facing support edge. If the approach is diagonal, it is the imaginary diagonal edge supporting the footprint on that side. Move it toward S/N by m. At an axis-aligned reversal with E's block starting at X=10 (its face at X=9.7), the boundary is X=9.4. For a diagonal normal `(1,1)/sqrt(2)` and a face footprint `[9.7,12.3]×[9.7,12.3]`, the boundary is X+Z=19.4−0.3sqrt(2). The footprint is player space; the margin is a separate heuristic (`turnaround.spatialMargin`, also O10's backward tolerance), not the player's half-width and not a new collision clearance.
 
 The one-edge/bisector construction gives a deterministic binary answer for every finite decision point; equality belongs to turnaround. A zero horizontal guide leg cannot define the110° cue, so no turn boundary is registered for that triple; the decision uses ordinary behavior unless another applicable boundary contains it. Do not add an undefined/possible membership label.
 
@@ -253,7 +255,7 @@ A → C → A → B      not generated now: inter-block return
 A → B → C → B      not generated now: inter-block return
 ```
 
-Use stable physical support provenance: a visit names the merged top face its landing contact or named case stands on, read from the event's `face` (a flight case's lower landing from `lowerFace`; `AnchorScene::visits`, `search/anchors/policy`): its name in the scene's face table ([scene surfaces](SCENE_SURFACES.md#faces)): its blocks' ids joined, so a block whose top touches no coplanar neighbour is named by its id, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces: `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
+Use stable physical support provenance: a visit names the merged top face its landing contact or named case stands on, read from the event's `face` (a flight case's lower landing from `lowerFace`; `AnchorScene::visits`, `search/anchors/policy`): its name in the scene's face table ([scene surfaces](SCENE_SURFACES.md#faces)): its blocks' ids joined, so a block whose top touches no coplanar neighbour is named by its id, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are declared as blocks and searched as their blocks' top faces (`SceneGeometry::block_top`; `settings` resolves the anchors): such a face may be merged with neighbours and is assumed never split, and different anchors are assumed to be on different faces. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
 
 Track departed faces: the current face remains eligible for repeated local jumps; after another face is visited, the departed face is ineligible for every interaction at the feet (landings, lower landings and the blocks a stepping case steps onto, over or around), while ceiling hits, grinds and wall contacts with it stay allowed. Apply this before expensive contact generation (the `feetAllowed` context predicate) and audit emitted programs as well. Initialize from the original support and reconstruct the same state on resume; supplied roots violating this selected domain must be identified explicitly. Do not use a visited set that rejects the second landing on the **current** face. A feet touch that is itself a visit at that tick is that arrival, not a return: a blip that lands on a lower face and steps onto another in one input visits both.
 
@@ -443,7 +445,7 @@ it is held as a reserve in case P's run-tick moves fail. Faces are the merged to
 faces landings see (the face table's tops, `contact_faces(1, 1)`): coplanar touching tops merge
 into one face across blocks, every solid through the plane clips it, and it is widened
 by the player's half-width. Individual blocks do not matter
-here, only faces (anchors stay blocks, each a whole face, O6). On a long face (Real11's B1) a hop back onto
+here, only faces (anchors are faces too, O6). On a long face (Real11's B1) a hop back onto
 it is natural; on B4 the natural jump overshoots, and landing back needs braking, so
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
 

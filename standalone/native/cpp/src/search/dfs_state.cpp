@@ -38,7 +38,6 @@ PKC_RECORD(MinimumRunExclusion);
 PKC_RECORD(Discovery);
 PKC_RECORD(DiscoveryWork);
 PKC_RECORD(ComparisonWork);
-PKC_RECORD(LocalSetupAlias);
 PKC_RECORD(Incumbent);
 PKC_RECORD(DfsState);
 
@@ -363,15 +362,9 @@ void describe(R& w, V& v, ComparisonWork*) {
 }
 
 template <class R, class V>
-void describe(R& a, V& v, LocalSetupAlias*) {
-    v.req("owner", a.owner);
-    v.req("request", a.request);
-}
-
-template <class R, class V>
 void describe(R& i, V& v, Incumbent*) {
     v.req("movementProgram", i.movement_program);
-    v.req("blockIds", i.block_ids);
+    v.req("faceIds", i.face_ids);
 }
 
 template <class R, class V>
@@ -403,7 +396,6 @@ void describe(R& s, V& v, DfsState*) {
     v.opt("discoveryWork", s.discovery_work);
     v.opt("comparisonWork", s.comparison_work);
     v.opt("comparisonDecisions", s.comparison_decisions);
-    v.opt("localSetupAliases", s.local_setup_aliases);
     v.opt("pendingGoalOwner", s.pending_goal_owner);
     v.opt("transferTimeBounds", s.transfer_time_bounds);
     v.opt("firstFullSolutionSeconds", s.first_full_solution_seconds);

@@ -211,7 +211,7 @@ struct TreeRun {
     Value result;
     std::shared_ptr<SearchWork> work;
     std::vector<Leg> legs, nodes, frame_ends;
-    std::string task_block;
+    std::string task_face;
     const Value& dfs() const { return key(key(result, "searchState"), "dfs"); }
     std::int64_t counts(const std::string& name) const { return work->counts(name); }
     std::vector<Value> transitions(const std::string& kind) const {
@@ -273,16 +273,16 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 // A preparation for the faked programs (extend), which the real gate rejects as incomplete.
 Value faked_preparation() { return json(R"({"route": {}})"); }
 
-// The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
-// types, the route domain and graph, and the guide plan with its encounter groups.
+// The session search_event_routes builds for one scene: the scene with its filtered movement types, the task, and the
+// guide plan with its encounter groups.
 struct Session {
-    Value scene, data, graph, policy, guide_plan;
+    Value scene, task, policy, guide_plan;
 };
 
-Session session_of(const Value& request, const Value& anchor_search, double seconds) {
+Session session_of(const Value& request, const Value& anchor_search) {
     Session s;
     Value scene = prepare_scene(request);
-    const Value task = goal_spec(scene, kNull);
+    s.task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
     Object cfg = fields(movement_settings(scene));
     Array types;
@@ -290,32 +290,28 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
         if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
     put(cfg, "types", array(std::move(types)));
     s.scene = object(with(fields(scene), "movementSearch", object(std::move(cfg))));
-    s.data = build_route_domain(s.scene, task, seconds, 20000, kMovementTypes);
-    s.graph = build_event_graph(s.data);
-    Object guides = fields(build_guides(s.data, s.policy));
-    const Value& domain_scene = key(s.data, "scene");
-    InteractionGate tables(domain_scene);
+    Object guides = fields(build_guides(s.scene, s.task, s.policy));
+    InteractionGate tables(s.scene);
     std::vector<std::string> names;
     for (const Value& n : items(at(guides, "anchors"))) names.push_back(as_text(n));
-    put(guides, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+    put(guides, "groups", encounter_groups(names, tables));
     s.guide_plan = object(std::move(guides));
     return s;
 }
 
 TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     TreeRun out;
-    const Session session = session_of(t.request, t.anchor_search, t.seconds);
+    const Session session = session_of(t.request, t.anchor_search);
     const Value& scene = session.scene;
     const Value settings = semantic_settings(session.policy);
     auto anchors = std::make_shared<AnchorScene>(scene);
-    auto adapter = std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan,
-                                                   settings, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(scene, session.task, session.policy, session.guide_plan, settings, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_block = as_text(key(key(session.data, "task"), "block"));
+    out.task_face = as_text(key(session.task, "face"));
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
     Object seed = fields(empty_program(key(scene, "initial"), 0.));
-    put(seed, "terminalSupport", key(scene, "startBlock"));
+    put(seed, "terminalSupport", text(gate->geometry().start_face(scene).name));
     Object state;
     if (!is_null(resume)) {
         state = fields(resume);
@@ -370,7 +366,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         Value repair;
         const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best,
-                                     t.relaxed && support_of(p) == out.task_block, &repair);
+                                     t.relaxed && support_of(p) == out.task_face, &repair);
         return stub_answer(best, n, t.requests_per_evaluation, repair);
     };
     GateCache gate_cache;
@@ -403,7 +399,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             return prepared(preparation.prepare(program, scene, false));
         };
         h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
-            return prepared(preparation.prepare(program, object(with(fields(scene), "goalBlock", landing)), true));
+            return prepared(preparation.prepare(program, object(with(fields(scene), "goalFace", landing)), true));
         };
     }
     h.solve_override = stub;
@@ -419,9 +415,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
     o.policy_settings = settings;
-    o.domain_id = key(session.data, "domainId");
+    o.faces_id = text("faces:" + digest(gate->geometry().faces_value()));
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(r);
-    o.task_block = out.task_block;
+    o.task_face = out.task_face;
     o.initial_jump_inputs = kNull;
     for (const char* name : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
         if (const Value* cap = get(fields(t.request), name)) o.caps.emplace_back(name, *cap);
@@ -581,7 +577,7 @@ std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel,
 // A setup arrival: on the start block, a hop that lands back on start, then a jump that lands on A, generated with the
 // normal choices (no gate).
 Value setup_arrival(const Value& prepared) {
-    const Value base = object(with(fields(prepared), "goalBlock", text(kAnchor)));
+    const Value base = object(with(fields(prepared), "goalFace", text(kAnchor)));
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, const std::string& support) {
         GenerationContext context;
@@ -710,8 +706,8 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     t.frame_source = [s, rule](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator&) {
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalBlock")) == kAnchor) {
-            const Value base = set_key(s, "goalBlock", text(kAnchor));
+        if (as_text(key(target_scene, "goalFace")) == kAnchor) {
+            const Value base = set_key(s, "goalFace", text(kAnchor));
             for (std::int64_t r : {0, 1, 2}) choices.push_back(flight(base, r));
             if (rule.include_setup) choices.push_back(setup_arrival(s));
         } else {
@@ -817,7 +813,7 @@ bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
 
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
 Value anchor_policy_guides() {
-    return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
+    return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
 }
 
 // The decision check with the faked node solve, on faked programs.
@@ -827,7 +823,7 @@ struct NodeCheck {
     OrderedMap<Value> nodes;
 
     Value operator()(const Value& p) {
-        const Value s = object(with(fields(scene()), "goalBlock", text("mid")));
+        const Value s = object(with(fields(scene()), "goalFace", text("mid")));
         Value program = p;
         NodeHooks h;
         h.prepare = [](const Value&) { return faked_preparation(); };
@@ -1036,14 +1032,14 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_FALSE(b_frame1.empty());
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
-    const Session session = session_of(t.request, t.anchor_search, t.seconds);
+    const Session session = session_of(t.request, t.anchor_search);
     const Value& s = session.scene;
     const AnchorScene anchors(s);
     InteractionGate gate(s);
     const Program rp = program_from_value(root);
     ASSERT_TRUE(rp.terminal_support.value.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
-    const std::string face = anchors.support_face(*rp.terminal_support.value);
+    const std::string face = *rp.terminal_support.value;
     using Targets = std::set<std::pair<std::string, std::optional<std::string>>>;
     EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
                  Targets{{"anchor", std::string("mid")}}));
@@ -1588,7 +1584,7 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     const NodeEvaluation checked =
-        evaluate_node(object(with(fields(s), "goalBlock", text("mid"))), object(q), NodeHooks{}, options);
+        evaluate_node(object(with(fields(s), "goalFace", text("mid"))), object(q), NodeHooks{}, options);
     EXPECT_TRUE(json_eq(json(R"(["untested", "tight"])"),
                       array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
 }
@@ -1722,7 +1718,7 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
         generated->push_back(parents);
         const Value& parent = parents.at(0);
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalBlock")) == "mid")
+        if (as_text(key(target_scene, "goalFace")) == "mid")
             choices = {sneaking(s, parent, "mid", 10, {0}), sneaking(s, parent, "mid", 10, {})};
         else
             choices = {extend(s, parent, "goal", 20, duration_of(parent) == 11)};
@@ -2125,7 +2121,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
     std::size_t mid = 0;
     for (const char* group : {"stack", "goalQueue"})
         for (const Value& f : items(key(dfs, group)))
-            mid += json_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "block")) == "mid";
+            mid += json_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "face")) == "mid";
     EXPECT_EQ(1u, mid);
     EXPECT_NO_THROW(dumps(dfs, false, false));
 }

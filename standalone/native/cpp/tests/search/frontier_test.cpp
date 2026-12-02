@@ -467,6 +467,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.boxes = std::vector<Box>{typed};
     finite.surface = Nullable<std::string>{};
     finite.regions = std::vector<Region>{region};
+    finite.face = "goal";
     parts.finite = {finite};
     parts.constraints = {PositionConstraint{"GE", "X", std::string("future-owned"), Num{100., false}, 13, std::nullopt}};
     std::optional<MovementChoice> choice =

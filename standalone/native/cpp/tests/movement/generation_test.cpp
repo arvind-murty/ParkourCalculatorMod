@@ -162,7 +162,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
-    const Value compiled = compile_program(scene, *bonk, true);
+    const Value compiled = compile_program(scene, scene_geometry(scene), *bonk, true);
     const SolveHooks compiler = route_compiler();
     RepairOptions options;
     options.seconds = 15;
@@ -170,7 +170,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
     const Value profiles = key(compiled, "profiles");
-    const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
+    const Array checks = floor_checks(scene, items(profiles), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");

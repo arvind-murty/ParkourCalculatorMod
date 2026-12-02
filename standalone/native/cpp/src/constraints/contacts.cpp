@@ -80,8 +80,7 @@ Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::strin
     return out;
 }
 
-Array floor_checks(const Value& scene_value, const std::vector<std::string>& block_ids, const Array& profiles,
-                   const Value* envelopes) {
+Array floor_checks(const Value& scene_value, const Array& profiles, const Value* envelopes) {
     const Object& scene = fields(scene_value);
     const Array& blocks = items(at(scene, "blocks"));
     const Value* collision = get(scene, "collisionScene");
@@ -93,7 +92,6 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
             const auto b = center_bounds(block);
             return {array({real(b[0].value), real(b[2].value), real(b[1].value), real(b[3].value)})};
         }
-        if (!geometry) geometry.emplace(at(fields(*collision), "solids"));
         return exposed_tops(*geometry, block);
     };
     auto block_by_id = [&](const std::string& id) -> const Object& {
@@ -103,12 +101,21 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         if (!found) fail("Unknown block '" + id + "'");
         return *found;
     };
+    // The one leg lands on the scene's goal face (a frame's goalFace); a scene without collision solids has no face
+    // table, and its goal block is its own support.
+    if (profiles.size() != 1) fail("Floor checks take the one leg to the goal");
+    if (collision) geometry.emplace(scene_geometry(scene_value));
+    const Face* goal = geometry ? &geometry->goal_face(scene_value) : nullptr;
+    const std::string target_id = goal ? std::string() : as_text(at(scene, "goalBlock"));
+    const double target_top = goal ? n(goal->plane) : n(at(block_by_id(target_id), "top"));
+    auto is_target = [&](const Object& block) {
+        return goal ? std::binary_search(goal->members.begin(), goal->members.end(), as_int(at(block, "solidIndex")))
+                    : as_text(at(block, "id")) == target_id;
+    };
     // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
     Array checks;
     for (std::size_t leg = 0; leg < profiles.size(); ++leg) {
         const Object& profile = fields(profiles[leg]);
-        const std::string& target_id = block_ids.at(leg + 1);
-        const double target_top = n(at(block_by_id(target_id), "top"));
         const std::int64_t duration = as_int(at(profile, "duration"));
         auto listed_or = [&](const char* key, std::size_t size, bool first) {
             if (const Value* list = get(profile, key)) return items(*list);
@@ -166,8 +173,7 @@ Array floor_checks(const Value& scene_value, const std::vector<std::string>& blo
         for (const auto& b : blocks) {
             const Object& block = fields(b);
             auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-            bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) &&
-                                 as_text(at(block, "id")) == target_id;
+            bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) && is_target(block);
             if (case_events)
                 for (const auto& e : items(*case_events)) {
                     const Object& event = fields(e);

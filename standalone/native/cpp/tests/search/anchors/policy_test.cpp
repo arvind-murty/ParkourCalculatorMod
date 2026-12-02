@@ -21,6 +21,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/search/goals.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
@@ -127,7 +128,7 @@ Program history(const Value& s, const std::vector<std::string>& names) {
         e.face = top_face(s, names[i]);
         f.contact_events.push_back(e);
     }
-    p.terminal_support.value = n ? names.back() : as_text(key(s, "startBlock"));
+    p.terminal_support.value = top_face(s, n ? names.back() : as_text(key(s, "startBlock")));
     return p;
 }
 
@@ -184,17 +185,31 @@ using test::with_event_faces;
 
 std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& request, const std::vector<std::string>& anchors) {
     const Value s = prepare_scene(request);
-    std::vector<std::string> names{as_text(key(s, "startBlock"))};
-    names.insert(names.end(), anchors.begin(), anchors.end());
-    names.push_back(as_text(key(s, "goalBlock")));
     InteractionGate gate(s);
+    std::vector<std::string> names{gate.geometry().start_face(s).name};
+    for (const auto& a : anchors) names.push_back(gate.geometry().block_top(a).name);
+    names.push_back(gate.geometry().goal_face(s).name);
     std::map<std::pair<std::int64_t, std::int64_t>, Value> out;
-    const Value all = encounter_groups(s, names, gate, AnchorScene(s));
+    const Value all = encounter_groups(names, gate);
     for (const Value& g : items(all))
         out.emplace(std::make_pair(std::get<std::int64_t>(key(g, "first").data), std::get<std::int64_t>(key(g, "last").data)),
                     g);
     return out;
 }
+
+// The blocks of a group's member faces, sorted.
+Value member_blocks(const Value& request, const Value& group) {
+    const Value s = prepare_scene(request);
+    const SceneGeometry geometry = scene_geometry(s);
+    std::set<std::string> blocks;
+    for (const Value& name : items(key(group, "members")))
+        for (std::int64_t m : geometry.face(as_text(name)).members) blocks.insert(geometry.block_id(m));
+    Array out;
+    for (const auto& b : blocks) out.push_back(text(b));
+    return array(std::move(out));
+}
+
+Value case_request(const std::string& name) { return key(read_json(kStandalone + "/cases/real11/" + name), "request"); }
 
 std::map<std::pair<std::int64_t, std::int64_t>, Value> case_groups(const std::string& name) {
     const Value c = read_json(kStandalone + "/cases/real11/" + name);
@@ -213,7 +228,7 @@ TEST(EncounterGroupTests, Real11FourAnchorGroupsB4ThroughTheGoal) {
     auto g = case_groups("physical-anchors.json");
     EXPECT_EQ((Pairs{{0, 0}, {1, 1}, {2, 2}, {3, 4}}), sorted_keys(g));
     EXPECT_TRUE(json_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "anchors")));
-    EXPECT_TRUE(json_eq(json(R"(["b5", "b6", "b7"])"), key(g[{3, 4}], "members")));
+    EXPECT_TRUE(json_eq(json(R"(["b5", "b6", "b7"])"), member_blocks(case_request("physical-anchors.json"), g[{3, 4}])));
     EXPECT_TRUE(json_eq(json(R"(["b5", "b7"])"), key(g[{3, 4}], "landings")));
 }
 
@@ -223,7 +238,7 @@ TEST(EncounterGroupTests, Real11ExtendedGroupRunsB4ToB22) {
     EXPECT_TRUE(json_eq(json(R"(["b5", "b7", "b20", "b22"])"), key(g[{3, 6}], "anchors")));
     EXPECT_TRUE(json_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b14", "b15", "b16", "b17", "b18", "b19",
                                "b20", "b22", "b5", "b6", "b7", "b8", "b9a", "b9b"])"),
-                      key(g[{3, 6}], "members")));
+                      member_blocks(case_request("extended-anchors.json"), g[{3, 6}])));
     EXPECT_TRUE(json_eq(json(R"(["b10", "b11", "b12", "b13a", "b13b", "b15", "b16", "b18", "b19", "b20", "b22",
                                "b5", "b7", "b8", "b9a", "b9b"])"),
                       key(g[{3, 6}], "landings")));
@@ -239,7 +254,7 @@ TEST(EncounterGroupTests, HitOnlyBlockExtendsTheChain) {
                    {"id": "goal", "boxes": [[0, 0, 3, 1, 1, 4]]}],
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
     auto g = groups(request, {"a"});
-    EXPECT_TRUE(json_eq(json(R"(["a", "f", "w"])"), key(g[{0, 0}], "members")));
+    EXPECT_TRUE(json_eq(json(R"(["a", "f", "w"])"), member_blocks(request, g[{0, 0}])));
     EXPECT_TRUE(json_eq(json(R"(["a", "f"])"), key(g[{0, 0}], "landings")));
 }
 
@@ -274,14 +289,11 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true, true)));
 }
 
-// The landing route domain of block goal, with every movement type.
-Value landing_domain(const Value& s) {
-    return build_route_domain(s, json(R"({"kind": "landing", "block": "goal"})"), std::nullopt, 20000,
-                              {"ceiling", "stepping", "normal", "ladder_climb", "ladder_fall"});
-}
+// The landing task on block goal's face.
+Value landing_task(const Value& s) { return goal_spec(s, json(R"({"kind": "landing", "block": "goal"})")); }
 
-// The anchor adapter's guide plan for `anchors` (with its encounter groups over the domain's scene, as the session
-// builds it) and the program objective over it.
+// The anchor adapter's guide plan for `anchors` (with its encounter groups, as the session builds it) and the program
+// objective over it.
 struct GuideView {
     Value guide_plan;
     std::vector<std::string> anchors;
@@ -289,46 +301,44 @@ struct GuideView {
     Value program_objective(const Program& p) const { return scene->program_objective(p, guide_plan, anchors); }
 };
 
-GuideView guide_view(const Value& data, const Value& s, const std::vector<std::string>& anchors) {
+GuideView guide_view(const Value& task, const Value& s, const std::vector<std::string>& anchors) {
     Array names;
     for (const auto& a : anchors) names.push_back(text(a));
     const Value policy = settings(object({{"anchors", array(names)}}), s);
-    Object plan = fields(build_guides(data, policy));
-    const Value& domain_scene = key(data, "scene");
-    InteractionGate tables(domain_scene);
-    put(plan, "groups", encounter_groups(domain_scene, strings(at(plan, "anchors")), tables, AnchorScene(domain_scene)));
-    return {object(std::move(plan)), anchors, std::make_shared<AnchorScene>(domain_scene)};
+    Object plan = fields(build_guides(s, task, policy));
+    InteractionGate tables(s);
+    put(plan, "groups", encounter_groups(strings(at(plan, "anchors")), tables));
+    return {object(std::move(plan)), strings(key(policy, "anchors")), std::make_shared<AnchorScene>(s)};
 }
 
-// The anchor adapter over the landing domain, and its stage view for a goal request and cursor (a copy of the cursor):
+// The anchor adapter over the landing task, and its stage view for a goal request and cursor (a copy of the cursor):
 // program_allowed, candidate and feet_allowed_fn over the view's scene, anchors, group end and task block.
 struct AdapterView {
-    Value data;
+    Value task;
     GuideView guide;
     std::unique_ptr<AnchorAdapter> adapter;
     AdapterView(const Value& s, const std::vector<std::string>& anchors)
-        : data(landing_domain(s)), guide(guide_view(data, s, anchors)) {
+        : task(landing_task(s)), guide(guide_view(task, s, anchors)) {
         Array names;
         for (const auto& a : anchors) names.push_back(text(a));
         const Value policy = settings(object({{"anchors", array(names)}}), s);
-        adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan,
-                                                  semantic_settings(policy), guide.scene);
+        adapter = std::make_unique<AnchorAdapter>(s, task, policy, guide.guide_plan, semantic_settings(policy), guide.scene);
     }
-    std::string task_block() const { return as_text(key(key(data, "task"), "block")); }
+    std::string task_face() const { return as_text(key(task, "face")); }
     bool program_allowed(const Value& cursor, const Program& program) const {
         return pkc::program_allowed(*guide.scene, guide.anchors, as_int(key(cursor, "groupEnd")),
-                                    as_int(key(cursor, "anchorIndex")), task_block(), program);
+                                    as_int(key(cursor, "anchorIndex")), task_face(), program);
     }
     std::function<bool(const std::string&)> feet_allowed(const Value& cursor, const Program& program) const {
-        return feet_allowed_fn(*guide.scene, guide.anchors, as_int(key(cursor, "groupEnd")), task_block(), program);
+        return feet_allowed_fn(*guide.scene, guide.anchors, as_int(key(cursor, "groupEnd")), task_face(), program);
     }
 };
 
 const Value kPositions = json(R"({"positions": [[0.5, 0.5], [0.5, 0.5]]})");
 
-std::set<std::string> goal_blocks(const Value& requests) {
+std::set<std::string> goal_faces(const Value& requests) {
     std::set<std::string> out;
-    for (const Value& r : items(requests)) out.insert(as_text(key(key(r, "goal"), "block")));
+    for (const Value& r : items(requests)) out.insert(as_text(key(key(r, "goal"), "face")));
     return out;
 }
 
@@ -340,7 +350,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_TRUE(json_eq(json("[0, 1]"), array({key(cursor, "anchorIndex"), key(cursor, "groupEnd")})));
     const Value goals = view.adapter->next_goals(cursor, {to_value(root)}, kNull, [] {});
     const Value requests = key(goals, "requests");
-    EXPECT_EQ((std::set<std::string>{"goal"}), goal_blocks(requests));
+    EXPECT_EQ((std::set<std::string>{"goal"}), goal_faces(requests));
     ASSERT_FALSE(items(requests).empty());  // requests[0]
     const Value request = items(requests).at(0);
     const Program skipped = history(s, {"goal"}), visited = history(s, {"mid", "goal"});
@@ -399,11 +409,11 @@ Value aim(const Value& point, const Value& target) {
 
 TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     const Value s = scene();
-    const Value data = landing_domain(s);
     const Value policy = settings(json(R"({"anchors": ["mid"]})"), s);
-    const Value guides = build_guides(data, policy);
+    const Value guides = build_guides(s, landing_task(s), policy);
     const Array& points = items(key(guides, "points"));
-    EXPECT_TRUE(json_eq(json("[0.5, 3, 3]"), points.back()));
+    // The goal face's far edge, in player space: the block edge 3 plus the half-width.
+    EXPECT_TRUE(json_eq(json("[0.5, 3, 3.300000011920929]"), points.back()));
     EXPECT_TRUE(json_eq(key(key(s, "initial"), "position"), points.front()));
     EXPECT_TRUE(json_eq(nearest(items(key(key(guides, "covers"), "mid")), points.back()), points.at(1)));
     EXPECT_TRUE(is_truthy(key(guides, "turns")));
@@ -417,8 +427,8 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
 
 TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequiredAnchor) {
     const Value s = scene();
-    const Value data = landing_domain(s);
-    GuideView adapter = guide_view(data, s, {"mid"});
+    const Value task = landing_task(s);
+    GuideView adapter = guide_view(task, s, {"mid"});
     Array points = items(key(adapter.guide_plan, "points"));
     // The start's guide point is the initial position.
     EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
@@ -436,7 +446,7 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(key(s, "objective"), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
     // A block that is not an anchor aims from its top-face centre.
-    adapter = guide_view(data, s, {"optional"});
+    adapter = guide_view(task, s, {"optional"});
     points = items(key(adapter.guide_plan, "points"));
     EXPECT_FALSE(is_truthy(key(classify(adapter.guide_plan, 0, json("[4.5, 0.5]")), "isTurnaround")));
     EXPECT_TRUE(json_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
@@ -513,7 +523,7 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     const Value cursor = view.adapter->initial_cursor({to_value(root)});
     const Value goals = view.adapter->next_goals(cursor, {to_value(root)}, kNull, [] {});
     const Value requests = key(goals, "requests");
-    EXPECT_EQ((std::set<std::string>{"mid"}), goal_blocks(requests));
+    EXPECT_EQ((std::set<std::string>{"mid"}), goal_faces(requests));
     ASSERT_FALSE(items(requests).empty());  // requests[0]
     const Value request = items(requests).at(0);
     const Program p = history(s, {"start"});
@@ -647,18 +657,14 @@ TEST(AnchorPolicyTests, RunTicksAcrossAFlushSeamStayOnOneFace) {
     EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(history(s, {"start", "A", "B", "start"}), {}).reason);
 }
 
-TEST(AnchorPolicyTests, AnchorsStartAndGoalMustBeWholeFaces) {
+// An anchor, the start or the goal on a merged top is that merged face.
+TEST(AnchorPolicyTests, AnchorsStartAndGoalOnMergedTopsAreTheirFaces) {
     const Value s = flush_scene();
-    EXPECT_TRUE(json_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
-    expect_invalid([&] { settings(json(R"({"anchors": ["A"]})"), s); },
-                   "^A shares its top face with B; declare them as one block$");
-    for (const auto& entry : std::vector<std::pair<std::string, std::string>>{{"start", "[1, 0, 0, 1.5, 1, 1]"},
-                                                                              {"goal", "[7, 0, 0, 8, 1, 1]"}}) {
-        const std::string &name = entry.first, &box = entry.second;
-        SCOPED_TRACE(name);
-        expect_invalid([&] { settings(json("{}"), flush_scene(block_json("pad", box))); },
-                       "^" + name + " shares its top face with .*pad");
-    }
+    EXPECT_TRUE(json_eq(json(R"(["A+B"])"), key(settings(json(R"({"anchors": ["A"]})"), s), "anchors")));
+    const Value padded_start = flush_scene(block_json("pad", "[1, 0, 0, 1.5, 1, 1]"));
+    EXPECT_EQ("A+B+pad+start", scene_geometry(padded_start).start_face(padded_start).name);  // pad bridges both gaps
+    const Value padded_goal = flush_scene(block_json("pad", "[7, 0, 0, 8, 1, 1]"));
+    EXPECT_TRUE(json_eq(json(R"({"kind": "landing", "face": "goal+pad"})"), goal_spec(padded_goal, kNull)));
 }
 
 TEST(AnchorPolicyTests, TopsLessThanTheFreeWidthApartAreOneFace) {
@@ -669,28 +675,27 @@ TEST(AnchorPolicyTests, TopsLessThanTheFreeWidthApartAreOneFace) {
                                                           real(8 + gap), integer_value(1), integer_value(1)})})}});
         const Value s = flush_scene(", " + dumps(pad, false, false));
         SCOPED_TRACE(gap);
-        if (shared)
-            expect_invalid([&] { settings(json("{}"), s); }, "^goal shares its top face with pad");
-        else
-            EXPECT_TRUE(json_eq(json("[]"), key(settings(json("{}"), s), "anchors")));
+        EXPECT_EQ(shared ? "goal+pad" : "goal", scene_geometry(s).goal_face(s).name);
     }
 }
 
-TEST(AnchorPolicyTests, FaceNamerNamesOneBlockByItsFaceAndCutPiecesByTheirOwner) {
+TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
     // wall stands through C's top and cuts it in two; E is flush with C's right piece only.
     const Value s = flush_scene(block_json("C", "[10, 0, 0, 13, 1, 1]") + block_json("W", "[11, 0, 0, 12, 3, 1]") +
                                 block_json("E", "[13, 0, 0, 14, 1, 1]"));
-    const AnchorScene a(s);
-    using Name = std::optional<std::string>;
-    EXPECT_EQ((std::vector<Name>{"A+B", "A+B", "A+B"}),
-              (std::vector<Name>{a.face({solid(s, "A")}), a.face({solid(s, "B")}), a.face({solid(s, "A"), solid(s, "B")})}));
-    EXPECT_EQ((std::vector<Name>{"C", "C+E", "C+E"}),
-              (std::vector<Name>{a.face({solid(s, "C")}), a.face({solid(s, "E")}), a.face({solid(s, "C"), solid(s, "E")})}));
-    EXPECT_EQ((std::vector<Name>{"start", std::nullopt}),
-              (std::vector<Name>{a.face({solid(s, "start")}), a.face({box_of(json("[50, 0, 0, 51, 1, 1]"))})}));
-    std::vector<std::string> faces;
-    for (const char* b : {"A", "B", "start", "A+B"}) faces.push_back(a.support_face(b));
-    EXPECT_EQ((std::vector<std::string>{"A+B", "A+B", "start", "A+B"}), faces);
+    const SceneGeometry geometry = scene_geometry(s);
+    auto tops = [&](const std::string& block) {
+        std::vector<std::string> out;
+        for (const Value& b : items(key(s, "blocks")))
+            if (as_text(key(b, "id")) == block)
+                for (const Face* f : geometry.faces_of(as_int(key(b, "solidIndex")), 1, 1)) out.push_back(f->name);
+        return out;
+    };
+    EXPECT_EQ((std::vector<std::string>{"A+B"}), tops("A"));
+    EXPECT_EQ((std::vector<std::string>{"A+B"}), tops("B"));
+    EXPECT_EQ((std::vector<std::string>{"C", "C+E"}), tops("C"));
+    EXPECT_EQ((std::vector<std::string>{"C+E"}), tops("E"));
+    EXPECT_EQ("start", geometry.block_top("start").name);
 }
 
 TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {

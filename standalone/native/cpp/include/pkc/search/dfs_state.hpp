@@ -207,14 +207,9 @@ struct ComparisonWork {
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
 };
 
-struct LocalSetupAlias {
-    std::string owner;
-    Value request;
-};
-
 struct Incumbent {  // a final record's witness copy holding the record's child as its movement program
     SharedValue movement_program;
-    Value block_ids;
+    Value face_ids;  // the start and goal faces
     Object annotations;  // the witness's keys
 };
 
@@ -240,7 +235,6 @@ struct DfsState {
     std::optional<DiscoveryWork> discovery_work;  // set when a session's loop starts
     std::optional<ComparisonWork> comparison_work;
     std::optional<OrderedMap<Value>> comparison_decisions;
-    std::optional<std::vector<LocalSetupAlias>> local_setup_aliases;
     std::optional<std::string> pending_goal_owner;
     std::optional<Value> transfer_time_bounds;
     std::optional<Num> first_full_solution_seconds;
