@@ -10,7 +10,6 @@
 
 #include "../constraints/variant_state.hpp"
 #include "../schema.hpp"
-#include "anchors/adapter_records.hpp"
 #include "result_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -94,11 +93,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         timings[name] = flt(now - marked);
         marked = now;
     };
-    const Value program_value = to_value(program);
     const SolvePolicy& policy = options.policy;
-    const Value policy_value = codec::encode(policy);  // for the identity and context keys
+    const Value policy_value = codec::encode(policy);  // for the repair context
     const SolveScope scope = solve_scope(scene, program);
-    const Value scope_value = codec::encode(scope);  // for the identity keys and the variant generator
+    const Value scope_value = codec::encode(scope);  // for the repair context
     const std::int64_t through = scope.through;
     std::vector<std::string> owners;
     for (const Support& b : scene.blocks) owners.push_back(b.source_block.value());
@@ -120,7 +118,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
     const Coefficients& coefficients = analysis->coefficients;
     mark("coefficientCompilation");
-    const Value objective = to_value(route.guide_objective.value_or(route.objective));
     Problem reference = plan_problem(route, plan, coefficients, scene.initial);
     reference.vertical = vertical.vertical;
     const Envelopes& envelopes = analysis->envelopes;
@@ -140,12 +137,8 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         });
         if (!replaced) checks.push_back(std::move(c));
     }
-    const std::string identity = solve_identity(
-        scene, program_value, objective, scope_value,
-        object({{"adapter", options.adapter_identity ? codec::encode(*options.adapter_identity) : kNull},
-                {"policy", policy_value},
-                {"nodeQuery", boolean(options.node_query)}}),
-        coefficients);
+    const std::string identity =
+        solve_identity(scene, program, route.guide_objective.value_or(route.objective), scope, options, coefficients);
     const Value saved_context = program.repair_state ? program.repair_state->context : object({});
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
     const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});

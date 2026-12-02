@@ -9,8 +9,12 @@
 #include "../coefficient_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
+#include "anchors/adapter_records.hpp"
+#include "result_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/geometry.hpp"
+#include "pkc/search/engine.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -49,24 +53,27 @@ SolveScope solve_scope(const Scene& scene, const Program& program) {
             scope.solid_indices.push_back(block.solid_index.value());
     if (scope.purpose == "complete" && (scope.through != n || scope.solid_indices.size() != solids.size()))
         fail("Complete solves must model the full declared scene and horizon");
-    Array active;
-    for (std::int64_t i : scope.solid_indices) active.push_back(to_value(solids.at(static_cast<std::size_t>(i))));
     for (const ContactEvent& event : program.profile.contact_events) {
         if (event.offset >= scope.through) continue;
         for (const Box& box : event.boxes.value())
-            if (!contains(active, to_value(box))) fail("Selected contacts must belong to the modeled scene");
+            if (std::none_of(scope.solid_indices.begin(), scope.solid_indices.end(), [&](std::int64_t i) {
+                    return same_box(solids.at(static_cast<std::size_t>(i)), box);
+                }))
+                fail("Selected contacts must belong to the modeled scene");
     }
     const std::set<std::string> sorted(requested.begin(), requested.end());
     scope.modeled_blocks.assign(sorted.begin(), sorted.end());
     return scope;
 }
 
-std::string solve_identity(const Scene& scene, const Value& program, const Value& objective, const Value& scope,
-                           const Value& route, const Coefficients& coefficients) {
+std::string solve_identity(const Scene& scene, const Program& program, const Objective& objective,
+                           const SolveScope& scope, const EvaluateOptions& options, const Coefficients& coefficients) {
+    const Value route = object({{"adapter", options.adapter_identity ? codec::encode(*options.adapter_identity) : kNull},
+                                {"policy", codec::encode(options.policy)}, {"nodeQuery", boolean(options.node_query)}});
     return digest(object({{"version", integer_value(1)}, {"initial", to_value(scene.initial)},
                           {"geometry", to_value(scene.collision_scene.value())}, {"inputs", to_value(scene.inputs)},
-                          {"program", text(program_physics_key(program_from_value(program)))},
-                          {"objective", objective}, {"scope", scope}, {"route", route},
+                          {"program", text(program_physics_key(program))},
+                          {"objective", to_value(objective)}, {"scope", codec::encode(scope)}, {"route", route},
                           {"body", array({real(kHalfWidth), real(kBodyHeight)})},
                           {"coefficients", codec::encode(coefficients)}}));
 }

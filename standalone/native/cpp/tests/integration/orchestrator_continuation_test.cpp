@@ -249,6 +249,21 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     EXPECT_EQ(std::vector<std::int64_t>{0}, solve_scope(scene, p).solid_indices);
 }
 
+TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
+    const Scene scene = flat_scene();
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());
+    Program p = found[0];
+    p.solve_scope = ScopeRequest{"preliminary", std::vector<std::string>{scene.start_block}, std::nullopt};
+    ContactEvent contact;
+    contact.boxes = std::vector<Box>{scene.collision_scene->solids.at(0)};
+    for (Num& coordinate : contact.boxes->at(0)) coordinate.integral = false;
+    p.profile.contact_events.push_back(contact);
+    EXPECT_NO_THROW(solve_scope(scene, p));
+    p.profile.contact_events.back().boxes = std::vector<Box>{scene.collision_scene->solids.back()};
+    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
+}
+
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
     Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
