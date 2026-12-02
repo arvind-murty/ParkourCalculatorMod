@@ -125,3 +125,26 @@ Same runs, states and target (the frame's anchor guide point). Outputs in `runs/
 - **p3a1 i11-oracle:** the hops on b1 at ticks 0 to 3 score 0.42, 0.31, 0.21 and 0.10. The b1 -> b4 jump at tick 4
   scores 0 (aimed at b5's point it lands below b4; b4 is a turnaround). The b4 -> b5 jump at tick 53 scores 0 while
   falling 0.06 short.
+
+## Rerun with fit as a weighting (2026-12-02)
+
+Source `e19bfa61`: fit is 1 less the landing's distance from its region over its distance from the start (floored at
+0), whichever side it misses on; the section above scored any jump whose line never reached its region 0. The
+summary ranks the taken jump against every other offered jump by each score on its own. Same runs, states and target
+(the frame's anchor guide point). Outputs in `runs/learned-search/natural/fit2/` (`summary.txt`); 467 runs, none
+unmatched.
+
+- **Taken jumps' fit (4,008):** 2,604 at 1, 635 from 0.9 to 1, 229 from 0.7 to 0.9, 185 from 0.4 to 0.7, 355 below
+  0.4. The ones below 0.4 were not read individually.
+- **Ranks where other jumps were offered (3,335 states, 5,555 other jumps), each score alone:**
+
+| score | taken best (ties count) | other jumps beating the taken one |
+| --- | --- | --- |
+| fit | 3,208 (96%) | 135 |
+| distance to the anchor guide point | 2,675 (80%) | 1,045 |
+| airtime | 2,710 (81%) | 821 |
+
+- **Run ticks (4,102 with an offered jump and a later route jump in the same arrival):** at 3,695 (90%), the jump the
+  route takes next fits at least as well as every jump offered at that tick.
+- **p3a1 i11-oracle:** the b1 hops at ticks 0 to 3 score 0.43, 0.36, 0.30, 0.23; the b1 -> b4 jump at tick 4 scores
+  0.19 (aimed at b5's point; b4 is a turnaround); the b4 -> b5 jump at tick 53, 0.06 short, scores 0.98.
