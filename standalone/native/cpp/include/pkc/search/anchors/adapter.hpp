@@ -27,7 +27,6 @@ struct GoalRequest {
     std::string id, event;
     GoalSpec goal;
     bool terminal = false;
-    Array commitments, semantic_prefix;
     std::int64_t after_tick = 0;
     GoalConnector connector;
     std::optional<bool> local_setup_alias;  // a current-support hop the movement source already covers

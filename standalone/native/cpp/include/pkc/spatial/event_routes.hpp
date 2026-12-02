@@ -133,7 +133,6 @@ struct EventCursor {
     std::string domain_id;
     std::vector<CursorOccurrence> occurrences;
     std::vector<std::string> attachments;
-    Array commitments;
     bool outside_unresolved = true;
     std::optional<std::int64_t> anchor_index, group_end, span_start;
 };

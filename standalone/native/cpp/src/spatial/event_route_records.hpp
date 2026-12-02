@@ -154,7 +154,6 @@ void describe(R& c, V& v, EventCursor*) {
     v.req("domainId", c.domain_id);
     v.req("occurrences", c.occurrences);
     v.req("attachments", c.attachments);
-    v.req("commitments", c.commitments);
     v.req("outsideUnresolved", c.outside_unresolved);
     v.opt("anchorIndex", c.anchor_index);
     v.opt("groupEnd", c.group_end);

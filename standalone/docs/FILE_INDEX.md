@@ -177,7 +177,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/scene/scene.hpp](../native/cpp/include/pkc/scene/scene.hpp) | 3838 |
 | [native/cpp/include/pkc/scene/static_collision.hpp](../native/cpp/include/pkc/scene/static_collision.hpp) | 2271 |
 | [native/cpp/include/pkc/screen.hpp](../native/cpp/include/pkc/screen.hpp) | 3604 |
-| [native/cpp/include/pkc/search/anchors/adapter.hpp](../native/cpp/include/pkc/search/anchors/adapter.hpp) | 3873 |
+| [native/cpp/include/pkc/search/anchors/adapter.hpp](../native/cpp/include/pkc/search/anchors/adapter.hpp) | 3833 |
 | [native/cpp/include/pkc/search/anchors/policy.hpp](../native/cpp/include/pkc/search/anchors/policy.hpp) | 10148 |
 | [native/cpp/include/pkc/search/application.hpp](../native/cpp/include/pkc/search/application.hpp) | 4561 |
 | [native/cpp/include/pkc/search/bounds/remaining.hpp](../native/cpp/include/pkc/search/bounds/remaining.hpp) | 3168 |
@@ -195,7 +195,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/ordered_route.hpp](../native/cpp/include/pkc/search/ordered_route.hpp) | 12528 |
 | [native/cpp/include/pkc/search/repair.hpp](../native/cpp/include/pkc/search/repair.hpp) | 8047 |
 | [native/cpp/include/pkc/spatial/cells.hpp](../native/cpp/include/pkc/spatial/cells.hpp) | 2185 |
-| [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5884 |
+| [native/cpp/include/pkc/spatial/event_routes.hpp](../native/cpp/include/pkc/spatial/event_routes.hpp) | 5861 |
 | [native/cpp/include/pkc/spatial/passage.hpp](../native/cpp/include/pkc/spatial/passage.hpp) | 2552 |
 | [native/cpp/include/pkc/spatial/regions.hpp](../native/cpp/include/pkc/spatial/regions.hpp) | 2824 |
 | [native/cpp/include/pkc/spatial/surfaces.hpp](../native/cpp/include/pkc/spatial/surfaces.hpp) | 2518 |
@@ -285,7 +285,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/screen.cpp](../native/cpp/src/screen.cpp) | 5352 |
 | [native/cpp/src/screen_records.hpp](../native/cpp/src/screen_records.hpp) | 1444 |
 | [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 11088 |
-| [native/cpp/src/search/anchors/adapter_records.hpp](../native/cpp/src/search/anchors/adapter_records.hpp) | 1369 |
+| [native/cpp/src/search/anchors/adapter_records.hpp](../native/cpp/src/search/anchors/adapter_records.hpp) | 1280 |
 | [native/cpp/src/search/anchors/guide_records.hpp](../native/cpp/src/search/anchors/guide_records.hpp) | 5359 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 34955 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 369 |
@@ -316,7 +316,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/result_records.hpp](../native/cpp/src/search/result_records.hpp) | 11556 |
 | [native/cpp/src/sha256.cpp](../native/cpp/src/sha256.cpp) | 3234 |
 | [native/cpp/src/spatial/cells.cpp](../native/cpp/src/spatial/cells.cpp) | 15873 |
-| [native/cpp/src/spatial/event_route_records.hpp](../native/cpp/src/spatial/event_route_records.hpp) | 4621 |
+| [native/cpp/src/spatial/event_route_records.hpp](../native/cpp/src/spatial/event_route_records.hpp) | 4580 |
 | [native/cpp/src/spatial/event_routes.cpp](../native/cpp/src/spatial/event_routes.cpp) | 18243 |
 | [native/cpp/src/spatial/passage_records.hpp](../native/cpp/src/spatial/passage_records.hpp) | 2343 |
 | [native/cpp/src/spatial/region_records.hpp](../native/cpp/src/spatial/region_records.hpp) | 1522 |
@@ -2231,8 +2231,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/expected/gate.json.gz](../tests/fixtures/expected/gate.json.gz) | 48580 |
 | [tests/fixtures/expected/ipopt.json.gz](../tests/fixtures/expected/ipopt.json.gz) | 36797 |
 | [tests/fixtures/expected/movement-compiler.json.gz](../tests/fixtures/expected/movement-compiler.json.gz) | 406106 |
-| [tests/fixtures/expected/programs.json.gz](../tests/fixtures/expected/programs.json.gz) | 464424 |
-| [tests/fixtures/expected/solve.json.gz](../tests/fixtures/expected/solve.json.gz) | 12464 |
+| [tests/fixtures/expected/programs.json.gz](../tests/fixtures/expected/programs.json.gz) | 464055 |
+| [tests/fixtures/expected/solve.json.gz](../tests/fixtures/expected/solve.json.gz) | 12417 |
 | [tests/fixtures/expected/transfers.json.gz](../tests/fixtures/expected/transfers.json.gz) | 2234 |
 | [tests/fixtures/height-and-stairs/height-route-request.json](../tests/fixtures/height-and-stairs/height-route-request.json) | 4749 |
 | [tests/fixtures/height-and-stairs/height-route-result.json](../tests/fixtures/height-and-stairs/height-route-result.json) | 41525 |
@@ -2348,7 +2348,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [tests/fixtures/obstacle-avoidance/wide-neo-result.json](../tests/fixtures/obstacle-avoidance/wide-neo-result.json) | 61785 |
 | [tests/fixtures/orchestrator-fixes/candidate-ledger.json.gz](../tests/fixtures/orchestrator-fixes/candidate-ledger.json.gz) | 2249412 |
 | [tests/fixtures/post_alarm/alarmed-requests.json.gz](../tests/fixtures/post_alarm/alarmed-requests.json.gz) | 23461 |
-| [tests/fixtures/regression/anchor-contexts.json.gz](../tests/fixtures/regression/anchor-contexts.json.gz) | 34469 |
+| [tests/fixtures/regression/anchor-contexts.json.gz](../tests/fixtures/regression/anchor-contexts.json.gz) | 34428 |
 | [tests/fixtures/regression/option-representative-resume.json.gz](../tests/fixtures/regression/option-representative-resume.json.gz) | 13105 |
 | [tests/fixtures/runoff-profiles/jump-runoff-request.json](../tests/fixtures/runoff-profiles/jump-runoff-request.json) | 4878 |
 | [tests/fixtures/runoff-profiles/jump-runoff-result.json](../tests/fixtures/runoff-profiles/jump-runoff-result.json) | 66482 |

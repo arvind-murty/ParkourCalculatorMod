@@ -42,8 +42,6 @@ void describe(R& r, V& v, GoalRequest*) {
     v.req("event", r.event);
     v.req("goal", r.goal);
     v.req("terminal", r.terminal);
-    v.req("commitments", r.commitments);
-    v.req("semanticPrefix", r.semantic_prefix);
     v.req("afterTick", r.after_tick);
     v.req("connector", r.connector);
     v.opt("localSetupAlias", r.local_setup_alias);
