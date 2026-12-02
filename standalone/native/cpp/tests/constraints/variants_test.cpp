@@ -170,7 +170,7 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
         inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {
             observe(to_value(item));
         };
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, variant_state_from_value(state));
 }
 
 // The envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf].
@@ -183,7 +183,7 @@ Envelopes widened(Envelopes envelope) {
 
 // query_interaction in the envelopes' own context, as the transfer bound asks it.
 InteractionProof query(const InteractionQuery& request, const Envelopes& envelopes) {
-    return query_interaction(request, envelopes, interaction_context_key(object({{"envelopes", to_value(envelopes)}})));
+    return query_interaction(request, envelopes, interaction_context_key(envelopes));
 }
 
 Value ruled_out_flags(const Value& proofs) {

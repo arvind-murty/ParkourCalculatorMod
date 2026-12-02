@@ -425,21 +425,19 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.suffix_cost.emplace();
     for (double c : suffix) result.suffix_cost->push_back(flt(c));
     auto& state = owner.mutable_state();
-    const Value cluster_id = integer_value(*item.cluster_id), members = codec::encode(*item.members);
-    const Value segment = array({integer_value(*item.begin), integer_value(*item.end)});
+    const std::array<std::int64_t, 2> segment{*item.begin, *item.end};
     if (!result.uncertain->empty()) {
-        const Value record = object({{"clusterId", cluster_id}, {"members", members}, {"segment", segment},
-                                     {"phases", codec::encode(*result.uncertain)}});
-        if (!contains(state.uncertain_interactions, record)) state.uncertain_interactions.push_back(record);
+        UncertainInteraction record{*item.cluster_id, *item.members, segment, *result.uncertain};
+        const auto same = [&](const UncertainInteraction& u) {
+            return u.cluster_id == record.cluster_id && u.members == record.members && u.segment == record.segment &&
+                   u.phases == record.phases;
+        };
+        std::vector<UncertainInteraction>& uncertain = state.uncertain_interactions;
+        if (std::none_of(uncertain.begin(), uncertain.end(), same)) uncertain.push_back(std::move(record));
     }
-    state.encounter_log.push_back(object({{"clusterId", cluster_id}, {"members", members},
-                                          {"names", codec::encode(*item.names)}, {"owner", text(*item.owner)},
-                                          {"segment", segment}, {"sides", codec::encode(*result.sides)},
-                                          {"possiblePhases", codec::encode(*result.possible_phases)},
-                                          {"coveredPhases", codec::encode(*result.covered_phases)},
-                                          {"excludedFaces", codec::encode(*result.excluded_faces)},
-                                          {"verticalClear", codec::encode(*result.vertical_clear)},
-                                          {"uncertain", codec::encode(*result.uncertain)}}));
+    state.encounter_log.push_back({*item.cluster_id, *item.members, *item.names, *item.owner, segment, *result.sides,
+                                   *result.possible_phases, *result.covered_phases, *result.excluded_faces,
+                                   *result.vertical_clear, *result.uncertain});
     owner.metric("preparedEncounters");
     return result;
 }
@@ -519,11 +517,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     const auto phase_count = static_cast<std::int64_t>(phases.size());
     auto& state = owner.mutable_state();
     auto dropped = [&](const char* reason, const std::vector<ConstraintRow>& rows) {
-        const Value segment = array({integer_value(*item.begin), integer_value(*item.end)});
-        state.dropped_options.push_back(object({{"clusterId", integer_value(*item.cluster_id)},
-                                                {"members", codec::encode(*item.members)},
-                                                {"segment", segment},
-                                                {"reason", text(reason)}, {"rows", to_value(rows)}}));
+        state.dropped_options.push_back({*item.cluster_id, *item.members, {*item.begin, *item.end}, reason, rows});
     };
     while (!cursor.pending->empty()) {
         owner.check();

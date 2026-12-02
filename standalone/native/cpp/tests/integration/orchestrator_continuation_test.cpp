@@ -500,7 +500,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
                                  json("[1.0, 1.0, 1.0, 1.0, 1.0]"));
     inputs.through = 4;
     inputs.solid_indices = {0};
-    ConstraintVariants source(inputs, std::nullopt, kNull);
+    ConstraintVariants source(inputs, std::nullopt, nullptr);
     const std::optional<Variant> first_variant = source.next();
     ASSERT_TRUE(first_variant.has_value());
     const std::optional<Value> first = codec::encode(*first_variant);
@@ -508,7 +508,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
     restored_inputs.reference = {std::vector<std::array<Num, 2>>(5, {flt(99.), flt(99.)})};
-    ConstraintVariants restored(restored_inputs, std::nullopt, saved);
+    ConstraintVariants restored(restored_inputs, std::nullopt, variant_state_from_value(saved));
     const std::vector<Value> actual = take(restored, 6);
     EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));
     EXPECT_FALSE(actual.empty());

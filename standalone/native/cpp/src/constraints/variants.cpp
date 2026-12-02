@@ -65,17 +65,28 @@ Value obstacles_value(const Obstacles& obstacles) {
     return array(std::move(out));
 }
 
-}  // namespace
-
-std::string interaction_context_key(const Value& context) {
+std::string context_key(const Value& context) {
     return digest(object({{"policy", integer_value(kProofPolicy)}, {"context", finite(context)}}));
 }
 
-ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, const Value& state)
+}  // namespace
+
+std::string interaction_context_key(const Envelopes& envelopes) { return context_key(to_value(envelopes)); }
+
+std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const Value& scope) {
+    return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)}, {"scope", scope}}));
+}
+
+std::unique_ptr<ConstraintVariants::State> variant_state_from_value(const Value& state) {
+    if (is_null(state)) return nullptr;
+    using State = ConstraintVariants::State;
+    return std::make_unique<State>(codec::from_value<State>(state, "variantState"));
+}
+
+ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles,
+                                       std::unique_ptr<State> saved)
     : inputs_(std::move(inputs)) {
-    if (!is_null(state))
-        if (const Value* saved = get(fields(state), "obstacles"))
-            obstacles = codec::from_value<Obstacles>(*saved, "variantState.obstacles");
+    if (saved && saved->obstacles) obstacles = saved->obstacles;
     if (obstacles) std::sort(obstacles->begin(), obstacles->end());
     obstacles_ = obstacles;
     const VariantProfile& profile = inputs_.profile;
@@ -95,23 +106,21 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
                    {"solidIndices", codec::encode(inputs_.solid_indices)},
                    {"checks", codec::encode(inputs_.checks)},
                    {"solids", codec::encode(inputs_.solids)},
-                   {"envelope", text(interaction_context_key(to_value(inputs_.envelopes)))},
+                   {"envelope", text(interaction_context_key(inputs_.envelopes))},
                    {"owners", codec::encode(Nullable<std::vector<std::string>>{inputs_.owners})},
                    {"segmentSolids", segment_solids},
                    {"settled", integer_value(inputs_.settled)},
                    {"walkOffs", codec::encode(inputs_.walk_offs)}};
     if (obstacles_) context.emplace_back("obstacles", obstacles_value(*obstacles_));
     context_ = digest(object(std::move(context)));
-    if (!is_null(state)) {
-        const Object& saved = fields(state);
-        if (!json_equal(get_or_null(saved, "version"), integer_value(kVariantStateVersion)) ||
-            !json_equal(get_or_null(saved, "context"), text(context_)))
+    if (saved) {
+        if (saved->version != kVariantStateVersion || saved->context != context_)
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
     geometry_ = std::make_shared<const SceneGeometry>(inputs_.solids);
-    if (!is_null(state)) {
-        state_ = std::make_unique<State>(codec::from_value<State>(state, "variantState"));
+    if (saved) {
+        state_ = std::move(saved);
         state_->obstacles = obstacles_;
         return;
     }
@@ -224,7 +233,7 @@ std::array<std::int64_t, 2> ConstraintVariants::obstacle_key(std::int64_t solid,
 }
 
 std::unique_ptr<ConstraintVariants> ConstraintVariants::with_obstacles(Obstacles obstacles) const {
-    return std::make_unique<ConstraintVariants>(inputs_, std::move(obstacles), Value{nullptr});
+    return std::make_unique<ConstraintVariants>(inputs_, std::move(obstacles), nullptr);
 }
 
 void ConstraintVariants::check() const {

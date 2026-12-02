@@ -95,8 +95,8 @@ public:
     struct State;
 
     // `obstacles`: null enumerates every cluster (screens refine with the disk relaxation); a list is conflict-driven.
-    // `state` resumes a saved frontier and must match this context.
-    ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, const Value& state);
+    // `saved` resumes a saved frontier (its obstacles replace `obstacles`) and must match this context.
+    ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, std::unique_ptr<State> saved);
     ~ConstraintVariants();
 
     // The next variant, or nullopt once exhausted. A check that throws leaves the state resumable.
@@ -155,7 +155,9 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 // `through` when the prefix ends grounded, else the start of its last (airborne) stretch.
 std::int64_t settled_through(const VariantProfile& profile, std::int64_t through);
 
-// The key of an interaction context.
-std::string interaction_context_key(const Value& context);
+// The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
+std::string interaction_context_key(const Envelopes& envelopes);
+// The key of a gate analysis of `model` with the vertical positions `y` on `scope`.
+std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const Value& scope);
 
 }  // namespace pkc

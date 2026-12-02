@@ -320,8 +320,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
             if (check) check();
             const InteractionProof proof =
                 query_interaction({c.box, "approach_prerequisite", false, c.solid, {{c.tick, "Y"}}},
-                                  analysis->envelopes,
-                                  interaction_context_key(object({{"envelopes", to_value(analysis->envelopes)}})));
+                                  analysis->envelopes, interaction_context_key(analysis->envelopes));
             record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
             record.proof_ids.push_back(proof.id);
             if (proof.status != "absent") return with_reason("shortening_ceiling_not_excluded");

@@ -1193,7 +1193,8 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         if (hooks.work_check) hooks.work_check();
         if (monotonic() >= deadline) throw Timeout("constraint_generation_deadline");
     };
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, record.state.value_or(Value{nullptr}));
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt,
+                                                variant_state_from_value(record.state.value_or(Value{nullptr})));
 }
 
 SolveResult RepairLoop::run() {

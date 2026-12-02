@@ -21,6 +21,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
 #include "search/result_records.hpp"
 #include "support/repair.hpp"
@@ -303,7 +304,7 @@ std::unique_ptr<ConstraintVariants> two_walls(int n, std::optional<Obstacles> ob
     inputs.solids = solids_scene("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]").solids;
     inputs.through = n;
     inputs.solid_indices = {0, 1};
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), kNull);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), nullptr);
 }
 
 // ---- RepairResumeTests

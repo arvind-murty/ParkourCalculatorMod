@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -123,6 +124,37 @@ struct ScreenExclusion {
     std::optional<Nullable<Passage>> passage;
 };
 
+// An encounter whose preparation left phases uncertain: the cluster, its members, the stretch it sweeps and the phases.
+struct UncertainInteraction {
+    std::int64_t cluster_id = 0;
+    std::vector<std::int64_t> members;
+    std::array<std::int64_t, 2> segment{};
+    std::vector<std::int64_t> phases;
+};
+
+// One prepared encounter as the generation log records it.
+struct EncounterLogEntry {
+    std::int64_t cluster_id = 0;
+    std::vector<std::int64_t> members;
+    std::vector<std::string> names;
+    std::string owner;
+    std::array<std::int64_t, 2> segment{};
+    std::vector<EncounterSide> sides;
+    std::vector<std::tuple<std::int64_t, std::string>> possible_phases;
+    std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>> covered_phases;
+    std::vector<std::array<std::int64_t, 2>> excluded_faces, vertical_clear;
+    std::vector<std::int64_t> uncertain;
+};
+
+// An encounter option the walk dropped, and why.
+struct DroppedOption {
+    std::int64_t cluster_id = 0;
+    std::vector<std::int64_t> members;
+    std::array<std::int64_t, 2> segment{};
+    std::string reason;
+    std::vector<ConstraintRow> rows;
+};
+
 struct ConstraintVariants::State {
     std::int64_t version = kVariantStateVersion;
     std::string context;
@@ -136,10 +168,14 @@ struct ConstraintVariants::State {
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     std::optional<Obstacles> obstacles;
     OrderedMap<std::int64_t> metrics;
-    Array uncertain_interactions;
+    std::vector<UncertainInteraction> uncertain_interactions;
     VariantTimings timings;
-    Array encounter_log, dropped_options;
+    std::vector<EncounterLogEntry> encounter_log;
+    std::vector<DroppedOption> dropped_options;
 };
+
+// A saved variant state decoded; none for null.
+std::unique_ptr<ConstraintVariants::State> variant_state_from_value(const Value& state);
 
 Value to_value(const EncounterSide& side);
 Value to_value(const VariantItem& item);
@@ -171,6 +207,9 @@ PKC_RECORD(VariantCursor);
 PKC_RECORD(VariantNode);
 PKC_RECORD(VariantTimings);
 PKC_RECORD(ScreenExclusion);
+PKC_RECORD(UncertainInteraction);
+PKC_RECORD(EncounterLogEntry);
+PKC_RECORD(DroppedOption);
 PKC_RECORD(ConstraintVariants::State);
 
 template <class R, class V>
@@ -288,6 +327,38 @@ void describe(R& e, V& v, ScreenExclusion*) {
     v.opt("item", e.item);
     v.opt("optionRows", e.option_rows);
     v.opt("passage", e.passage);
+}
+
+template <class R, class V>
+void describe(R& u, V& v, UncertainInteraction*) {
+    v.req("clusterId", u.cluster_id);
+    v.req("members", u.members);
+    v.req("segment", u.segment);
+    v.req("phases", u.phases);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, EncounterLogEntry*) {
+    v.req("clusterId", e.cluster_id);
+    v.req("members", e.members);
+    v.req("names", e.names);
+    v.req("owner", e.owner);
+    v.req("segment", e.segment);
+    v.req("sides", e.sides);
+    v.req("possiblePhases", e.possible_phases);
+    v.req("coveredPhases", e.covered_phases);
+    v.req("excludedFaces", e.excluded_faces);
+    v.req("verticalClear", e.vertical_clear);
+    v.req("uncertain", e.uncertain);
+}
+
+template <class R, class V>
+void describe(R& d, V& v, DroppedOption*) {
+    v.req("clusterId", d.cluster_id);
+    v.req("members", d.members);
+    v.req("segment", d.segment);
+    v.req("reason", d.reason);
+    v.req("rows", d.rows);
 }
 
 template <class R, class V>

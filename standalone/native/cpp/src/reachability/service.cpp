@@ -240,8 +240,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& 
     });
     const Model model = analysis_model(prepared, *coefficients, false);
     const std::vector<Num>& y = vertical.y;
-    const std::string key = interaction_context_key(
-        object({{"model", to_value(model)}, {"y", numbers(y)}, {"scope", scope}, {"parentTicks", kNull}}));
+    const std::string key = interaction_context_key(model, y, scope);
     return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
         envelopes.model = model;  // the analysis result carries its model in the envelopes

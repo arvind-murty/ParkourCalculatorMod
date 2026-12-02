@@ -103,7 +103,7 @@ Source source(const Args& a) {
     inputs.check = a.check;
     Source s;
     s.envelopes = inputs.envelopes;
-    s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, a.state);
+    s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, variant_state_from_value(a.state));
     return s;
 }
 
@@ -863,7 +863,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         inputs.through = through;
         for (std::size_t i = 0; i < solids.size(); ++i) inputs.solid_indices.push_back(static_cast<std::int64_t>(i));
         inputs.segment_solids = reachable;
-        ConstraintVariants kept(std::move(inputs), std::nullopt, kNull);
+        ConstraintVariants kept(std::move(inputs), std::nullopt, nullptr);
         for (const VariantItem& item : kept.mutable_state().items) {
             if (!item.cluster_id) continue;
             const auto found = reached.find(*item.begin);

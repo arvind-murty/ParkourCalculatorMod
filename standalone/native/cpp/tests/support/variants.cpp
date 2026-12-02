@@ -5,6 +5,7 @@
 
 #include "pkc/envelopes.hpp"
 #include "constraints/variant_records.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 
@@ -62,7 +63,7 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
     inputs.through = n;
     inputs.solid_indices = {0};
     inputs.check = std::move(check);
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, variant_state_from_value(state));
 }
 
 }  // namespace pkc::test
