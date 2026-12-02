@@ -1,5 +1,4 @@
-// The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (solver results
-// and witnesses, adapter goals) stay Values. Some objects sit in two places (a closed frame
+// The anchor DFS's typed search state. Some objects sit in two places (a closed frame
 // in `frames` and `suspended`, a final record in a frame's records and `finalAttempts`, a record's child in the
 // incumbent) and are mutated through either path; shared_ptr members keep that sharing within a session. Decoding,
 // like a JSON round trip, shares nothing.
@@ -23,11 +22,6 @@
 namespace pkc {
 
 using SharedProgram = std::shared_ptr<Program>;  // a program more than one place holds
-
-struct FrameParent {  // a frame's or discovery's parent
-    std::int64_t frame = 0;
-    std::string candidate;
-};
 
 struct InFlight {  // a frame's in-flight program
     std::string id;
@@ -106,23 +100,6 @@ struct Frame {  // make_frame
     std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
     std::optional<std::vector<std::string>> failed_candidates;
-};
-
-// One search event: its kind, where and when, and the fields that kind records.
-struct Transition {
-    std::string kind;
-    std::int64_t frame = 0, depth = 0, session = 0;
-    Num elapsed_seconds;
-    std::optional<std::string> candidate, status, termination, span;
-    std::optional<Nullable<std::int64_t>> arrival;
-    std::optional<Num> objective;
-    std::optional<std::int64_t> count, inputs, revision;
-    std::optional<bool> exhausted, refinement, cached_witness;
-    std::optional<GoalSpec> goal;
-    std::optional<ExclusionProof> proof;
-    std::optional<Nullable<FrameParent>> parent;
-    std::optional<PriorityKey> key;
-    std::optional<Recovery> recovery;
 };
 
 struct WindowCheckpoint {

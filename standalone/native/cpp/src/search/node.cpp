@@ -453,10 +453,11 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
 }
 
 // A checked proposal's fate at generation; an accepted one's is refined by where it goes (queued, held, a run base).
-std::string checked_fate(const Checked& checked) {
-    if (checked.outcome == "rejected") return checked.policy_rejections ? "policy_rejected" : "invalid";
-    if (checked.outcome == "seen") return "duplicate";
-    return checked.outcome;
+SearchEventKind checked_fate(const Checked& checked) {
+    if (checked.outcome == "rejected")
+        return checked.policy_rejections ? SearchEventKind::policy_rejected : SearchEventKind::invalid;
+    if (checked.outcome == "seen") return SearchEventKind::duplicate;
+    return checked.outcome == "screened" ? SearchEventKind::screened : SearchEventKind::accepted;
 }
 
 // Whether the choice is a held side variant (queue_child holds it behind the forward sides).
@@ -466,47 +467,40 @@ bool held_side(const MovementChoice& choice) {
 
 // The search-records candidate event of a checked proposal: `program` is the checked program (the linked child once
 // accepted), `parent` the program the move is composed onto (a minimum-run base for those moves).
-Value candidate_event(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
+CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
                       const Composed& proposal, const Program* program, const Checked& checked,
-                      const std::string& source, Object rule, const std::string& fate) {
-    Array cases;
-    for (const CaseEvent& e : choice.profile.case_events) cases.push_back(text(e.movement_case));
+                      CandidateRule rule, SearchEventKind fate) {
+    CandidateEvent event;
+    for (const CaseEvent& e : choice.profile.case_events) event.movement.cases.push_back(e.movement_case);
     std::size_t run = 0;
     while (run < choice.profile.jump.size() && !choice.profile.jump[run]) ++run;
-    const auto face = [](const Nullable<std::string>& support) {
-        return support.value ? text(*support.value) : Value{nullptr};
-    };
     const auto node = [](const Program& p) {
-        const std::optional<Nullable<std::string>>& n = p.notes.decision_node;
-        return n && n->value ? text(*n->value) : Value{nullptr};
+        return p.notes.decision_node.value_or(Nullable<std::string>{});
     };
-    const Value parent_node = node(parent);
-    Object event{{"event", text("candidate")},
-                 {"frame", integer_value(search.frame.frame_id)},
-                 {"candidate", program ? text(search.candidate_key(*program)) : Value{nullptr}},
-                 {"physicsId", program ? text(digest(text(program_physics_key(*program)))) : Value{nullptr}},
-                 {"parentNode", is_null(parent_node) ? text(kFrameStart) : parent_node},
-                 {"parentTicks", integer_value(parent.profile.duration)},
-                 {"node", program ? node(*program) : Value{nullptr}},
-                 {"source", text(source)},
-                 {"rule", object(std::move(rule))},
-                 {"movement", object({{"type", codec::encode(choice.unit.type)},
-                                      {"cases", array(std::move(cases))},
-                                      {"ticks", integer_value(choice.profile.duration)},
-                                      {"runTicks", integer_value(static_cast<std::int64_t>(run))},
-                                      {"jump", boolean(run < choice.profile.jump.size())},
-                                      {"support", face(parent.terminal_support)},
-                                      {"target", program ? face(program->terminal_support) : Value{nullptr}},
-                                      {"side", choice.side_variant ? text(choice.side_variant->side)
-                                                                   : Value{nullptr}}})},
-                 {"fate", text(fate)},
-                 {"moveKey", program ? text(move_key(parent, *program)) : Value{nullptr}}};
-    if (checked.proof) put(event, "proof", codec::encode(*checked.proof));
-    if (checked.reserve) put(event, "reserve", text(*checked.reserve));
+    event.frame = search.frame.frame_id;
+    event.parent_node = node(parent).value.value_or(kFrameStart);
+    event.parent_ticks = parent.profile.duration;
+    event.rule = std::move(rule);
+    event.movement.type = choice.unit.type;
+    event.movement.ticks = choice.profile.duration;
+    event.movement.run_ticks = static_cast<std::int64_t>(run);
+    event.movement.jump = run < choice.profile.jump.size();
+    event.movement.support = parent.terminal_support;
+    if (choice.side_variant) event.movement.side.value = choice.side_variant->side;
+    if (program) {
+        event.candidate.value = search.candidate_key(*program);
+        event.physics_id.value = digest(text(program_physics_key(*program)));
+        event.node = node(*program);
+        event.movement.target = program->terminal_support;
+        event.move_key.value = move_key(parent, *program);
+    }
+    event.fate = fate;
+    event.proof = checked.proof;
+    event.reserve = checked.reserve;
     for (const FrontierExclusion& e : checked.exclusions)
-        if (e.scope == "unused_extension") put(event, "unusedExtensionProof", codec::encode(e.proof));
-    if (proposal.projected && proposal.full) put(event, "fullMoveKey", text(move_key(parent, *proposal.full)));
-    return object(std::move(event));
+        if (e.scope == "unused_extension") event.unused_extension_proof = e.proof;
+    if (proposal.projected && proposal.full) event.full_move_key = move_key(parent, *proposal.full);
+    return event;
 }
 
 std::optional<std::string> terminal_face(const NodeSearch& search, const Program& p) {
@@ -707,15 +701,16 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.child = std::move(child);
         }
         if (search.records) {
-            std::string fate = checked_fate(checked);
-            if (record.outcome == "held") fate = "held_same_face";
-            if (record.outcome == "queued") fate = held_side(choices[ordinal]) ? "held_side" : "queued";
+            SearchEventKind fate = checked_fate(checked);
+            if (record.outcome == "held") fate = SearchEventKind::held_same_face;
+            if (record.outcome == "queued")
+                fate = held_side(choices[ordinal]) ? SearchEventKind::held_side : SearchEventKind::queued;
             const Program* program = record.child ? &*record.child : proposal.owned ? &*proposal.owned : nullptr;
             record.candidate =
-                candidate_event(search, *parent, choices[ordinal], proposal, program, checked, "expansion",
-                                {{"type", codec::encode(kind)}, {"ordinal", integer_value(record.ordinal)}}, fate);
+                candidate_event(search, *parent, choices[ordinal], proposal, program, checked,
+                                ExpansionRule{kind, record.ordinal}, fate);
             if (record.outcome == "held")
-                record.candidate = object(with(fields(record.candidate), "fit", codec::encode(record.ordinary->fit)));
+                record.candidate->fit = record.ordinary->fit;
         }
         records.push_back(std::move(record));
         if (emits(records.back().ordinal)) return expansion;
@@ -940,7 +935,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
 
     // `role` and `level` (the run-tick bases below the item) describe the check for the search records: `base` for a
     // run-tick base, `move` for an entry's move, `scan` for a scanned landing.
-    auto check_item = [&](Item& item, const char* role, std::size_t level,
+    auto check_item = [&](Item& item, MinimumRunRole role, std::size_t level,
                           const AdvantageousEntry* entry = nullptr) -> Item& {  // check(item)
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
@@ -953,24 +948,23 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             item.checked = true;
             if (search.records) {
                 // An accepted move's fate is set where it is queued (enqueue); a base stays a base.
-                const std::string fate = c.outcome != "accepted"        ? checked_fate(c)
-                                         : role == std::string("base") ? "run_base"
-                                                                       : "accepted";
-                Object rule{{"role", text(role)}, {"level", integer_value(static_cast<std::int64_t>(level))}};
-                if (entry) rule.emplace_back("entry", text(entry->key));
+                const SearchEventKind fate = c.outcome != "accepted" ? checked_fate(c)
+                    : role == MinimumRunRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
+                MinimumRunRule rule{role, static_cast<std::int64_t>(level), std::nullopt};
+                if (entry) rule.entry = entry->key;
                 item.candidate = out.candidates.size();
                 out.candidates.push_back(candidate_event(search, *item.base, item.choice, item.proposal,
                                                          item.proposal.owned ? &*item.proposal.owned : nullptr, c,
-                                                         "minimum_runs", std::move(rule), fate));
+                                                         std::move(rule), fate));
             }
         }
         return item;
     };
     // A queued move's final fate at generation in its candidate event.
-    auto settle = [&](const Item& item, const char* fate) {
+    auto settle = [&](const Item& item, SearchEventKind fate) {
         if (!item.candidate) return;
-        Value& event = out.candidates[*item.candidate];
-        if (as_text(at(fields(event), "fate")) == "accepted") event = object(with(fields(event), "fate", text(fate)));
+        CandidateEvent& event = out.candidates[*item.candidate];
+        if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
     std::function<std::vector<Item>&(std::size_t)> level = [&](std::size_t k) -> std::vector<Item>& {
         while (levels.size() <= k) {
@@ -981,7 +975,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                     const Program* child = item.proposal.owned ? &*item.proposal.owned : nullptr;
                     if (item.choice.profile.jump.at(0) || meaningful_choice(item.choice) || (lands(*child) == upcoming))
                         continue;
-                    check_item(item, "base", levels.size() - 1);
+                    check_item(item, MinimumRunRole::base, levels.size() - 1);
                     if (item.has_child) {
                         const std::string key = program_search_key(*item.proposal.owned);
                         if (ids.insert(key).second) found.push_back(std::make_shared<const Program>(*item.proposal.owned));
@@ -1042,9 +1036,9 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         if (item.reason.empty() && !queued_ids.count(key)) {
             out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant});
             queued_ids.insert(key);
-            settle(item, held_side(item.choice) ? "held_side" : "queued");
+            settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
         } else if (item.reason.empty()) {
-            settle(item, "duplicate");
+            settle(item, SearchEventKind::duplicate);
         }
         if (child.profile.grounded.back() || lands_later(*item.base, child))
             for (const auto& [owner, _] : landing(child))
@@ -1066,7 +1060,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 const std::string& via = *entry.via.value;
                 wanted = !jump && target == via && (via == upcoming || meaningful_choice(item.choice));
             }
-            if (wanted && check_item(item, "move", static_cast<std::size_t>(k), &entry).has_child)
+            if (wanted && check_item(item, MinimumRunRole::move, static_cast<std::size_t>(k), &entry).has_child)
                 found.push_back({&item});
         }
         return found;
@@ -1279,7 +1273,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 if (jump && k == 0) continue;
                 if (!child.profile.grounded.back()) {
                     if (jump && lands_later(*item.base, child) &&
-                        check_item(item, "scan", static_cast<std::size_t>(k)).has_child) {
+                        check_item(item, MinimumRunRole::scan, static_cast<std::size_t>(k)).has_child) {
                         std::optional<std::pair<std::int64_t, std::string>> best;
                         for (const auto& [owner, t] : landing(*item.proposal.owned))
                             if (owner && wanted(*owner) && (!best || std::make_pair(t, *owner) < *best)) best = std::make_pair(t, *owner);
@@ -1291,7 +1285,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 if (!target || !wanted(*target) ||
                     (!jump && (k == max_runs || (*target != upcoming && !meaningful_choice(item.choice)))))
                     continue;
-                if (check_item(item, "scan", static_cast<std::size_t>(k)).has_child)
+                if (check_item(item, MinimumRunRole::scan, static_cast<std::size_t>(k)).has_child)
                     found.push_back({&item, *target, item.proposal.owned->profile.duration - program.profile.duration});
             }
             return found;

@@ -3,8 +3,11 @@
 #include "pkc/io/search_records.hpp"
 
 #include <stdexcept>
+#include <type_traits>
 
 #include "pkc/canonical.hpp"
+#include "../search/dfs_state_records.hpp"
+#include "../value_ops.hpp"
 
 namespace pkc {
 
@@ -16,6 +19,83 @@ SearchRecords::SearchRecords(const std::string& path, bool append)
 void SearchRecords::write(const Value& event) {
     out_ << canonical_json(event) << '\n';
     if (!out_) throw std::runtime_error("search records write failed");
+}
+
+void SearchRecords::write(const SearchEvent& event) {
+    std::visit([&](const auto& e) {
+        codec::Writer v(28);
+        using Event = std::decay_t<decltype(e)>;
+        if constexpr (std::is_same_v<Event, CandidateEvent>) {
+            v.req("event", std::string("candidate"));
+            v.req("frame", e.frame);
+            v.req("candidate", e.candidate);
+            v.req("physicsId", e.physics_id);
+            v.req("parentNode", e.parent_node);
+            v.req("parentTicks", e.parent_ticks);
+            v.req("node", e.node);
+            const bool expansion = std::holds_alternative<ExpansionRule>(e.rule);
+            v.req("source", std::string(expansion ? "expansion" : "minimum_runs"));
+            codec::Writer rule(3);
+            if (expansion) {
+                const ExpansionRule& r = std::get<ExpansionRule>(e.rule);
+                rule.req("type", r.type);
+                rule.req("ordinal", r.ordinal);
+            } else {
+                const MinimumRunRule& r = std::get<MinimumRunRule>(e.rule);
+                rule.req("role", r.role);
+                rule.req("level", r.level);
+                rule.opt("entry", r.entry);
+            }
+            v.req("rule", rule.done());
+            codec::Writer movement(8);
+            movement.req("type", e.movement.type);
+            movement.req("cases", e.movement.cases);
+            movement.req("ticks", e.movement.ticks);
+            movement.req("runTicks", e.movement.run_ticks);
+            movement.req("jump", e.movement.jump);
+            movement.req("support", e.movement.support);
+            movement.req("target", e.movement.target);
+            movement.req("side", e.movement.side);
+            v.req("movement", movement.done());
+            v.req("fate", e.fate);
+            v.req("moveKey", e.move_key);
+            v.opt("proof", e.proof);
+            v.opt("reserve", e.reserve);
+            v.opt("unusedExtensionProof", e.unused_extension_proof);
+            v.opt("fullMoveKey", e.full_move_key);
+            v.opt("fit", e.fit);
+        } else {
+            v.req("event", std::string("fate"));
+            v.req("candidate", e.candidate);
+            v.req("fate", e.fate);
+            v.opt("frame", e.frame);
+            v.opt("node", e.node);
+            codec::describe_transition_details(e, v);
+            v.opt("record", e.record);
+            v.opt("source", e.source);
+            v.opt("child", e.child);
+            v.opt("proof", e.proof);
+            v.opt("limit", e.limit);
+            v.opt("outcome", e.outcome);
+            v.opt("decision", e.decision);
+            v.opt("reserve", e.reserve);
+            if (e.query) {
+                codec::Writer query(2);
+                if (e.query->value) {
+                    query.req("status", e.query->value->status);
+                    query.opt("termination", e.query->value->termination);
+                }
+                v.req("query", query.done());
+            }
+            if (e.alternatives) {
+                Array alternatives;
+                for (const RecordedAlternative& a : *e.alternatives)
+                    alternatives.push_back(object({{"candidate", text(a.candidate)}, {"node", codec::encode(a.node)}}));
+                v.req("alternatives", array(std::move(alternatives)));
+            }
+        }
+        write(v.done());
+    }, event);
 }
 
 }  // namespace pkc

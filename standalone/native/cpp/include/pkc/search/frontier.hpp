@@ -161,7 +161,7 @@ struct FrontierHooks {
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
     std::function<std::optional<std::string>()> termination;  // the work budget's termination
     // Writes a search-records event (io/search_records.hpp); empty when records are off.
-    std::function<void(const Value& event)> record;
+    std::function<void(SearchEvent event)> record;
 };
 
 struct FrontierOptions {
@@ -200,7 +200,7 @@ private:
     void update(const std::string& reason = "running");
     std::optional<Program> run();
     // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
-    void record(const Program& program, const char* fate, Object extra = {}) const;
+    void record(const Program& program, SearchEventKind fate, FateEvent event = {}) const;
 
     GenerationReport* report_;
     Continuation* state_;

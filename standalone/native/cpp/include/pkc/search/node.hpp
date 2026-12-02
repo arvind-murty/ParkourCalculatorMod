@@ -20,6 +20,7 @@
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/exclusions.hpp"
+#include "pkc/search/events.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -65,10 +66,6 @@ struct NodeEffects {
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0, viability_checked = 0, viability_excluded = 0;
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };
-
-// Why the node screen dropped a proposal: the gate's program proof (search_policy for a policy rejection), a bound's
-// exclusion proof, or a dead airborne prefix.
-using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
 
 // A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
 // unused_extension; none for a policy rejection) and the proof, and the decision node whose expansion made it once
@@ -116,15 +113,6 @@ struct NodeSearch {
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
-// Whether a jump back onto its launch face fits there: the room ahead along the guide leg against the jump's travel
-// (fits when the room exceeds it by kSameFaceFitFactor); a held fit adds the face's name and the landing's ticks.
-struct SameFaceFit {
-    Num room, jump;
-    bool fits = false;
-    std::optional<std::string> face;
-    std::optional<std::int64_t> total;
-};
-
 // One minimum-run search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a
 // same-face jump, which adds its room and jump) and the decision nodes it queued.
@@ -164,7 +152,7 @@ struct MinimumRuns {
     std::vector<Queued> queued;
     std::vector<MinimumRunLog> log;
     std::vector<HeldMinimumRun> reserves;
-    Array candidates;  // with NodeSearch::records: a candidate event per checked proposal, in check order
+    std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
 };
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>>>& reached,
@@ -198,7 +186,7 @@ struct ProposalRecord {
         Nullable<SameFaceFit> fit;
     };
     std::optional<Ordinary> ordinary;
-    Value candidate;  // with NodeSearch::records: the proposal's candidate event, else null
+    std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision

@@ -9,6 +9,7 @@
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"
 #include "exclusion_records.hpp"
+#include "event_records.hpp"
 #include "result_records.hpp"
 #include "../work_records.hpp"
 
@@ -28,7 +29,6 @@ PKC_RECORD(SideReserve);
 PKC_RECORD(NodeEntry);
 PKC_RECORD(Continuation);
 PKC_RECORD(GenerationReport);
-PKC_RECORD(FrameParent);
 PKC_RECORD(InFlight);
 PKC_RECORD(Evaluation);
 PKC_RECORD(FrameEndCheck);
@@ -170,12 +170,6 @@ void describe(R& r, V& v, GenerationReport*) {
 
 
 template <class R, class V>
-void describe(R& p, V& v, FrameParent*) {
-    v.req("frame", p.frame);
-    v.req("candidate", p.candidate);
-}
-
-template <class R, class V>
 void describe(R& i, V& v, InFlight*) {
     v.req("id", i.id);
     v.req("program", i.program);
@@ -269,22 +263,8 @@ void describe(R& t, V& v, Transition*) {
     v.req("session", t.session);
     v.req("elapsedSeconds", t.elapsed_seconds);
     v.opt("candidate", t.candidate);
-    v.opt("status", t.status);
-    v.opt("termination", t.termination);
-    v.opt("span", t.span);
-    v.opt("arrival", t.arrival);
-    v.opt("objective", t.objective);
-    v.opt("count", t.count);
-    v.opt("inputs", t.inputs);
-    v.opt("revision", t.revision);
-    v.opt("exhausted", t.exhausted);
-    v.opt("refinement", t.refinement);
-    v.opt("cachedWitness", t.cached_witness);
-    v.opt("goal", t.goal);
+    describe_transition_details(t, v);
     v.opt("proof", t.proof);
-    v.opt("key", t.key);
-    v.opt("parent", t.parent);
-    v.opt("recovery", t.recovery);
 }
 
 template <class R, class V>

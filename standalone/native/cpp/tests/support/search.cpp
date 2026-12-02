@@ -1,11 +1,14 @@
 #include "support/search.hpp"
 
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
 
 #include "pkc/canonical.hpp"
+#include "pkc/io/search_records.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "pkc/movement/settings.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -15,6 +18,7 @@
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
 #include "support/values.hpp"
+#include "support/process.hpp"
 
 namespace pkc::test {
 
@@ -132,7 +136,16 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
     hooks.termination = [] { return std::optional<std::string>{}; };
-    hooks.record = record;
+    if (record) hooks.record = [sink = record](SearchEvent event) {
+        TemporaryDirectory directory;
+        const auto path = directory.path() / "event.jsonl";
+        {
+            SearchRecords writer(path.string(), false);
+            writer.write(event);
+        }
+        std::ifstream input(path);
+        sink(loads(std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>())));
+    };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 

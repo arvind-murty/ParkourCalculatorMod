@@ -183,18 +183,16 @@ Program Frontier::take(std::vector<Program>& programs) const {
 bool Frontier::restore() {
     const std::size_t before = state_->pending.size();
     const bool restored = restore_alternatives(*state_, hooks_.live_programs(), hooks_.priority);
-    for (std::size_t i = before; i < state_->pending.size(); ++i) record(state_->pending[i], "released");
+    for (std::size_t i = before; i < state_->pending.size(); ++i) record(state_->pending[i], SearchEventKind::released);
     return restored;
 }
 
-void Frontier::record(const Program& program, const char* fate, Object extra) const {
+void Frontier::record(const Program& program, SearchEventKind fate, FateEvent event) const {
     if (!hooks_.record) return;
-    Object event{{"event", text("fate")},
-                 {"candidate", text(candidate_key(program))},
-                 {"node", node_value(node_id(program))},
-                 {"fate", text(fate)}};
-    for (auto& field : extra) event.push_back(std::move(field));
-    hooks_.record(object(std::move(event)));
+    event.candidate = candidate_key(program);
+    event.node = node_id(program);
+    event.fate = fate;
+    hooks_.record(std::move(event));
 }
 
 // Each exclusion names the decision node whose expansion generated it, for the solve report.
@@ -225,8 +223,10 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>&
         HeldAlternative alternative;
         alternative.programs.push_back(std::move(held));
         // A copy of the solved decision, whose candidate id the node solve changed: named here for its later events.
-        record(alternative.programs.back(), "runs_reserved",
-               {{"decision", node_value(node)}, {"reserve", codec::encode(reserve.search)}});
+        FateEvent event;
+        event.decision = node;
+        event.reserve = reserve.search;
+        record(alternative.programs.back(), SearchEventKind::runs_reserved, std::move(event));
         alternative.watch = reserve.watch;
         (*state_->alternatives)[key] = std::move(alternative);
         (*state_->decision_parents)[key] = node;
@@ -245,7 +245,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
                           seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
-        for (const Value& event : result.candidates) hooks_.record(event);
+        for (const CandidateEvent& event : result.candidates) hooks_.record(event);
     for (const ScreenBatch& found : result.exclusions)
         commit(found.exclusions, found.screened, found.policy_rejections, node);
     for (const MinimumRuns::Queued& queued : result.queued) {
@@ -326,7 +326,9 @@ void Frontier::hold_sides(ExpansionState& e) {
             continue;
         }
         for (const Program& child : move.held) {
-            record(child, "side_settled", {{"outcome", text("queued")}});
+            FateEvent event;
+            event.outcome = SideSettlement::queued;
+            record(child, SearchEventKind::side_settled, std::move(event));
             (complete(child) ? state_->ready : state_->pending).push_back(child);
         }
     }
@@ -361,7 +363,9 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
         }
         if (slack.empty()) {
             for (const Program& child : reserve.programs) {
-                record(child, "side_settled", {{"outcome", text("queued")}});
+                FateEvent event;
+                event.outcome = SideSettlement::queued;
+                record(child, SearchEventKind::side_settled, std::move(event));
                 (complete(child) ? state_->ready : state_->pending).push_back(child);
             }
             continue;
@@ -374,7 +378,9 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
             if (const HeldAlternative* held = state_->alternatives->find(n))
                 for (const Program& p : held->programs) watch.push_back(node_id(p));
         for (const Program& child : reserve.programs) {
-            record(child, "side_settled", {{"outcome", text("held")}});
+            FateEvent event;
+            event.outcome = SideSettlement::held;
+            record(child, SearchEventKind::side_settled, std::move(event));
             const std::string key = digest(array({node_value(node_id(child)), text("sideVariant")}));
             HeldAlternative alternative;
             alternative.programs = {child};
@@ -401,7 +407,7 @@ void Frontier::expand(ExpansionState& e) {
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const Nullable<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {
-        if (hooks_.record) hooks_.record(record.candidate);
+        if (hooks_.record) hooks_.record(record.candidate.value());
         ++state_->generated;
         e.cursor = record.ordinal + 1;
         commit(record.exclusions, record.screened, record.policy_rejections, node);
@@ -487,11 +493,13 @@ std::optional<Program> Frontier::run() {
             if (!s.ready.empty() && (!s.expansion.value || s.expansion.value->cursor % max_choices_per_type_ == 0)) {
                 Program program = take(s.ready);
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
-                    record(program, "policy_rejected_at_take", {{"proof", codec::encode(*proof)}});
+                    FateEvent event;
+                    event.proof = proof;
+                    record(program, SearchEventKind::policy_rejected_at_take, std::move(event));
                     ++s.policy_rejections;
                     continue;
                 }
-                record(program, "emitted");
+                record(program, SearchEventKind::emitted);
                 ++s.emitted;
                 program.terminal = "landed";
                 update();
@@ -509,7 +517,9 @@ std::optional<Program> Frontier::run() {
                 if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
                 const Program taken = program;  // its candidate id before the node solve changes it
                 if (refused) {
-                    record(taken, "policy_rejected_at_take", {{"proof", codec::encode(*refused)}});
+                    FateEvent event;
+                    event.proof = refused;
+                    record(taken, SearchEventKind::policy_rejected_at_take, std::move(event));
                     ++s.policy_rejections;
                     s.node_in_flight.reset();
                     settle_sides(node_id(program));
@@ -520,8 +530,10 @@ std::optional<Program> Frontier::run() {
                     continue;
                 }
                 if (program.profile.duration >= max_inputs_ || program.interactions >= max_interactions_) {
-                    record(taken, "limit_drop",
-                           {{"limit", text(program.profile.duration >= max_inputs_ ? "inputs" : "interactions")}});
+                    FateEvent event;
+                    event.limit = program.profile.duration >= max_inputs_ ? RecordLimit::inputs
+                                                                         : RecordLimit::interactions;
+                    record(taken, SearchEventKind::limit_drop, std::move(event));
                     s.node_in_flight.reset();
                     settle_sides(node_id(program));
                     continue;
@@ -536,21 +548,17 @@ std::optional<Program> Frontier::run() {
                     s.node_in_flight = program;
                     const std::string& status = result.status;
                     if (hooks_.record) {
-                        Array alternatives;
+                        FateEvent event;
+                        event.status = status;
+                        event.alternatives.emplace();
                         for (const Program& h : result.alternatives)
-                            alternatives.push_back(
-                                object({{"candidate", text(candidate_key(h))}, {"node", node_value(node_id(h))}}));
+                            event.alternatives->push_back({candidate_key(h), node_id(h)});
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
-                        Object query;
+                        event.query.emplace();
                         const std::optional<std::string> solved = node_id(program).value;
                         const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
-                        if (stored && stored->query) {
-                            const NodeFeasibility& q = *stored->query;
-                            query.emplace_back("status", text(q.status));
-                            if (q.termination) query.emplace_back("termination", text(*q.termination));
-                        }
-                        record(taken, "node_solved", {{"status", text(status)}, {"query", object(std::move(query))},
-                                                      {"alternatives", array(std::move(alternatives))}});
+                        if (stored && stored->query) event.query->value = *stored->query;
+                        record(taken, SearchEventKind::node_solved, std::move(event));
                     }
                     if (status == "suspended" || status == "error") {
                         update(status);
@@ -582,7 +590,7 @@ std::optional<Program> Frontier::run() {
                     e.reached.emplace();
                     e.landings.emplace();
                 }
-                record(taken, "expanded");
+                record(taken, SearchEventKind::expanded);
                 s.expansion.value = std::move(e);
                 ++expanded_;
                 ++s.expanded;

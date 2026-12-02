@@ -135,9 +135,9 @@ private:
     // search_goals' closures, in its order.
     // Saves a transition; one that names a candidate is also its search-records fate event, with `recorded` (fields
     // the saved state does not keep, such as a filter's proof) added there only.
-    void transition(const std::string& kind, const Frame& f, Transition event = {}, Object recorded = {});
+    void transition(SearchEventKind kind, const Frame& f, Transition event = {}, TransitionRecordExtras recorded = {});
     // A search-records fate event of `candidate` in `f` when records are on.
-    void record(const Frame& f, const std::string& candidate, const std::string& fate, Object fields = {});
+    void record(const Frame& f, const std::string& candidate, SearchEventKind fate, FateEvent event = {});
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
                    const std::optional<EventCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
