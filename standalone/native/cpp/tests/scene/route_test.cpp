@@ -305,14 +305,14 @@ TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
     };
     for (const char* field : {"passages", "hitEvents", "ladderEvents"}) {
         SCOPED_TRACE(field);
-        const Value events = json(R"([{"leg": 0}])");
-        EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, events)); }));
-        Route saved = prepared;
-        (std::string(field) == "passages" ? saved.passages : std::string(field) == "hitEvents" ? saved.hit_events
-                                                                                              : saved.ladder_events) =
-            items(events);
-        EXPECT_TRUE(refused([&] { schedule(saved, {0, 0}); }));
+        EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, json(R"([{"leg": 0}])"))); }));
     }
+    Route with_passage = prepared, with_hit = prepared, with_ladder = prepared;
+    with_passage.passages = {json(R"({"leg": 0})")};
+    with_hit.hit_events = {json(R"({"leg": 0})")};
+    with_ladder.ladder_events.emplace_back();
+    for (const Route* saved : {&with_passage, &with_hit, &with_ladder})
+        EXPECT_TRUE(refused([&] { schedule(*saved, {0, 0}); }));
 }
 
 }  // namespace

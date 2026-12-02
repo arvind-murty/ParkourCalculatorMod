@@ -108,10 +108,12 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
-        // The evidence predates plans carrying movement units, which the vertical check does not read.
+        // The evidence predates plans carrying movement units and the current ladder event record; the vertical check
+        // reads neither.
         const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
-        EXPECT_TRUE(validate_vertical_schedule(route_from_value(key(e, "route")),
-                                               test::leg_profiles(key(e, "profiles")), saved_plan).feasible);
+        const Route saved_route = route_from_value(test::with_field(key(e, "route"), "ladderEvents", array({})));
+        const std::vector<LegProfile> saved_profiles = test::leg_profiles(key(e, "profiles"));
+        EXPECT_TRUE(validate_vertical_schedule(saved_route, saved_profiles, saved_plan).feasible);
         EXPECT_TRUE(is_truthy(key(check(e), "feasible")));
     }
 }

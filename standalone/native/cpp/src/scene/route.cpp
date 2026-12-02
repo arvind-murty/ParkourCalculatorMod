@@ -266,9 +266,10 @@ Route prepare_route(const Value& request) {
 
 Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, const std::string& stage) {
     // A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
-    for (const auto& [events, what] : {std::pair{&route.passages, "passages"}, {&route.hit_events, "wall hits"},
-                                       {&route.ladder_events, "ladder events"}})
-        if (!events->empty())
+    for (const auto& [present, what] : {std::pair{!route.passages.empty(), "passages"},
+                                        {!route.hit_events.empty(), "wall hits"},
+                                        {!route.ladder_events.empty(), "ladder events"}})
+        if (present)
             throw Unsupported(std::string("a route with ") + what +
                               " is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)");
     const std::vector<std::int64_t>& airtimes = route.airtimes;
