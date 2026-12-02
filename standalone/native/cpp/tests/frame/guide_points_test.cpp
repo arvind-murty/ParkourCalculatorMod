@@ -1,6 +1,5 @@
 #include "pkc/frame/guide_points.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -9,7 +8,6 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
-#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/application.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -38,8 +36,6 @@ Value pillar_scene() {
     return prepare_scene(object(request));
 }
 
-constexpr std::int64_t kPillar = 1;  // the pillar's solid index
-
 Value solved_best(const Value& scene) {
     const Value fixture = object({{"request", scene}, {"anchorSearch", json("{}")},
                                   {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
@@ -60,9 +56,9 @@ NumBox expanded(const Value& scene, const Value& id) {
     return {};
 }
 
-// Every row of the solved route maps to a guide point before the solve, and the tight ones sit on the scene's merged
-// faces they name: a support point on an edge of its top face's region, an obstacle point's tight corners (the
-// pillar's sides, which the route passes) at ends of those faces' regions.
+// Every row of the solved route maps to a guide point before the solve, and the tight ones sit on their blocks: a
+// support point on its block's expanded face on the row's side, an obstacle point's tight corners (the pillar, which
+// the route passes) at corners of the pillar's expanded box.
 TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Value scene = pillar_scene();
@@ -75,7 +71,6 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     const Value points = frame::tight_guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"),
                                                    key(rebuilt, "problem"), replay, key(candidate, "y"));
     const Value before = frame::guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"), key(rebuilt, "problem"));
-    const SceneGeometry geometry(key(key(scene, "collisionScene"), "solids"));
     // The guide points of a row, without what only the solve decides: its slack and which corners are tight.
     auto row_point = [](const Value& point) {
         Object out;
@@ -95,43 +90,21 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
         const std::string kind = as_text(key(point, "kind"));
         kinds.insert(kind);
         ASSERT_NE("unmapped", kind) << dumps(point, false, true);
-        const Array& ids = items(key(point, "faces"));
-        ASSERT_FALSE(ids.empty()) << dumps(point, false, true);
-        auto named = [&](const FaceOption& option) {
-            return std::any_of(ids.begin(), ids.end(), [&](const Value& id) { return as_text(id) == option.surface; });
-        };
-        const bool x = as_text(key(point, "axis")) == "X", lo = as_text(key(point, "side")) == "lo";
+        const Array& blocks = items(key(point, "blocks"));
+        ASSERT_EQ(1u, blocks.size()) << dumps(point, false, true);
+        const NumBox box = expanded(scene, blocks.at(0));
         if (kind == "obstacle") {
-            // Its faces are the pillar's sides it holds the player beyond; a tight corner is an end of one of their
-            // regions along the other horizontal axis, on its plane.
-            for (const FaceOption& option : scene_contact_options(scene, geometry, x ? 0 : 2, lo ? 1 : -1))
-                if (named(option)) EXPECT_TRUE(option.members == std::vector<std::int64_t>{kPillar}) << option.surface;
             for (const Value& corner : items(key(point, "corners"))) {
-                bool end = false;
-                for (const FaceOption& option : scene_contact_options(scene, geometry, x ? 0 : 2, lo ? 1 : -1)) {
-                    if (!named(option)) continue;
-                    for (const Value& r : option.regions) {  // (Y, Z) on an X face, (X, Y) on a Z face
-                        const Array& rect = items(r);
-                        const Value plane = option.plane;
-                        for (const Value& e : x ? Array{rect[1], rect[3]} : Array{rect[0], rect[2]})
-                            end = end || json_equal(corner, x ? array({plane, e}) : array({e, plane}));
-                    }
-                }
-                EXPECT_TRUE(end) << dumps(point, false, true);
+                const double x = number(items(corner).at(0)), z = number(items(corner).at(1));
+                EXPECT_TRUE((x == box[0].value || x == box[3].value) && (z == box[2].value || z == box[5].value))
+                    << dumps(point, false, true);
                 ++corners;
             }
             continue;
         }
-        // A support point's coordinate is an edge of its top face's region on the row's side.
-        bool edge = false;
-        for (const FaceOption& option : scene_contact_options(scene, geometry, 1, 1)) {
-            if (!named(option)) continue;
-            for (const Value& r : option.regions) {  // [x lo, z lo, x hi, z hi]
-                const Array& rect = items(r);
-                edge = edge || std::fabs(number(rect.at((x ? 0 : 1) + (lo ? 0 : 2))) - number(key(point, "coordinate"))) <= 1e-3;
-            }
-        }
-        EXPECT_TRUE(edge) << dumps(point, false, true);
+        const int a = as_text(key(point, "axis")) == "X" ? 0 : 2;
+        const double face = (as_text(key(point, "side")) == "lo" ? box[a] : box[a + 3]).value;
+        EXPECT_LE(std::fabs(face - number(key(point, "coordinate"))), 1e-3) << dumps(point, false, true);
     }
     // The route passes the pillar round one of its corners.
     EXPECT_GT(corners, 0) << dumps(points, false, true);
@@ -142,7 +115,7 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
 TEST(SideCornerTests, ASideEndsAtThePillarsExpandedCorners) {
     const Value scene = pillar_scene();
     const NumBox box = expanded(scene, text("pillar"));
-    const std::int64_t solid = kPillar;
+    const std::int64_t solid = 1;
     const Value west = frame::side_corners(scene, solid, "X", false, box[0].value - 1e-4);
     EXPECT_TRUE(json_equal(array({array({real(box[0].value), real(box[2].value)}),
                                   array({real(box[0].value), real(box[5].value)})}),

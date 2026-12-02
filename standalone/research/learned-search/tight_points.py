@@ -61,13 +61,13 @@ def takeoffs(record):
 
 
 def corners_by_jump(record):
-    """{(jump, faces): tight corners}: obstacle corners grouped by the jump that passes them, the jump being the
+    """{(jump, blocks): tight corners}: obstacle corners grouped by the jump that passes them, the jump being the
     flight that ends at the next ground contact."""
     ground = sorted({contact['tick'] for contact in record['ground']})
     out = collections.defaultdict(set)
     for point in record['tightPoints']:
         if point['kind'] == 'obstacle':
-            key = (bisect.bisect_left(ground, point['tick']), '+'.join(point['faces']))
+            key = (bisect.bisect_left(ground, point['tick']), '+'.join(point['blocks']))
             out[key].update(tuple(corner) for corner in point['corners'])
     return out
 

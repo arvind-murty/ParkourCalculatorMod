@@ -21,13 +21,6 @@ when their player-space rectangles touch, i.e. less than a player's width apart,
 a taller neighbour blocks. Stepping cases test sides and corners per member block (a seam against a flush member is
 neither) and drop a member's choice that repeats another's; corner tangent rows span the members' shared side. Unwanted-floor checks use clearance 0, one check per exact exposed rectangle.
 
-## Face ids
-
-A merged face's id is `surface:<key>`, the geometry key of its axis, outward normal, plane and cover, computed over
-every solid of the scene (`scene_contact_options`). It is the face's one label for the rest of the solve: contact
-events carry it as `surface`, avoidance rows name the faces they hold the player beyond (`avoidance:<ids>`), and
-guide points report faces. Block ids and solid indices stay inside the geometry that builds the faces.
-
 ## Members, not a merged box
 
 Movement events and full-scene checks carry the member `boxes` of a contact; a merged face is never passed as a

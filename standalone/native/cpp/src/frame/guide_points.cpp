@@ -9,6 +9,7 @@
 #include <tuple>
 #include <vector>
 
+#include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/numerical.hpp"
@@ -24,6 +25,7 @@ constexpr double kFaceTolerance = 1e-2;
 struct Support {
     std::int64_t tick;
     Array region;  // [x lo, z lo, x hi, z hi]
+    std::set<std::string> blocks;
     Value surface;  // the merged top face's id
 };
 
@@ -33,8 +35,25 @@ Array names(const std::set<std::string>& set) {
     return out;
 }
 
-// The route's ground contacts with the tick of their region rows.
-std::vector<Support> supports(const Object& route, const Object& plan) {
+std::set<std::string> owners_of(const std::vector<std::int64_t>& solids, const SolidOwners& owners) {
+    std::set<std::string> out;
+    for (auto solid : solids)
+        if (auto found = owners.find(solid); found != owners.end()) out.insert(found->second.begin(), found->second.end());
+    return out;
+}
+
+// The scene solid index of each of `boxes`.
+std::vector<std::int64_t> solid_indices(const Array& boxes, const Array& solids) {
+    std::map<std::string, std::int64_t> index;
+    for (std::size_t i = 0; i < solids.size(); ++i) index[canonical_json(solids[i])] = static_cast<std::int64_t>(i);
+    std::vector<std::int64_t> out;
+    for (const Value& box : boxes)
+        if (auto found = index.find(canonical_json(box)); found != index.end()) out.push_back(found->second);
+    return out;
+}
+
+// The route's ground contacts with the tick of their region rows and the blocks owning their boxes.
+std::vector<Support> supports(const Object& route, const Object& plan, const Array& solids, const SolidOwners& owners) {
     std::map<std::int64_t, std::int64_t> jumps;
     for (const Value& e : items(at(plan, "events"))) {
         const Object& event = fields(e);
@@ -49,7 +68,9 @@ std::vector<Support> supports(const Object& route, const Object& plan) {
         if (jump == jumps.end()) continue;
         const bool step = as_text(at(event, "role")) == "step";
         out.push_back({jump->second + as_int(at(event, "offset")) + (step ? 1 : 0),
-                       items(bounding_region(items(at(event, "regions")))), get_or_null(event, "surface")});
+                       items(bounding_region(items(at(event, "regions")))),
+                       owners_of(solid_indices(items(at(event, "boxes")), solids), owners),
+                       get_or_null(event, "surface")});
     }
     return out;
 }
@@ -89,69 +110,46 @@ std::vector<std::string> split(const std::string& list, char separator) {
     return out;
 }
 
-// One region of an obstacle's face: its height range (the expanded face's Y extent) and its extent along the other
-// horizontal axis.
-struct Span {
-    double y_lo, y_hi, from, to;
-};
-
-// A guide point with what the tight variant needs: its wall, and an obstacle's face plane and regions.
+// A guide point with what the tight variant needs: its wall, and an obstacle row's named solids.
 struct Point {
     std::size_t wall;
     Object fields;
-    double plane = 0;
-    std::vector<Span> spans;
+    std::vector<std::int64_t> solids;
 };
+
+struct Face {
+    double plane, from, to;  // the plane, and the extent from..to along the other axis
+};
+
+// The expanded face of `solids` (none empty) that a row on `mode` holds the player beyond, from below (`lo`) or above.
+Face face_of(const SceneGeometry& geometry, const std::vector<std::int64_t>& solids, const std::string& mode, bool lo) {
+    const int a = mode == "X" ? 0 : 2, b = mode == "X" ? 2 : 0;
+    auto plane_of = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
+    Face face{plane_of(solids.front()), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+    for (auto s : solids) face.plane = lo ? std::max(face.plane, plane_of(s)) : std::min(face.plane, plane_of(s));
+    for (auto s : solids)
+        if (plane_of(s) == face.plane) {
+            face.from = std::min(face.from, geometry.boxes()[s][b].value);
+            face.to = std::max(face.to, geometry.boxes()[s][b + 3].value);
+        }
+    return face;
+}
 
 Value corner(const std::string& mode, double plane, double end) {
     return mode == "X" ? array({real(plane), real(end)}) : array({real(end), real(plane)});
-}
-
-// The scene's merged faces, labelled as its contacts label them (scene_contact_options), per axis and outward normal.
-class Faces {
-public:
-    Faces(const Value& scene, const SceneGeometry& geometry) : scene_(scene), geometry_(geometry) {}
-    const std::vector<FaceOption>& on(int axis, std::int64_t sign) {
-        auto found = options_.find({axis, sign});
-        if (found == options_.end())
-            found = options_.emplace(std::make_pair(axis, sign), scene_contact_options(scene_, geometry_, axis, sign)).first;
-        return found->second;
-    }
-    // The ids of the top faces that `solids` stand in.
-    std::set<std::string> tops_of(const std::vector<std::int64_t>& solids) {
-        std::set<std::string> out;
-        for (const FaceOption& option : on(1, 1))
-            for (auto s : solids)
-                if (std::find(option.members.begin(), option.members.end(), s) != option.members.end())
-                    out.insert(option.surface);
-        return out;
-    }
-
-private:
-    const Value& scene_;
-    const SceneGeometry& geometry_;
-    std::map<std::pair<int, std::int64_t>, std::vector<FaceOption>> options_;
-};
-
-// The scene solids of the blocks named `ids`.
-std::vector<std::int64_t> block_solids(const Value& scene, const std::vector<std::string>& ids) {
-    std::vector<std::int64_t> out;
-    for (const Value& b : items(at(fields(scene), "blocks"))) {
-        const Object& block = fields(b);
-        if (std::find(ids.begin(), ids.end(), as_text(at(block, "id"))) != ids.end()) out.push_back(as_int(at(block, "solidIndex")));
-    }
-    return out;
 }
 
 using RowKey = std::tuple<std::string, std::int64_t, std::string, double>;  // mode, tick, cmp, rhs
 
 struct Contact {
     std::string kind;
-    std::set<std::string> faces;
+    std::set<std::string> blocks;
+    Value surface;
 };
 
 // The region rows of the route's contact events, as the route compiles them, with the contact they bound.
-std::map<RowKey, Contact> contact_rows(const Object& route, const Object& plan) {
+std::map<RowKey, Contact> contact_rows(const Object& route, const Object& plan, const Array& solids,
+                                       const SolidOwners& owners) {
     const Array& events = items(at(plan, "events"));
     std::map<RowKey, Contact> out;
     for (const Value& e : items(get_or_null(route, "contactEvents"))) {
@@ -163,13 +161,14 @@ std::map<RowKey, Contact> contact_rows(const Object& route, const Object& plan) 
         const std::string kind = as_text(at(event, "axis")) != "Y"             ? "wall"
                                  : as_int(at(event, "direction")) < 0 ? "support"
                                                                        : "ceiling";
-        const Value& surface = get_or_null(event, "surface");
+        const std::set<std::string> blocks = owners_of(solid_indices(items(at(event, "boxes")), solids), owners);
         for (const Value& r : contact_region_rows(event, as_int(at(at_leg, "jump")))) {
             const Object& row = fields(r);
             Contact& contact = out[{as_text(at(row, "mode")), as_int(at(row, "t1")), as_text(at(row, "cmp")),
                                     num(at(row, "rhs")).value}];
             contact.kind = kind;
-            if (!is_null(surface)) contact.faces.insert(as_text(surface));
+            contact.blocks.insert(blocks.begin(), blocks.end());
+            contact.surface = get_or_null(event, "surface");
         }
     }
     return out;
@@ -195,11 +194,32 @@ std::string route_block(const std::string& name, const Array& route_blocks) {
     return id.substr(0, id.size() - ("@" + std::to_string(block)).size());
 }
 
+// The solids an obstacle row holds the player off, from its name; none for any other row.
+std::vector<std::int64_t> named_solids(const std::string& name, const SolidOwners& owners) {
+    const std::size_t colon = name.find(':');
+    const std::string family = name.substr(0, colon);
+    std::vector<std::int64_t> out;
+    if (colon == std::string::npos) return out;
+    if (family == "avoidance") {
+        for (const std::string& solid : split(name.substr(colon + 1), ',')) out.push_back(std::stoll(solid));
+    } else if (family == "walk_off" || family == "earlier_floor") {
+        const std::vector<std::string> blocks = split(name.substr(colon + 1), '+');
+        for (const auto& [solid, names] : owners)
+            for (const std::string& block : blocks)
+                if (names.count(block)) {
+                    out.push_back(solid);
+                    break;
+                }
+    }
+    return out;
+}
+
 std::vector<Point> points(const Value& scene_value, const Value& route_value, const Value& plan_value,
                           const Value& problem_value, const SceneGeometry& geometry) {
     const Object& route = fields(route_value);
-    Faces faces(scene_value, geometry);
-    const std::map<RowKey, Contact> contacts = contact_rows(route, fields(plan_value));
+    const Array& solids = items(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
+    const SolidOwners owners = solid_owners(scene_value);
+    const std::map<RowKey, Contact> contacts = contact_rows(route, fields(plan_value), solids, owners);
     const Array& route_blocks = items(at(route, "blocks"));
     const Array& walls = items(at(fields(problem_value), "walls"));
     std::set<RowKey> seen;
@@ -214,66 +234,34 @@ std::vector<Point> points(const Value& scene_value, const Value& route_value, co
         if (cmp == "EQ" || !seen.insert(key).second) continue;
         const Value& name_value = get_or_null(wall, "name");
         const std::string name = is_null(name_value) ? "" : as_text(name_value);
-        const std::string family = name.substr(0, name.find(':'));
-        const std::string listed = name.find(':') == std::string::npos ? "" : name.substr(name.find(':') + 1);
         const bool lo = cmp == "GE";
-        const int axis = mode == "X" ? 0 : 2;
         Point point{i, {{"tick", integer_value(tick)}, {"axis", text(mode)}, {"side", text(lo ? "lo" : "hi")},
                         {"coordinate", at(wall, "rhs")}, {"name", name_value}},
-                    0.,
                     {}};
         std::string kind = "unmapped";
-        std::set<std::string> ids;
-        if (family == "avoidance") {
-            // The named faces, which the row holds the player beyond: outward normal + for a GE row.
-            const std::vector<std::string> named = split(listed, ',');
-            ids.insert(named.begin(), named.end());
-            for (const FaceOption& option : faces.on(axis, lo ? 1 : -1)) {
-                if (!ids.count(option.surface)) continue;
-                point.plane = num(option.plane).value;
-                for (const Value& r : option.regions) {  // tangent rectangles: (Y, Z) on an X face, (X, Y) on a Z face
-                    const Array& rect = items(r);
-                    const double a0 = num(rect[0]).value, b0 = num(rect[1]).value, a1 = num(rect[2]).value,
-                                 b1 = num(rect[3]).value;
-                    point.spans.push_back(axis == 0 ? Span{a0, a1, b0, b1} : Span{b0, b1, a0, a1});
-                }
-            }
+        std::set<std::string> blocks;
+        Value surface;
+        Array corners;
+        if (std::vector<std::int64_t> named = named_solids(name, owners); !named.empty()) {
+            const Face face = face_of(geometry, named, mode, lo);
             kind = "obstacle";
-        } else if (family == "walk_off" || family == "earlier_floor") {
-            // These rows name the blocks they hold the player off (constraints/contacts); their faces are those
-            // blocks' tops, and the side is the blocks' expanded side on the row's plane.
-            const std::vector<std::int64_t> solids = block_solids(scene_value, split(listed, '+'));
-            ids = faces.tops_of(solids);
-            const int a = mode == "X" ? 0 : 2, b = mode == "X" ? 2 : 0;
-            auto plane_of = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
-            if (!solids.empty()) {
-                point.plane = plane_of(solids.front());
-                for (auto s : solids) point.plane = lo ? std::max(point.plane, plane_of(s)) : std::min(point.plane, plane_of(s));
-                for (auto s : solids)
-                    if (plane_of(s) == point.plane)
-                        point.spans.push_back({geometry.boxes()[s][1].value, geometry.boxes()[s][4].value,
-                                               geometry.boxes()[s][b].value, geometry.boxes()[s][b + 3].value});
-                kind = "obstacle";
-            }
+            blocks = owners_of(named, owners);
+            for (const double end : {face.from, face.to}) corners.push_back(corner(mode, face.plane, end));
+            point.solids = std::move(named);
         } else if (name == "contact:region") {
             if (const auto found = contacts.find(key); found != contacts.end()) {
                 kind = found->second.kind;
-                ids = found->second.faces;
+                blocks = found->second.blocks;
+                surface = found->second.surface;
             }
         } else if (const std::string block = route_block(name, route_blocks); !block.empty()) {
             kind = "support";
-            ids = faces.tops_of(block_solids(scene_value, {block}));
+            blocks.insert(block);
         }
         point.fields.emplace_back("kind", text(kind));
-        point.fields.emplace_back("faces", array(names(ids)));
-        if (kind == "obstacle") {
-            double from = std::numeric_limits<double>::infinity(), to = -from;
-            for (const Span& span : point.spans) {
-                from = std::min(from, span.from);
-                to = std::max(to, span.to);
-            }
-            point.fields.emplace_back("corners", array({corner(mode, point.plane, from), corner(mode, point.plane, to)}));
-        }
+        point.fields.emplace_back("blocks", array(names(blocks)));
+        if (kind == "support" || kind == "ceiling" || kind == "wall") point.fields.emplace_back("surface", surface);
+        if (kind == "obstacle") point.fields.emplace_back("corners", array(std::move(corners)));
         out.push_back(std::move(point));
     }
     return out;
@@ -281,11 +269,12 @@ std::vector<Point> points(const Value& scene_value, const Value& route_value, co
 
 }  // namespace
 
-Value ground_contacts(const Value& route_value, const Value& plan_value) {
+Value ground_contacts(const Value& scene_value, const Value& route_value, const Value& plan_value) {
+    const Array& solids = items(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
     Array out;
-    for (const Support& ground : supports(fields(route_value), fields(plan_value)))
+    for (const Support& ground : supports(fields(route_value), fields(plan_value), solids, solid_owners(scene_value)))
         out.push_back(object({{"tick", integer_value(ground.tick)}, {"region", array(ground.region)},
-                              {"surface", ground.surface}}));
+                              {"surface", ground.surface}, {"blocks", array(names(ground.blocks))}}));
     return array(std::move(out));
 }
 
@@ -309,7 +298,7 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
     for (Point& point : points(scene_value, route_value, plan_value, problem_value, geometry)) {
         const double slack = num(slacks[point.wall]).value;
         if (slack > kTightSlack) continue;
-        if (!point.spans.empty()) {
+        if (!point.solids.empty()) {
             const std::int64_t tick = as_int(at(point.fields, "tick"));
             const std::string& mode = as_text(at(point.fields, "axis"));
             const int other_axis = mode == "X" ? 1 : 0;
@@ -317,21 +306,21 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
             const double step = tick + 1 < static_cast<std::int64_t>(positions.size())
                                     ? num(items(positions.at(tick + 1)).at(other_axis)).value - other
                                     : 0.;
-            // The face spans every height the player could have; the witness's feet decide which regions it passes.
+            // The name lists every solid of the face over the heights the player could have; the witness's feet
+            // decide which of them it passes beside.
             const double feet = num(ys.at(tick)).value;
-            double from = std::numeric_limits<double>::infinity(), to = -from;
-            for (const Span& span : point.spans)
-                if (feet > span.y_lo && feet < span.y_hi) {
-                    from = std::min(from, span.from);
-                    to = std::max(to, span.to);
-                }
+            std::vector<std::int64_t> beside;
+            for (auto s : point.solids)
+                if (feet > geometry.boxes()[s][1].value && feet < geometry.boxes()[s][4].value) beside.push_back(s);
             Array tight;
-            if (from <= to)
-                for (const double end : {from, to}) {
-                    const bool past = end == from ? other <= end : other >= end;
+            if (!beside.empty()) {
+                const Face face = face_of(geometry, beside, mode, as_text(at(point.fields, "side")) == "lo");
+                for (const double end : {face.from, face.to}) {
+                    const bool past = end == face.from ? other <= end : other >= end;
                     const bool reaches = (end - other) * step > 0 && std::fabs(end - other) <= std::fabs(step);
-                    if (past || reaches) tight.push_back(corner(mode, point.plane, end));
+                    if (past || reaches) tight.push_back(corner(mode, face.plane, end));
                 }
+            }
             put(point.fields, "corners", array(std::move(tight)));
         }
         point.fields.emplace_back("slack", real(slack));

@@ -65,7 +65,7 @@ Object witness_facts(const Value& scene, const Object& witness) {
     out.emplace_back("tightPoints",
                      frame::tight_guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem, replay,
                                                 at(candidate, "y")));
-    out.emplace_back("ground", frame::ground_contacts(at(rebuilt, "route"), at(rebuilt, "plan")));
+    out.emplace_back("ground", frame::ground_contacts(scene, at(rebuilt, "route"), at(rebuilt, "plan")));
     out.emplace_back("positions", positions);
     Array blocks;
     for (const Value& b : items(at(fields(at(rebuilt, "route")), "blocks"))) blocks.push_back(at(fields(b), "id"));

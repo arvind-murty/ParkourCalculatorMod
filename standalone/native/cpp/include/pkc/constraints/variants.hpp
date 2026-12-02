@@ -5,12 +5,9 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -91,9 +88,6 @@ private:
     std::vector<std::pair<std::string, Value>> analysis_cache_;     // FIFO, 128
     std::vector<std::pair<std::string, Value>> preparation_cache_;  // FIFO, 256; key: effective key + index
     std::optional<Value> active_envelopes_;  // the expanded node's conditioned envelopes during next()
-    // The ids of the merged faces each (axis, outward normal, plane, member solid) lies on, built on first use.
-    mutable std::map<std::tuple<int, std::int64_t, double, std::int64_t>, std::vector<std::string>> face_ids_;
-    mutable std::set<std::pair<int, std::int64_t>> face_ids_built_;
 };
 
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object& profile, std::int64_t through);
