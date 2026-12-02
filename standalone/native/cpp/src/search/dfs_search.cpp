@@ -273,7 +273,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
                                              {"physics", codec::encode(options_.motion)},
                                              {"domain", text(options_.domain_id)}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
-    state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, Value{nullptr}, false};
+    state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, false};
     state_.goal_owners[owner] = {};
     if (parent.value) state_.pending_goal_owner = owner;
     expand_discovery(*state_.discovery.find(owner));
@@ -316,12 +316,11 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
 
 void DfsSearch::expand_discovery(Discovery& discovery) {
     DiscoveryWork& used = *state_.discovery_work;
-    const GoalBatch batch = adapter_->next_goals(discovery.cursor, discovery.parents, discovery.continuation,
-                                                 hooks_.check);
+    const GoalBatch batch =
+        adapter_->next_goals(discovery.cursor, discovery.parents, discovery.exhausted, hooks_.check);
     used.expansions += batch.expansions;
     used.materializations += batch.materializations;
-    discovery.continuation = batch.continuation;
-    discovery.exhausted = is_truthy(at(fields(discovery.continuation), "exhausted"));
+    discovery.exhausted = batch.exhausted;
     for (const GoalRequest& request : batch.requests) {
         if (request.local_setup_alias.value_or(false)) {
             // Current-support hops/runs remain in the movement source for every next goal. They do not need an

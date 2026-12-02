@@ -71,8 +71,8 @@ EventCursor AnchorAdapter::initial_cursor(const std::vector<Program>& roots) con
 }
 
 GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector<Program>& parents,
-                                    const Value& continuation, const std::function<void()>& check) const {
-    if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted"))) return {{}, continuation, 0, 0};
+                                    bool exhausted, const std::function<void()>& check) const {
+    if (exhausted) return {{}, true, 0, 0};
     check();
     const std::int64_t end = cursor.group_end.value();
     const bool terminal = end == static_cast<std::int64_t>(anchor_policy_.anchors.size());
@@ -99,7 +99,7 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
         batch.requests.push_back(std::move(request));
     }
     if (batch.requests.empty()) throw std::invalid_argument("Required anchor has no exposed contact event: " + target);
-    batch.continuation = object({{"exhausted", boolean(true)}});
+    batch.exhausted = true;
     batch.materializations = static_cast<std::int64_t>(batch.requests.size());
     return batch;
 }

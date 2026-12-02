@@ -326,7 +326,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     const EventCursor cursor = view.adapter->initial_cursor({root});
     EXPECT_EQ(std::optional<std::int64_t>(0), cursor.anchor_index);
     EXPECT_EQ(std::optional<std::int64_t>(1), cursor.group_end);
-    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
+    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, false, [] {});
     const std::vector<GoalRequest>& requests = goals.requests;
     EXPECT_EQ((std::set<std::string>{"goal"}), goal_blocks(requests));
     ASSERT_FALSE(requests.empty());  // requests[0]
@@ -528,7 +528,7 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     AdapterView view(s, {"mid"});
     const Program root = history(s, {});
     const EventCursor cursor = view.adapter->initial_cursor({root});
-    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, kNull, [] {});
+    const GoalBatch goals = view.adapter->next_goals(cursor, {root}, false, [] {});
     const std::vector<GoalRequest>& requests = goals.requests;
     EXPECT_EQ((std::set<std::string>{"mid"}), goal_blocks(requests));
     ASSERT_FALSE(requests.empty());  // requests[0]

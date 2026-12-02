@@ -35,7 +35,7 @@ struct GoalRequest {
 
 struct GoalBatch {
     std::vector<GoalRequest> requests;
-    Value continuation;
+    bool exhausted = false;  // the cursor has no further goals
     std::int64_t expansions = 0, materializations = 0;
 };
 
@@ -75,8 +75,8 @@ public:
 
     EventCursor initial_cursor(const std::vector<Program>& roots) const;
     std::int64_t group_end(std::int64_t index) const;
-    // The next goals from `cursor`.
-    GoalBatch next_goals(const EventCursor& cursor, const std::vector<Program>& parents, const Value& continuation,
+    // The next goals from `cursor`; none once `exhausted`.
+    GoalBatch next_goals(const EventCursor& cursor, const std::vector<Program>& parents, bool exhausted,
                          const std::function<void()>& check) const;
     // for_goal(request, cursor)'s facts.
     StageFacts stage(const GoalRequest& request, const EventCursor& cursor) const;

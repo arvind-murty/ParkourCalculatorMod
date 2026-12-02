@@ -212,7 +212,6 @@ struct Discovery {  // the state's discovery of one owner
     std::vector<Program> parents;
     Nullable<FrameParent> parent;
     EventCursor cursor;
-    Value continuation;
     bool exhausted = false;
 };
 

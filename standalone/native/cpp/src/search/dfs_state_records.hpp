@@ -393,7 +393,6 @@ void describe(R& d, V& v, Discovery*) {
     v.req("parents", d.parents);
     v.req("parent", d.parent);
     v.req("cursor", d.cursor);
-    v.req("continuation", d.continuation);
     v.req("exhausted", d.exhausted);
 }
 
