@@ -207,7 +207,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
     };
     std::vector<Event> events;
     for (const ContactEvent& e : profile.contact_events)
-        if (e.axis == "Y" && e.direction == -1)
+        if (e.axis == Axis::y && e.direction == -1)
             events.push_back(
                 {e.offset, 0, dumps(codec::encode(e), true, true), e.boxes ? &*e.boxes : nullptr, nullptr});
     for (const CaseEvent& e : profile.case_events)
@@ -319,9 +319,8 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
         std::vector<ObservedPassage> variant;
         for (const Passage& passage : bundle) {
             // The domain faces of a face bound: the members' features on its axis, side and plane.
-            const auto matching = [&](const std::string& axis, std::int64_t direction, double plane) {
-                const std::int64_t index = axis == "X" ? 0 : axis == "Y" ? 1 : axis == "Z" ? 2 : -1;
-                if (index < 0) throw std::invalid_argument("Unknown face axis '" + axis + "'");
+            const auto matching = [&](Axis axis, std::int64_t direction, double plane) {
+                const std::int64_t index = axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2;
                 std::vector<std::string> matches;
                 for (const DomainFeature& f : data.features)
                     if (std::find(passage.members.begin(), passage.members.end(), f.solid_index) !=
@@ -335,7 +334,9 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
             for (const EncounterSide& face : passage.faces) {
                 std::vector<std::string> matches;
                 if (face.bounds.empty()) {
-                    matches = matching(face.axis, face.direction, face.plane.value.value().value);
+                    const std::optional<Axis> axis = single_axis(face.axis);
+                    if (!axis) throw std::invalid_argument("Unknown face axis '" + std::string(codec::enum_name(face.axis)) + "'");
+                    matches = matching(*axis, face.direction, face.plane.value.value().value);
                 } else {
                     for (const SideBound& bound : face.bounds) {
                         std::vector<std::string> more = matching(bound.axis, bound.direction, bound.plane.value);

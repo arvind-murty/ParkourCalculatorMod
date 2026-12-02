@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "gate_internal.hpp"
+#include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -236,7 +237,7 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
         std::vector<std::string> entry;
         for (const ConstraintRow& r : choice.profile.position_constraints)
-            if (r.name == std::string("grind:outside")) entry.push_back(r.mode + (r.cmp == Comparison::greater_equal ? "+" : "-"));
+            if (r.name == std::string("grind:outside")) entry.push_back(std::string(codec::enum_name(r.mode)) + (r.cmp == Comparison::greater_equal ? "+" : "-"));
         kinds.push_back(entry.empty() ? "ceiling" : "grind " + entry[0]);
     }
     std::sort(kinds.begin(), kinds.end());

@@ -44,7 +44,7 @@ std::int64_t step_kinds(const Route& route) {
 std::vector<Num> objective_seed(const Problem& problem) {
     const NumericalObjective& objective = problem.objective;
     double target = objective.custom_yaw ? radians(objective.custom_yaw->value) + M_PI / 2
-                    : objective.axis == "X" ? 0
+                    : objective.axis == Axis::x ? 0
                                             : M_PI / 2;
     if (objective.sense == ObjectiveSense::minimize) target += M_PI;
     const std::vector<Num> &yaws = problem.yaw, &bases = problem.base;

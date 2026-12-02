@@ -29,7 +29,7 @@ std::int64_t true_count(const std::vector<bool>& flags) { return std::count(flag
 Value signature_value(const std::vector<ContactEvent>& events) {
     Array parts;
     for (const ContactEvent& e : events)
-        parts.push_back(array({integer_value(e.offset), text(e.axis), integer_value(e.direction),
+        parts.push_back(array({integer_value(e.offset), codec::encode(e.axis), integer_value(e.direction),
                                codec::encode(e.plane.value()), codec::encode(e.boxes.value()),
                                codec::encode(e.surface.value_or(Nullable<std::string>{})),
                                codec::encode(e.regions.value()), text(e.role.value_or("contact")), boolean(false)}));

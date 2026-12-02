@@ -27,7 +27,7 @@ std::vector<LadderRegion> ladder_regions(const std::vector<BlockCell>& cells);
 // The region's X/Z rectangles [x0, x1, z0, z1] at height y.
 std::vector<std::array<Num, 4>> region_rectangles(const LadderRegion& region, double y);
 bool region_contains(const LadderRegion& region, const std::array<Num, 3>& position);
-std::array<Num, 2> region_axis(const LadderRegion& region, const std::string& axis);  // [lo, hi]
+std::array<Num, 2> region_axis(const LadderRegion& region, Axis axis);  // [lo, hi]
 std::vector<ClimbWall> climb_walls(const LadderRegion& region, const std::vector<Box>& solids);
 std::vector<ClimbWall> movement_contexts(const LadderRegion& region, const std::vector<Box>& solids, bool include_fall);
 std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWall& wall);

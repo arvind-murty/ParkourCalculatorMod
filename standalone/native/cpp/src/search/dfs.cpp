@@ -26,7 +26,7 @@ double monotonic() {
 }
 
 // The (mode, t1, t2, op, cmp, rhs) commit_arrival compares rows by; numbers by value.
-using RowKey = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
+using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::optional<std::int64_t>,
                           std::optional<RowOperation>, Comparison, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
 
@@ -40,7 +40,7 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
     std::vector<std::string> identities;
     for (const auto& r : retained) identities.push_back(canonical_json(to_value(r)));
     for (const ConstraintRow& row : walls) {
-        if (row.mode == "F") fail("Checkpoint retention must not fix a facing");
+        if (row.mode == ConstraintMode::facing) fail("Checkpoint retention must not fix a facing");
         if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
         const ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
         std::string identity = canonical_json(to_value(chosen));
@@ -156,7 +156,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     } else {
         Route route = prepared->route;
         if (solve.objective) {
-            route.objective = {"X", ObjectiveSense::maximize};
+            route.objective = {Axis::x, ObjectiveSense::maximize};
             route.guide_objective = solve.objective;
         }
         EvaluateHooks evaluate = solve.hooks;
@@ -199,7 +199,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         if (forward) {  // the side outcome: within kSideSlack of binding is tight
             const ConstraintRow& row = side_variant->row;
             const auto& positions = best->candidate.positions;
-            const double value = positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == "X" ? 0 : 1).value;
+            const double value = positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1).value;
             const double rhs = row.rhs.value;
             const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
             side_outcome = slack <= kSideSlack ? "tight" : "slack";
@@ -214,7 +214,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // so later checks never re-decide them; the open stretch's rows go.
             RouteBest witness = chosen;
             const std::vector<PlanEvent>& events = witness.plan.events;
-            std::vector<std::tuple<std::string, double, Comparison, double>> unsettled;
+            std::vector<std::tuple<ConstraintMode, double, Comparison, double>> unsettled;
             for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{})) {
                 const std::int64_t leg = row.leg.value();
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
@@ -223,7 +223,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             }
             std::vector<ConstraintRow> walls;
             for (const ConstraintRow& wall : witness.plan.walls) {
-                const std::tuple<std::string, double, Comparison, double> key{
+                const std::tuple<ConstraintMode, double, Comparison, double> key{
                     wall.mode, static_cast<double>(wall.t1.value()), wall.cmp, wall.rhs.value};
                 if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
             }

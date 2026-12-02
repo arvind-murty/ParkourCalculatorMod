@@ -28,12 +28,12 @@ struct RouteBlock {
 
 // The face a leg enters its target through, and the input offsets it stays outside it.
 struct ContactEntry {
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0, outside_from = 0, outside_through = 0, enter = 0;
 };
 
 struct WalkOffExit {
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0;
 };
 

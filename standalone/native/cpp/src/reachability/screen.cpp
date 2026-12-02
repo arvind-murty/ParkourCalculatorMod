@@ -32,10 +32,10 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
     } else if (!rows.empty()) {
         // The old phase boxes remain a conservative superset without a motion model.
         for (const ConstraintRow& row : rows) {
-            const std::string& mode = row.mode;
-            if ((mode != "X" && mode != "Z") || row.t2) continue;
+            const ConstraintMode mode = row.mode;
+            if ((mode != ConstraintMode::x && mode != ConstraintMode::z) || row.t2) continue;
             SpaceBox& state = tightened.states.at(static_cast<std::size_t>(row.t1.value()));
-            Interval& range = mode == "X" ? state.x : state.z;
+            Interval& range = mode == ConstraintMode::x ? state.x : state.z;
             const Comparison cmp = row.cmp;
             const double rhs = row.rhs.value;
             // max/min keep the first argument on ties.

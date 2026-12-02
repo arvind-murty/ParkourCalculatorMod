@@ -70,7 +70,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             if (!t) continue;
             const auto option = reachable_option(context, face, *t, jumping, label(name, "landing"));
             if (!option) continue;
-            ContactEvent event = contact_event(*option, "Y", -1, *t, "landing");
+            ContactEvent event = contact_event(*option, Axis::y, -1, *t, "landing");
             if (context.state.on_ground && !jumping && face.plane.value < context.state.position.value &&
                 !walk_off_allowed(context, event.boxes.value(), label(name, "landing")))
                 continue;
@@ -140,7 +140,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     // it before the blip is a wall hit followed by a blip.
                     std::vector<std::vector<ConstraintRow>> options;
                     if (sequence_allowed(event_of("blip", higher.plane), concat(lower_rows, top), name))
-                        for (const std::string axis : {"X", "Z"})
+                        for (Axis axis : {Axis::x, Axis::z})
                             for (std::int64_t sign : {-1, 1})
                                 if (exposed_side(context, *block, axis, sign, y))
                                     options.push_back({outside_row(box, axis, sign, landing, "blip:wall_avoid")});
@@ -169,12 +169,12 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                         break;
                     }
                 if (!any) continue;
-                auto entered = [&](const std::string& axis, std::int64_t sign) {
+                auto entered = [&](Axis axis, std::int64_t sign) {
                     return !entry_backward(context, axis, sign, bounding, label(id, c));
                 };
                 std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> options;
                 if (c == "blip_up") {
-                    for (const std::string axis : {"X", "Z"})
+                    for (Axis axis : {Axis::x, Axis::z})
                         for (std::int64_t sign : {-1, 1})
                             if (exposed_side(context, *block, axis, sign, y) && entered(axis, sign))
                                 for (const auto& [top, regions] : tops)
@@ -183,7 +183,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 } else {
                     for (std::int64_t xdir : {-1, 1})
                         for (std::int64_t zdir : {-1, 1})
-                            if (convex_corner(context, *block, xdir, zdir, y) && entered("X", -xdir)) {
+                            if (convex_corner(context, *block, xdir, zdir, y) && entered(Axis::x, -xdir)) {
                                 if (context.observe_corner_rows) context.observe_corner_rows();
                                 options.push_back({corner_rows(box, landing, landing + 1, xdir, zdir, higher.boxes), {}});
                             }
@@ -209,7 +209,7 @@ struct Found {
 };
 
 bool satisfies(const ConstraintRow& row, const std::vector<Num>& point) {  // _satisfies
-    const double value = point.at(row.mode == "X" ? 0 : 1).value;
+    const double value = point.at(row.mode == ConstraintMode::x ? 0 : 1).value;
     return row.cmp == Comparison::less_equal ? value <= row.rhs.value : value >= row.rhs.value;
 }
 
@@ -230,7 +230,7 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
                 f.choice.side_variant = SideVariant{sha256_hex(*f.key).substr(0, 16), satisfies(row, point), row,
-                                                    *f.move_case, face, row.mode + (row.cmp == Comparison::less_equal ? "-" : "+")};
+                                                    *f.move_case, face, std::string(codec::enum_name(row.mode)) + (row.cmp == Comparison::less_equal ? "-" : "+")};
             }
         }
         out.push_back(std::move(f.choice));
@@ -265,7 +265,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                         continue;
                     if (!interaction_allowed(context, box, 0, label(id, c), jumping)) continue;
                     const auto clearances = ceiling_clearances(context, y0, face.plane.value, jumping);
-                    for (const std::string axis : {"X", "Z"})
+                    for (Axis axis : {Axis::x, Axis::z})
                         for (std::int64_t direction : {-1, 1}) {
                             if (!exposed_side(context, *block, axis, -direction, y0) ||
                                 entry_backward(context, axis, -direction, bounding, label(id, c)))
@@ -298,7 +298,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                             // corner_rows enter across the X side facing -xdir; the Z side is only passed.
                             if (!convex_corner(context, *block, xdir, zdir, y0) ||
                                 corner_ledges(context, box, xdir, zdir, y0, face.boxes).empty() ||
-                                entry_backward(context, "X", -xdir, bounding, label(id, "corner_jump_cancel")))
+                                entry_backward(context, Axis::x, -xdir, bounding, label(id, "corner_jump_cancel")))
                                 continue;
                             for (const auto& clear : clearances) {
                                 if (context.observe_corner_rows) context.observe_corner_rows();
@@ -378,7 +378,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             if (!hit) continue;
             const auto reached = reachable_option(context, option, *hit, jumping, label(owner, "ceiling"));
             if (!reached) continue;
-            ContactEvent event = contact_event(*reached, "Y", 1, *hit, "ceiling", owner);
+            ContactEvent event = contact_event(*reached, Axis::y, 1, *hit, "ceiling", owner);
             ChoiceParts parts;
             VerticalContact contact;
             contact.state = *hit + 1;
@@ -423,10 +423,10 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             }
             regions.push_back(std::move(choice));
         }
-        std::set<std::tuple<std::string, std::int64_t, double>> sides;
+        std::set<std::tuple<Axis, std::int64_t, double>> sides;
         for (auto index : option->members) {
             const Box& box = scene.collision_scene->solids.at(index);
-            for (const std::string axis : {"X", "Z"})
+            for (Axis axis : {Axis::x, Axis::z})
                 for (std::int64_t sign : {-1, 1}) {
                     if (!exposed_side(context, *blocks.at(index), axis, sign, option->plane.value) ||
                         entry_backward(context, axis, sign, bounding, label(owner, "grind")))

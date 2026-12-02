@@ -101,7 +101,7 @@ Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns
             if (motion) out.cost[pos(axis, tick - 1)] -= out.sign * weights[axis];
         }
     } else {
-        const int axis = objective->axis.value.value() == "X" ? 0 : 1;
+        const int axis = objective->axis.value.value() == Axis::x ? 0 : 1;
         out.cost[pos(axis, tick)] = out.sign;
         out.offset = position[axis].value;
     }
@@ -156,7 +156,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
         }
     }
     for (const auto& [mode, t, t2, op, cmp, rhs] : content.rows) {
-        const int axis = mode == "X" ? 0 : 1;
+        const int axis = mode == ConstraintMode::x ? 0 : 1;
         std::vector<std::pair<std::size_t, double>> entries{{pos(axis, t), 1.}};
         Num offset = position[axis];
         if (t2.value) {
@@ -321,12 +321,12 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
     auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
     // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one (1 == 1.0) is
     // dropped.
-    using Key = std::tuple<std::string, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
+    using Key = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
     std::map<Key, Num> rows;
     auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
         for (const ConstraintRow& r : source) {
             const std::optional<std::int64_t> t = r.t1 ? r.t1 : r.offset;
-            if (r.mode == "X" || r.mode == "Z") {
+            if (r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) {
                 if (in_range(t) && (!r.t2 || in_range(r.t2))) {
                     rows.try_emplace({r.mode, *t, r.t2, r.op.value_or(RowOperation::plus), r.cmp, r.rhs.value}, r.rhs);
                     continue;

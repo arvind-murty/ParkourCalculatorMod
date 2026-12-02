@@ -878,15 +878,15 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
                 // No possible phase: wherever the member is Y-active, the envelope rules it out.
                 const Box bounds = expanded_box(test::box_of(solids.at(member)));
                 for (std::int64_t tick = begin; tick < end; ++tick)
-                    for (const char* phase : {"Y", "X", "Z"}) {
+                    for (MovementPhase phase : {MovementPhase::y, MovementPhase::x, MovementPhase::z}) {
                         const PhaseBoxes& at_tick = envelopes.phases.at(tick);
-                        const Interval& y = (std::string(phase) == "Y"   ? at_tick.y
-                                             : std::string(phase) == "X" ? at_tick.x
+                        const Interval& y = (phase == MovementPhase::y   ? at_tick.y
+                                             : phase == MovementPhase::x ? at_tick.x
                                                                          : at_tick.z).y;
                         if (boxes[member][1].value < y[1].value && y[0].value < boxes[member][4].value) {
                             const Interaction interaction = phase_alternatives(tick, bounds, {phase}, true);
                             EXPECT_TRUE(interaction_reachability(envelopes, interaction).ruled_out)
-                                << member << " " << begin << " " << tick << " " << phase;
+                                << member << " " << begin << " " << tick << " " << codec::enum_name(phase);
                         }
                     }
                 ++dropped;

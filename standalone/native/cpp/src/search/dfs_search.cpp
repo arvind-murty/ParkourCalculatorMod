@@ -749,7 +749,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
     if (args.guide_objective) {
-        route.objective = {"X", ObjectiveSense::maximize};
+        route.objective = {Axis::x, ObjectiveSense::maximize};
         route.guide_objective = args.guide_objective;
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);

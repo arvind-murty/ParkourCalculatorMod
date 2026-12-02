@@ -62,7 +62,7 @@ struct VariantItem {
     std::optional<std::vector<std::array<std::int64_t, 2>>> excluded_faces;  // [phase, side]
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
-    std::optional<std::vector<std::tuple<std::int64_t, std::string>>> possible_phases;  // [tick, phase]
+    std::optional<std::vector<std::tuple<std::int64_t, MovementPhase>>> possible_phases;  // [tick, phase]
     std::optional<std::vector<Num>> suffix_cost;
 };
 
@@ -140,7 +140,7 @@ struct EncounterLogEntry {
     std::string owner;
     std::array<std::int64_t, 2> segment{};
     std::vector<EncounterSide> sides;
-    std::vector<std::tuple<std::int64_t, std::string>> possible_phases;
+    std::vector<std::tuple<std::int64_t, MovementPhase>> possible_phases;
     std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>> covered_phases;
     std::vector<std::array<std::int64_t, 2>> excluded_faces, vertical_clear;
     std::vector<std::int64_t> uncertain;

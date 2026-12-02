@@ -17,7 +17,7 @@ namespace pkc {
 enum class NumericalObjectiveKind { position, motion };
 
 struct NumericalObjective {
-    std::string axis;  // X or Z
+    Axis axis = Axis::x;  // X or Z
     ObjectiveSense sense = ObjectiveSense::maximize;
     std::optional<Num> custom_yaw;  // scores the position along this facing instead of the axis
     std::int64_t tick = 0;

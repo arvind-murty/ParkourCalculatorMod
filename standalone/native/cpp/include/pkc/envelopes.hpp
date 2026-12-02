@@ -52,7 +52,7 @@ struct Envelopes {
 // A box an interaction reaches at `tick`: in the state itself, or in the Y, X or Z phase of that tick's movement.
 struct InteractionRegion {
     std::int64_t tick = 0;
-    std::string phase = "state";
+    MovementPhase phase = MovementPhase::state;
     Box bounds;
     bool interior = false;  // the reach must overlap the box, not only touch it
 };
@@ -65,7 +65,7 @@ struct Interaction {
 };
 
 // The interaction reaching `bounds` at `tick` in any of `phases`: one single-region alternative per phase.
-Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<std::string>& phases,
+Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<MovementPhase>& phases,
                                bool interior);
 
 Value to_value(const Envelopes& envelopes);
@@ -92,8 +92,8 @@ struct ReachVerdict {
     bool ruled_out = false;
     std::string reason;
     std::optional<std::int64_t> state, previous_state, tick;
-    std::optional<std::string> phase;
-    std::optional<std::variant<std::int64_t, std::string>> axis;  // a contradiction's index, a reach's name
+    std::optional<MovementPhase> phase;
+    std::optional<std::variant<std::int64_t, Axis>> axis;  // a contradiction's index, a reach's name
     std::optional<std::array<Num, 2>> reachable;
     std::optional<std::variant<RowRequirement, std::array<Num, 2>>> required;  // a row's, or a region's range
     std::optional<Num> gap, travel_upper_bound;

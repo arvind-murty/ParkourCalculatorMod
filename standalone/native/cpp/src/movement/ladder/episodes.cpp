@@ -14,7 +14,7 @@ namespace {
 
 bool horizontal_contact_at(const std::vector<ContactEvent>& contacts, std::int64_t t) {
     return std::any_of(contacts.begin(), contacts.end(),
-                       [&](const ContactEvent& e) { return e.axis != "Y" && e.offset == t; });
+                       [&](const ContactEvent& e) { return e.axis != Axis::y && e.offset == t; });
 }
 
 }  // namespace
@@ -51,7 +51,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
         flags.push_back(climbing[static_cast<std::size_t>(t)] || horizontal_contact_at(options.contacts, t));
     std::vector<VerticalContact> vertical;
     for (const ContactEvent& event : options.contacts) {
-        if (event.axis != "Y") continue;
+        if (event.axis != Axis::y) continue;
         if (!event.plane) fail("A vertical contact event needs its plane");
         VerticalContact row;
         row.state = event.offset + 1;

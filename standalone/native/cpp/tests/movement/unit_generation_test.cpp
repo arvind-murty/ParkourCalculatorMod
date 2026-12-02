@@ -112,7 +112,7 @@ TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
     }
 }
 
-ContactEvent horizontal(const std::string& axis, std::int64_t offset) {
+ContactEvent horizontal(Axis axis, std::int64_t offset) {
     ContactEvent e;
     e.axis = axis;
     e.offset = offset;
@@ -121,7 +121,7 @@ ContactEvent horizontal(const std::string& axis, std::int64_t offset) {
 
 TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt) {
     const std::vector<UnitVariant> choices =
-        generate_unit_programs(context("side", {horizontal("Z", 2), horizontal("X", 5)}));
+        generate_unit_programs(context("side", {horizontal(Axis::z, 2), horizontal(Axis::x, 5)}));
     EXPECT_FALSE(choices.empty());
     for (const UnitVariant& c : choices) {
         std::vector<std::int64_t> hits;

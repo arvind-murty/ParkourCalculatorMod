@@ -24,10 +24,10 @@
 namespace pkc {
 
 Value to_value(const Envelopes& envelopes) { return codec::encode(envelopes); }
-Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<std::string>& phases,
+Interaction phase_alternatives(std::int64_t tick, const Box& bounds, const std::vector<MovementPhase>& phases,
                                bool interior) {
     Interaction out;
-    for (const std::string& phase : phases) out.alternatives.push_back({{}, {{tick, phase, bounds, interior}}, {}});
+    for (MovementPhase phase : phases) out.alternatives.push_back({{}, {{tick, phase, bounds, interior}}, {}});
     return out;
 }
 
@@ -43,12 +43,12 @@ Num clamp(const Num& value) { return num_max(flt(-kCap), num_min(flt(kCap), valu
 
 SpaceBox space(const StateBox& box) { return {box[0], box[2], box[1]}; }
 
-const Interval& axis_of(const SpaceBox& box, const std::string& axis) {
-    return axis == "X" ? box.x : axis == "Y" ? box.y : box.z;
+const Interval& axis_of(const SpaceBox& box, Axis axis) {
+    return axis == Axis::x ? box.x : axis == Axis::y ? box.y : box.z;
 }
 
-const SpaceBox& phase_of(const PhaseBoxes& boxes, const std::string& phase) {
-    return phase == "Y" ? boxes.y : phase == "X" ? boxes.x : boxes.z;
+const SpaceBox& phase_of(const PhaseBoxes& boxes, MovementPhase phase) {
+    return phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
 }
 
 ReachContradiction reason(std::int64_t state, int axis, const char* why) {
@@ -73,10 +73,10 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                               std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
     for (const ConstraintRow& row : model.walls) {
-        const std::string& mode = row.mode;
-        if ((mode != "X" && mode != "Z") || row.t2) continue;
+        const ConstraintMode mode = row.mode;
+        if ((mode != ConstraintMode::x && mode != ConstraintMode::z) || row.t2) continue;
         auto& range =
-            bounds.try_emplace({row.t1.value(), mode == "X" ? 0 : 1}, Interval{flt(-kInf), flt(kInf)}).first->second;
+            bounds.try_emplace({row.t1.value(), mode == ConstraintMode::x ? 0 : 1}, Interval{flt(-kInf), flt(kInf)}).first->second;
         const Comparison cmp = row.cmp;
         const Num& rhs = row.rhs;
         if (cmp == Comparison::greater_equal || cmp == Comparison::equal) range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
@@ -257,11 +257,11 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
     const std::vector<SpaceBox>& states = envelopes.states;
     const auto count = static_cast<std::int64_t>(states.size());
     auto in_states = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t < count; };
-    std::map<std::pair<std::int64_t, std::string>, std::array<Num, 2>> tightened;
+    std::map<std::pair<std::int64_t, Axis>, std::array<Num, 2>> tightened;
     for (const ConstraintRow& row : interaction.rows) {
         const std::optional<std::int64_t> t_value = row.t1 ? row.t1 : row.offset;
-        if ((row.mode != "X" && row.mode != "Z") || !in_states(t_value)) continue;
-        const std::string& axis = row.mode;
+        if ((row.mode != ConstraintMode::x && row.mode != ConstraintMode::z) || !in_states(t_value)) continue;
+        const Axis axis = row.mode == ConstraintMode::x ? Axis::x : Axis::z;
         const std::int64_t t = *t_value;
         auto found = tightened.find({t, axis});
         std::array<Num, 2> range;
@@ -287,7 +287,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7)) {
             ReachVerdict out = ruled_out("interaction_row_unreachable");
             out.tick = t;
-            out.phase = "state";
+            out.phase = MovementPhase::state;
             out.axis = axis;
             out.reachable = std::array<Num, 2>{lo, hi};
             out.required = RowRequirement{cmp, rhs};
@@ -299,14 +299,14 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
     }
     const std::optional<std::array<Num, 2>>& origin = envelopes.origin.value;
     for (const InteractionRegion& region : interaction.regions) {
-        const std::string& phase = region.phase;
+        const MovementPhase phase = region.phase;
         const std::int64_t t = region.tick;
-        const auto size = static_cast<std::int64_t>(phase == "state" ? states.size() : envelopes.phases.size());
+        const auto size = static_cast<std::int64_t>(phase == MovementPhase::state ? states.size() : envelopes.phases.size());
         if (t < 0 || t >= size) continue;
-        const SpaceBox& domain = phase == "state" ? states[t] : phase_of(envelopes.phases[t], phase);
+        const SpaceBox& domain = phase == MovementPhase::state ? states[t] : phase_of(envelopes.phases[t], phase);
         const Box& box = region.bounds;
         if (origin) {
-            const Num& radius = envelopes.radii.at(phase == "state" || phase == "Y" ? t : t + 1);
+            const Num& radius = envelopes.radii.at(phase == MovementPhase::state || phase == MovementPhase::y ? t : t + 1);
             double gaps[2];
             for (int k = 0; k < 2; ++k) {
                 const int i = k * 2;
@@ -325,7 +325,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         }
         const bool inside = region.interior;
         for (int i = 0; i < 3; ++i) {
-            const char* axis = i == 0 ? "X" : i == 1 ? "Y" : "Z";
+            const Axis axis = i == 0 ? Axis::x : i == 1 ? Axis::y : Axis::z;
             const Interval& range = axis_of(domain, axis);
             const double lo = range[0].value, hi = range[1].value;
             const double low = box[i].value, high = box[i + 3].value;
@@ -334,7 +334,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
                 ReachVerdict out = ruled_out("interaction_region_unreachable");
                 out.tick = t;
                 out.phase = phase;
-                out.axis = std::string(axis);
+                out.axis = axis;
                 out.reachable = range;
                 out.required = std::array<Num, 2>{box[i], box[i + 3]};
                 return out;

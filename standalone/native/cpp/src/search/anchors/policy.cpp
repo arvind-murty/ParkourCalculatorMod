@@ -100,7 +100,7 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
     std::vector<std::tuple<std::int64_t, int, std::string, const std::vector<Box>*>> events;
     static const std::vector<Box> kEmpty;
     for (const auto& e : profile.contact_events)
-        if (e.axis == "Y" && e.direction == -1)
+        if (e.axis == Axis::y && e.direction == -1)
             events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kEmpty);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
@@ -387,15 +387,15 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, double 
 LegClass leg_class(double dx, double dz) {
     const std::int64_t sx = std::copysign(1., dx) > 0 ? 1 : -1, sz = std::copysign(1., dz) > 0 ? 1 : -1;
     if (std::min(std::fabs(dx), std::fabs(dz)) <= std::tan(radians(kAxisLegDegrees)) * std::max(std::fabs(dx), std::fabs(dz))) {
-        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{"X", sx}, {"Z", 1}, {"Z", -1}}};
-        return {{0., static_cast<double>(sz)}, {{"Z", sz}, {"X", 1}, {"X", -1}}};
+        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{Axis::x, sx}, {Axis::z, 1}, {Axis::z, -1}}};
+        return {{0., static_cast<double>(sz)}, {{Axis::z, sz}, {Axis::x, 1}, {Axis::x, -1}}};
     }
-    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
+    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{Axis::x, sx}, {Axis::z, sz}}};
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
-    return {"X", ObjectiveSense::maximize, flt(degrees(std::atan2(-x, z)))};
+    return {Axis::x, ObjectiveSense::maximize, flt(degrees(std::atan2(-x, z)))};
 }
 
 namespace {
@@ -505,7 +505,7 @@ GuidePoint terminal_point(const RouteDomain& data) {
         fail("Anchor search requires a finite physical landing task");
     const Support& b = block_named(scene, data.task.value->block);
     const Box& box = solid_of(scene, b);
-    const std::size_t axis = scene.objective.axis == "X" ? 0 : 2, other = 2 - axis;
+    const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2, other = 2 - axis;
     const bool high = scene.objective.sense == ObjectiveSense::maximize;
     GuidePoint point{flt(0.), b.top, flt(0.)};
     point[axis] = box[high ? axis + 3 : axis];

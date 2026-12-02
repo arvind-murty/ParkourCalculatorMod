@@ -66,8 +66,8 @@ ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t 
 
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
-    auto apply = [&](const std::string& mode, Comparison cmp, double rhs) {
-        double* interval = mode == "X" ? x : z;
+    auto apply = [&](ConstraintMode mode, Comparison cmp, double rhs) {
+        double* interval = mode == ConstraintMode::x ? x : z;
         if (cmp == Comparison::greater_equal || cmp == Comparison::equal) interval[0] = std::max(interval[0], rhs);
         if (cmp == Comparison::less_equal || cmp == Comparison::equal) interval[1] = std::min(interval[1], rhs);
     };
@@ -75,10 +75,10 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);
     for (const auto& e : profile.contact_events) {
         if (!e.regions || e.regions->empty()) continue;
-        const std::int64_t offset = e.offset + (e.axis == "Z" || (e.axis == "Y" && e.role == "step"));
+        const std::int64_t offset = e.offset + (e.axis == Axis::z || (e.axis == Axis::y && e.role == "step"));
         if (offset != 0) continue;
         for (const ConstraintRow& r :
-             finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, bounding_region(*e.regions), offset))
+             finite_rows(e.axis == Axis::x ? 0 : e.axis == Axis::y ? 1 : 2, bounding_region(*e.regions), offset))
             apply(r.mode, r.cmp, r.rhs.value);
     }
     return x[0] <= x[1] && z[0] <= z[1];

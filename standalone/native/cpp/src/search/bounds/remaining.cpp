@@ -99,7 +99,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
             } else if (!p.grounded.back()) {
                 std::int64_t boundary = 0;
                 for (const auto& e : p.contact_events)
-                    if (e.axis == "Y" && e.direction == -1 && e.boxes)
+                    if (e.axis == Axis::y && e.direction == -1 && e.boxes)
                         for (const Box& box : *e.boxes)
                             if (same_box(box, r->source_box)) boundary = std::max(boundary, e.offset + 1);
                 std::vector<std::int64_t> launches;
@@ -111,7 +111,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
                 if (std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input >= launch; }))
                     continue;
                 if (std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const ContactEvent& e) {
-                        return e.offset >= launch && e.axis == "Y" && e.direction == 1;
+                        return e.offset >= launch && e.axis == Axis::y && e.direction == 1;
                     }))
                     continue;
                 ticks = std::max<std::int64_t>(0, ticks - (n_ticks - launch));

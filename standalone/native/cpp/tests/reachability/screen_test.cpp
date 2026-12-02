@@ -329,7 +329,7 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
 }
 
 TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
-    const Objective supplied{"Z", ObjectiveSense::minimize};
+    const Objective supplied{Axis::z, ObjectiveSense::minimize};
     Object request = fields(disk_model(1.6));
     const Value run = json(R"({"version": 1, "base": [0.0, 0.0], "yaw": [0.0, 0.0],
                                "objective": {"tick": 1, "axis": "X", "sense": "MAX"},
@@ -338,7 +338,7 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
     Problem problem = prepare_problem(object(request));
     const std::vector<ConstraintRow> none;
     const DiskObjective given = disk_spec(problem, none, &supplied, false).value().objective.value();
-    EXPECT_EQ(std::optional<std::string>("Z"), given.axis.value);
+    EXPECT_EQ(std::optional<Axis>(Axis::z), given.axis.value);
     EXPECT_EQ(2, given.tick);
     EXPECT_FALSE(disk_spec(problem, none, nullptr, false).value().objective.has_value());
     problem.objective_mode = "configured";
@@ -348,7 +348,7 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     Model model = model_of(disk_model(1.75));
-    model.walls.push_back(ConstraintRow{Comparison::equal, "F", std::nullopt, Num{90., false}, 0});
+    model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, Num{90., false}, 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
     EXPECT_EQ("infeasible", disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);

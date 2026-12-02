@@ -113,7 +113,7 @@ public:
     // Hooks constraints/encounters uses on its owner.
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
-    Num coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const;
+    Num coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const;
     ConstraintRow face_row(const SideBound& face, std::int64_t t) const;
     std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }

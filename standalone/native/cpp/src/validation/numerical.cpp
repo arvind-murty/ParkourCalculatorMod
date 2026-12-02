@@ -156,39 +156,39 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         }
     }
     for (const ConstraintRow& wall : problem.walls) {
-        const std::string& mode = wall.mode;
+        const ConstraintMode mode = wall.mode;
         const std::int64_t t1 = *wall.t1;
         const std::optional<std::int64_t>& t2 = wall.t2;
         auto sign = [&] { return whole(wall.op == RowOperation::plus ? 1 : -1); };
         Num lhs;
-        if (mode == "X" || mode == "Z") {
-            const int axis = mode == "X" ? 0 : 1;
+        if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
+            const int axis = mode == ConstraintMode::x ? 0 : 1;
             lhs = positions[t1][axis];
             if (t2) lhs = add(lhs, mul(sign(), positions[*t2][axis]));
-        } else if (mode == "F") {
+        } else if (mode == ConstraintMode::facing) {
             lhs = yaw[t1];
             if (t2) lhs = add(lhs, mul(sign(), yaw[*t2]));
         } else {
             const Pair &a = positions[t1], &b = positions[t2.value()];
             const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
-            lhs = mode == "DXZ" ? sub(dx, dz) : sub(dz, dx);
+            lhs = mode == ConstraintMode::dxz ? sub(dx, dz) : sub(dz, dx);
         }
         Num residual = sub(lhs, wall.rhs);
-        if (mode == "F") residual = flt(wrap(residual.value));
+        if (mode == ConstraintMode::facing) residual = flt(wrap(residual.value));
         finite(residual, "constraint residual");
         const Comparison cmp = wall.cmp;
         const Num violation = cmp == Comparison::equal ? num_abs(residual)
             : num_max(flt(0.0), cmp == Comparison::less_equal ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
-            worst_name.value = wall.name.value_or(mode + "@" + std::to_string(t1));
+            worst_name.value = wall.name.value_or(as_text(codec::encode(mode)) + "@" + std::to_string(t1));
         }
     }
     const NumericalObjective& objective = problem.objective;
     const std::int64_t tick = objective.tick;
     Num score;
     if (!objective.custom_yaw) {
-        score = positions[tick][objective.axis == "X" ? 0 : 1];
+        score = positions[tick][objective.axis == Axis::x ? 0 : 1];
     } else {
         const double angle = radians(objective.custom_yaw->value);
         Pair point = positions[tick];

@@ -146,13 +146,13 @@ private:
             bool actual = skeleton.hit[t];
             if (actual) primary.push_back(static_cast<std::int64_t>(t));
             for (const ContactEvent& event : extra)
-                actual = actual || (event.axis != "Y" && event.offset == static_cast<std::int64_t>(t));
+                actual = actual || (event.axis != Axis::y && event.offset == static_cast<std::int64_t>(t));
             actual_hits_.push_back(actual);
         }
         std::int64_t last_offset = 0;
         for (const ContactEvent& event : extra) {
             last_offset = std::max(last_offset, event.offset + 1);
-            if (event.axis != "Y") continue;
+            if (event.axis != Axis::y) continue;
             VerticalContact row;
             row.state = event.offset + 1;
             row.plane = event.plane.value();

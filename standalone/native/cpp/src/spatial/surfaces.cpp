@@ -256,11 +256,11 @@ std::vector<ClusterSide> SceneGeometry::sides(const std::vector<std::int64_t>& m
     std::vector<ClusterSide> sides;
     for (const Rect& region : free_rectangles(boxes)) {
         std::vector<SideBound> bounds;
-        const std::tuple<const char*, int, std::int64_t, Num> edges[4] = {
-            {"X", 3, 1, region[0]}, {"X", 0, -1, region[2]}, {"Z", 5, 1, region[1]}, {"Z", 2, -1, region[3]}};
+        const std::tuple<Axis, int, std::int64_t, Num> edges[4] = {
+            {Axis::x, 3, 1, region[0]}, {Axis::x, 0, -1, region[2]}, {Axis::z, 5, 1, region[1]}, {Axis::z, 2, -1, region[3]}};
         for (const auto& [axis, edge, direction, plane] : edges) {
             if (std::isinf(plane.value)) continue;
-            const bool x = std::string(axis) == "X";
+            const bool x = axis == Axis::x;
             const int other[4] = {x ? 2 : 0, x ? 5 : 3, x ? 1 : 0, x ? 3 : 2};
             std::vector<std::int64_t> owners;
             for (std::size_t n = 0; n < active.size(); ++n) {

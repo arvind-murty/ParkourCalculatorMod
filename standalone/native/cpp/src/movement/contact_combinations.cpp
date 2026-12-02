@@ -16,7 +16,7 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 const double kBodyHeight = f32(1.8);     // the player's height
 constexpr int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};  // each axis's two tangent axes
 
-int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
+int axis_index(Axis axis) { return axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2; }
 
 }  // namespace
 
@@ -33,7 +33,7 @@ Region expanded_face(const Box& box, int axis, const Num& clearance) {
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
     const auto surface = [](const ContactEvent& e) { return e.surface ? e.surface->value : std::nullopt; };
     const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(e.plane->value) : std::nullopt; };
-    std::map<std::pair<std::int64_t, std::string>, std::size_t> merged;
+    std::map<std::pair<std::int64_t, Axis>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
         auto [found, inserted] = merged.try_emplace({events[i].offset, events[i].axis}, i);
         if (inserted) continue;
@@ -54,7 +54,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         if (value < lower || value > upper) fail(std::string(name) + " is out of range");
     };
     for (ContactEvent& event : events) {
-        if (event.axis != "X" && event.axis != "Y" && event.axis != "Z") fail("A contact event requires an X/Y/Z face");
+        if (event.axis != Axis::x && event.axis != Axis::y && event.axis != Axis::z) fail("A contact event requires an X/Y/Z face");
         if (!event.leg) fail("contact leg is out of range");
         in_range(*event.leg, "contact leg", 0, static_cast<std::int64_t>(airtimes.size()) - 1);
         const std::int64_t duration = airtimes[static_cast<std::size_t>(*event.leg)];
@@ -97,7 +97,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         for (const auto* rows : {&event.avoid_before, &event.avoid_after}) {
             if (!*rows) continue;
             for (const ConstraintRow& row : **rows) {
-                if (row.mode != "X" && row.mode != "Z")
+                if (row.mode != ConstraintMode::x && row.mode != ConstraintMode::z)
                     fail("Contact avoidance requires positional rows");
                 if (!row.t1) fail("avoidance state is out of range");
                 in_range(*row.t1, "avoidance state", 0, duration);
@@ -139,7 +139,7 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, const Con
             bool le = cmp == Comparison::less_equal;
             ConstraintRow row = at;
             row.cmp = cmp;
-            row.mode = std::string(1, "XYZ"[a]);
+            row.mode = coordinate_mode(static_cast<Axis>(a));
             row.name = "contact:region";
             row.rhs = region.at(k + 2 * le);
             rows.push_back(std::move(row));
@@ -190,13 +190,13 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         } else {
             out.horizontal.push_back({tick + 1, axis / 2, plane, whole(direction)});
         }
-        const std::int64_t region_offset = event.offset + (event.axis == "Z" || (event.axis == "Y" && step));
+        const std::int64_t region_offset = event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
         for (auto& row : finite_rows(axis, bounding_region(*event.regions), jump + region_offset))
             out.rows.push_back(std::move(row));
         const Comparison away = direction > 0 ? Comparison::less_equal : Comparison::greater_equal;
         if (axis != 1)
             for (std::int64_t avoid : event.avoid_offsets.value_or(std::vector<std::int64_t>{}))
-                out.rows.push_back(ConstraintRow{away, event.axis, "contact:avoid", plane, jump + avoid});
+                out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:avoid", plane, jump + avoid});
         for (const auto* rows : {&event.avoid_before, &event.avoid_after}) {
             if (!*rows) continue;
             for (ConstraintRow row : **rows) {
@@ -206,7 +206,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
             }
         }
         if (event.role == "reversal" && tick + 2 <= ticks)
-            out.rows.push_back(ConstraintRow{away, event.axis, "contact:reverse",
+            out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:reverse",
                                              sub(plane, mul(whole(direction), margin)), tick + 2});
     }
     return out;

@@ -69,7 +69,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
         if (hit) problem.contacts.push_back({t + 1, 0, flt(x), whole(1)});
     }
     problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
-    problem.objective = {"X", ObjectiveSense::maximize, std::nullopt, n};
+    problem.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt, n};
     problem.vertical = vertical;
     Candidate checked = validate(problem, problem.yaw);
     bool terminal_ground = true;

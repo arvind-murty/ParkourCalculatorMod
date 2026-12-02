@@ -129,7 +129,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
     std::vector<ContactEvent> contacts = merge_events(tail.contact_events);
     std::vector<bool> hit(size, false);
     for (const auto& c : contacts)
-        if (c.axis != "Y" && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
+        if (c.axis != Axis::y && c.offset >= 0 && c.offset < size) hit[c.offset] = true;
     Trace trace = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
                                         jump_impulses(tail.jump), tail.contacts,
                                         program.threshold.value_or(kDefaultThreshold));
@@ -267,7 +267,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     contacts = merge_events(std::move(contacts));
     std::vector<bool> hit(static_cast<std::size_t>(cut + size), false);
     for (const ContactEvent& c : contacts)
-        if (c.axis != "Y" && 0 <= c.offset && c.offset < cut + size) hit[static_cast<std::size_t>(c.offset)] = true;
+        if (c.axis != Axis::y && 0 <= c.offset && c.offset < cut + size) hit[static_cast<std::size_t>(c.offset)] = true;
     Trace trace = trace_ladder_schedule(program.initial, ladder, sneak, hit, jump_impulses(jump), vertical,
                                         program.threshold.value_or(kDefaultThreshold));
     if (trace.status == "invalid" || trace.ticks != cut + size) return std::nullopt;
@@ -360,7 +360,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     std::vector<ContactEvent> contacts = merge_events(std::move(shifted));
     std::vector<bool> hit(size, false);
     for (const auto& c : contacts)
-        if (c.axis != "Y" && c.offset >= cut && c.offset < cut + size) hit[c.offset - cut] = true;
+        if (c.axis != Axis::y && c.offset >= cut && c.offset < cut + size) hit[c.offset - cut] = true;
     Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
                                         jump_impulses(tail.jump), tail.contacts,
                                         program.threshold.value_or(kDefaultThreshold));
@@ -682,11 +682,11 @@ std::string move_key(const Program& parent, const Program& child) {
         out += "|case:" + e.movement_case + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
         const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
-        out += "|contact:" + e.axis + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
+        out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
     }
     const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)
-        out += "|row:" + rows[r].mode + as_text(codec::encode(rows[r].cmp)) + float_text(rows[r].rhs.value) + "@" +
+        out += "|row:" + std::string(codec::enum_name(rows[r].mode)) + std::string(codec::enum_name(rows[r].cmp)) + float_text(rows[r].rhs.value) + "@" +
                std::to_string(rows[r].t1.value()) + ":" + (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
     return out;
 }

@@ -25,7 +25,7 @@ bool meaningful_choice(const MovementChoice& choice) {
     const Profile& p = choice.profile;
     if (std::find(p.jump.begin(), p.jump.end(), true) != p.jump.end() || !p.case_events.empty()) return true;
     return std::any_of(p.contact_events.begin(), p.contact_events.end(),
-                       [&](const ContactEvent& e) { return e.axis != "Y" || !p.grounded.at(e.offset); });
+                       [&](const ContactEvent& e) { return e.axis != Axis::y || !p.grounded.at(e.offset); });
 }
 
 SolvePolicy policy_spec(const Value& value, bool first_witness) {

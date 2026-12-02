@@ -167,7 +167,7 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
     profile.jump = {false, true, false, false};
     for (std::int64_t i : {0, 2, 3}) {
         ContactEvent e;
-        e.axis = "Y";
+        e.axis = Axis::y;
         e.direction = -1;
         e.offset = i;
         e.boxes = std::vector<Box>{solid};
@@ -202,14 +202,14 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     profile.jump = {false, true, false, false};
     // A face with no bounds matches on its own plane; a corner on each bound's; a non-member's faces never match.
     EncounterSide west;
-    west.axis = "X";
+    west.axis = EncounterAxis::x;
     west.direction = -1;
     west.plane.value = plane(1, 0, -1);
     EncounterSide corner;
-    corner.axis = "XZ";
-    corner.bounds = {{"X", 1, plane(1, 0, 1), {1}}, {"Z", -1, plane(2, 2, -1), {2}}};
+    corner.axis = EncounterAxis::xz;
+    corner.bounds = {{Axis::x, 1, plane(1, 0, 1), {1}}, {Axis::z, -1, plane(2, 2, -1), {2}}};
     EncounterSide missing;
-    missing.axis = "Y";
+    missing.axis = EncounterAxis::y;
     missing.direction = 1;
     missing.plane.value = whole(7);
     Passage first;

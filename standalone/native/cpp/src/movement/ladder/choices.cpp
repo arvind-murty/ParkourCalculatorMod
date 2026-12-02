@@ -22,7 +22,7 @@ namespace {
 
 const double kBodyHeight = f32(1.8);  // the player's height
 
-int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
+int axis_index(Axis axis) { return axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2; }
 
 template <class T>
 std::vector<T> slice(const std::vector<T>& values, std::int64_t start, std::int64_t stop) {  // values[start:stop]
@@ -35,7 +35,7 @@ std::vector<T> slice(const std::vector<T>& values, std::int64_t start, std::int6
 std::int64_t true_count(const std::vector<bool>& flags) { return std::count(flags.begin(), flags.end(), true); }
 
 // An event's input slot (offset, axis, plane, direction), numbers by value.
-std::tuple<std::int64_t, std::string, double, std::int64_t> event_slot(const ContactEvent& event) {
+std::tuple<std::int64_t, Axis, double, std::int64_t> event_slot(const ContactEvent& event) {
     if (!event.plane) fail("A contact event needs its plane");
     return {event.offset, event.axis, event.plane->value, event.direction};
 }
@@ -99,7 +99,7 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     try {
         std::vector<ContactEvent> base = climb_contacts(s.hit, s.trace, wall);
         base.insert(base.end(), s.contact_events.begin(), s.contact_events.end());
-        std::set<std::tuple<std::int64_t, std::string, double, std::int64_t>> original;
+        std::set<std::tuple<std::int64_t, Axis, double, std::int64_t>> original;
         for (const ContactEvent& e : base) original.insert(event_slot(e));
         if (std::all_of(extra.begin(), extra.end(),
                         [&](const ContactEvent& e) { return original.count(event_slot(e)) > 0; }))
@@ -131,7 +131,7 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     std::vector<bool> actual;
     for (std::int64_t t = 0; t < n; ++t)
         actual.push_back(std::any_of(selected.begin(), selected.end(),
-                                     [&](const ContactEvent& e) { return e.axis != "Y" && e.offset == t; }));
+                                     [&](const ContactEvent& e) { return e.axis != Axis::y && e.offset == t; }));
     TraceOptions landing;
     landing.stop_on_landing = true;
     Trace traced = trace_ladder_schedule(
@@ -179,7 +179,7 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
     for (std::int64_t t = start; t <= stop; ++t) ladder.push_back(entry <= t && t < stop);
     for (std::int64_t t = 0; t < n; ++t)
         hits.push_back(std::any_of(finite.begin(), finite.end(),
-                                   [&](const ContactEvent& c) { return c.axis != "Y" && c.offset == t; }));
+                                   [&](const ContactEvent& c) { return c.axis != Axis::y && c.offset == t; }));
     std::vector<VerticalContact> contacts;
     for (VerticalContact c : vertical.contacts)
         if (start < c.state && c.state <= stop) {
@@ -278,7 +278,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                 if (entries.empty()) continue;
                 for (const bool jumping : state.on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
                     const std::string key =
-                        dumps(array({text(region.id), text(wall.axis), integer_value(wall.direction),
+                        dumps(array({text(region.id), codec::encode(wall.axis), integer_value(wall.direction),
                                      codec::encode(wall.plane), boolean(inside), boolean(jumping)}),
                               false, true);
                     if (!pools.by_key.count(key)) {

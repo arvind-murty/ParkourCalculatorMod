@@ -14,7 +14,23 @@
 
 namespace pkc {
 
-using SideKey = std::vector<std::tuple<std::string, std::int64_t, Num>>;  // [axis, direction, plane] per bound
+using SideKey = std::vector<std::tuple<Axis, std::int64_t, Num>>;  // [axis, direction, plane] per bound
+
+enum class EncounterAxis { x, xz, y, z };
+
+constexpr EncounterAxis encounter_axis(Axis axis) {
+    return axis == Axis::x ? EncounterAxis::x : axis == Axis::y ? EncounterAxis::y : EncounterAxis::z;
+}
+
+constexpr std::optional<Axis> single_axis(EncounterAxis axis) {
+    switch (axis) {
+        case EncounterAxis::x: return Axis::x;
+        case EncounterAxis::y: return Axis::y;
+        case EncounterAxis::z: return Axis::z;
+        case EncounterAxis::xz: return std::nullopt;
+    }
+    return std::nullopt;
+}
 
 // A cluster side an encounter can touch; its region's unbounded edges are null.
 struct EncounterSide {
@@ -22,7 +38,7 @@ struct EncounterSide {
     std::vector<SideBound> bounds;
     std::vector<std::int64_t> owners;
     std::array<Nullable<Num>, 4> region;
-    std::string axis;  // X, Z, Y, or XZ for a corner
+    EncounterAxis axis = EncounterAxis::x;  // X, Z, Y, or XZ for a corner
     std::int64_t direction = 0;
     Nullable<Num> plane;
 };

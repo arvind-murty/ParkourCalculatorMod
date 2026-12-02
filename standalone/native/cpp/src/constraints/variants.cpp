@@ -246,17 +246,17 @@ void ConstraintVariants::metric(const std::string& name, std::int64_t count) {
     state_->metrics[name] += count;
 }
 
-Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, const Envelopes& envelopes) const {
+Num ConstraintVariants::coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const {
     if (state_->reference.value)
-        return state_->reference.value->at(static_cast<std::size_t>(tick))[axis == "X" ? 0 : 1];
+        return state_->reference.value->at(static_cast<std::size_t>(tick))[mode == ConstraintMode::x ? 0 : 1];
     const SpaceBox& state = envelopes.states.at(tick);
-    const Interval& range = axis == "X" ? state.x : state.z;
+    const Interval& range = mode == ConstraintMode::x ? state.x : state.z;
     return flt((range[0].value + range[1].value) / 2);
 }
 
 ConstraintRow ConstraintVariants::face_row(const SideBound& face, std::int64_t t) const {
     const Num margin = face_clearance(inputs_.route, 0, t, face);
-    return ConstraintRow{face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, face.axis, "avoidance",
+    return ConstraintRow{face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(face.axis), "avoidance",
                          add(face.plane, mul(whole(face.direction), margin)), t, {}, {}, 0, t};
 }
 
@@ -266,11 +266,11 @@ std::string ConstraintVariants::effective_key(const std::vector<ConstraintRow>& 
     Array bounds;
     for (const ConstraintRow& row : canonical_rows(rows)) {
         const std::int64_t t = *row.t1;
-        const Interval& range = row.mode == "X" ? states.at(t).x : states.at(t).z;
+        const Interval& range = row.mode == ConstraintMode::x ? states.at(t).x : states.at(t).z;
         const double lo = range[0].value, hi = range[1].value, rhs = row.rhs.value;
         if ((row.cmp == Comparison::greater_equal && lo >= rhs) ||
             (row.cmp == Comparison::less_equal && hi <= rhs)) continue;
-        bounds.push_back(array({integer_value(t), text(row.mode), codec::encode(row.cmp), value(row.rhs)}));
+        bounds.push_back(array({integer_value(t), codec::encode(row.mode), codec::encode(row.cmp), value(row.rhs)}));
     }
     return digest(array(std::move(bounds)));
 }
@@ -314,7 +314,7 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
         const std::int64_t t = c.offset;
         const Region& region = c.region;
         const Box bounds{region[0], flt(-kInf), region[1], region[2], flt(kInf), region[3]};
-        const Interaction contact{{}, {{t, "state", bounds, true}}, {}};
+        const Interaction contact{{}, {{t, MovementPhase::state, bounds, true}}, {}};
         std::vector<std::vector<ConstraintRow>> rows;
         if (interaction_reachability(envelopes, contact).ruled_out) {
             rows.emplace_back();

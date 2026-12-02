@@ -21,7 +21,7 @@ namespace {
 
 // Whether the envelopes rule out the collision box at `tick` in `phases`.
 bool ruled_out(const Envelopes& envelopes, const Box& solid, std::int64_t tick,
-               const std::vector<std::string>& phases) {
+               const std::vector<MovementPhase>& phases) {
     const Interaction interaction = phase_alternatives(tick, expanded_box(solid), phases, false);
     return interaction_reachability(envelopes, interaction).ruled_out;
 }
@@ -50,8 +50,8 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
                                               const std::string& block_id, const Region& region, double x, double z) {
     const double clearance = kSolverMargin;
     std::vector<std::pair<double, ConstraintRow>> rows;
-    const std::tuple<const char*, double, double, double> axes[] = {{"X", x, region[0].value, region[2].value},
-                                                                    {"Z", z, region[1].value, region[3].value}};
+    const std::tuple<ConstraintMode, double, double, double> axes[] = {{ConstraintMode::x, x, region[0].value, region[2].value},
+                                                                    {ConstraintMode::z, z, region[1].value, region[3].value}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
         for (const auto& [cmp, edge] : {std::pair{Comparison::less_equal, lo - clearance},
                                        {Comparison::greater_equal, hi + clearance}}) {
@@ -115,7 +115,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                     planned_floor |= event.offset == offset && (event.role == "landing" || event.role == "step") &&
                                      event.plane.value().value == top &&
                                      has_solid(event.boxes.value(), solid_of(block));
-                if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {"Y"}))) continue;
+                if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {MovementPhase::y}))) continue;
                 emit(offset, block, "earlier_floor");
             }
         }
@@ -132,7 +132,8 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
             const bool stair_fails = vertical_step({row}, jumps, profile.sneak, threshold, 0, profile.position.at(0),
                                                    profile.velocity.at(0), false, true, 0)
                                          .failed;
-            if (stair_fails || (envelopes && ruled_out(*envelopes, solid_of(block), 0, {"Y", "X", "Z"}))) continue;
+            if (stair_fails || (envelopes && ruled_out(*envelopes, solid_of(block), 0,
+                                                     {MovementPhase::y, MovementPhase::x, MovementPhase::z}))) continue;
             emit(1, block, "unplanned_stair");
         }
     }
@@ -149,7 +150,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     std::vector<const Support*> feet;
     for (const Support& block : scene.blocks)
         if (std::fabs(block.top.value - y0) < 1e-7 &&
-            !ruled_out(envelopes, solids.at(block.solid_index.value()), cut, {"Y"}))
+            !ruled_out(envelopes, solids.at(block.solid_index.value()), cut, {MovementPhase::y}))
             feet.push_back(&block);
     std::vector<std::pair<const Support*, Region>> regions;
     for (const Support* b : feet)
@@ -231,8 +232,9 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     const std::vector<ConstraintRow> rows =
         avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0].value + state.x[1].value) / 2,
                            (0. + state.z[0].value + state.z[1].value) / 2);
-    std::map<std::pair<std::string, int>, ConstraintRow> face;
-    for (const auto& row : rows) face[{row.mode, row.cmp == Comparison::greater_equal ? 1 : -1}] = row;
+    std::map<std::pair<Axis, int>, ConstraintRow> face;
+    for (const auto& row : rows)
+        face[{row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
     for (auto i : members) {
         const Box& box = solids.at(i);
@@ -253,13 +255,13 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
             beyond[k] = lo >= high[k] ? 1 : hi <= low[k] ? -1 : 0;
             displacement[k] = (lo + hi) / 2 - (low[k] + high[k]) / 2;
         }
-    using Face = std::pair<std::string, int>;
-    const char* xz[2] = {"X", "Z"};
+    using Face = std::pair<Axis, int>;
+    const Axis xz[2] = {Axis::x, Axis::z};
     std::vector<std::vector<Face>> sets;
     if (beyond[0] == 0 && beyond[1] == 0) {
         std::vector<Face> all;
         for (const auto& row : rows) {  // in the face's row order
-            Face f{row.mode, row.cmp == Comparison::greater_equal ? 1 : -1};
+            Face f{row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1};
             if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
         }
         sets = {all};
@@ -286,7 +288,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         const NumBox& b = geometry.boxes()[cluster[k]];
         if (b[1].value < y0 && y0 - 1e-6 < b[4].value) active.push_back(static_cast<std::int64_t>(k));
     }
-    std::map<Face, double> edge{{{"X", -1}, r0}, {{"X", 1}, r2}, {{"Z", -1}, r1}, {{"Z", 1}, r3}};
+    std::map<Face, double> edge{{{Axis::x, -1}, r0}, {{Axis::x, 1}, r2}, {{Axis::z, -1}, r1}, {{Axis::z, 1}, r3}};
     std::set<Face> open_faces;
     for (const ClusterSide& side : geometry.sides(cluster, active))
         for (const SideBound& bound : side.bounds) {

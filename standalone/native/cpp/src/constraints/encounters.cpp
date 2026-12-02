@@ -20,7 +20,7 @@ namespace pkc {
 
 namespace {
 
-constexpr const char* kPhases[3] = {"Y", "X", "Z"};
+constexpr MovementPhase kPhases[3] = {MovementPhase::y, MovementPhase::x, MovementPhase::z};
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 using Region = std::array<double, 4>;
@@ -50,18 +50,18 @@ const EncounterSide& side_at(const VariantItem& item, std::int64_t i) { return i
 bool same(const VariantItem& item, std::int64_t a, std::int64_t b) {
     if (a == b) return true;
     const EncounterSide &first = side_at(item, a), &second = side_at(item, b);
-    return first.axis != "Y" && second.axis != "Y" && nested(region(first), region(second));
+    return first.axis != EncounterAxis::y && second.axis != EncounterAxis::y && nested(region(first), region(second));
 }
 
 // The axis bounds [lo, hi] of an envelope state or phase box.
-std::pair<double, double> range_of(const SpaceBox& bounds, const std::string& axis) {
-    const Interval& r = axis == "X" ? bounds.x : axis == "Y" ? bounds.y : bounds.z;
+std::pair<double, double> range_of(const SpaceBox& bounds, ConstraintMode mode) {
+    const Interval& r = mode == ConstraintMode::x ? bounds.x : mode == ConstraintMode::y ? bounds.y : bounds.z;
     return {r[0].value, r[1].value};
 }
 
 bool satisfied(const EncounterSide& side, const SpaceBox& bounds) {
     for (const SideBound& bound : side.bounds) {
-        const auto [lo, hi] = range_of(bounds, bound.axis);
+        const auto [lo, hi] = range_of(bounds, coordinate_mode(bound.axis));
         const double plane = bound.plane.value;
         if (!(bound.direction > 0 ? lo >= plane : hi <= plane)) return false;
     }
@@ -70,7 +70,7 @@ bool satisfied(const EncounterSide& side, const SpaceBox& bounds) {
 
 bool reaches(const EncounterSide& side, const SpaceBox& bounds) {
     for (const SideBound& bound : side.bounds) {
-        const auto [lo, hi] = range_of(bounds, bound.axis);
+        const auto [lo, hi] = range_of(bounds, coordinate_mode(bound.axis));
         const double plane = bound.plane.value;
         if (!(bound.direction > 0 ? hi >= plane : lo <= plane)) return false;
     }
@@ -80,7 +80,7 @@ bool reaches(const EncounterSide& side, const SpaceBox& bounds) {
 // A cluster side as the variant state keeps it.
 EncounterSide encounter_side(const ClusterSide& side) {
     EncounterSide out;
-    std::set<std::string> axes;
+    std::set<Axis> axes;
     std::set<std::int64_t> all;
     for (const SideBound& b : side.bounds) {
         out.key.emplace_back(b.axis, b.direction, b.plane);
@@ -91,7 +91,7 @@ EncounterSide encounter_side(const ClusterSide& side) {
     out.owners.assign(all.begin(), all.end());
     for (int i = 0; i < 4; ++i)
         if (!std::isinf(side.region[i].value)) out.region[i] = Nullable<Num>{side.region[i]};
-    out.axis = axes.size() == 1 ? *axes.begin() : "XZ";
+    out.axis = axes.size() == 1 ? encounter_axis(*axes.begin()) : EncounterAxis::xz;
     if (side.bounds.size() == 1) {
         out.direction = side.bounds[0].direction;
         out.plane = Nullable<Num>{side.bounds[0].plane};
@@ -135,8 +135,8 @@ EncounterSide vertical_side(const Cluster& cluster, double y_lo) {
         for (const auto& b : cluster.boxes) plane = num_min(plane, b[1]);
     }
     EncounterSide out;
-    out.key = {{"Y", direction, plane}};
-    out.axis = "Y";
+    out.key = {{Axis::y, direction, plane}};
+    out.axis = EncounterAxis::y;
     out.direction = direction;
     out.plane = Nullable<Num>{plane};
     return out;
@@ -146,7 +146,7 @@ EncounterSide vertical_side(const Cluster& cluster, double y_lo) {
 // pin at tick+1 (post-contact travel envelopes can extend beyond the support's footprint).
 SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelopes, std::int64_t tick) {
     for (const ContactEvent& e : profile.contact_events) {
-        if (e.axis != "Y" || e.direction != -1 || e.offset + 1 != tick || !e.regions) continue;
+        if (e.axis != Axis::y || e.direction != -1 || e.offset + 1 != tick || !e.regions) continue;
         const auto& regions = *e.regions;
         Num x0 = regions[0][0], z0 = regions[0][1], x1 = regions[0][2], z1 = regions[0][3];
         for (const auto& rect : regions) {
@@ -194,7 +194,7 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
     for (const ContactEvent& e : profile.contact_events) {
-        if (e.axis != "Y" || e.direction != -1 || !(e.role == "landing" || e.role == "step")) continue;
+        if (e.axis != Axis::y || e.direction != -1 || !(e.role == "landing" || e.role == "step")) continue;
         const std::int64_t cut = e.offset + 1;
         if (0 < cut && cut < through) cuts.insert(cut);
     }
@@ -215,7 +215,7 @@ std::int64_t settled_through(const VariantProfile& profile, std::int64_t through
 }
 
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {
-    using Key = std::tuple<std::int64_t, std::int64_t, std::string, Comparison>;
+    using Key = std::tuple<std::int64_t, std::int64_t, ConstraintMode, Comparison>;
     std::vector<std::pair<Key, ConstraintRow>> bounds;
     for (const ConstraintRow& row : rows) {
         const std::int64_t t = row.t1 ? *row.t1 : row.offset.value();
@@ -243,8 +243,8 @@ std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows
 bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,
                    const std::vector<ConstraintRow>& required) {
     const std::vector<SpaceBox>& states = envelopes.states;
-    std::vector<std::pair<std::pair<std::int64_t, std::string>, std::pair<double, double>>> bounds;
-    auto lookup = [&](std::int64_t t, const std::string& axis) -> std::pair<double, double>& {
+    std::vector<std::pair<std::pair<std::int64_t, ConstraintMode>, std::pair<double, double>>> bounds;
+    auto lookup = [&](std::int64_t t, ConstraintMode axis) -> std::pair<double, double>& {
         for (auto& [key, value] : bounds)
             if (key.first == t && key.second == axis) return value;
         bounds.push_back({{t, axis}, range_of(states.at(t), axis)});
@@ -309,7 +309,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     };
     auto boundary = [&](std::int64_t tick) {
         const SpaceBox bounds = support_region(profile, envelopes, tick);
-        const auto [y_lo, y_hi] = range_of(bounds, "Y");
+        const auto [y_lo, y_hi] = range_of(bounds, ConstraintMode::y);
         const auto members = active(cluster, y_lo, y_hi);
         if (members.empty()) return std::vector<std::int64_t>{index(vertical_side(cluster, y_lo))};
         std::vector<std::int64_t> out;
@@ -328,13 +328,13 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     const std::vector<PhaseBoxes>& envelope_phases = envelopes.phases;
     for (std::int64_t tick = *item.begin; tick < *item.end; ++tick) {
         for (int p = 0; p < 3; ++p) {
-            const std::string phase = kPhases[p];
+            const MovementPhase phase = kPhases[p];
             owner.check();
             owner.metric("phaseChecks");
             const std::int64_t at_phase = 3 * tick + p;
             const PhaseBoxes& boxes = envelope_phases.at(tick);
-            const SpaceBox& bounds = phase == "Y" ? boxes.y : phase == "X" ? boxes.x : boxes.z;
-            const auto [y_lo, y_hi] = range_of(bounds, "Y");
+            const SpaceBox& bounds = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
+            const auto [y_lo, y_hi] = range_of(bounds, ConstraintMode::y);
             const auto members = active(cluster, y_lo, y_hi);
             if (members.empty()) {
                 const std::int64_t vertical = index(vertical_side(cluster, y_lo));
@@ -365,12 +365,12 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 owner.metric("uncertainPhases");
                 continue;
             }
-            const auto states_x = phase_states(tick, phase, "X"), states_z = phase_states(tick, phase, "Z");
+            const auto states_x = phase_states(tick, phase, Axis::x), states_z = phase_states(tick, phase, Axis::z);
             std::vector<std::pair<std::int64_t, std::vector<ConstraintRow>>> faces;
             for (auto i : sides_of(reachable)) {
                 std::vector<ConstraintRow> rows;
                 for (const SideBound& bound : sides[i].bounds)
-                    for (auto t : bound.axis == "X" ? states_x : states_z) rows.push_back(owner.face_row(bound, t));
+                    for (auto t : bound.axis == Axis::x ? states_x : states_z) rows.push_back(owner.face_row(bound, t));
                 faces.emplace_back(i, std::move(rows));
             }
             std::vector<Interaction> face_queries;
@@ -401,7 +401,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             phases.push_back(std::move(phase_options));
         }
     }
-    std::vector<std::tuple<std::int64_t, std::string>> possible;
+    std::vector<std::tuple<std::int64_t, MovementPhase>> possible;
     for (const EncounterPhase& p : phases) possible.emplace_back(p.at / 3, kPhases[p.at % 3]);
     // A ranking lower bound only: it cannot exclude a side or timing.
     std::vector<double> suffix(phases.size() + 1, 0.);
@@ -508,7 +508,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     const VariantItem item = prepare_encounter(owner, unprepared, envelopes);
     const std::vector<std::int64_t>& entry = *item.entry_faces;
     std::vector<std::int64_t> history;
-    if (entry.size() == 1 && side_at(item, entry[0]).axis != "Y") history = {entry[0]};
+    if (entry.size() == 1 && side_at(item, entry[0]).axis != EncounterAxis::y) history = {entry[0]};
     if (!cursor.pending) cursor.pending = std::vector<EncounterWalk>{EncounterWalk{0, {}, history, {}}};
     if (!cursor.seen) cursor.seen.emplace();
     if (!cursor.completed) cursor.completed.emplace();

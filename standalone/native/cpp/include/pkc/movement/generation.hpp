@@ -27,7 +27,7 @@ struct GateLabel {
 
 struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
     std::array<double, 2> point;
-    std::set<std::pair<std::string, std::int64_t>> allowed;
+    std::set<Move> allowed;
     Num margin;
 };
 

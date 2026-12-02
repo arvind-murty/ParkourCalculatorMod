@@ -53,7 +53,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
         FloorExclusion floor{block.id, block.top, remaining, highest};
         for (std::int64_t t = 0; t < remaining; ++t) {
             ReachVerdict checked =
-                interaction_reachability(envelopes, Interaction{{}, {{t, "Y", top_face, false}}, {}});
+                interaction_reachability(envelopes, Interaction{{}, {{t, MovementPhase::y, top_face, false}}, {}});
             if (!checked.ruled_out) {
                 Viability out = live("possible_first_floor_contact");
                 out.block = block.id;

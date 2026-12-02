@@ -11,7 +11,7 @@ Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const
              const std::vector<ContactEvent>& finite, const Num& threshold) {
     std::vector<bool> hit(ticks, false), jump(ticks, false);
     for (const auto& c : finite)
-        if (c.axis != "Y" && c.offset >= 0 && c.offset < ticks) hit[c.offset] = true;
+        if (c.axis != Axis::y && c.offset >= 0 && c.offset < ticks) hit[c.offset] = true;
     if (ticks) jump[0] = jumping;
     return trace_ladder_schedule(initial, std::vector<bool>(ticks + 1, false), std::vector<bool>(ticks, false), hit,
                                  jump_impulses(jump), vertical, threshold);

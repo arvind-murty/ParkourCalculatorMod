@@ -13,9 +13,9 @@
 
 namespace pkc {
 
-ConstraintRow outside_row(const Box& box, const std::string& axis, std::int64_t sign, std::int64_t state,
+ConstraintRow outside_row(const Box& box, Axis axis, std::int64_t sign, std::int64_t state,
                           const std::string& name = "case:outside");
-bool exposed_side(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign,
+bool exposed_side(const GenerationContext& context, const Support& block, Axis axis, std::int64_t sign,
                   double y);
 bool convex_corner(const GenerationContext& context, const Support& block, std::int64_t x_direction,
                    std::int64_t z_escape, double y);
@@ -36,7 +36,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
                                   std::int64_t z_escape, double feet, const std::vector<Box>& boxes);
 
 // The first leg's contact with `option` at `offset`, named by `block_id` when given.
-ContactEvent contact_event(const FaceOption& option, const std::string& axis, std::int64_t direction,
+ContactEvent contact_event(const FaceOption& option, Axis axis, std::int64_t direction,
                            std::int64_t offset, const std::string& role,
                            std::optional<std::string> block_id = std::nullopt);
 std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event,

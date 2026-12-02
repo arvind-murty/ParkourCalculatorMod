@@ -48,7 +48,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     if (query.role != "required_contact" && query.role != "unwanted_contact" && query.role != "approach_prerequisite")
         throw std::invalid_argument("Unknown interaction role");
     for (const InteractionWindow& w : query.windows)
-        if (w.tick < 0 || (w.phase != "Y" && w.phase != "X" && w.phase != "Z"))
+        if (w.tick < 0 || w.phase == MovementPhase::state)
             throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
     InteractionProof proof;
     proof.policy = kProofPolicy;
@@ -92,7 +92,7 @@ std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const P
         ProgramProof out{"required_interaction_unreachable", tick, boxes};
         for (const Box& box : boxes) {
             const InteractionQuery query{box, "required_contact", false, std::nullopt,
-                                         {{tick, "Y"}, {tick, "X"}, {tick, "Z"}}};
+                                         {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};
             InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
             if (proof.status != "absent") return std::nullopt;
             if (!out.proof) out.proof = std::move(proof);

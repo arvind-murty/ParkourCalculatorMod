@@ -16,7 +16,7 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes);
 // One bounding plane of a free side region: the plane `axis` = `plane`, faced by moving in `direction`, and the
 // solids whose faces lie in it.
 struct SideBound {
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0;
     Num plane;
     std::vector<std::int64_t> owners;

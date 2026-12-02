@@ -11,6 +11,25 @@ PKC_RECORD(ScopeRequest);
 PKC_RECORD(SolveScope);
 
 template <>
+struct EnumNames<Axis> {
+    inline static constexpr std::array<std::pair<Axis, std::string_view>, 3> values{{
+        {Axis::x, "X"}, {Axis::y, "Y"}, {Axis::z, "Z"}}};
+};
+
+template <>
+struct EnumNames<ConstraintMode> {
+    inline static constexpr std::array<std::pair<ConstraintMode, std::string_view>, 6> values{{
+        {ConstraintMode::dxz, "DXZ"}, {ConstraintMode::dzx, "DZX"}, {ConstraintMode::facing, "F"},
+        {ConstraintMode::x, "X"}, {ConstraintMode::y, "Y"}, {ConstraintMode::z, "Z"}}};
+};
+
+template <>
+struct EnumNames<MovementPhase> {
+    inline static constexpr std::array<std::pair<MovementPhase, std::string_view>, 4> values{{
+        {MovementPhase::x, "X"}, {MovementPhase::y, "Y"}, {MovementPhase::z, "Z"}, {MovementPhase::state, "state"}}};
+};
+
+template <>
 struct EnumNames<Comparison> {
     inline static constexpr std::array<std::pair<Comparison, std::string_view>, 3> values{{
         {Comparison::equal, "EQ"}, {Comparison::greater_equal, "GE"}, {Comparison::less_equal, "LE"}}};

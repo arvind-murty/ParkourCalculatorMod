@@ -22,9 +22,9 @@ const Box& solid_of(const GenerationContext& context, const Support& block) {
     return context_scene(context).collision_scene.value().solids.at(block.solid_index.value());
 }
 
-std::vector<ContactOption> faces(const GenerationContext& context, const Support& block, const std::string& axis,
+std::vector<ContactOption> faces(const GenerationContext& context, const Support& block, Axis axis,
                                  std::int64_t sign) {
-    return context_geometry(context).contact_options(axis == "X" ? 0 : axis == "Y" ? 1 : 2, sign, flt(0.),
+    return context_geometry(context).contact_options(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, sign, flt(0.),
                                                     {block.solid_index.value()});
 }
 
@@ -33,15 +33,15 @@ double height(const GenerationContext& context, const Support& block, double y) 
     return std::min(std::max(y, box[1].value + 1e-7), box[4].value - 1e-7);
 }
 
-std::vector<ConstraintRow> tangent_rows(const Box& box, const std::string& axis, std::int64_t state) {
-    const std::size_t a = axis == "X" ? 0 : 2;
-    return {ConstraintRow{Comparison::greater_equal, axis, "case:finite", add(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin)), state},
-            ConstraintRow{Comparison::less_equal, axis, "case:finite", sub(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin)), state}};
+std::vector<ConstraintRow> tangent_rows(const Box& box, Axis axis, std::int64_t state) {
+    const std::size_t a = axis == Axis::x ? 0 : 2;
+    return {ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), "case:finite", add(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin)), state},
+            ConstraintRow{Comparison::less_equal, coordinate_mode(axis), "case:finite", sub(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin)), state}};
 }
 
-Box side_run(const Box& box, const std::vector<Box>& boxes, const std::string& axis, std::int64_t sign,
-             const std::string& along) {
-    const std::size_t s = axis == "X" ? 0 : 2, a = along == "X" ? 0 : 2;
+Box side_run(const Box& box, const std::vector<Box>& boxes, Axis axis, std::int64_t sign,
+             Axis along) {
+    const std::size_t s = axis == Axis::x ? 0 : 2, a = along == Axis::x ? 0 : 2;
     auto plane = [&](const Box& b) { return sign > 0 ? b[s + 3].value : b[s].value; };
     Num lo = box[a], hi = box[a + 3];
     for (bool grown = true; grown;) {
@@ -68,18 +68,18 @@ std::vector<ConstraintRow> named_rows(std::vector<ConstraintRow> rows, const std
 
 }  // namespace
 
-ConstraintRow outside_row(const Box& box, const std::string& axis, std::int64_t sign, std::int64_t state,
+ConstraintRow outside_row(const Box& box, Axis axis, std::int64_t sign, std::int64_t state,
                           const std::string& name) {
-    const std::size_t a = axis == "X" ? 0 : 2;
+    const std::size_t a = axis == Axis::x ? 0 : 2;
     const Num rhs = sign > 0 ? add(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin))
                              : sub(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin));
-    return ConstraintRow{sign > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, name, rhs, state};
+    return ConstraintRow{sign > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), name, rhs, state};
 }
 
-bool exposed_side(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign,
+bool exposed_side(const GenerationContext& context, const Support& block, Axis axis, std::int64_t sign,
                   double y) {
     y = height(context, block, y);
-    const std::size_t lo = axis == "X" ? 0 : 1, hi = axis == "X" ? 2 : 3;
+    const std::size_t lo = axis == Axis::x ? 0 : 1, hi = axis == Axis::x ? 2 : 3;
     for (const ContactOption& option : faces(context, block, axis, sign))
         for (const Rect& r : option.regions)
             if (r[lo].value <= y && y < r[hi].value) return true;
@@ -92,11 +92,11 @@ bool convex_corner(const GenerationContext& context, const Support& block, std::
     y = height(context, block, y);
     const double x = x_direction > 0 ? box[0].value : box[3].value, z = z_escape > 0 ? box[5].value : box[2].value;
     bool x_side = false, z_side = false;
-    for (const ContactOption& o : faces(context, block, "X", -x_direction))
+    for (const ContactOption& o : faces(context, block, Axis::x, -x_direction))
         for (const Rect& r : o.regions)
             x_side = x_side || (r[0].value <= y && y < r[2].value && r[1].value <= z && z <= r[3].value);
     if (!x_side) return false;
-    for (const ContactOption& o : faces(context, block, "Z", z_escape))
+    for (const ContactOption& o : faces(context, block, Axis::z, z_escape))
         for (const Rect& r : o.regions)
             z_side = z_side || (r[1].value <= y && y < r[3].value && r[0].value <= x && x <= r[2].value);
     return z_side;
@@ -106,16 +106,16 @@ std::vector<ConstraintRow> corner_rows(const Box& box, std::int64_t first, std::
                                        std::int64_t x_direction, std::int64_t z_escape,
                                        const std::vector<Box>& boxes_given) {
     const std::vector<Box> boxes = boxes_given.empty() ? std::vector<Box>{box} : boxes_given;
-    std::vector<ConstraintRow> result{outside_row(box, "X", -x_direction, first),
-                                      outside_row(box, "Z", z_escape, second)};
-    for (auto& r : tangent_rows(side_run(box, boxes, "X", -x_direction, "Z"), "Z", first)) result.push_back(r);
-    ConstraintRow cross = outside_row(box, "X", -x_direction, second);
+    std::vector<ConstraintRow> result{outside_row(box, Axis::x, -x_direction, first),
+                                      outside_row(box, Axis::z, z_escape, second)};
+    for (auto& r : tangent_rows(side_run(box, boxes, Axis::x, -x_direction, Axis::z), Axis::z, first)) result.push_back(r);
+    ConstraintRow cross = outside_row(box, Axis::x, -x_direction, second);
     cross.cmp = x_direction > 0 ? Comparison::greater_equal : Comparison::less_equal;
     // Flipped from the outside side (face - margin) to the margin past the face.
     cross.rhs = add(cross.rhs, flt(x_direction * 2 * kSolverMargin));
     cross.name = "case:cross_x";
     result.push_back(std::move(cross));
-    for (auto& r : tangent_rows(side_run(box, boxes, "Z", z_escape, "X"), "X", second)) result.push_back(r);
+    for (auto& r : tangent_rows(side_run(box, boxes, Axis::z, z_escape, Axis::x), Axis::x, second)) result.push_back(r);
     return result;
 }
 
@@ -156,16 +156,16 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
         bool reachable = false;  // the first reachable region stops the queries
         for (const Region& r : option.regions) {
             if (bounds_allowed_many(context, {Box{r[0], whole(0), r[1], r[2], whole(0), r[3]}}, 0, label, jumping,
-                                    {"Y"})[0]) {
+                                    {MovementPhase::y})[0]) {
                 reachable = true;
                 break;
             }
         }
         if (!reachable) continue;
         std::vector<ConstraintRow> rows;
-        std::set<std::tuple<std::string, std::int64_t, double>> sides;
+        std::set<std::tuple<Axis, std::int64_t, double>> sides;
         for (std::int64_t index : option.members)
-            for (const std::string axis : {"X", "Z"})
+            for (Axis axis : {Axis::x, Axis::z})
                 for (std::int64_t sign : {-1, 1})
                     if (exposed_side(context, *blocks.at(index), axis, sign, plane)) {
                         ConstraintRow row = outside_row(solids.at(index), axis, sign, 0, "ceiling_clear:" + owner);
@@ -194,9 +194,9 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
     std::optional<double> z;
     for (const ConstraintRow& r : corner_rows(box, 0, 1, x_direction, z_escape, boxes)) {
         if (*r.t1 != 1) continue;
-        if (r.mode == "X" && r.cmp == Comparison::greater_equal) lo = std::max(lo, r.rhs.value);
-        if (r.mode == "X" && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs.value);
-        if (r.mode == "Z" && !z) z = r.rhs.value;
+        if (r.mode == ConstraintMode::x && r.cmp == Comparison::greater_equal) lo = std::max(lo, r.rhs.value);
+        if (r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs.value);
+        if (r.mode == ConstraintMode::z && !z) z = r.rhs.value;
     }
     std::set<double> planes;
     for (const auto& option : context_top_faces(context))
@@ -207,7 +207,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
     return {planes.begin(), planes.end()};
 }
 
-ContactEvent contact_event(const FaceOption& option, const std::string& axis, std::int64_t direction,
+ContactEvent contact_event(const FaceOption& option, Axis axis, std::int64_t direction,
                            std::int64_t offset, const std::string& role, std::optional<std::string> block_id) {
     ContactEvent event;
     event.leg = 0;
@@ -227,11 +227,11 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
                                          const std::string& owner) {
     const std::vector<Region>& regions = event.regions.value();
     if (regions.size() == 1 || !context.region_items) return {};
-    const std::string& axis = event.axis;
-    const std::int64_t offset = event.offset + (axis == "Z" || (axis == "Y" && event.role == "step"));
+    Axis axis = event.axis;
+    const std::int64_t offset = event.offset + (axis == Axis::z || (axis == Axis::y && event.role == "step"));
     RegionChoice choice{offset, owner, event.surface.value().value.value(), {}};
     for (const Region& r : regions)
-        choice.options.push_back(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, r, 0, offset));
+        choice.options.push_back(finite_rows(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, r, 0, offset));
     return {std::move(choice)};
 }
 
@@ -241,7 +241,7 @@ std::optional<FaceOption> reachable_option(const GenerationContext& context, con
     kept.regions.clear();
     for (const Region& r : option.regions) {  // each region's reachability, then its O10 check
         if (bounds_allowed_many(context, {Box{r[0], whole(0), r[1], r[2], whole(0), r[3]}}, tick, label, jumping,
-                                {"Y"})[0] &&
+                                {MovementPhase::y})[0] &&
             !behind_decision(context, r, tick, jumping, label))
             kept.regions.push_back(r);
     }

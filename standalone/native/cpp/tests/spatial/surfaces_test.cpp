@@ -11,6 +11,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "program_records.hpp"
 #include "schema.hpp"
 #include "support/random.hpp"
 #include "support/spatial.hpp"
@@ -71,7 +72,7 @@ Value side_rows(const std::vector<ClusterSide>& sides) {
     for (const ClusterSide& side : sides) {
         Array bounds, owners;
         for (const SideBound& b : side.bounds) {
-            bounds.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
+            bounds.push_back(array({codec::encode(b.axis), integer_value(b.direction), value(b.plane)}));
             Array ids;
             for (std::int64_t o : b.owners) ids.push_back(integer_value(o));
             owners.push_back(array(ids));

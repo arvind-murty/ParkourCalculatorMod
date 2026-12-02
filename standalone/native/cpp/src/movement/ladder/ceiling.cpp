@@ -21,7 +21,7 @@ const T& required(const std::optional<T>& field, const char* name) {
     return *field;
 }
 
-bool is_ceiling(const ContactEvent& contact) { return contact.axis == "Y" && contact.role == "ceiling"; }
+bool is_ceiling(const ContactEvent& contact) { return contact.axis == Axis::y && contact.role == "ceiling"; }
 
 }  // namespace
 

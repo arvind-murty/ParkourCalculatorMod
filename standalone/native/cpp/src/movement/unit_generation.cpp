@@ -36,7 +36,7 @@ UnitChoice plain_choice(MovementUnit unit) { return {std::move(unit), {}}; }
 std::set<std::int64_t> forced_ticks(const UnitContext& context) {
     std::set<std::int64_t> forced;
     for (const ContactEvent& e : context.contact_events)
-        if (e.axis != "Y" && context.entry_state <= e.offset + 1 && e.offset + 1 < context.exit_state)
+        if (e.axis != Axis::y && context.entry_state <= e.offset + 1 && e.offset + 1 < context.exit_state)
             forced.insert(e.offset);
     return forced;
 }

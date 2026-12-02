@@ -310,7 +310,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
 
 std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                                       std::int64_t tick, const GateLabel& label, bool jumping,
-                                                      const std::vector<std::string>& phases) {
+                                                      const std::vector<MovementPhase>& phases) {
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, jumping))
             return std::vector<ReachVerdict>(bounds.size(), *proof);
@@ -398,7 +398,7 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
                                                       const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
-    route.objective = {"X", ObjectiveSense::maximize};
+    route.objective = {Axis::x, ObjectiveSense::maximize};
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
@@ -501,7 +501,7 @@ bool candidate_option(const GenerationContext& context, const FaceOption& option
 
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
-                                      const std::vector<std::string>& phases) {
+                                      const std::vector<MovementPhase>& phases) {
     if (bounds.empty()) return {};
     InteractionGate* gate = context.gate;
     if (!gate) return std::vector<bool>(bounds.size(), true);
@@ -513,7 +513,8 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
 
 bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
                          bool jumping) {
-    return bounds_allowed_many(context, {expanded_box(box)}, tick, label, jumping, {"Y", "X", "Z"})[0];
+    return bounds_allowed_many(context, {expanded_box(box)}, tick, label, jumping,
+                               {MovementPhase::y, MovementPhase::x, MovementPhase::z})[0];
 }
 
 bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
@@ -535,12 +536,12 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
     }
     // max((need, side)) over the disallowed moves: the larger need, then the larger side name.
     std::optional<std::pair<double, std::string>> worst;
-    for (const std::string axis : {"X", "Z"})
+    for (Axis axis : {Axis::x, Axis::z})
         for (std::int64_t sign : {-1, 1}) {
             if (forward.allowed.count({axis, sign})) continue;
-            const double point = forward.point[axis == "X" ? 0 : 1];
-            const double need = sign < 0 ? point - (axis == "X" ? x1 : z1) : (axis == "X" ? x0 : z0) - point;
-            std::pair<double, std::string> candidate{need, axis + (sign > 0 ? "+" : "-")};
+            const double point = forward.point[axis == Axis::x ? 0 : 1];
+            const double need = sign < 0 ? point - (axis == Axis::x ? x1 : z1) : (axis == Axis::x ? x0 : z0) - point;
+            std::pair<double, std::string> candidate{need, std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-")};
             if (!worst || candidate > *worst) worst = std::move(candidate);
         }
     if (worst->first <= forward.margin.value) return false;
@@ -550,12 +551,12 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
     return true;
 }
 
-bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Region& region,
+bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
                     const GateLabel& label) {
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const GuideProof proof{"entry_against_guide", axis + (sign > 0 ? "+" : "-")};
+    const GuideProof proof{"entry_against_guide", std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-")};
     gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
                                 context.program->profile.duration, proof});
     return true;

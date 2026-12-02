@@ -203,7 +203,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
     for (const ConstraintRow& r : rows) {
-        kinds.insert({r.mode, as_text(codec::encode(r.cmp))});
+        kinds.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp))});
         placed = placed && r.leg == 0 && r.offset == 11;
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
@@ -415,7 +415,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     }
     const Box far{flt(10000.), flt(0.), flt(10000.), flt(10001.), flt(1.), flt(10001.)};
     const GateLabel label{"far", "test"};
-    const std::vector<std::string> phases{"Y", "X", "Z"};
+    const std::vector<MovementPhase> phases{MovementPhase::y, MovementPhase::x, MovementPhase::z};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(gate.query_many(ctx, {far}, 3, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(nullptr, gate.metrics().counts.find("approachFallbacks"));
@@ -476,7 +476,7 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const auto rows = avoid_contact_rows(conflict.leg, conflict.offset, conflict.reason, conflict.block.id, region,
                                          conflicts[0].position[0].value, conflicts[0].position[1].value);
     std::set<std::tuple<std::string, std::string, double>> found;
-    for (const ConstraintRow& r : rows) found.insert({r.mode, as_text(codec::encode(r.cmp)), r.rhs.value});
+    for (const ConstraintRow& r : rows) found.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs.value});
     const auto edge = [&](std::size_t i) { return region.at(i).value; };
     const std::set<std::tuple<std::string, std::string, double>> expected{
         {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
@@ -524,7 +524,7 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
         walk_off_faces(scene, SceneGeometry(solids), program, 1, envelopes, landing_boxes);
     if (!found) return std::nullopt;
     Faces out{*found, {}, {}};
-    for (const ConstraintRow& r : found->options) out.faces.emplace_back(r.mode, as_text(codec::encode(r.cmp)));
+    for (const ConstraintRow& r : found->options) out.faces.emplace_back(as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)));
     for (const Support& b : scene.blocks)
         if (std::find(found->solids.begin(), found->solids.end(), b.solid_index.value()) != found->solids.end())
             out.ids.push_back(b.id);

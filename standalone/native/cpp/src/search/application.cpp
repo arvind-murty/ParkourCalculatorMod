@@ -293,7 +293,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         for (const Possible& c : possible) {
             if (check) check();
             const InteractionProof proof =
-                query_interaction({c.box, "approach_prerequisite", false, c.solid, {{c.tick, "Y"}}},
+                query_interaction({c.box, "approach_prerequisite", false, c.solid, {{c.tick, MovementPhase::y}}},
                                   analysis->envelopes, interaction_context_key(analysis->envelopes));
             record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
             record.proof_ids.push_back(proof.id);

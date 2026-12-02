@@ -336,33 +336,33 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     for (const auto& [tick, index, kind] : checked) {
         auto bounds = center_bounds(blocks.at(index), kind);
         for (int a = 0; a < 2; ++a) {
-            const char* axis = a == 0 ? "X" : "Z";
+            const Axis axis = a == 0 ? Axis::x : Axis::z;
             Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
             Num upper = sub(flt(std::nextafter(bounds[2 * a + 1].value, -INFINITY)), clearance);
-            std::string name = kind + ":" + std::to_string(index) + ":" + axis;
-            walls.push_back(ConstraintRow{Comparison::greater_equal, axis, name + ":lo", lower, tick});
-            walls.push_back(ConstraintRow{Comparison::less_equal, axis, name + ":hi", upper, tick});
+            std::string name = kind + ":" + std::to_string(index) + ":" + std::string(codec::enum_name(axis));
+            walls.push_back(ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), name + ":lo", lower, tick});
+            walls.push_back(ConstraintRow{Comparison::less_equal, coordinate_mode(axis), name + ":hi", upper, tick});
         }
     }
     for (const auto& [tick, index] : exit_checks) {
         auto source = center_bounds(blocks.at(index), "run");
         auto target = center_bounds(blocks.at(index + 1));
         const std::optional<WalkOffExit>& exit = route.walk_off_exits[index].value;
-        std::string axis;
+        Axis axis;
         std::int64_t direction;
         if (!exit) {
             Num dx = sub(sub(add(target[0], target[1]), source[0]), source[1]);
             Num dz = sub(sub(add(target[2], target[3]), source[2]), source[3]);
             bool along_x = std::abs(dx.value) > std::abs(dz.value);
-            axis = along_x ? "X" : "Z";
+            axis = along_x ? Axis::x : Axis::z;
             direction = (along_x ? dx : dz).value >= 0 ? 1 : -1;
         } else {
             axis = exit->axis;
             direction = exit->direction;
         }
-        int k = axis == "X" ? 0 : 2;
+        int k = axis == Axis::x ? 0 : 2;
         Num edge = direction > 0 ? source[k + 1] : source[k];
-        walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, "walk_off:" + std::to_string(index),
+        walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), "walk_off:" + std::to_string(index),
                                       add(edge, mul(whole(direction), clearance)), tick});
     }
     for (const PlanEvent& event : events) {
@@ -371,19 +371,19 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         if (!route.contact_entries[leg].value) continue;
         const ContactEntry& entry = *route.contact_entries[leg].value;
         auto target = center_bounds(blocks.at(leg + 1));
-        const std::string& axis = entry.axis;
+        Axis axis = entry.axis;
         std::int64_t direction = entry.direction;
-        int k = axis == "X" ? 0 : 2;
+        int k = axis == Axis::x ? 0 : 2;
         Num edge = direction > 0 ? target[k + 1] : target[k];
         std::string outside = "contact_outside:" + std::to_string(leg);
         for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
-            walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, outside,
+            walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), outside,
                                           add(edge, mul(whole(direction), clearance)), fire + offset});
         std::int64_t tick = fire + entry.enter;
         supports_at.emplace_back(tick, leg + 1, "contact");
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
-            const char* name = a == 0 ? "X" : "Z";
+            const ConstraintMode name = a == 0 ? ConstraintMode::x : ConstraintMode::z;
             walls.push_back(ConstraintRow{Comparison::greater_equal, name, enter, add(target[2 * a], clearance), tick});
             walls.push_back(ConstraintRow{Comparison::less_equal, name, enter, sub(target[2 * a + 1], clearance), tick});
         }

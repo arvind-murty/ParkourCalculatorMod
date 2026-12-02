@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "../program_records.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -90,9 +91,9 @@ std::vector<LadderRegion> rectangular_regions(const std::vector<BlockCell>& cell
     return regions;
 }
 
-std::pair<Num, Num> axis_range(const LadderRegion& region, const std::string& axis) {
-    const std::int64_t lo = axis == "X" ? region.x : region.z;
-    const std::optional<std::int64_t>& hi = axis == "X" ? region.max_x : region.max_z;
+std::pair<Num, Num> axis_range(const LadderRegion& region, Axis axis) {
+    const std::int64_t lo = axis == Axis::x ? region.x : region.z;
+    const std::optional<std::int64_t>& hi = axis == Axis::x ? region.max_x : region.max_z;
     return {whole(lo), whole(hi ? *hi : lo + 1)};
 }
 
@@ -100,8 +101,8 @@ std::vector<std::array<Num, 4>> rectangles(const LadderRegion& region, double y)
     std::vector<std::array<Num, 4>> out;
     auto visit = [&](const LadderRegion& c) {
         if (!(static_cast<double>(c.min_y) <= y && y < static_cast<double>(c.max_y))) return;
-        const auto [x0, x1] = axis_range(c, "X");
-        const auto [z0, z1] = axis_range(c, "Z");
+        const auto [x0, x1] = axis_range(c, Axis::x);
+        const auto [z0, z1] = axis_range(c, Axis::z);
         out.push_back({x0, x1, z0, z1});
     };
     if (region.volumes) {
@@ -112,7 +113,7 @@ std::vector<std::array<Num, 4>> rectangles(const LadderRegion& region, double y)
     return out;
 }
 
-LadderFace face(const std::string& axis, std::int64_t direction, const Num& plane) {
+LadderFace face(Axis axis, std::int64_t direction, const Num& plane) {
     return {std::nullopt, std::nullopt, axis, direction, plane};
 }
 
@@ -172,7 +173,7 @@ bool region_contains(const LadderRegion& region, const std::array<Num, 3>& posit
     return false;
 }
 
-std::array<Num, 2> region_axis(const LadderRegion& region, const std::string& axis) {
+std::array<Num, 2> region_axis(const LadderRegion& region, Axis axis) {
     const auto [lo, hi] = axis_range(region, axis);
     return {lo, hi};
 }
@@ -183,11 +184,11 @@ std::vector<ClimbWall> climb_walls(const LadderRegion& region, const std::vector
     for (std::size_t index = 0; index < solids.size(); ++index) {
         const Box& box = solids[index];
         if (box[1].value >= max_y + kBodyHeight || box[4].value <= min_y) continue;
-        for (const auto& [named_axis, a, tangent] : {std::tuple<std::string, int, int>{"X", 0, 2}, {"Z", 2, 0}}) {
-            const std::string& axis = named_axis;
-            const Num c = whole(axis == "X" ? region.x : region.z);
-            const Num cell_tangent = whole(axis == "X" ? region.z : region.x);
-            const Num tangent_hi = axis_range(region, axis == "X" ? "Z" : "X").second;
+        for (const auto& [named_axis, a, tangent] : {std::tuple<Axis, int, int>{Axis::x, 0, 2}, {Axis::z, 2, 0}}) {
+            Axis axis = named_axis;
+            const Num c = whole(axis == Axis::x ? region.x : region.z);
+            const Num cell_tangent = whole(axis == Axis::x ? region.z : region.x);
+            const Num tangent_hi = axis_range(region, axis == Axis::x ? Axis::z : Axis::x).second;
             if (box[tangent].value >= tangent_hi.value + kHalfWidth ||
                 box[tangent + 3].value <= cell_tangent.value - kHalfWidth)
                 continue;
@@ -213,25 +214,25 @@ std::vector<ClimbWall> movement_contexts(const LadderRegion& region, const std::
                                          bool include_fall) {
     std::vector<ClimbWall> contexts = climb_walls(region, solids);
     if (include_fall) {
-        const auto [lo, hi] = axis_range(region, "X");
-        contexts.push_back({"fall_only", "X", 1, flt(add(lo, hi).value / 2), {}});
+        const auto [lo, hi] = axis_range(region, Axis::x);
+        contexts.push_back({"fall_only", Axis::x, 1, flt(add(lo, hi).value / 2), {}});
     }
     return contexts;
 }
 
 std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWall& wall) {
     std::vector<LadderFace> result;
-    auto channel = [&](const char* family, const std::string& axis, std::int64_t direction) {
+    auto channel = [&](const char* family, Axis axis, std::int64_t direction) {
         const auto [lo, hi] = axis_range(region, axis);
-        result.push_back({family, std::string(family) + ":" + axis + ":" + std::to_string(direction), axis, direction,
+        result.push_back({family, std::string(family) + ":" + std::string(codec::enum_name(axis)) + ":" + std::to_string(direction), axis, direction,
                           direction > 0 ? hi : lo});
     };
     if (wall.mode == "fall_only") {
-        for (const char* axis : {"X", "Z"})
+        for (Axis axis : {Axis::x, Axis::z})
             for (std::int64_t direction : {-1, 1}) channel("side", axis, direction);
         return result;
     }
-    const std::string side = wall.axis == "X" ? "Z" : "X";
+    const Axis side = wall.axis == Axis::x ? Axis::z : Axis::x;
     channel("front", wall.axis, -wall.direction);
     channel("side", side, -1);
     channel("side", side, 1);
@@ -239,7 +240,7 @@ std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWa
 }
 
 ConstraintRow face_outside_row(const LadderFace& face, std::int64_t state, const std::string& name) {
-    return {face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, face.axis, name,
+    return {face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(face.axis), name,
             add(face.plane, mul(whole(face.direction), flt(kSolverMargin))), state};
 }
 
@@ -252,8 +253,8 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
     const std::vector<bool>& ladder = schedule.ladder_ticks;
     const std::int64_t first_state = schedule.constraint_start.value_or(0);
     const std::int64_t end_state = schedule.constraint_end.value_or(static_cast<std::int64_t>(ys.size()));
-    auto row = [&](const std::string& mode, std::int64_t t1, Comparison cmp, const Num& rhs, const char* name) {
-        out.rows.push_back({cmp, mode, name, rhs, t1});
+    auto row = [&](Axis axis, std::int64_t t1, Comparison cmp, const Num& rhs, const char* name) {
+        out.rows.push_back({cmp, coordinate_mode(axis), name, rhs, t1});
     };
     auto touches = [](const WallPart& part, double y) {
         return y < part.box[4].value && y + kBodyHeight > part.box[1].value;
@@ -277,8 +278,8 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
             if (rects.empty()) fail("Ladder occupancy has no cells at this height");
             const auto& b =
                 rects[chosen(schedule.corridor_choices, state, rects.size(), "Invalid exact ladder corridor choice")];
-            for (const auto& [axis, lo, hi] : {std::tuple<std::string, Num, Num>{"X", b[0], b[1]},
-                                               std::tuple<std::string, Num, Num>{"Z", b[2], b[3]}}) {
+            for (const auto& [axis, lo, hi] : {std::tuple<Axis, Num, Num>{Axis::x, b[0], b[1]},
+                                               std::tuple<Axis, Num, Num>{Axis::z, b[2], b[3]}}) {
                 row(axis, at_state, Comparison::greater_equal, add(lo, margin), "ladder:inside");
                 row(axis, at_state, Comparison::less_equal, sub(hi, margin), "ladder:inside");
             }
@@ -300,10 +301,10 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
         for (const WallPart& part : wall.parts)
             if (touches(part, y.value)) touching.push_back(&part.box);
         if (touching.empty()) fail("Selected climb has no finite wall at its Y stage");
-        const std::int64_t axis = wall.axis == "X" ? 0 : 1;
+        const std::int64_t axis = wall.axis == Axis::x ? 0 : 1;
         const std::int64_t state = start + static_cast<std::int64_t>(tick) + 1;
         out.contacts.push_back({state, axis, wall.plane, whole(wall.direction)});
-        const std::string tangent = axis == 0 ? "Z" : "X";
+        const Axis tangent = axis == 0 ? Axis::z : Axis::x;
         const int a = axis == 0 ? 2 : 0;
         const std::int64_t stage = axis == 0 ? static_cast<std::int64_t>(tick) : static_cast<std::int64_t>(tick) + 1;
         std::stable_sort(touching.begin(), touching.end(),
@@ -338,11 +339,11 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
 
 std::vector<LadderFace> exit_faces(const LadderRegion& region, const std::array<Num, 2>& target) {
     std::vector<std::pair<double, LadderFace>> faces;
-    for (const char* axis : {"X", "Z"})
+    for (Axis axis : {Axis::x, Axis::z})
         for (std::int64_t sign : {-1, 1}) {
             const auto [lo, hi] = axis_range(region, axis);
             const Num plane = sign > 0 ? hi : lo;
-            const double t = target[std::string(axis) == "X" ? 0 : 1].value;
+            const double t = target[axis == Axis::x ? 0 : 1].value;
             const double key = std::abs(t - plane.value) - static_cast<double>(sign) * (t - plane.value);
             faces.emplace_back(key, face(axis, sign, plane));
         }

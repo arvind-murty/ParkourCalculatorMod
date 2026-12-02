@@ -16,19 +16,20 @@ Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, co
     return flt(kSolverMargin);
 }
 
-std::vector<std::int64_t> phase_states(std::int64_t tick, const std::string& phase, const std::string& axis) {
-    if (axis == "X") {
-        if (phase == "Y") return {tick};
-        if (phase == "X") return {tick, tick + 1};
+std::vector<std::int64_t> phase_states(std::int64_t tick, MovementPhase phase, Axis axis) {
+    if (axis == Axis::x) {
+        if (phase == MovementPhase::y) return {tick};
+        if (phase == MovementPhase::x) return {tick, tick + 1};
         return {tick + 1};
     }
-    if (axis == "Z") return phase == "Z" ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick};
-    return phase == "Y" ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick + 1};
+    if (axis == Axis::z) return phase == MovementPhase::z ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick};
+    return phase == MovementPhase::y ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick + 1};
 }
 
 BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain) {
     std::int64_t horizontal = 0;
-    for (std::size_t i = 0; i + 1 < chain.size(); ++i) horizontal += chain[i].axis != "Y" && chain[i + 1].axis != "Y";
+    for (std::size_t i = 0; i + 1 < chain.size(); ++i)
+        horizontal += chain[i].axis != EncounterAxis::y && chain[i + 1].axis != EncounterAxis::y;
     const auto total = static_cast<std::int64_t>(chain.size()) - 1;
     return {horizontal, total - horizontal, total};
 }

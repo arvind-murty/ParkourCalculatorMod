@@ -113,7 +113,7 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     for (std::size_t i = 0; i < n; ++i) {
         ContactEvent e;
         e.offset = static_cast<std::int64_t>(i);
-        e.axis = "Y";
+        e.axis = Axis::y;
         e.direction = -1;
         e.boxes = std::vector<Box>{solid(s, names[i])};
         f.contact_events.push_back(e);
@@ -775,7 +775,7 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
     auto ceiling = [&](std::vector<std::string> names, std::int64_t offset = 1) {
         ContactEvent e;
         e.offset = offset;
-        e.axis = "Y";
+        e.axis = Axis::y;
         e.direction = 1;
         e.role = "ceiling";
         std::vector<Box> boxes;
@@ -1036,19 +1036,19 @@ TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDia
     using Heading = std::array<double, 2>;
     LegClass c = at(0);
     EXPECT_EQ((Heading{1., 0.}), c.heading);
-    EXPECT_EQ((Moves{{"X", 1}, {"Z", 1}, {"Z", -1}}), c.allowed);
+    EXPECT_EQ((Moves{{Axis::x, 1}, {Axis::z, 1}, {Axis::z, -1}}), c.allowed);
     c = at(22);
     EXPECT_EQ((Heading{1., 0.}), c.heading);
-    EXPECT_EQ((Moves{{"X", 1}, {"Z", 1}, {"Z", -1}}), c.allowed);
+    EXPECT_EQ((Moves{{Axis::x, 1}, {Axis::z, 1}, {Axis::z, -1}}), c.allowed);
     c = at(23);
     EXPECT_EQ((Heading{std::sqrt(.5), std::sqrt(.5)}), c.heading);
-    EXPECT_EQ((Moves{{"X", 1}, {"Z", 1}}), c.allowed);
+    EXPECT_EQ((Moves{{Axis::x, 1}, {Axis::z, 1}}), c.allowed);
     c = at(100);
     EXPECT_EQ((Heading{0., 1.}), c.heading);
-    EXPECT_EQ((Moves{{"Z", 1}, {"X", 1}, {"X", -1}}), c.allowed);
+    EXPECT_EQ((Moves{{Axis::z, 1}, {Axis::x, 1}, {Axis::x, -1}}), c.allowed);
     c = at(-135);
     EXPECT_EQ((Heading{-std::sqrt(.5), -std::sqrt(.5)}), c.heading);
-    EXPECT_EQ((Moves{{"X", -1}, {"Z", -1}}), c.allowed);
+    EXPECT_EQ((Moves{{Axis::x, -1}, {Axis::z, -1}}), c.allowed);
 }
 
 TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfItsNaturalJump) {

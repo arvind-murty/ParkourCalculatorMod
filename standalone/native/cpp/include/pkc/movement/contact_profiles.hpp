@@ -20,7 +20,7 @@ namespace pkc {
 std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
                                               const Num& clearance, const std::vector<std::int64_t>& members);
 // The height span [lo, hi) of a wall's tangent rectangle on `axis` (X walls run along Y in the rectangle's first pair).
-std::pair<double, double> wall_heights(const Region& region, const std::string& axis);
+std::pair<double, double> wall_heights(const Region& region, Axis axis);
 
 // Ceiling options with every solid a member and kSolverMargin clearance.
 std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids);

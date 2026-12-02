@@ -255,29 +255,29 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
 
     const ReducedWalls numerical = reduce_walls(problem.request.walls);
     for (const ConstraintRow& wall : numerical.walls) {
-        const std::string& mode = wall.mode;
+        const ConstraintMode mode = wall.mode;
         const std::int64_t t1 = *wall.t1;
         const bool relative = wall.t2.has_value();
         const std::int64_t t2 = wall.t2.value_or(0);
         const double sign = relative && wall.op == RowOperation::plus ? 1 : -1;
         const double rhs = wall.rhs.value;
         SX value;
-        if (mode == "DXZ" || mode == "DZX") {
+        if (mode == ConstraintMode::dxz || mode == ConstraintMode::dzx) {
             SX dx = fabs(p[t1](0) - p[t2](0)), dz = fabs(p[t1](1) - p[t2](1));
-            value = mode == "DXZ" ? dx - dz : dz - dx;
-        } else if (mode == "F") {
+            value = mode == ConstraintMode::dxz ? dx - dz : dz - dx;
+        } else if (mode == ConstraintMode::facing) {
             value = facings[t1];
             if (relative) value = value + SX(sign) * facings[t2];
-        } else if (mode == "X" || mode == "Z") {
-            const int a = mode == "X" ? 0 : 1;
+        } else if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
+            const int a = mode == ConstraintMode::x ? 0 : 1;
             value = p[t1](a) + problem.position[a];
             if (relative) value = value + SX(sign) * (p[t2](a) + problem.position[a]);
         } else {
-            fail("Unsupported constraint mode: " + mode);
+            fail("Unsupported constraint mode: " + as_text(codec::encode(mode)));
         }
         SX residual = value - rhs;
         const Comparison cmp = wall.cmp;
-        if (mode == "F") {
+        if (mode == ConstraintMode::facing) {
             double seed = yaw[t1] - rhs;
             if (relative) seed += sign * yaw[t2];
             residual = residual - SX(360 * std::floor((seed + 180) / 360));
@@ -299,7 +299,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         if (objective.type == NumericalObjectiveKind::motion && tick > 0) point = p[tick] - p[tick - 1];
         cost = dot(direction, point);
     } else {
-        cost = point(objective.axis == "X" ? 0 : 1);
+        cost = point(objective.axis == Axis::x ? 0 : 1);
     }
     cost = cost * SX(objective.sense == ObjectiveSense::maximize ? -1. : 1.);
     if (problem.request.objective_mode == "constant_zero") cost = SX(0.);

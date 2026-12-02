@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/numerics/model.hpp"
+#include "numerics/records.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/random.hpp"
@@ -24,7 +25,7 @@ using test::json_eq;
 using test::repeated;
 
 ConstraintRow wall(const std::string& mode, std::int64_t t1, Comparison cmp, double rhs) {
-    return ConstraintRow{cmp, mode, std::nullopt, Num{rhs, false}, t1};
+    return ConstraintRow{cmp, codec::from_value<ConstraintMode>(text(mode), "mode"), std::nullopt, Num{rhs, false}, t1};
 }
 
 ConstraintRow relative(const std::string& mode, std::int64_t t1, std::int64_t t2, std::optional<RowOperation> op,

@@ -93,7 +93,7 @@ public:
     // One verdict per box of `bounds` at `tick`.
     std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                          std::int64_t tick, const GateLabel& label, bool jumping,
-                                         const std::vector<std::string>& phases);
+                                         const std::vector<MovementPhase>& phases);
 
     // A rejection proof of the choice's shared named outcome, if any.
     std::optional<ProgramProof> sequence(const GenerationContext& context, const MovementChoice& choice);
@@ -156,14 +156,14 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
 bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
-                                      const std::vector<std::string>& phases);
+                                      const std::vector<MovementPhase>& phases);
 bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
                          bool jumping);
 // behind_decision(context, region, tick, ...): whether reaching the reachable part of this player-centre region
 // needs more than the margin of travel in a move the decision's guide leg disallows (O10).
 bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
                      const GateLabel& label);
-bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Region& region,
+bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
                     const GateLabel& label);
 bool walk_off_allowed(const GenerationContext& context, const std::vector<Box>& landing_boxes, const GateLabel& label);
 

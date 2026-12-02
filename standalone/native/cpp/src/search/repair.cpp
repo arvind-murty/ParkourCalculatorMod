@@ -199,9 +199,10 @@ std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& 
 // The gates of the passages a variant selected: each switch at its phase, placed on the plan by its phase references
 // once a plan placed it, by first state.
 std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const std::vector<PlanEvent>& events) {
-    static const char* kPhases[3] = {"Y", "X", "Z"};
+    static constexpr MovementPhase kPhases[3] = {MovementPhase::y, MovementPhase::x, MovementPhase::z};
     const auto axes = [](const EncounterSide& face) {
-        return face.axis == "XZ" ? std::vector<std::string>{"X", "Z"} : std::vector<std::string>{face.axis};
+        return face.axis == EncounterAxis::xz ? std::vector<Axis>{Axis::x, Axis::z}
+                                              : std::vector<Axis>{single_axis(face.axis).value()};
     };
     std::vector<GateEvent> timeline;
     for (const Passage& passage : passages) {
@@ -224,8 +225,8 @@ std::vector<GateEvent> gate_timeline(const std::vector<Passage>& passages, const
                 for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a))
                     second_state = std::min(second_state, s);
             timeline.push_back({passage.block_id, passage.leg, first_state, second_state, at_phase,
-                                first.axis + "->" + second.axis,
-                                first.axis == "Y" || second.axis == "Y" ? "vertical" : "horizontal"});
+                                std::string(codec::enum_name(first.axis)) + "->" + std::string(codec::enum_name(second.axis)),
+                                first.axis == EncounterAxis::y || second.axis == EncounterAxis::y ? "vertical" : "horizontal"});
         }
     }
     std::stable_sort(timeline.begin(), timeline.end(), [](const GateEvent& a, const GateEvent& b) {
@@ -1069,7 +1070,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     analysed.ladder_ticks = typed_plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     // The plan's scene contacts as contact events of one leg, with a named axis.
     std::vector<ContactEvent> contacts;
-    static const char* kAxes[] = {"X", "Y", "Z"};
+    static constexpr Axis kAxes[] = {Axis::x, Axis::y, Axis::z};
     for (const SceneContact& c : typed_plan.scene_contacts) {
         ContactEvent& e = contacts.emplace_back();
         e.axis = kAxes[c.axis];
@@ -1592,7 +1593,7 @@ SolveResult RepairLoop::run() {
         const std::array<Num, 2>& position = conflict.position;
         const double x = position[0].value, z = position[1].value;
         for (const auto& row : avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, x, z)) {
-            const double delta = std::fabs(position[row.mode == "X" ? 0 : 1].value - row.rhs.value);
+            const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1].value - row.rhs.value);
             offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta},
                   nullptr);
         }
@@ -1612,7 +1613,7 @@ SolveResult RepairLoop::run() {
 std::string branch_key(const std::vector<ConstraintRow>& rows) {
     std::vector<Value> row_tuples;
     for (const ConstraintRow& row : rows)
-        row_tuples.push_back(array({integer_value(row.leg.value()), integer_value(row.offset.value()), text(row.mode),
+        row_tuples.push_back(array({integer_value(row.leg.value()), integer_value(row.offset.value()), codec::encode(row.mode),
                                     codec::encode(row.cmp), value(row.rhs)}));
     return dumps(sorted_set(std::move(row_tuples)), true, false);
 }

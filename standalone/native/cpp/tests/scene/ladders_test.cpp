@@ -145,7 +145,7 @@ TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
     cfg.exit_kind = "side";
     cfg.allow_primary_climb = false;
     cfg.contact_events.emplace_back();
-    cfg.contact_events[0].axis = "Z";
+    cfg.contact_events[0].axis = Axis::z;
     cfg.contact_events[0].offset = 2;
     const std::vector<UnitVariant> choices = generate_unit_programs(cfg);
     EXPECT_FALSE(choices.empty());

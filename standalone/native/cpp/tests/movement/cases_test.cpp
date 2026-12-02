@@ -154,7 +154,7 @@ std::int64_t hit_of(const Program& p, const std::string& kind) {
 bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp) {
     std::map<std::string, std::string> rows;
     for (const ConstraintRow& r : p.profile.position_constraints)
-        if (r.name == std::string("case:outside")) rows[r.mode] = as_text(codec::encode(r.cmp));
+        if (r.name == std::string("case:outside")) rows[as_text(codec::encode(r.mode))] = as_text(codec::encode(r.cmp));
     return rows == std::map<std::string, std::string>{{"X", x_cmp}, {"Z", z_cmp}};
 }
 
@@ -423,7 +423,7 @@ TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
         EXPECT_TRUE(json_eq(json("[1, 1, 1]"), key(profile, "position")));
         EXPECT_TRUE(json_eq(json("[true, false, true]"), key(profile, "grounded")));
         bool horizontal = false;
-        for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != "Y";
+        for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != Axis::y;
         EXPECT_FALSE(horizontal);
     }
     EXPECT_EQ(MovementType::ceiling, programs[0].movement_units.at(0).type);
@@ -456,9 +456,9 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
         for (std::int64_t escape : {-1, 1}) {
             const auto rows = corner_rows(box, 4, 5, direction, escape, {});
             ASSERT_GE(rows.size(), 2u);
-            EXPECT_EQ("X", rows[0].mode);
+            EXPECT_EQ(ConstraintMode::x, rows[0].mode);
             EXPECT_EQ(std::optional<std::int64_t>(4), rows[0].t1);
-            EXPECT_EQ("Z", rows[1].mode);
+            EXPECT_EQ(ConstraintMode::z, rows[1].mode);
             EXPECT_EQ(std::optional<std::int64_t>(5), rows[1].t1);
             EXPECT_EQ(direction > 0 ? "LE" : "GE", as_text(codec::encode(rows[0].cmp)));
             EXPECT_EQ(escape > 0 ? "GE" : "LE", as_text(codec::encode(rows[1].cmp)));
@@ -859,7 +859,7 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     auto tangent = [](const std::vector<ConstraintRow>& rows) {
         std::vector<std::pair<std::string, double>> found;
         for (const ConstraintRow& r : rows) {
-            if (r.name == std::string("case:finite") && r.mode == "Z")
+            if (r.name == std::string("case:finite") && r.mode == ConstraintMode::z)
                 found.emplace_back(as_text(codec::encode(r.cmp)), round6(r.rhs.value));
         }
         std::sort(found.begin(), found.end());
@@ -923,7 +923,7 @@ std::string side_of(const MovementChoice& choice) {
     for (const ConstraintRow& r : choice.profile.position_constraints)
         if (r.name == std::string("case:outside")) rows.push_back(&r);
     if (rows.size() != 1) throw std::invalid_argument("expected one case:outside row");
-    return rows[0]->mode + (rows[0]->cmp == Comparison::less_equal ? "-" : "+");
+    return std::string(codec::enum_name(rows[0]->mode)) + (rows[0]->cmp == Comparison::less_equal ? "-" : "+");
 }
 
 const std::string& last_case(const MovementChoice& choice) {

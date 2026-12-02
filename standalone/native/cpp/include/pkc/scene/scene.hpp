@@ -48,7 +48,7 @@ struct InputPolicy {
 enum class ObjectiveSense { maximize, minimize };
 
 struct Objective {
-    std::string axis;  // X or Z
+    Axis axis = Axis::x;  // X or Z
     ObjectiveSense sense = ObjectiveSense::maximize;
     std::optional<Num> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
 };

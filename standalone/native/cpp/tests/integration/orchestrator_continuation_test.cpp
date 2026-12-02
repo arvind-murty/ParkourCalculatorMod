@@ -129,7 +129,7 @@ TEST(InteractionReachabilityTests, RequiredAndUnwantedInteractionsUseTheSameQuer
     EXPECT_TRUE(ruled_out(
         interaction_reachability(envelope, {constraint_rows_from_value(array({wall("X", 1, "GE", 3.)})), {}, {}})));
     auto region = [](double x0, double z0, double x1, double z1) {
-        return Interaction{{}, {{0, "X", Box{flt(x0), flt(0.), flt(z0), flt(x1), flt(2.), flt(z1)}, true}}, {}};
+        return Interaction{{}, {{0, MovementPhase::x, Box{flt(x0), flt(0.), flt(z0), flt(x1), flt(2.), flt(z1)}, true}}, {}};
     };
     const Interaction distant = region(3., -1., 4., 1.);
     EXPECT_TRUE(ruled_out(interaction_reachability(envelope, distant)));
@@ -379,7 +379,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         for (int i = 0; i < 30; ++i) {
             MovementChoice c = *tick;
             c.terminal_support = Nullable<std::string>{std::string("goal")};
-            c.profile.position_constraints = {ConstraintRow{Comparison::greater_equal, "X", std::nullopt, Num{double(i), false}, 1}};
+            c.profile.position_constraints = {ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, Num{double(i), false}, 1}};
             out.push_back(std::move(c));
         }
         return out;

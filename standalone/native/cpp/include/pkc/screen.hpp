@@ -37,7 +37,7 @@ GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& c
 // A window of an interaction query: a tick and its Y, X or Z phase.
 struct InteractionWindow {
     std::int64_t tick = 0;
-    std::string phase;
+    MovementPhase phase = MovementPhase::y;
 };
 // Whether the context's motion can touch `box` in the windows, asked in a role.
 struct InteractionQuery {

@@ -7,6 +7,12 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<EncounterAxis> {
+    inline static constexpr std::array<std::pair<EncounterAxis, std::string_view>, 4> values{{
+        {EncounterAxis::x, "X"}, {EncounterAxis::xz, "XZ"}, {EncounterAxis::y, "Y"}, {EncounterAxis::z, "Z"}}};
+};
+
 PKC_RECORD(SideBound);
 PKC_RECORD(EncounterSide);
 PKC_RECORD(BlockageCounts);

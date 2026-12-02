@@ -82,7 +82,7 @@ std::int64_t combinations_up_to(std::int64_t n, std::int64_t largest, std::int64
 double miss(const ContactEvent& event, const ContactSeed& seed) {
     const auto t = static_cast<std::size_t>(event.offset);
     const double y = seed.trace.position.at(t).value, after = y + seed.trace.movement.at(t).value;
-    if (event.axis == "Y") {
+    if (event.axis == Axis::y) {
         const double plane = event.plane.value().value;
         return y <= plane && plane < after ? 0 : 1 + std::fabs(plane - std::max(y, after));
     }
@@ -101,7 +101,7 @@ std::string contact_signature(const std::vector<ContactEvent>& events) {
     std::vector<std::string> parts;
     for (const ContactEvent& event : events) {
         std::string part;
-        key_text(part, array({integer_value(event.offset), text(event.axis), integer_value(event.direction),
+        key_text(part, array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
                               codec::encode(event.plane.value()), codec::encode(event.boxes.value()),
                               codec::encode(event.surface.value_or(Nullable<std::string>{})),
                               codec::encode(event.regions.value()), text(event.role.value_or("contact")),
@@ -169,7 +169,8 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
     std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     opportunities.clear();
     for (auto& [score, e] : ranked) opportunities.push_back(std::move(e));
-    opportunities = interleave_families<ContactEvent>(opportunities, [](const ContactEvent& e) { return e.axis; });
+    opportunities = interleave_families<ContactEvent>(
+        opportunities, [](const ContactEvent& e) { return std::string(codec::enum_name(e.axis)); });
     const std::int64_t work = max_variants * 100;
     predictions = unique_by_signature(predictions);
     std::vector<std::vector<ContactEvent>> firsts;

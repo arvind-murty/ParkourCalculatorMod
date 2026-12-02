@@ -72,6 +72,18 @@ struct ScalarState {  // program initial state, boundary_state()
 enum class Comparison { equal, greater_equal, less_equal };
 enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
+enum class Axis { x, y, z };
+using Move = std::pair<Axis, std::int64_t>;
+enum class ConstraintMode { dxz, dzx, facing, x, y, z };
+enum class MovementPhase { x, y, z, state };
+
+constexpr ConstraintMode coordinate_mode(Axis axis) {
+    return axis == Axis::x ? ConstraintMode::x : axis == Axis::y ? ConstraintMode::y : ConstraintMode::z;
+}
+
+constexpr MovementPhase movement_phase(Axis axis) {
+    return axis == Axis::x ? MovementPhase::x : axis == Axis::y ? MovementPhase::y : MovementPhase::z;
+}
 
 // One constraint row: `mode` (a coordinate X, Y or Z, the facing F, or DXZ/DZX, the |dX| - |dZ| difference between
 // two states and its reverse) compared by `cmp` (GE, LE or EQ) with `rhs`. A scheduled row is addressed by state t1,
@@ -79,7 +91,7 @@ enum class RouteRowPhase { departure, run };
 // or run) it binds in.
 struct ConstraintRow {
     Comparison cmp = Comparison::equal;
-    std::string mode;
+    ConstraintMode mode = ConstraintMode::x;
     std::optional<std::string> name;
     Num rhs;
     std::optional<std::int64_t> t1{}, t2{};
@@ -97,7 +109,7 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
 };
 
 struct ContactEvent {  // profile and route contactEvents
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> leg, state, solid_index;  // state: ladder-ceiling contacts
     std::optional<Num> plane;
@@ -223,7 +235,7 @@ struct WallPart {
 // context (mode "fall_only") has no parts.
 struct ClimbWall {
     std::optional<std::string> mode;
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0;
     Num plane;
     std::vector<WallPart> parts;
@@ -233,7 +245,7 @@ struct ClimbWall {
 // through: the plane on `axis` crossed moving in `direction`.
 struct LadderFace {
     std::optional<std::string> family, channel;
-    std::string axis;
+    Axis axis = Axis::x;
     std::int64_t direction = 0;
     Num plane;
 };

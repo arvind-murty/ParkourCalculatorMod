@@ -184,7 +184,6 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 // its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its
 // quadrant's diagonal and its two forward axes.
 inline constexpr double kAxisLegDegrees = 22.5;
-using Move = std::pair<std::string, std::int64_t>;
 struct LegClass {
     std::array<double, 2> heading;
     std::set<Move> allowed;

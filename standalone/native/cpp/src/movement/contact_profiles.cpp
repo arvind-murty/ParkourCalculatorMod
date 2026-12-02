@@ -15,7 +15,7 @@
 namespace pkc {
 namespace {
 
-int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
+int axis_index(Axis axis) { return axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2; }
 
 std::vector<std::int64_t> all_members(const std::vector<Box>& solids) {
     std::vector<std::int64_t> members;
@@ -68,8 +68,8 @@ std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, in
     return out;
 }
 
-std::pair<double, double> wall_heights(const Region& region, const std::string& axis) {
-    return axis == "X" ? std::pair{region[0].value, region[2].value} : std::pair{region[1].value, region[3].value};
+std::pair<double, double> wall_heights(const Region& region, Axis axis) {
+    return axis == Axis::x ? std::pair{region[0].value, region[2].value} : std::pair{region[1].value, region[3].value};
 }
 
 std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids) {
@@ -81,7 +81,7 @@ std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, 
     std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const FaceOption& option : options)
-            out.push_back(contact_event(option, "Y", 1, tick, "ceiling", solid_names(option, std::nullopt)));
+            out.push_back(contact_event(option, Axis::y, 1, tick, "ceiling", solid_names(option, std::nullopt)));
     return out;
 }
 
@@ -107,7 +107,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
                                                [&](const VerticalContact& c) { return c.state == tick + 1; });
             if (existing != contacts.end() && (existing->plane.value != plane || existing->direction != 1)) return {};
             if (existing == contacts.end()) contacts.push_back({tick + 1, 1, option.plane});
-            selected.push_back(contact_event(option, "Y", 1, tick, "ceiling"));
+            selected.push_back(contact_event(option, Axis::y, 1, tick, "ceiling"));
         }
         const StepResult step = vertical_step(vertical_rows(contacts), jumps, config.sneak, config.threshold, tick, y,
                                               vy, on_ladder, ground, 0);
@@ -134,7 +134,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     for (const ContactEvent& event : events) {
         const std::int64_t tick = event.offset;
         if (tick < 0 || tick >= n) return std::nullopt;
-        if (event.axis == "Y") {
+        if (event.axis == Axis::y) {
             VerticalContact row;
             row.state = tick + 1;
             if (!event.plane) fail("A vertical contact event needs its plane");
@@ -165,7 +165,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
         if (e.offset >= trace.ticks) return std::nullopt;
     std::vector<ContactEvent> checked;
     for (ContactEvent event : events) {
-        if (event.axis != "Y") {
+        if (event.axis != Axis::y) {
             const double y = trace.position.at(static_cast<std::size_t>(event.offset + 1)).value;
             std::vector<Region> regions;
             if (!event.regions) fail("A horizontal contact event needs its regions");
@@ -196,14 +196,14 @@ std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, 
                                                 const std::optional<std::vector<std::string>>& block_ids,
                                                 bool ceilings, bool horizontal) {
     struct Face {
-        std::string axis;
+        Axis axis;
         std::int64_t direction;
         FaceOption option;
     };
     std::vector<Face> faces;
     for (const std::int64_t direction : {1, -1})
-        for (const char* axis : {"X", "Z", "Y"}) {
-            const bool y = std::string(axis) == "Y";
+        for (Axis axis : {Axis::x, Axis::z, Axis::y}) {
+            const bool y = axis == Axis::y;
             if (!((!y && horizontal) || (y && ceilings && direction > 0))) continue;
             for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, flt(kSolverMargin),
                                                             all_members(solids)))
@@ -213,7 +213,7 @@ std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, 
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Face& face : faces)
             out.push_back(contact_event(face.option, face.axis, face.direction, tick,
-                                        face.axis == "Y" ? "ceiling" : "contact", solid_names(face.option, block_ids)));
+                                        face.axis == Axis::y ? "ceiling" : "contact", solid_names(face.option, block_ids)));
     return out;
 }
 
@@ -255,7 +255,7 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
     State& s = *state_;
     std::set<std::string> seen;
     for (const ContactEvent& event : opportunities) {
-        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset), text(event.axis),
+        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset), codec::encode(event.axis),
                                         codec::encode(event.plane.value()), integer_value(event.direction),
                                         text(event.role.value_or("contact")),
                                         codec::encode(event.surface.value_or(Nullable<std::string>{})),
@@ -295,7 +295,7 @@ std::optional<std::vector<ContactEvent>> ContactCombinations::next() {
         std::vector<ContactEvent> chosen;
         for (const std::size_t i : stream->chosen) chosen.push_back(s.pool[i]);
         std::set<std::int64_t> legs;
-        std::set<std::pair<std::int64_t, std::string>> slots;
+        std::set<std::pair<std::int64_t, Axis>> slots;
         std::int64_t low = INT64_MAX, high = INT64_MIN;
         for (const ContactEvent& event : chosen) {
             legs.insert(event.leg.value());
@@ -338,14 +338,14 @@ ContactProfiles generate_contact_profiles(const Num& source_top, const std::opti
     while (std::optional<std::vector<ContactEvent>> chosen = combinations.next()) {
         ++out.attempts;
         if (max_horizontal && std::count_if(chosen->begin(), chosen->end(), [](const ContactEvent& e) {
-                                  return e.axis != "Y";
+                                  return e.axis != Axis::y;
                               }) > *max_horizontal)
             continue;
         std::optional<Profile> profile = contact_profile(source_top, target_top, *chosen, options);
         if (!profile) continue;
         Array key;
         for (const ContactEvent& event : *chosen)
-            key.push_back(array({integer_value(event.offset), text(event.axis), integer_value(event.direction),
+            key.push_back(array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
                                  codec::encode(event.plane.value()),
                                  codec::encode(event.surface.value_or(Nullable<std::string>{})),
                                  codec::encode(event.regions.value())}));

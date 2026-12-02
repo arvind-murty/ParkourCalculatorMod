@@ -204,7 +204,7 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
     const Scene scene = test::flat_scene();
     Value p = test::flight(scene, 2);
-    const Objective objective{"X", ObjectiveSense::maximize, flt(30.)};
+    const Objective objective{Axis::x, ObjectiveSense::maximize, flt(30.)};
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
@@ -303,7 +303,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
-    plan.walls.push_back(ConstraintRow{Comparison::less_equal, "X", std::nullopt, Num{10000., false}, 1});
+    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, Num{10000., false}, 1});
     const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
     EXPECT_NE(first->key, other->key);

@@ -9,7 +9,7 @@
 namespace pkc {
 
 ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
-    using Key = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
+    using Key = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::optional<std::int64_t>,
                            std::optional<RowOperation>, Comparison, std::optional<double>>;
     struct Group {
         Key key;
@@ -20,12 +20,12 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
     for (std::size_t index = 0; index < walls.size(); ++index) {
         const ConstraintRow& wall = walls[index];
         const Comparison cmp = wall.cmp;
-        const bool simple = (wall.mode == "X" || wall.mode == "Z") && !wall.t2 &&
+        const bool simple = (wall.mode == ConstraintMode::x || wall.mode == ConstraintMode::z) && !wall.t2 &&
                             (cmp == Comparison::greater_equal || cmp == Comparison::less_equal);
         // Facing residuals wrap, so different facing bounds are not ordered like
         // scalar X/Z bounds. Relative and cross-axis rows only deduplicate exact
         // expressions; no coordinate rounding or algebraic relaxation occurs.
-        const bool relative = wall.t2 && wall.mode != "DXZ" && wall.mode != "DZX";
+        const bool relative = wall.t2 && wall.mode != ConstraintMode::dxz && wall.mode != ConstraintMode::dzx;
         Key key{wall.mode, wall.t1, wall.t2,
                 relative ? std::optional<RowOperation>(wall.op.value_or(RowOperation::plus)) : std::nullopt, cmp,
                 simple ? std::nullopt : std::optional<double>(wall.rhs.value)};
