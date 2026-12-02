@@ -206,8 +206,9 @@ Optional `inertiaPattern` has two entries per input tick: `0` requires zeroing, 
 ## C++ API
 
 `prepare_problem` (`numerics/model.hpp`) checks a request's JSON, fills its defaults and returns the typed `Problem`
-every numerical stage reads; a malformed request, or one with a key the format does not define (outside `source`),
-throws `std::invalid_argument` before any process starts. `solve_numerical(problem, seconds, stop_on_feasible,
+every numerical stage reads. It discards external `source` metadata; provenance is absent from typed problems,
+worker messages and result summaries. Other unknown keys and malformed requests throw `std::invalid_argument`
+before any process starts. `solve_numerical(problem, seconds, stop_on_feasible,
 worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs one solve in a worker process at path `worker`, which
 receives the problem's JSON. `cancelled` is polled for cancellation (empty never cancels) and
 `on_incumbent(candidate)` receives each valid objective improvement, so a caller can save incumbents while a solve
@@ -283,7 +284,12 @@ The copied real11 fixtures contain 200 and 400 ticks, every facing row in their 
 
 The parent validates the initial facings before launching the worker and retains them if feasible. Feasibility-only mode can therefore return an already valid seed without starting IPOPT. An invalid seed remains an initial guess. During optimization, the worker also keeps the best automatically replayed path, uses its actual inertia pattern for polishing, and retains the best nominally feasible phase iterate instead of a failed final iterate. With a distinct fallback, the warm attempt receives 40% of the remaining worker budget and the fallback can use the rest. A successfully polished incumbent is not polished again unless the best path changes.
 
-`--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision, then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start` overrides the zero-based capture start; otherwise `source.startTick` is used. Initial horizontal position and velocity must match the capture. Jump inputs are treated as taps; held-jump cooldown is outside this interface.
+`--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a
+Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision,
+then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start`
+overrides the zero-based capture start; otherwise the original request's `source.startTick` is used, defaulting
+to zero. The importer resolves this before preparing the typed problem. Initial horizontal position and
+velocity must match the capture. Jump inputs are treated as taps; held-jump cooldown is outside this interface.
 
 ```sh
 build/native/cpp/pkc_ipopt \

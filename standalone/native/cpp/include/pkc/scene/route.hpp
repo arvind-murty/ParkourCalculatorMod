@@ -87,7 +87,6 @@ struct Route {
     std::optional<Num> physics_threshold;
     std::optional<std::vector<Num>> warm_yaw;
     std::optional<Objective> guide_objective;
-    std::optional<Value> source;  // a captured route's provenance, echoed by the allocation search
 };
 
 // One leg of a plan: its run-up from `landed` to the take-off at `jump`, then its landing state (null when the plan

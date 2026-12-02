@@ -115,6 +115,7 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
 Route prepare_route(const Value& request) {
     if (!is_object(request)) fail("Expected a version 1 block route");
     Object route = fields(request);
+    erase(route, "source");  // Original requests retain provenance outside the typed route and resume context.
     const auto* version = std::get_if<std::int64_t>(&get_or_null(route, "version").data);
     if (!version || *version != 1) fail("Expected a version 1 block route");
     put(route, "objective", objective_spec(get(route, "objective")));

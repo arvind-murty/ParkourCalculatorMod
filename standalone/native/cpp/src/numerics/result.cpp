@@ -47,7 +47,6 @@ void describe(R& s, V& v, ProblemSummary*) {
     v.req("contacts", s.contacts);
     v.req("threshold", s.threshold);
     v.req("objective", s.objective);
-    v.req("source", s.source);
 }
 
 template <class R, class V>
@@ -81,8 +80,7 @@ namespace pkc {
 
 ProblemSummary problem_summary(const Problem& problem) {
     return {problem.ticks, static_cast<std::int64_t>(problem.walls.size()),
-            static_cast<std::int64_t>(problem.contacts.size()), problem.threshold, problem.objective,
-            {problem.source}};
+            static_cast<std::int64_t>(problem.contacts.size()), problem.threshold, problem.objective};
 }
 
 Value to_value(const NumericalResult& result) { return codec::encode(result); }

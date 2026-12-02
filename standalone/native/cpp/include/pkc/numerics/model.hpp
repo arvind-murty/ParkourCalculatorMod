@@ -53,7 +53,6 @@ struct Problem : Model {
     std::string objective_mode = "configured";  // or constant_zero
     std::int64_t max_iterations = 10000;
     std::optional<std::vector<Num>> fallback_yaw;
-    std::optional<Value> source;  // where a captured request came from
 };
 
 // The checked request with its defaults filled in. An invalid request throws std::invalid_argument.

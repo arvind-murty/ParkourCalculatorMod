@@ -82,7 +82,6 @@ void describe(R& p, V& v, Problem*) {
     v.opt("inertiaPattern", p.inertia_pattern);
     v.opt("ladderPattern", p.ladder_pattern);
     v.opt("initialIntervals", p.initial_intervals);
-    v.opt("source", p.source);
 }
 
 template <class R, class V>

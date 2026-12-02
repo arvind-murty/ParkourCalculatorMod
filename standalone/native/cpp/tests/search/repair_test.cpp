@@ -380,6 +380,22 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
     EXPECT_TRUE(json_eq(json("[]"), key(second, "attempts")));
 }
 
+TEST(RepairResumeTests, ChangedExternalProvenanceReusesCompletedWork) {
+    Object request = fields(json(R"({"version": 1,
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]},
+        "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [1, 2, 0, 1], "top": 1}],
+        "airtimes": [2], "runBounds": [[0, 0]]})"));
+    put(request, "source", json(R"({"description": "original capture"})"));
+    const Value first = invoke(to_value(prepare_route(object(request))), returns(outcome()), accepts(true));
+    put(request, "source", json(R"({"description": "renamed capture"})"));
+    const Value resumed = invoke(to_value(prepare_route(object(request))),
+                                 fail("Completed request restarted after provenance changed"), accepts(true),
+                                 resuming(round_trip(key(first, "repairState"))));
+    EXPECT_TRUE(is_truthy(key(key(resumed, "repairResume"), "compatible")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(resumed, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(resumed, "attempts")));
+}
+
 // vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
 // sneak over the plan's two ticks.
 VerticalCheck checked_vertical() {

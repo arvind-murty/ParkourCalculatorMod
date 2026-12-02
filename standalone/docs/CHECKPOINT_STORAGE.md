@@ -17,6 +17,7 @@ report.
   full checkpoint.
 - Storage has its own format version 1, independent of the DFS state schema; resume compatibility is the search's
   context check ([architecture](ARCHITECTURE.md#persistence-and-identity)).
+- Route provenance is discarded at import and does not enter repair contexts or affect resume compatibility.
 
 ## What is stored
 

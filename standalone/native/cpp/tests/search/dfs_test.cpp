@@ -259,7 +259,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
     }
     Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))}, {"allocation", json("[0]")},
                 {"cost", integer_value(0)},
-                {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})")}};
+                {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}};
     for (const auto& [k, v] : alternatives) put(best, k, v);
     return to_value(test::route_best(object(std::move(best))));
 }
@@ -642,7 +642,7 @@ Tree recovery_tree(const Recovery& rule) {
                                                  {"objective", real(0.)}})},
                            {"allocation", json("[0]")},
                            {"cost", integer_value(0)},
-                           {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}})")}});
+                           {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         // Fallbacks on anchor-leg solves only: the real frontier's decision checks
         // would otherwise hold fallback-row branches as node alternatives.
@@ -756,7 +756,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                                                      {"objective", real(0.)}})},
                                {"allocation", json("[0]")},
                                {"cost", integer_value(0)},
-                               {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}})")}});
+                               {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         if (rule.fallbacks && support_of(p) == kAnchor) {
             Array alternatives;
@@ -1310,7 +1310,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
             object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
                     {"allocation", json("[0]")},
                     {"cost", integer_value(0)},
-                    {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})")},
+                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")},
                     {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                           {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                           {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
@@ -1681,7 +1681,7 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_TRUE(json_eq(json(R"({"version": 1, "purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
-    const Value witness_route = json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})");
+    const Value witness_route = json(R"({"objective": {"axis": "X", "sense": "MAX"}})");
     EXPECT_TRUE(json_eq(to_value(test::repair_route(witness_route)), key(r.frame_ends[1].options, "finalRoute")));
     const Value kinds = frame_end_kinds(r);
     ASSERT_EQ(items(kinds).size(), r.frame_ends.size());
@@ -2122,7 +2122,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                    {"profiles", array({key(p, "profile")})},
                                    {"allocation", json("[0]")},
                                    {"cost", integer_value(0)},
-                                   {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}})")}});
+                                   {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
         return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
     };

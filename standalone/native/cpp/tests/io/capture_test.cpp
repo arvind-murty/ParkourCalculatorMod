@@ -37,11 +37,12 @@ TEST(CaptureTests, ClimbSignaturesIncludeEntryAndIdleLadderStates) {
     for (std::size_t t = 0; t < ticks.size(); ++t)
         if (is_truthy(ticks[t])) ladder.insert(static_cast<std::int64_t>(t));
     EXPECT_EQ(expected, ladder);
-    const Array& climbs = items(key(key(key(result, "source"), "ladderCapture"), "climbStates"));
-    EXPECT_FALSE(contains(climbs, integer_value(189)));
-    EXPECT_FALSE(contains(climbs, integer_value(361)));
+    EXPECT_FALSE(get(fields(result), "source"));
     const Value saved = read("real11-400-ladders.json.gz");
     EXPECT_EQ(fingerprint(prepare_problem(saved)), fingerprint(captured));
+    Object no_source = fields(original);
+    erase(no_source, "source");
+    EXPECT_TRUE(json_eq(result, to_value(attach_capture(object(no_source), source, std::nullopt))));
 }
 
 TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
@@ -90,6 +91,12 @@ TEST(CaptureTests, MidClimbStartPreservesIncomingVelocityAndPreviousHit) {
     EXPECT_TRUE(is_truthy(items(key(result, "ladderTicks"))[0]));
     EXPECT_TRUE(is_truthy(key(key(result, "vertical"), "previousHorizontalCollision")));
     EXPECT_TRUE(json_eq(real(kClimbCarry), key(key(result, "vertical"), "velocity")));
+    put(request, "source", json(R"({"startTick": 136, "description": "external capture"})"));
+    EXPECT_TRUE(json_eq(result, to_value(attach_capture(object(request), source, std::nullopt))));
+    put(request, "source", json(R"({"startTick": 0})"));
+    EXPECT_TRUE(json_eq(result, to_value(attach_capture(object(request), source, 136))));
+    put(request, "source", json(R"({"startTick": 136.0})"));
+    EXPECT_THROW(attach_capture(object(request), source, std::nullopt), std::invalid_argument);
 }
 
 TEST(CaptureTests, ProfileRangeAndInitialStateMismatchesAreRejected) {

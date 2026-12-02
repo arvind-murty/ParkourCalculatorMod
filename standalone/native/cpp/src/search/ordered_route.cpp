@@ -205,7 +205,6 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     out.termination = stopped ? *stopped : "search_exhausted";
     out.elapsed_seconds = flt(monotonic() - started);
     out.search_policy = "first-failure-increment-backtrack";
-    out.source = route.source.value_or(kNull);
     out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
                                     : "continuous_horizontal_support_with_supplied_airtimes";
     out.game_replay = "not_run";

@@ -40,6 +40,18 @@ using test::almost_equal;
 
 // ---- ModelTests
 
+TEST(ModelTests, ExternalProvenanceDoesNotEnterTheProblemOrFingerprint) {
+    Object request = problem();
+    const Problem original = prepare_problem(object(request));
+    put(request, "source", json(R"({"startTick": 136, "description": "capture"})"));
+    const Problem imported = prepare_problem(object(request));
+    EXPECT_TRUE(json_eq(to_value(original), to_value(imported)));
+    EXPECT_EQ(fingerprint(original), fingerprint(imported));
+    EXPECT_TRUE(get(request, "source"));
+    put(request, "unknownSetting", boolean(true));
+    EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+}
+
 TEST(ModelTests, ContinuousCarryAndInertiaAreDistinct) {
     Object request = problem();
     put(request, "velocity", json("[0.004, 0.2]"));

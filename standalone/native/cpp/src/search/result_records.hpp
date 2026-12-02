@@ -185,7 +185,6 @@ void describe(R& r, V& v, SolveResult*) {
     v.req("termination", r.termination);
     v.opt("elapsedSeconds", r.elapsed_seconds);
     v.opt("searchPolicy", r.search_policy);
-    v.opt("source", r.source);
     v.opt("validationLevel", r.validation_level);
     v.opt("gameReplay", r.game_replay);
     v.opt("mandatoryGroundTicks", r.mandatory_ground_ticks);

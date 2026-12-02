@@ -232,7 +232,6 @@ struct SolveResult {
     std::string termination;
     std::optional<Num> elapsed_seconds;
     std::optional<std::string> search_policy;
-    std::optional<Value> source;
     std::optional<std::string> validation_level, game_replay;
     std::optional<std::int64_t> mandatory_ground_ticks;
     std::optional<std::vector<ContactAttempt>> contact_attempts;

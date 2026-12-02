@@ -107,6 +107,7 @@ Problem prepare_problem(const Value& request) {
         as_int(at(fields(request), "version")) != 1)
         fail("Expected a version 1 continuous problem");
     Object problem = fields(request);
+    erase(problem, "source");  // Replay settings are resolved at import; provenance is not solver state.
     const std::int64_t n = integer(get_or_null(problem, "ticks"), "ticks", 1, 100000);
     const auto ticks = static_cast<std::size_t>(n);
     for (const auto& [key, length] : std::initializer_list<std::pair<const char*, std::size_t>>{
@@ -271,7 +272,7 @@ std::string fingerprint(const Problem& problem) {
     Object physical;
     for (const auto& [key, value] : fields(encoded))
         if (key != "seconds" && key != "yaw" && key != "fallbackYaw" && key != "stopOnFeasible" &&
-            key != "objectiveMode" && key != "source" && key != "maxIterations" && key != "warmYaw")
+            key != "objectiveMode" && key != "maxIterations" && key != "warmYaw")
             physical.emplace_back(key, value);
     return sha256_hex(dumps(object(std::move(physical)), true, true));
 }

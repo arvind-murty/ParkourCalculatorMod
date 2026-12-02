@@ -312,7 +312,6 @@ void describe(R& r, V& v, Route*) {
     v.opt("physicsThreshold", r.physics_threshold);
     v.opt("warmYaw", r.warm_yaw);
     v.opt("guideObjective", r.guide_objective);
-    v.opt("source", r.source);
 }
 
 }  // namespace pkc::codec

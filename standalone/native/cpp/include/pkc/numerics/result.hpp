@@ -65,12 +65,11 @@ struct NumericalDiagnostics {
     std::vector<std::string> stderr_lines;  // the worker's last stderr lines
 };
 
-// The solved problem's size, threshold, objective and capture source.
+// The solved problem's size, threshold and objective.
 struct ProblemSummary {
     std::int64_t ticks = 0, constraints = 0, contacts = 0;
     Num threshold;
     NumericalObjective objective;
-    Nullable<Value> source;
 };
 
 // A worker's phase message: one IPOPT run's status, iterations and seconds, the inertia pattern's zero and surviving

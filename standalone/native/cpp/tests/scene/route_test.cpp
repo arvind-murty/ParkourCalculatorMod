@@ -69,22 +69,37 @@ double rhs(const Value& wall) { return num(key(wall, "rhs")).value; }
 
 Route full_route() { return prepare_route(test::fixture("movement/linkcraft11-j0-j16.json")); }
 
-Value recorded(const Route& r) { return to_value(schedule(r, allocation(key(r.source.value(), "recordedAllocation")))); }
+Value full_route_source() { return key(test::fixture("movement/linkcraft11-j0-j16.json"), "source"); }
+
+Value recorded(const Route& r) {
+    return to_value(schedule(r, allocation(key(full_route_source(), "recordedAllocation"))));
+}
+
+TEST(ContactScheduleTests, ExternalProvenanceDoesNotEnterTheRoute) {
+    Object request = fields(test::fixture("movement/linkcraft11-j0-j16.json"));
+    const Value original = to_value(prepare_route(object(request)));
+    put(request, "source", json(R"({"description": "different capture"})"));
+    EXPECT_TRUE(json_eq(original, to_value(prepare_route(object(request)))));
+    EXPECT_TRUE(get(request, "source"));
+    EXPECT_FALSE(get(fields(original), "source"));
+    put(request, "unknownSetting", boolean(true));
+    EXPECT_THROW(prepare_route(object(request)), std::invalid_argument);
+}
 
 TEST(ContactScheduleTests, FullRouteKeepsAllJumpsRunoffStepAndRunCost) {
     const Route r = full_route();
     EXPECT_EQ(17, count(key(to_value(r), "kinds"), "jump"));
     EXPECT_EQ(1, count(key(to_value(r), "kinds"), "walk_off"));
     EXPECT_EQ(1, count(key(to_value(r), "kinds"), "step"));
-    EXPECT_FALSE(is_truthy(key(r.source.value(), "recordedFacingsUsed")));
-    EXPECT_FALSE(is_truthy(key(r.source.value(), "authoredScalarRulesUsed")));
+    EXPECT_FALSE(is_truthy(key(full_route_source(), "recordedFacingsUsed")));
+    EXPECT_FALSE(is_truthy(key(full_route_source(), "authoredScalarRulesUsed")));
     EXPECT_TRUE(r.constraints.empty());
     const Value p = recorded(r);
     EXPECT_TRUE(json_eq(json("130"), key(p, "ticks")));
-    EXPECT_TRUE(json_eq(key(r.source.value(), "departures"), column(key(p, "events"), "jump")));
-    EXPECT_TRUE(json_eq(key(r.source.value(), "landings"), column(key(p, "events"), "landing")));
+    EXPECT_TRUE(json_eq(key(full_route_source(), "departures"), column(key(p, "events"), "jump")));
+    EXPECT_TRUE(json_eq(key(full_route_source(), "landings"), column(key(p, "events"), "landing")));
     std::int64_t total = 0;
-    for (std::int64_t a : allocation(key(r.source.value(), "recordedAllocation"))) total += a;
+    for (std::int64_t a : allocation(key(full_route_source(), "recordedAllocation"))) total += a;
     EXPECT_EQ(12, total + count(key(to_value(r), "kinds"), "step"));
     EXPECT_FALSE(is_truthy(items(key(p, "jump")).at(118)));
     EXPECT_TRUE(is_truthy(items(key(p, "grounded")).at(118)));
@@ -94,7 +109,7 @@ TEST(ContactScheduleTests, FullRouteKeepsAllJumpsRunoffStepAndRunCost) {
 TEST(ContactScheduleTests, ReducedJumpMustEnterTargetOnFirstMovement) {
     const Route r = full_route();
     const Value p = recorded(r);
-    const int leg = index_of(key(r.source.value(), "jumpIndices"), 10);
+    const int leg = index_of(key(full_route_source(), "jumpIndices"), 10);
     const Array outside = walls_named(p, "contact_outside:" + std::to_string(leg));
     const Array inside = walls_named(p, "contact_enter:" + std::to_string(leg));
     Array described;
@@ -111,7 +126,7 @@ TEST(ContactScheduleTests, ReducedJumpMustEnterTargetOnFirstMovement) {
 TEST(ContactScheduleTests, StepLandingIsAfterHorizontalMovementWithNoEarlyLanding) {
     const Route r = full_route();
     const Value p = recorded(r);
-    const int leg = index_of(key(r.source.value(), "jumpIndices"), 13);
+    const int leg = index_of(key(full_route_source(), "jumpIndices"), 13);
     EXPECT_TRUE(contains(items(key(p, "supportChecks")),
                          array({integer_value(113), integer_value(leg + 1), text("landing")})));
     EXPECT_TRUE(json_eq(json("[111, 112]"), t1_list(walls_named(p, "contact_outside:" + std::to_string(leg)))));
@@ -121,7 +136,7 @@ TEST(ContactScheduleTests, StepLandingIsAfterHorizontalMovementWithNoEarlyLandin
 
 TEST(ContactScheduleTests, RunSupportIsNotLimitedToTheLandingRectangle) {
     const Route r = full_route();
-    const int leg = index_of(key(r.source.value(), "jumpIndices"), 10);
+    const int leg = index_of(key(full_route_source(), "jumpIndices"), 10);
     const RouteBlock& block = r.blocks.at(leg);
     EXPECT_FALSE(supports(block, 732.8, -1088.2));
     EXPECT_TRUE(supports(block, 732.8, -1088.2, "run"));
