@@ -10,9 +10,9 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
 
 - One encounter per obstacle cluster (touching solids) per landing segment; its sides are the maximal free rectangles
   around the cluster's members active at the player's height. Free pieces narrower than 0.012 are dropped.
-- A side's rows are named `avoidance:<solids>`, the scene solids whose expanded face the row holds the player beyond,
-  so a reader takes the obstacle from the row. The name is not part of a row's identity: rows with the same bound
-  are one row.
+- A side's rows are named `avoidance:<face ids>`, the merged faces ([face ids](SCENE_SURFACES.md#face-ids)) the row
+  holds the player beyond, so a reader takes the obstacle from the row. The name is not part of a row's identity:
+  rows with the same bound are one row.
 - A segment's obstacles come only from its launch block's block table; one flight cannot touch other solids.
 - In anchor search an obstacle gets passages only once a solve hits it; obstacles no solve touches are ignored.
 - One builder serves generation and collision repair; later domains are conditioned on actual earlier rows.
