@@ -6,16 +6,15 @@
 #include <set>
 #include <vector>
 
-#include "../schema.hpp"
 #include "pkc/validation/numerical.hpp"
 
 namespace pkc {
 namespace {
 
 // The yaw list as a set key, its floats compared by value.
-std::vector<double> key(const Value& yaw) {
+std::vector<double> key(const std::vector<Num>& yaw) {
     std::vector<double> out;
-    for (const auto& v : items(yaw)) out.push_back(num(v).value);
+    for (const auto& v : yaw) out.push_back(v.value);
     return out;
 }
 
@@ -25,22 +24,22 @@ bool succeeded(const std::string& status) {
 
 }  // namespace
 
-std::string run(const Problem& problem, const Phase& phase, const std::function<Value(const Value&)>& infer,
-                const std::function<void(const Value&)>& emit, const std::function<double()>& clock) {
+std::string run(const Problem& problem, const Phase& phase,
+                const std::function<std::vector<Branches>(const std::vector<Num>&)>& infer,
+                const std::function<void(const std::vector<Num>&)>& emit, const std::function<double()>& clock) {
     const double end = clock() + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
     const bool stop = problem.stop_on_feasible;
-    const Value initial = numbers(problem.yaw);
+    const std::vector<Num>& initial = problem.yaw;
     ContinuationIncumbent incumbent(problem, emit);
     incumbent.consider(initial);
     if (incumbent.best && stop) return "User_Requested_Stop";
-    Array free_rows(static_cast<std::size_t>(problem.ticks), array({integer_value(2), integer_value(2)}));
-    const Value free = array(std::move(free_rows));
+    const std::vector<Branches> free(static_cast<std::size_t>(problem.ticks), {2, 2});
     std::string status = "Not_Started";
     std::set<std::vector<double>> polished;
-    auto on_candidate = [&](const Value& yaw) { return incumbent.consider(yaw); };
+    auto on_candidate = [&](const std::vector<Num>& yaw) { return incumbent.consider(yaw); };
 
-    auto solve_phase = [&](const Value& yaw, const Value& pattern, double deadline, double fraction,
-                           const std::string& kind, const std::string& seed) -> std::pair<Value, bool> {
+    auto solve_phase = [&](const std::vector<Num>& yaw, const std::vector<Branches>& pattern, double deadline,
+                           double fraction, WorkerPhaseKind kind, WorkerSeed seed) -> std::pair<std::vector<Num>, bool> {
         const double remaining = deadline - clock();
         if (remaining <= 0.05) return {yaw, false};
         auto [result, phase_status] = phase(problem, yaw, pattern, remaining * fraction, stop, on_candidate,
@@ -51,16 +50,14 @@ std::string run(const Problem& problem, const Phase& phase, const std::function<
     };
 
     if (problem.inertia_pattern) {
-        Array rows;
-        for (const auto& [x, z] : *problem.inertia_pattern) rows.push_back(array({integer_value(x), integer_value(z)}));
-        solve_phase(initial, array(std::move(rows)), end, 1, "fixed_pattern", "initial");
+        solve_phase(initial, *problem.inertia_pattern, end, 1, WorkerPhaseKind::fixed_pattern, WorkerSeed::initial);
         return status;
     }
 
-    std::vector<std::pair<std::string, Value>> seeds{{"initial", initial}};
+    std::vector<std::pair<WorkerSeed, std::vector<Num>>> seeds{{WorkerSeed::initial, initial}};
     if (problem.fallback_yaw) {
-        const Value fallback = numbers(*problem.fallback_yaw);
-        if (!json_equal(fallback, initial)) seeds.emplace_back("fallback", fallback);
+        const std::vector<Num>& fallback = *problem.fallback_yaw;
+        if (key(fallback) != key(initial)) seeds.emplace_back(WorkerSeed::fallback, fallback);
     }
     if (problem.threshold.value == 0) {
         for (std::size_t index = 0; index < seeds.size(); ++index) {
@@ -69,7 +66,7 @@ std::string run(const Problem& problem, const Phase& phase, const std::function<
             if (incumbent.best && stop) return "User_Requested_Stop";
             const double remaining = end - clock();
             const double deadline = index + 1 < seeds.size() ? clock() + remaining * .4 : end;
-            solve_phase(seed, free, deadline, 1, "carry", name);
+            solve_phase(seed, free, deadline, 1, WorkerPhaseKind::carry, name);
         }
         return status;
     }
@@ -78,41 +75,37 @@ std::string run(const Problem& problem, const Phase& phase, const std::function<
         const double remaining = end - clock();
         const double deadline = index + 1 < seeds.size() ? clock() + remaining * 0.4 : end;
         incumbent.consider(seed);
-        Value yaw;
+        std::vector<Num> yaw;
         if (!incumbent.best || index > 0) {
-            auto [carried, ran] = solve_phase(seed, free, deadline, 0.3, "carry", name);
+            auto [carried, ran] = solve_phase(seed, free, deadline, 0.3, WorkerPhaseKind::carry, name);
             yaw = carried;
             if (ran) {
                 if (incumbent.best && stop) return "User_Requested_Stop";
-                Array zeros;
-                const Value inferred = infer(yaw);
-                for (const auto& row : items(inferred)) {
-                    Array marked;
-                    for (const auto& b : items(row)) marked.push_back(integer_value(as_int(b) == 0 ? 0 : 2));
-                    zeros.push_back(array(std::move(marked)));
-                }
-                yaw = solve_phase(yaw, array(std::move(zeros)), deadline, 0.35, "zero_events", name).first;
+                std::vector<Branches> zeros = infer(yaw);
+                for (auto& row : zeros)
+                    for (auto& branch : row) branch = branch == 0 ? 0 : 2;
+                yaw = solve_phase(yaw, zeros, deadline, 0.35, WorkerPhaseKind::zero_events, name).first;
             }
         } else {
             yaw = seed;
         }
         for (int round = 0; round < 3; ++round) {
-            Value pattern;
-            std::string kind;
+            std::vector<Branches> pattern;
+            WorkerPhaseKind kind;
             if (incumbent.best) {
                 if (stop) return "User_Requested_Stop";
-                if (polished.count(key(numbers(incumbent.best->yaw)))) break;
-                yaw = numbers(incumbent.best->yaw);
+                if (polished.count(key(incumbent.best->yaw))) break;
+                yaw = incumbent.best->yaw;
                 pattern = incumbent.pattern();
-                kind = "incumbent_polish";
+                kind = WorkerPhaseKind::incumbent_polish;
             } else {
                 pattern = infer(yaw);
-                kind = "fixed_pattern";
+                kind = WorkerPhaseKind::fixed_pattern;
             }
             auto [next, ran] = solve_phase(yaw, pattern, deadline, 1, kind, name);
             yaw = next;
-            if (ran && succeeded(status) && incumbent.best && json_equal(incumbent.pattern(), pattern))
-                polished.insert(key(numbers(incumbent.best->yaw)));
+            if (ran && succeeded(status) && incumbent.best && incumbent.pattern() == pattern)
+                polished.insert(key(incumbent.best->yaw));
             if (!ran || succeeded(status) || status == "User_Requested_Stop") break;
         }
     }

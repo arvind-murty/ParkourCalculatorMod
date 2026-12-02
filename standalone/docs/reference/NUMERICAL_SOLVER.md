@@ -284,6 +284,9 @@ The copied real11 fixtures contain 200 and 400 ticks, every facing row in their 
 
 The parent validates the initial facings before launching the worker and retains them if feasible. Feasibility-only mode can therefore return an already valid seed without starting IPOPT. An invalid seed remains an initial guess. During optimization, the worker also keeps the best automatically replayed path, uses its actual inertia pattern for polishing, and retains the best nominally feasible phase iterate instead of a failed final iterate. With a distinct fallback, the warm attempt receives 40% of the remaining worker budget and the fallback can use the rest. A successfully polished incumbent is not polished again unless the best path changes.
 
+Continuation and phase callbacks pass typed facings, branch patterns and candidates. JSON is parsed at the worker
+request boundary and encoded when sending candidates and phase diagnostics; phase and seed choices are enums.
+
 `--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a
 Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision,
 then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start`

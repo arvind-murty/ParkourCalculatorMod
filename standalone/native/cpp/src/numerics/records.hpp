@@ -9,6 +9,19 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<WorkerPhaseKind> {
+    inline static constexpr std::array<std::pair<WorkerPhaseKind, std::string_view>, 4> values{{
+        {WorkerPhaseKind::carry, "carry"}, {WorkerPhaseKind::zero_events, "zero_events"},
+        {WorkerPhaseKind::incumbent_polish, "incumbent_polish"}, {WorkerPhaseKind::fixed_pattern, "fixed_pattern"}}};
+};
+
+template <>
+struct EnumNames<WorkerSeed> {
+    inline static constexpr std::array<std::pair<WorkerSeed, std::string_view>, 2> values{{
+        {WorkerSeed::initial, "initial"}, {WorkerSeed::fallback, "fallback"}}};
+};
+
 PKC_RECORD(NumericalObjective);
 PKC_RECORD(Model);
 PKC_RECORD(Problem);

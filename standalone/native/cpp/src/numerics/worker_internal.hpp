@@ -14,11 +14,12 @@
 #include <vector>
 
 #include "pkc/numerics/model.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/program.hpp"
 
 namespace pkc {
 
-using Rows = std::vector<std::array<std::int64_t, 2>>;
+using Rows = std::vector<Branches>;
 
 struct Contact {
     double plane;  // world coordinate
@@ -46,7 +47,7 @@ struct CasadiInputs {
 class Monitor : public casadi::Callback {
 public:
     Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
-            std::vector<double> upper, bool stop, const std::function<bool(const Value&)>& on_candidate,
+            std::vector<double> upper, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
             bool iteration_candidates = true);
 
     casadi_int get_n_in() override;
@@ -58,26 +59,26 @@ public:
     std::vector<casadi::DM> eval(const std::vector<casadi::DM>& arguments) const override;
 
     mutable double best = std::numeric_limits<double>::infinity();
-    mutable std::optional<Value> best_yaw;
+    mutable std::optional<std::vector<Num>> best_yaw;
 
 private:
     casadi_int nx_;
     casadi::Function decode_, constraints_;
     std::vector<double> lower_, upper_;
     bool stop_;
-    std::function<bool(const Value&)> on_candidate_;
+    std::function<bool(const std::vector<Num>&)> on_candidate_;
     bool iteration_candidates_;
 };
 
 struct PhaseOutcome {
-    Value yaw;
+    std::vector<Num> yaw;
     std::string status;
     double cost;
 };
 
-PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
-                         const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed_name, const Rows& caps, std::int64_t attempt,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& yaw_value, const Rows& pattern,
+                         double seconds, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
+                         WorkerPhaseKind kind, WorkerSeed seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates = true);
 
 void send(const Value& message);

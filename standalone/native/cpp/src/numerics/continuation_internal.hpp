@@ -6,9 +6,7 @@
 #include <optional>
 #include <stdexcept>
 
-#include "../schema.hpp"
 #include "pkc/validation/numerical.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
@@ -16,12 +14,13 @@ namespace pkc {
 // pkc::Incumbent.
 class ContinuationIncumbent {
 public:
-    ContinuationIncumbent(const Problem& problem, const std::function<void(const Value&)>& emit) : problem_(problem), emit_(emit) {}
+    ContinuationIncumbent(const Problem& problem, const std::function<void(const std::vector<Num>&)>& emit)
+        : problem_(problem), emit_(emit) {}
 
-    bool consider(const Value& yaw) {
+    bool consider(const std::vector<Num>& yaw) {
         Candidate candidate;
         try {
-            candidate = validate(problem_, nums(yaw));
+            candidate = validate(problem_, yaw);
         } catch (const std::invalid_argument&) {
             return false;
         }
@@ -29,29 +28,31 @@ public:
         const double direction = problem_.objective.sense == "MAX" ? 1 : -1;
         if (!best || direction * candidate.objective.value > direction * best->objective.value) {
             best = candidate;
-            emit_(object({{"type", text("candidate")}, {"yaw", numbers(candidate.yaw)}}));
+            emit_(candidate.yaw);
         }
         return true;
     }
 
-    Value pattern() const {
+    std::vector<Branches> pattern() const {
         const double threshold = problem_.threshold.value;
         const std::vector<std::array<Num, 2>>& velocity = best->velocity;
-        Array rows;
+        std::vector<Branches> rows;
         for (std::size_t t = 0; t + 1 < velocity.size(); ++t) {
-            Array row;
-            for (const Num& v : velocity[t])
-                row.push_back(integer_value(std::fabs(v.value) < threshold ? 0 : v.value > 0 ? 1 : -1));
-            rows.push_back(array(std::move(row)));
+            Branches row;
+            for (std::size_t axis = 0; axis < row.size(); ++axis) {
+                const Num& v = velocity[t][axis];
+                row[axis] = std::fabs(v.value) < threshold ? 0 : v.value > 0 ? 1 : -1;
+            }
+            rows.push_back(row);
         }
-        return array(std::move(rows));
+        return rows;
     }
 
     std::optional<Candidate> best;
 
 private:
     const Problem& problem_;
-    const std::function<void(const Value&)>& emit_;
+    const std::function<void(const std::vector<Num>&)>& emit_;
 };
 
 }  // namespace pkc

@@ -47,12 +47,6 @@ void send(const Value& message) {
 
 namespace {
 
-std::vector<double> doubles(const Value& values) {
-    std::vector<double> out;
-    for (const auto& v : items(values)) out.push_back(num(v).value);
-    return out;
-}
-
 template <class Numbers>
 std::vector<double> doubles_of(const Numbers& values) {
     std::vector<double> out;
@@ -60,22 +54,10 @@ std::vector<double> doubles_of(const Numbers& values) {
     return out;
 }
 
-Rows rows_of(const Value& pattern) {
-    Rows out;
-    for (const auto& row : items(pattern)) out.push_back({as_int(items(row)[0]), as_int(items(row)[1])});
+std::vector<Num> reals(const std::vector<double>& values) {
+    std::vector<Num> out;
+    for (double v : values) out.push_back(flt(v));
     return out;
-}
-
-Value value_of(const Rows& rows) {
-    Array out;
-    for (const auto& row : rows) out.push_back(array({integer_value(row[0]), integer_value(row[1])}));
-    return array(std::move(out));
-}
-
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(std::move(out));
 }
 
 }  // namespace
@@ -96,7 +78,7 @@ struct Replay {
     Rows chosen, caps;
 };
 
-// forward: the numpy replay, positions relative to the request's start.
+// Replay positions relative to the request's start.
 Replay forward(const CasadiInputs& problem, const std::vector<double>& yaw, double threshold, const Rows* pattern,
                const Rows* cap_pattern) {
     const std::int64_t n = problem.n;
@@ -145,7 +127,7 @@ std::vector<double> dense(const DM& value) { return casadi::DM::densify(value).n
 }  // namespace
 
 Monitor::Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
-                 std::vector<double> upper, bool stop, const std::function<bool(const Value&)>& on_candidate,
+                 std::vector<double> upper, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
                  bool iteration_candidates)
     : nx_(nx), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
       upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate), iteration_candidates_(iteration_candidates) {
@@ -180,7 +162,7 @@ bool Monitor::record(const DM& x, double f) const {
         above = std::fmax(above, values[i] - upper_[i]);
     }
     if (std::fmax(below, above) <= 1e-8) {
-        Value yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
+        std::vector<Num> yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
         const bool accepted = on_candidate_(yaw);
         if (f < best || (accepted && stop_)) {
             best = f;
@@ -199,13 +181,13 @@ std::vector<DM> Monitor::eval(const std::vector<DM>& arguments) const {
     return {DM(accepted && stop_ ? 1 : 0)};
 }
 
-PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
-                         const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed_name, const Rows& caps, std::int64_t attempt,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& yaw_value, const Rows& pattern,
+                         double seconds, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
+                         WorkerPhaseKind kind, WorkerSeed seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates) {
     const double started = monotonic();
     const std::int64_t n = problem.n;
-    const std::vector<double> yaw = doubles(yaw_value);
+    const std::vector<double> yaw = doubles_of(yaw_value);
     const Replay seeds = forward(problem, yaw, problem.threshold, &pattern, &caps);
     std::vector<SX> variables, rows;
     std::vector<double> initial, lower, upper;
@@ -353,18 +335,17 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const Value& yaw_value, co
 
 namespace {
 
-std::pair<Value, std::string> phase(const CasadiInputs& problem, const Value& yaw, const Value& pattern_value,
-                                    double seconds, bool stop, const std::function<bool(const Value&)>& on_candidate,
-                                    const std::string& kind, const std::string& seed_name) {
+std::pair<std::vector<Num>, std::string> phase(
+    const CasadiInputs& problem, const std::vector<Num>& yaw, const Rows& pattern, double seconds, bool stop,
+    const std::function<bool(const std::vector<Num>&)>& on_candidate, WorkerPhaseKind kind, WorkerSeed seed_name) {
     const double end = monotonic() + seconds;
-    const Rows pattern = rows_of(pattern_value);
     const std::optional<std::vector<Branches>>& explicit_caps = problem.request.ladder_pattern;
     const bool searching = problem.has_ladders && !explicit_caps;
     const Rows caps = explicit_caps ? *explicit_caps
-                                    : forward(problem, doubles(yaw), problem.threshold, &pattern, nullptr).caps;
-    std::deque<std::pair<Value, Rows>> queue{{yaw, caps}};
+                                    : forward(problem, doubles_of(yaw), problem.threshold, &pattern, nullptr).caps;
+    std::deque<std::pair<std::vector<Num>, Rows>> queue{{yaw, caps}};
     std::set<Rows> seen;
-    Value best = yaw;
+    std::vector<Num> best = yaw;
     double best_cost = kInf;
     std::string best_status = "Not_Started";
     std::int64_t attempt = 0;
@@ -387,7 +368,7 @@ std::pair<Value, std::string> phase(const CasadiInputs& problem, const Value& ya
             best_status = result.status;
         }
         if (explicit_caps || !problem.has_ladders || result.status == "User_Requested_Stop") break;
-        const Replay replay = forward(problem, doubles(result.yaw), problem.threshold, &pattern, &chosen_caps);
+        const Replay replay = forward(problem, doubles_of(result.yaw), problem.threshold, &pattern, &chosen_caps);
         if (replay.caps != chosen_caps) queue.emplace_back(result.yaw, replay.caps);
         Rows adjacent = chosen_caps;
         bool changed = false;
@@ -423,15 +404,18 @@ int main_worker() {
     }
     const Problem request = prepare_problem(message);
     const CasadiInputs problem(request);
-    auto run_phase = [&](const Problem&, const Value& yaw, const Value& pattern, double seconds, bool stop,
-                         const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed) {
+    auto run_phase = [&](const Problem&, const std::vector<Num>& yaw, const Rows& pattern, double seconds, bool stop,
+                         const std::function<bool(const std::vector<Num>&)>& on_candidate, WorkerPhaseKind kind,
+                         WorkerSeed seed) {
         return phase(problem, yaw, pattern, seconds, stop, on_candidate, kind, seed);
     };
-    auto infer = [&](const Value& yaw) {
-        return value_of(forward(problem, doubles(yaw), problem.threshold, nullptr, nullptr).chosen);
+    auto infer = [&](const std::vector<Num>& yaw) {
+        return forward(problem, doubles_of(yaw), problem.threshold, nullptr, nullptr).chosen;
     };
-    const std::string status = run(request, run_phase, infer, send, monotonic);
+    auto emit = [&](const std::vector<Num>& yaw) {
+        send(object({{"type", text("candidate")}, {"yaw", codec::encode(yaw)}}));
+    };
+    const std::string status = run(request, run_phase, infer, emit, monotonic);
     send(object({{"type", text("done")}, {"status", text(status)}}));
     return 0;
 }

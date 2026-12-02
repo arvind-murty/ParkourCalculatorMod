@@ -72,6 +72,9 @@ struct ProblemSummary {
     NumericalObjective objective;
 };
 
+enum class WorkerPhaseKind { carry, zero_events, incumbent_polish, fixed_pattern };
+enum class WorkerSeed { initial, fallback };
+
 // A worker's phase message: one IPOPT run's status, iterations and seconds, the inertia pattern's zero and surviving
 // branches, the phase kind and seed, the saturated ladder clamps, the clamp attempt, the constraint rows before and
 // after merging equivalent ones, and the request's objective mode and stop rule.
@@ -81,7 +84,8 @@ struct WorkerPhase {
     std::int64_t iterations = 0;
     Num seconds;
     std::int64_t zeros = 0, survivors = 0;
-    std::string kind, seed;
+    WorkerPhaseKind kind = WorkerPhaseKind::carry;
+    WorkerSeed seed = WorkerSeed::initial;
     std::int64_t ladder_saturated = 0, cap_attempt = 0;
     bool simple_bound_extraction = false;
     std::int64_t constraint_rows_before_extraction = 0;
