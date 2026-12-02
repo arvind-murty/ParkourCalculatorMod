@@ -107,3 +107,21 @@ of the full-speed reach beyond the no-input drift (|L - c| / B).
 - **Miss is the aimed jump's:** with no allowed heading, `natural_jump` keeps the heading toward the target and reports
   that jump's miss, as the natural jump is defined (aimed at the guide point; fit measures its miss). O11's same-face
   test instead holds the guide leg's 22.5 degree class heading and cuts at 0.7 of the reach.
+
+## Rerun with the aimed fit (2026-12-02)
+
+Source `659eae9d`: the natural jump keeps its heading at the target and fit is the share of the line from the start
+to the landing before it leaves the landing region (1 when it lands, 0 when the line never reaches the region).
+Same runs, states and target (the frame's anchor guide point). Outputs in `runs/learned-search/natural/fit/`
+(`summary.txt`, `detail.txt` from `detail.py`); 467 runs, none unmatched.
+
+- **Taken jumps (4,008):** 2,604 land (fit 1), 226 overshoot to a fit of 0.7 to 1, 249 below 0.7, and 929 score 0.
+  Of those 929, 514 miss their region by less than 0.25 blocks, 96 by 0.25 to 1, 319 by 1 or more. Fit 0 covers both
+  a jump falling short and one passing beside the region, however close; those 514 were not read individually.
+- **Rank by fit:** where other jumps were offered (3,335 states), the taken jump's fit is at least every other
+  offered jump's at 3,191 (96%).
+- **Other offered jumps that land:** 76 of 5,555 (2,785 when the rows could turn the heading).
+- **Run ticks where an offered jump lands (fit 1):** 222 of 4,372 (1,909 before).
+- **p3a1 i11-oracle:** the hops on b1 at ticks 0 to 3 score 0.42, 0.31, 0.21 and 0.10. The b1 -> b4 jump at tick 4
+  scores 0 (aimed at b5's point it lands below b4; b4 is a turnaround). The b4 -> b5 jump at tick 53 scores 0 while
+  falling 0.06 short.
