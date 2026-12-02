@@ -148,10 +148,10 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
     if ((stops.deadline_passed && stops.deadline_passed()) || cancelled_now)
         return object({{"variants", array({})}, {"attempted", integer_value(0)},
                        {"termination", text(cancelled_now ? "cancelled" : "deadline")}, {"complete", boolean(false)}});
-    const std::vector<FaceOption> options = ceiling_options(solids);
+    const std::vector<Face> options = ceiling_options(solids);
     Array predictions;
     for (const Value& s : schedules)
-        for (const FaceOption& option : options) {
+        for (const Face& option : options) {
             if (stops.box_allowed && std::none_of(option.boxes.begin(), option.boxes.end(),
                                                   [&](const Value& box) { return stops.box_allowed(items(box)); }))
                 continue;

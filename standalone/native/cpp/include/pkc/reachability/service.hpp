@@ -43,8 +43,7 @@ public:
 
     const Value& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
-    const std::vector<FaceOption>& top_faces() const { return top_faces_; }
-    const SolidOwners& owners() const { return owners_; }
+    const std::vector<Face>& top_faces() const { return geometry_.contact_faces(1, 1); }
 
     const FaceTable& reachable_faces(const std::optional<std::string>& name);  // nullopt: a face of no owners
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
@@ -103,8 +102,6 @@ private:
     Value scene_;
     std::string scene_json_;  // canonical JSON of the scene without movementSearch, for preparation keys
     SceneGeometry geometry_;
-    std::vector<FaceOption> top_faces_;
-    SolidOwners owners_;
     Object metrics_;
     std::map<std::optional<std::string>, FaceTable> face_tables_;
     std::map<double, Trace> jump_traces_;
@@ -118,8 +115,8 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind);
-bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
+std::vector<Face> candidate_faces(const GenerationContext& context, const std::string& kind);
+bool candidate_option(const GenerationContext& context, const Face& option, const std::string& kind = "solids");
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,
                                       std::int64_t tick, const Object& label, bool jumping,
                                       const std::vector<std::string>& phases);

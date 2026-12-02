@@ -988,9 +988,9 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
 
 // The largest x_hi of the regions of the one merged top face named `name`.
 double top_face_far_edge(InteractionGate& gate, const std::string& name) {
-    std::vector<const FaceOption*> found;
-    for (const FaceOption& o : gate.top_faces())
-        if (face_name(o, gate.owners()) == name) found.push_back(&o);
+    std::vector<const Face*> found;
+    for (const Face& o : gate.top_faces())
+        if (o.name == name) found.push_back(&o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
     for (const Value& region : found[0]->regions) edge = std::max(edge, num(items(region).at(2)).value);

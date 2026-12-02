@@ -514,20 +514,20 @@ std::optional<std::string> terminal_face(const NodeSearch& search, const Program
 }
 
 // The merged top faces a grounded program stands on at its feet.
-std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& program) {
-    std::vector<FaceOption> out;
+std::vector<Face> program_faces(const NodeSearch& search, const Program& program) {
+    std::vector<Face> out;
     const auto found = search.anchors->launch(program);
     if (!found) return out;
     for (const auto& o : search.gate->top_faces())
-        if (num(o.plane).value == program.profile.position.back().value && face_name(o, search.gate->owners()) == found->second)
+        if (num(o.plane).value == program.profile.position.back().value && o.name == found->second)
             out.push_back(o);
     return out;
 }
 
-std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& decision) {
+std::optional<Face> launch_face(const NodeSearch& search, const Program& decision) {
     const Array& point = items(at(decision.annotations, "decisionPoint"));
     const double x = num(point[0]).value, z = num(point[1]).value;
-    std::optional<FaceOption> best;
+    std::optional<Face> best;
     double best_key = INFINITY;
     for (auto& o : program_faces(search, decision)) {
         double key = INFINITY;
@@ -658,7 +658,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                 for (const auto& [_, landing] : landings) {
                     if (!back) break;
                     const auto faces = program_faces(search, landing);
-                    back = faces.size() == 1 && faces[0].surface == launch->surface;
+                    back = faces.size() == 1 && faces[0].id == launch->id;
                 }
                 if (back) {
                     std::size_t first = 0;
@@ -685,7 +685,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                                                              items(at(parent->annotations, "decisionVelocity")), *leg,
                                                              launch->regions, Array(magnitude.begin() + begin, magnitude.begin() + end),
                                                              Array(friction.begin() + begin, friction.begin() + end)));
-                        fitted.emplace_back("face", text(face_name(*launch, search.gate->owners())));
+                        fitted.emplace_back("face", text(launch->name));
                         fitted.emplace_back("total", integer_value(landings[first].second.profile.duration - start));
                         fit = object(std::move(fitted));
                     }
@@ -746,9 +746,9 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         by_box[key] = as_text(at(fields(b), "id"));
     }
     const Value* hits = get(scene, "ceilingHits");
-    const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
-                                                   ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
-                                                   : std::vector<FaceOption>{};
+    const std::vector<Face> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
+                                                   ? gate.geometry().contact_faces(1, -1)
+                                                   : std::vector<Face>{};
     auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
     auto landing = [](const Trace& trace, const std::vector<double>& heights) {
         std::optional<std::int64_t> best;

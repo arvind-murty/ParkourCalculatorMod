@@ -36,6 +36,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/repair.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/validation/numerical.hpp"
@@ -1116,6 +1117,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     put(report, "searchState", object(state));
     put(report, "effectiveRequest", request_value);
     put(report, "taskGoal", task);
+    put(report, "faces", scene_geometry(s.scene).faces_value());  // reports name faces from this table
     Object work;
     for (const char* k : kNumericalCounts) work.emplace_back(k, integer_value(0));
     for (const auto& [name, n] : numerical) put(work, name, integer_value(n));

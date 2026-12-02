@@ -131,7 +131,7 @@ Array corner_rows(const Array& box, std::int64_t first, std::int64_t second, std
     return result;
 }
 
-std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& context, const FaceOption& face,
+std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& context, const Face& face,
                                                  const std::string& owner, std::int64_t state,
                                                  const std::string& name, bool jumping) {
     auto option = reachable_option(context, face, state, jumping,
@@ -150,7 +150,7 @@ std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& contex
                 named.push_back(with_name(r, name));
             options.push_back(array(std::move(named)));
         }
-        choices.push_back(object({{"offset", integer_value(state)}, {"surface", text(option->surface)},
+        choices.push_back(object({{"offset", integer_value(state)}, {"surface", text(option->id)},
                                   {"owner", text(owner)}, {"options", array(std::move(options))}}));
     }
     return {{std::move(rows), std::move(choices)}};
@@ -162,7 +162,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
     for (const auto& b : items(at(fields(scene), "blocks"))) blocks[as_int(at(fields(b), "solidIndex"))] = &fields(b);
     const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
     std::vector<Array> choices;
-    for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
+    for (const auto& option : context_geometry(context).contact_faces(1, -1)) {
         if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
             continue;
         std::vector<std::string> ids;
@@ -230,11 +230,11 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Array&
     return {planes.begin(), planes.end()};
 }
 
-Value contact_event(const FaceOption& option, const std::string& axis, std::int64_t direction, std::int64_t offset,
+Value contact_event(const Face& option, const std::string& axis, std::int64_t direction, std::int64_t offset,
                     const std::string& role, Object extra) {
     Object event{{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"axis", text(axis)},
                  {"direction", integer_value(direction)}, {"plane", option.plane}, {"boxes", array(option.boxes)},
-                 {"surface", text(option.surface)}, {"regions", array(option.regions)}, {"role", text(role)}};
+                 {"surface", text(option.id)}, {"regions", array(option.regions)}, {"role", text(role)}};
     for (auto& f : extra) event.push_back(std::move(f));
     return object(std::move(event));
 }
@@ -254,9 +254,9 @@ Array region_choices(const GenerationContext& context, const Value& event_value,
                     {"options", array(std::move(options))}})};
 }
 
-std::optional<FaceOption> reachable_option(const GenerationContext& context, const FaceOption& option,
+std::optional<Face> reachable_option(const GenerationContext& context, const Face& option,
                                            std::int64_t tick, bool jumping, const Object& label) {
-    FaceOption kept = option;
+    Face kept = option;
     kept.regions.clear();
     for (const auto& rv : option.regions) {  // each region's reachability, then its O10 check
         const Array& r = items(rv);

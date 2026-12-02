@@ -1,25 +1,48 @@
 # Scene surfaces
 
-[surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) keeps one memoized `SceneGeometry` per collision
-scene. `scene_geometry(collision_scene)` returns it for `scene['collisionScene']` (solids and optional bounds); it never
-rides inside the scene dict. It serves the merged contact faces below and the obstacle clusters and sides of
-[avoidance](AVOIDANCE_PASSAGES.md).
+[surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) holds `SceneGeometry`: the scene's collision solids
+expanded into player space (half the player's width on X and Z, the body height below), the faces of the face table
+below, and the obstacle clusters and sides of [avoidance](AVOIDANCE_PASSAGES.md). `scene_geometry(scene)` builds it
+from a normalized scene's `collisionScene` solids, naming each solid by the block whose `solidIndex` it is (a scene
+block is one box, so one solid). The gate, the generators' scene and the anchor scene each hold one.
 
-## Contact options
+## Faces
 
-`contact_options(axis, sign, *, clearance, members)` gives finite contact domains, one
-`ContactOption(surface, plane, members, boxes, regions)` per connected surface. `sign` is the expanded face's outward
-normal, minus the motion direction (a landing uses the top, +1; a ceiling hit the bottom, -1). Only `members`
-contribute, every solid of the scene clips (coverage bounds do not), and the union is eroded by the clearance along its
-horizontal tangent axes (the union of the shrunk maximal rectangles), so the seam between touching members stays inside
-one region; a clipping neighbour's edge stays exact, because touching it is allowed.
-`movement.contact_combinations.scene_contact_options` asks with every offered block as a member.
+A face is one connected contact surface of the expanded solids in one direction (axis X, Y or Z, outward sign -1 or
++1): a top (Y+), an underside (Y-) or a side. `sign` is the face's outward normal, minus the motion direction: a
+landing uses a top, a ceiling hit an underside. Faces are built once per scene over every solid by the same algorithm
+as `contact_options` below. Each holds:
 
-Every generator asks with the offered blocks' solids, so landings, steps, flight cases and ceilings are one choice per
-merged face (`top_faces`, `movement/generation`, named by `face_name`: its blocks' owners joined). Coplanar tops merge
-when their player-space rectangles touch, i.e. less than a player's width apart, and a face's region excludes positions
-a taller neighbour blocks. Stepping cases test sides and corners per member block (a seam against a flush member is
-neither) and drop a member's choice that repeats another's; corner tangent rows span the members' shared side. Unwanted-floor checks use clearance 0, one check per exact exposed rectangle.
+- `name`, unique in the scene; `id`, `surface:<geometry key of axis, sign, plane, cover>`;
+- `axis`, `sign`, `plane` and the sorted member solids (with their raw `boxes`, used only by exact collision);
+- `cover`: the face's connected component in tangent rectangles `[u0, v0, u1, v1]` (X: Y, Z; Y: X, Z; Z: X, Y),
+  clipped by every solid that crosses the plane, not eroded;
+- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes. The members' uncut
+  union is eroded and then intersected with the cover, so the seam between touching members stays inside one region
+  and an edge a neighbour clips stays exact (touching a clipping neighbour is allowed). A side face's vertical extent
+  is not eroded. A face too narrow to stand inside has empty `regions` and is still a face.
+
+Coplanar faces merge when their player-space rectangles are less than the minimum free width (0.012) apart, so flush
+neighbours of one height share one top. A top cut fully across by a block resting on it is two faces with the same
+members; a notch that leaves it connected keeps one face of several rectangles. Coverage bounds do not clip faces.
+
+Names: the member blocks' ids, sorted by code point and joined by `+` (`b19+b20`); then ` under` for an underside or
+` X+`, ` X-`, ` Z+`, ` Z-` for a side (outward normal), nothing for a top; then, when one direction has several faces
+of that name, `#1`, `#2`, ... on every one of them, ordered by plane, then the cover's lowest world X, Z and Y
+(`b0#1`, `b0#2`). Block ids contain no space, `+` or `#` (the scene input refuses them), so names never collide.
+
+Lookups: `faces(axis, sign)` (every face), `contact_faces(axis, sign)` (those with `regions`, which the generators
+offer), `face(name)`, `find_face(name)`, `face_by_id(id)`, `faces_of(solid, axis, sign)` and `block_id(solid)`.
+`faces_value()` serializes the table (members as block ids) for reports.
+
+## Contact options on member subsets
+
+`contact_options(axis, sign, clearance, members)` is the same algorithm over chosen member solids, as rows
+`[surface, plane, members, regions]`, dropping components whose regions erode away. Only `members` contribute; every
+solid still clips. A clearance of 0 returns the cover as regions; unwanted-floor checks use it for one check per
+exact exposed rectangle. Stepping cases still test sides and corners per member block with it (a seam against a flush
+member is neither) and drop a member's choice that repeats another's; corner tangent rows span the members' shared
+side.
 
 ## Members, not a merged box
 

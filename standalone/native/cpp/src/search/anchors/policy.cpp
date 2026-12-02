@@ -50,10 +50,9 @@ const std::set<std::string> kAdvantageCases{"grind", "slab_boost", "corner_jump_
 
 AnchorScene::AnchorScene(Value scene)
     : scene_(std::move(scene)),
-      geometry_(at(fields(at(fields(scene_), "collisionScene")), "solids")),
-      owners_(solid_owners(scene_)) {
+      geometry_(scene_geometry(scene_)) {
     const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
-    std::vector<std::int64_t> owned;  // solid_owners' keys in first-appearance order
+    std::vector<std::int64_t> owned;  // solids in first-appearance order
     for (const auto& b : items(at(fields(scene_), "blocks"))) {
         const Object& block = fields(b);
         const std::string& id = as_text(at(block, "id"));
@@ -66,11 +65,6 @@ AnchorScene::AnchorScene(Value scene)
         const Object& block = fields(b);
         box_owner_[key_of(solids.at(as_int(at(block, "solidIndex"))))] = as_text(at(block, "id"));
     }
-    for (const auto& option : scene_contact_options(scene_, geometry_, 1, 1)) {
-        const std::set<std::int64_t> members(option.members.begin(), option.members.end());
-        const std::string name = face_name(option, owners_);
-        for (auto i : option.members) faces_[i].emplace_back(members, name);
-    }
 }
 
 std::optional<std::string> AnchorScene::face(const std::vector<Box>& boxes) const {
@@ -78,18 +72,12 @@ std::optional<std::string> AnchorScene::face(const std::vector<Box>& boxes) cons
     for (const auto& b : boxes)
         if (auto i = solid_index_.find(key_of(b)); i != solid_index_.end()) found.insert(i->second);
     if (found.empty()) return std::nullopt;
-    std::set<std::string> names;
-    bool whole = false;
-    if (auto entry = faces_.find(*found.begin()); entry != faces_.end())
-        for (const auto& [members, name] : entry->second)
-            if (std::includes(members.begin(), members.end(), found.begin(), found.end())) {
-                names.insert(name);
-                whole = whole || members == found;
-            }
-    if (names.size() == 1 && !whole) return *names.begin();
-    std::set<std::string> owners;
-    for (auto i : found)
-        if (auto o = owners_.find(i); o != owners_.end()) owners.insert(o->second.begin(), o->second.end());
+    std::vector<std::string> names;  // the top faces holding every found solid
+    for (const Face& f : geometry_.contact_faces(1, 1))
+        if (std::includes(f.members.begin(), f.members.end(), found.begin(), found.end())) names.push_back(f.name);
+    if (names.size() == 1) return names.front();
+    std::set<std::string> owners;  // no single face holds them: their blocks' ids
+    for (auto i : found) owners.insert(geometry_.block_id(i));
     return joined(owners);
 }
 
@@ -321,8 +309,11 @@ Value AnchorScene::decision_point(const Program& program, const Value& guides) c
     const Array& names = items(at(fields(guides), "anchors"));
     for (std::size_t k = 0; k < names.size(); ++k)
         if (as_text(names[k]) == name) return items(at(fields(guides), "points")).at(k);
-    const std::set<std::string> owners =
-        face_owners(scene_contact_options(scene_, geometry_, 1, 1), owners_, std::optional<std::string>(name));
+    std::set<std::string> owners;  // the face's member blocks; a name that is no top face is a block id
+    if (const Face* f = geometry_.find_face(name); f && f->axis == 1 && f->sign > 0)
+        for (auto m : f->members) owners.insert(geometry_.block_id(m));
+    else
+        owners.insert(name);
     const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
     std::vector<const Array*> chosen;
     for (const auto& b : items(at(fields(scene_), "blocks")))
@@ -627,19 +618,15 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
     // Visits name merged faces, so an anchor is only reached if its top is a whole face of its own (user, 2026-11-22).
-    const SceneGeometry geometry(at(fields(at(scene, "collisionScene")), "solids"));
-    const std::vector<FaceOption> tops = scene_contact_options(scene_value, geometry, 1, 1);
-    const SolidOwners owners = solid_owners(scene_value);
-    const AnchorScene named(scene_value);
+    const SceneGeometry geometry = scene_geometry(scene_value);
     std::vector<std::string> checked = anchors;
     checked.push_back(start);
     checked.push_back(goal);
     for (const auto& a : checked) {
         std::set<std::string> shared;
-        for (const auto& f : tops)
+        for (const auto& f : geometry.contact_faces(1, 1))
             if (std::find(f.members.begin(), f.members.end(), solid.at(a)) != f.members.end())
-                for (std::int64_t i : f.members)
-                    if (auto o = owners.find(i); o != owners.end()) shared.insert(o->second.begin(), o->second.end());
+                for (std::int64_t i : f.members) shared.insert(geometry.block_id(i));
         shared.erase(a);
         if (!shared.empty()) {
             std::string listed;

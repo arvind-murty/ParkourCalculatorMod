@@ -16,16 +16,16 @@
 namespace pkc {
 
 // The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`.
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
+std::vector<Face> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
                                               const std::vector<std::int64_t>& members);
 std::pair<double, double> wall_heights(const Array& region, const std::string& axis);
 
 // Ceiling options with every solid a member and kSolverMargin clearance.
-std::vector<FaceOption> ceiling_options(const Array& solids);
+std::vector<Face> ceiling_options(const Array& solids);
 // Every ceiling opportunity within `horizon`.
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
 // The ceiling sequence of `option` along the schedule from input `start`.
-Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::int64_t start = 0);
+Array ceiling_sequence(const Object& schedule, const Face& option, std::int64_t start = 0);
 
 // The contact profile between the two tops through `events`: null when it does not hold.
 struct ContactProfileOptions {

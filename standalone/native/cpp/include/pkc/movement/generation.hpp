@@ -30,9 +30,7 @@ struct Forward {  // an ordinary decision's point and the moves its guide leg al
 struct GenerationScene {
     explicit GenerationScene(Value scene);
     Value scene;
-    SceneGeometry geometry;
-    std::vector<FaceOption> top_faces;
-    SolidOwners owners;
+    SceneGeometry geometry;  // with its face table
 };
 
 struct GenerationContext {
@@ -64,8 +62,7 @@ struct GenerationContext {
 // The context's scene and its derived structures: the gate's when the context has one, else the context's own.
 const Value& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
-const std::vector<FaceOption>& context_top_faces(const GenerationContext& context);
-const SolidOwners& context_owners(const GenerationContext& context);
+const std::vector<Face>& context_top_faces(const GenerationContext& context);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order. A context
 // checkBudget that throws stops it.

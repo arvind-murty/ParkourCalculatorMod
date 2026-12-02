@@ -253,7 +253,7 @@ A → C → A → B      not generated now: inter-block return
 A → B → C → B      not generated now: inter-block return
 ```
 
-Use stable physical support provenance: a visit names the merged top face its contact stands on (`face_namer`, `search/anchors/policy`). A face's name joins its blocks' owners, so a block whose top touches no coplanar neighbour is named by its owner, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces: `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
+Use stable physical support provenance: a visit names the merged top face its contact stands on (`AnchorScene::face`, `search/anchors/policy`), by its name in the scene's face table ([scene surfaces](SCENE_SURFACES.md#faces)): its blocks' ids joined, so a block whose top touches no coplanar neighbour is named by its id, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are whole faces: `settings` rejects one whose top face holds another block, since its arrival would otherwise never be seen. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
 
 Track departed faces: the current face remains eligible for repeated local jumps; after another face is visited, the departed face is ineligible for every interaction at the feet (landings, lower landings and the blocks a stepping case steps onto, over or around), while ceiling hits, grinds and wall contacts with it stay allowed. Apply this before expensive contact generation (the `feetAllowed` context predicate) and audit emitted programs as well. Initialize from the original support and reconstruct the same state on resume; supplied roots violating this selected domain must be identified explicitly. Do not use a visited set that rejects the second landing on the **current** face. A feet touch that is itself a visit at that tick is that arrival, not a return: a blip that lands on a lower face and steps onto another in one input visits both.
 
@@ -440,7 +440,7 @@ generated moves and are not filtered.
 At an ordinary decision P, a jump that lands back on
 the face P stands on is generated only when it naturally fits on that face. Otherwise
 it is held as a reserve in case P's run-tick moves fail. Faces are the merged top
-faces landings see (`scene_contact_options` on Y, +1): coplanar touching tops merge
+faces landings see (the face table's tops, `contact_faces(1, 1)`): coplanar touching tops merge
 into one face across blocks, every solid through the plane clips it, and it is widened
 by the player's half-width. Individual blocks do not matter
 here, only faces (anchors stay blocks, each a whole face, O6). On a long face (Real11's B1) a hop back onto

@@ -434,10 +434,10 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
                                          array({integer_value(0), real(1 + kBodyHeight), integer_value(0), integer_value(1),
                                                 integer_value(3), integer_value(1)})}),
                                   {{"floor", integer_value(1)}, {"roof", integer_value(3)}});
-    const SceneGeometry geometry(key(key(scene, "collisionScene"), "solids"));
-    const std::vector<FaceOption> options = scene_contact_options(scene, geometry, 1, 1, std::vector<std::int64_t>{0});
-    ASSERT_EQ(1u, options.size());
-    EXPECT_EQ(1u, options[0].regions.size());
+    const SceneGeometry geometry = scene_geometry(scene);
+    const std::vector<const Face*> floors = geometry.faces_of(0, 1, 1);
+    ASSERT_EQ(1u, floors.size());
+    EXPECT_EQ(1u, floors[0]->regions.size());
 }
 
 TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {

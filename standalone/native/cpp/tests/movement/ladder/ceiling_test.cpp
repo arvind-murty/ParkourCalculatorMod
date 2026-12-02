@@ -67,10 +67,10 @@ using test::replaced;
 using test::flags;
 
 // The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
-std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
+std::vector<Face> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return solid_contact_options(solids, 1, -1, real(kSolverMargin), members);
 }
-Value ceiling_contact(const FaceOption& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
+Value ceiling_contact(const Face& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
 
 // trace_ladder_schedule's arguments, with their defaults.
 struct TraceArgs {
@@ -176,7 +176,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
         if (!wall && is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1))) wall = w;
     if (!wall) throw std::runtime_error("no +X climb wall");
     const std::vector<bool> hits{!beginning, true, !ending, false};
-    const FaceOption option = ceiling_options(items(solids), {2}).at(0);
+    const Face option = ceiling_options(items(solids), {2}).at(0);
     Array finite;
     for (const std::int64_t t : beginning ? std::vector<std::int64_t>{0} : std::vector<std::int64_t>{0, 1})
         finite.push_back(ceiling_contact(option, t));

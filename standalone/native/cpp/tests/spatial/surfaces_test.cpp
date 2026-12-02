@@ -10,6 +10,8 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/io/store.hpp"
+#include "pkc/scene/normalize.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "schema.hpp"
 #include "support/random.hpp"
@@ -314,6 +316,128 @@ TEST(ClusterTests, NearMatchesAScanOnCellBordersAndLongBoxes) {
         }
     }
 }
+
+// The face table names blocks "b0", "b1", ... for the solids in order.
+SceneGeometry named(const Value& solids) {
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("b" + std::to_string(i));
+    return SceneGeometry(solids, ids);
+}
+
+std::vector<std::string> names(const SceneGeometry& geometry, int axis, std::int64_t sign) {
+    std::vector<std::string> out;
+    for (const Face& f : geometry.faces(axis, sign)) out.push_back(f.name);
+    return out;
+}
+
+double rect_at(const Value& rect, std::size_t i) { return num(items(rect).at(i)).value; }
+
+TEST(FaceTableTests, ATopCutFullyAcrossIsTwoNumberedFacesWithExactClipEdges) {
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [1, 1, -1, 2, 2, 2]]"));
+    EXPECT_EQ((std::vector<std::string>{"b0#1", "b0#2", "b1"}), names(geometry, 1, 1));
+    const Face &left = geometry.face("b0#1"), &right = geometry.face("b0#2");
+    EXPECT_EQ(Ids{0}, left.members);
+    EXPECT_EQ(Ids{0}, right.members);
+    EXPECT_NE(left.id, right.id);
+    ASSERT_EQ(1u, left.regions.size());
+    ASSERT_EQ(1u, right.regions.size());
+    // The neighbour's expanded edges clip exactly; the free edges keep the solver clearance.
+    EXPECT_EQ(0.699999988079071, rect_at(left.regions[0], 2));
+    EXPECT_EQ(2.300000011920929, rect_at(right.regions[0], 0));
+    EXPECT_LT(rect_at(left.cover[0], 0), rect_at(left.regions[0], 0));
+    EXPECT_EQ(&left, geometry.face_by_id(left.id));
+    EXPECT_EQ(2u, geometry.faces_of(0, 1, 1).size());
+    // b0 crosses b1's expanded underside, so it too is cut in two.
+    EXPECT_EQ((std::vector<std::string>{"b0 under", "b1 under#1", "b1 under#2"}), names(geometry, 1, -1));
+    EXPECT_EQ(nullptr, geometry.find_face("b0"));
+}
+
+TEST(FaceTableTests, ANotchKeepsOneFaceOfSeveralRegions) {
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [1, 1, 0, 2, 2, 0.5]]"));
+    const std::vector<const Face*> tops = geometry.faces_of(0, 1, 1);
+    ASSERT_EQ(1u, tops.size());
+    EXPECT_EQ("b0", tops[0]->name);
+    EXPECT_EQ(3u, tops[0]->regions.size());
+}
+
+TEST(FaceTableTests, FlushNeighboursShareATopAndSidesAreNamedByTheirNormal) {
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [3, 0, 0, 4, 1, 1]]"));
+    EXPECT_EQ((std::vector<std::string>{"b0+b1"}), names(geometry, 1, 1));
+    EXPECT_EQ((Ids{0, 1}), geometry.face("b0+b1").members);
+    EXPECT_EQ((std::vector<std::string>{"b0+b1 under"}), names(geometry, 1, -1));
+    EXPECT_EQ((std::vector<std::string>{"b1 X+"}), names(geometry, 0, 1));  // b0's X+ side is buried
+    EXPECT_EQ((std::vector<std::string>{"b0 X-"}), names(geometry, 0, -1));
+    EXPECT_EQ((std::vector<std::string>{"b0+b1 Z-"}), names(geometry, 2, -1));
+    // A side's vertical extent (its first tangent, Y) is not eroded; its horizontal one is.
+    const Face& side = geometry.face("b1 X+");
+    ASSERT_EQ(1u, side.regions.size());
+    EXPECT_EQ(rect_at(side.cover[0], 0), rect_at(side.regions[0], 0));
+    EXPECT_EQ(rect_at(side.cover[0], 2), rect_at(side.regions[0], 2));
+    EXPECT_LT(rect_at(side.cover[0], 1), rect_at(side.regions[0], 1));
+}
+
+// Covers drop pieces narrower than half the minimum free width (0.006); a 0.00605 strip stays, and the clearance on its
+// free edge leaves less than that to stand on.
+TEST(FaceTableTests, AFaceTooNarrowToStandInsideIsKeptWithoutRegions) {
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 1, 1], [0.00605, 0, -1, 3, 3, 2]]"));
+    const std::vector<const Face*> tops = geometry.faces_of(0, 1, 1);
+    ASSERT_EQ(1u, tops.size());
+    EXPECT_FALSE(tops[0]->cover.empty());
+    EXPECT_TRUE(tops[0]->regions.empty());
+    for (const Face& f : geometry.contact_faces(1, 1)) EXPECT_NE("b0", f.name);
+}
+
+// The table is contact_options over every solid: its faces with regions are the rows at the solver clearance, and every
+// face's cover is the row at clearance 0; two instances name alike.
+void expect_table_matches_contact_options(const Value& solids, const std::vector<std::string>& ids) {
+    const SceneGeometry geometry(solids, ids), again(solids, ids);
+    Ids all(items(solids).size());
+    for (std::size_t i = 0; i < all.size(); ++i) all[i] = static_cast<std::int64_t>(i);
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1}) {
+            SCOPED_TRACE(axis * 10 + sign);
+            const Value cleared = geometry.contact_options(axis, sign, real(kSolverMargin), all);
+            const Value exact = geometry.contact_options(axis, sign, integer_value(0), all);
+            const std::vector<Face>& contact = geometry.contact_faces(axis, sign);
+            const std::vector<Face>& faces = geometry.faces(axis, sign);
+            ASSERT_EQ(items(cleared).size(), contact.size());
+            for (std::size_t k = 0; k < contact.size(); ++k) {
+                const Array& row = items(items(cleared)[k]);
+                EXPECT_EQ(as_text(row[0]), contact[k].id);
+                EXPECT_TRUE(json_eq(row[1], contact[k].plane));
+                EXPECT_TRUE(json_eq(row[3], array(contact[k].regions)));
+            }
+            ASSERT_EQ(items(exact).size(), faces.size());
+            for (std::size_t k = 0; k < faces.size(); ++k) {
+                const Array& row = items(items(exact)[k]);
+                EXPECT_EQ(as_text(row[0]), faces[k].id);
+                EXPECT_TRUE(json_eq(row[3], array(faces[k].cover)));
+                EXPECT_EQ(faces[k].name, again.faces(axis, sign)[k].name);
+            }
+        }
+}
+
+TEST(FaceTableTests, TheTableIsContactOptionsOverEverySolid) {
+    for (const char* solids : {"[[0, 0, 0, 3, 1, 1], [1, 1, -1, 2, 2, 2]]", "[[0, 0, 0, 3, 1, 1], [1, 1, 0, 2, 2, 0.5]]",
+                               "[[0, 0, 0, 3, 1, 1], [3, 0, 0, 4, 1, 1]]"}) {
+        SCOPED_TRACE(solids);
+        const Value value = json(solids);
+        expect_table_matches_contact_options(value, {"b0", "b1"});
+    }
+    for (const char* name : {"physical-anchors.json", "extended-anchors.json"}) {
+        SCOPED_TRACE(name);
+        const Value fixture = read_json(std::string(PKC_TEST_FIXTURES) + "/../../cases/real11/" + name);
+        const Value scene = prepare_scene(at(fields(fixture), "request"));
+        std::vector<std::string> ids(items(at(fields(at(fields(scene), "collisionScene")), "solids")).size());
+        for (const Value& b : items(at(fields(scene), "blocks")))
+            ids.at(static_cast<std::size_t>(as_int(at(fields(b), "solidIndex")))) = as_text(at(fields(b), "id"));
+        expect_table_matches_contact_options(at(fields(at(fields(scene), "collisionScene")), "solids"), ids);
+        const SceneGeometry geometry = scene_geometry(scene);
+        for (const Value& f : items(geometry.faces_value()))
+            EXPECT_EQ(&geometry.face(as_text(at(fields(f), "name"))), geometry.face_by_id(as_text(at(fields(f), "id"))));
+    }
+}
+
 
 }  // namespace
 }  // namespace pkc

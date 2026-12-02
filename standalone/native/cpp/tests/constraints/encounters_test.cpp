@@ -130,16 +130,16 @@ double d(const Value& v) {
 }
 
 // The six expanded faces of one box.
-struct Face {
+struct BoxFace {
     char axis;
     int direction;
     double plane;
 };
-std::vector<Face> faces(const Box6& box) {
+std::vector<BoxFace> faces(const Box6& box) {
     Box b;
     for (int i = 0; i < 6; ++i) b[i] = flt(box[i]);
     const auto bounds = expanded_box(b);
-    std::vector<Face> out;
+    std::vector<BoxFace> out;
     for (int i = 0; i < 3; ++i)
         for (int sign : {-1, 1}) out.push_back({"XYZ"[i], sign, bounds[i + (sign > 0 ? 3 : 0)].value});
     return out;
@@ -153,7 +153,7 @@ bool clear(const std::vector<Box6>& boxes, const std::vector<double>& y, const s
             b[axis] = axis == 1 ? y[t + 1] : positions[t + 1][axis / 2];
             for (const Box6& box : boxes) {
                 bool separated = false;
-                for (const Face& f : faces(box)) {
+                for (const BoxFace& f : faces(box)) {
                     const int i = f.axis == 'X' ? 0 : f.axis == 'Y' ? 1 : 2;
                     if (f.direction * (a[i] - f.plane) >= -1e-9 && f.direction * (b[i] - f.plane) >= -1e-9) separated = true;
                 }

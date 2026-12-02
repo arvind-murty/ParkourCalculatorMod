@@ -91,9 +91,7 @@ const std::set<std::string>& FaceTable::of(const std::string& kind) const {
 InteractionGate::InteractionGate(Value scene)
     : scene_(std::move(scene)),
       scene_json_(canonical_json(scene_without_search(scene_))),
-      geometry_(at(fields(at(fields(scene_), "collisionScene")), "solids")),
-      top_faces_(scene_contact_options(scene_, geometry_, 1, 1)),
-      owners_(solid_owners(scene_)) {}
+      geometry_(scene_geometry(scene_)) {}
 
 void InteractionGate::count(const std::string& metric, std::int64_t by) {
     for (auto& [k, v] : metrics_)
@@ -156,7 +154,14 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     }
     FaceTable table;
     std::vector<std::pair<std::string, double>> primaries;
-    const std::set<std::string> owners = face_owners(top_faces_, owners_, name);
+    // The launch face's member blocks; a name that is no top face is a block id (a terminalSupport block).
+    std::set<std::string> owners;
+    if (name) {
+        if (const Face* launch = geometry_.find_face(*name); launch && launch->axis == 1 && launch->sign > 0)
+            for (auto m : launch->members) owners.insert(geometry_.block_id(m));
+        else
+            owners.insert(*name);
+    }
     auto near = [&](const NumBox& box, double radius) {
         const double foot[4] = {box[0].value, box[2].value, box[3].value, box[5].value};
         std::vector<std::int64_t> found;
@@ -525,7 +530,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
     return *verdict;
 }
 
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind) {
+std::vector<Face> candidate_faces(const GenerationContext& context, const std::string& kind) {
     if (!context.launch_face) return context_top_faces(context);
     InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
@@ -533,14 +538,14 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
     std::set<std::int64_t> solids;
     for (const auto& b : items(at(fields(gate->scene()), "blocks")))
         if (kept.count(as_text(at(fields(b), "id")))) solids.insert(as_int(at(fields(b), "solidIndex")));
-    std::vector<FaceOption> out;
+    std::vector<Face> out;
     for (const auto& f : gate->top_faces())
         if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))
             out.push_back(f);
     return out;
 }
 
-bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind) {
+bool candidate_option(const GenerationContext& context, const Face& option, const std::string& kind) {
     if (!context.launch_face) return true;
     InteractionGate* gate = context.gate;
     if (!gate) return true;

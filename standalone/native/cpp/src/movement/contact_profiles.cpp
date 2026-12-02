@@ -21,7 +21,7 @@ std::vector<std::int64_t> all_members(const Array& solids) {
     return members;
 }
 
-std::string solid_names(const FaceOption& option, const std::optional<Array>& block_ids) {
+std::string solid_names(const Face& option, const std::optional<Array>& block_ids) {
     std::set<std::string> names;
     for (const std::int64_t i : option.members)
         names.insert(block_ids && !block_ids->empty() ? as_text(block_ids->at(static_cast<std::size_t>(i)))
@@ -61,14 +61,19 @@ std::string key_of(const Array& parts) {
 
 }  // namespace
 
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
+std::vector<Face> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
                                               const std::vector<std::int64_t>& members) {
     const SceneGeometry geometry(array(solids));
-    std::vector<FaceOption> out;
+    std::vector<Face> out;
     const Value options = geometry.contact_options(axis, sign, clearance, members);  // held: items() refers into it
     for (const Value& row_value : items(options)) {
         const Array& row = items(row_value);
-        FaceOption option{as_text(row[0]), row[1], {}, {}, items(row[3])};
+        Face option;  // no face table here (ladder geometry): id, plane, members and regions only
+        option.id = as_text(row[0]);
+        option.axis = axis;
+        option.sign = sign;
+        option.plane = row[1];
+        option.regions = items(row[3]);
         for (const Value& m : items(row[2])) {
             option.members.push_back(as_int(m));
             option.boxes.push_back(solids.at(static_cast<std::size_t>(as_int(m))));
@@ -83,20 +88,20 @@ std::pair<double, double> wall_heights(const Array& region, const std::string& a
                        : std::pair{num(region[1]).value, num(region[3]).value};
 }
 
-std::vector<FaceOption> ceiling_options(const Array& solids) {
+std::vector<Face> ceiling_options(const Array& solids) {
     return solid_contact_options(solids, 1, -1, real(kSolverMargin), all_members(solids));
 }
 
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
-    const std::vector<FaceOption> options = ceiling_options(solids);
+    const std::vector<Face> options = ceiling_options(solids);
     Array out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
-        for (const FaceOption& option : options)
+        for (const Face& option : options)
             out.push_back(contact_event(option, "Y", 1, tick, "ceiling", {{"blockId", text(solid_names(option, std::nullopt))}}));
     return out;
 }
 
-Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::int64_t start) {
+Array ceiling_sequence(const Object& schedule, const Face& option, std::int64_t start) {
     const std::int64_t n = as_int(at(schedule, "ticks"));
     const Object& trace = fields(at(schedule, "trace"));
     Object config = fields(at(trace, "vertical"));
@@ -222,23 +227,23 @@ Value contact_profile(const Value& source_top, const Value& target_top, const Ar
 
 Array contact_opportunities(const Array& solids, std::int64_t horizon, const std::optional<Array>& block_ids,
                             bool ceilings, bool horizontal) {
-    struct Face {
+    struct Directed {
         std::string axis;
         std::int64_t direction;
-        FaceOption option;
+        Face option;
     };
-    std::vector<Face> faces;
+    std::vector<Directed> faces;
     for (const std::int64_t direction : {1, -1})
         for (const char* axis : {"X", "Z", "Y"}) {
             const bool y = std::string(axis) == "Y";
             if (!((!y && horizontal) || (y && ceilings && direction > 0))) continue;
-            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, real(kSolverMargin),
+            for (Face& option : solid_contact_options(solids, axis_index(axis), -direction, real(kSolverMargin),
                                                             all_members(solids)))
                 faces.push_back({axis, direction, std::move(option)});
         }
     Array out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
-        for (const Face& face : faces)
+        for (const Directed& face : faces)
             out.push_back(contact_event(face.option, face.axis, face.direction, tick, face.axis == "Y" ? "ceiling" : "contact",
                                         {{"blockId", text(solid_names(face.option, block_ids))}}));
     return out;

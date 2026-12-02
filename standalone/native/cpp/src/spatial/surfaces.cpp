@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 
+#include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
@@ -214,7 +215,7 @@ Value free_rectangles(const Value& boxes_value) {
     return array(std::move(out));
 }
 
-SceneGeometry::SceneGeometry(const Value& solids) {
+SceneGeometry::SceneGeometry(const Value& solids) : solids_(items(solids)) {
     for (const auto& solid : items(solids)) {
         const Array& s = items(solid);
         boxes_.push_back({sub(number_of(s[0]), flt(kHalfWidth)), sub(number_of(s[1]), flt(kBodyHeight)),
@@ -331,9 +332,18 @@ Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::
     return array(std::move(out));
 }
 
-Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& clearance_value,
-                                     std::vector<std::int64_t> members) const {
-    const Num clearance = number_of(clearance_value);
+namespace {
+
+// One connected component of the faces of `members` on one plane, clipped by every box.
+struct Component {
+    std::string id;
+    Num plane;
+    std::vector<std::int64_t> members;  // sorted
+    std::vector<Rect> cover, regions;   // regions may be empty
+};
+
+std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis, std::int64_t sign, const Num& clearance,
+                                     std::vector<std::int64_t> members) {
     std::sort(members.begin(), members.end());
     const int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
     // dicts keyed by plane value, keeping the first key object seen
@@ -349,13 +359,13 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
         return planes.size() - 1;
     };
     for (auto i : members) {
-        const NumBox& box = boxes_[i];
+        const NumBox& box = boxes[i];
         const Rect rect{box[u], box[v], box[u + 3], box[v + 3]};
         const Num plane = box[sign < 0 ? axis : axis + 3];
         const std::size_t k = slot(plane);
         faces[k].push_back(rect);
         std::vector<NumBox> pieces{embed(rect)};
-        for (const NumBox& other : boxes_) {
+        for (const NumBox& other : boxes) {
             const Rect cut{other[u], other[v], other[u + 3], other[v + 3]};
             if (!(other[axis].value < plane.value && plane.value < other[axis + 3].value) || !overlap(rect, cut))
                 continue;
@@ -375,7 +385,7 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(),
                      [&](std::size_t a, std::size_t b) { return planes[a].value < planes[b].value; });
-    Array result;
+    std::vector<Component> result;
     for (std::size_t k : order) {
         const Num& plane = planes[k];
         const std::vector<Rect> inner = erode(cover(faces[k]), shrink);
@@ -384,19 +394,146 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
             for (const auto& a : inner)
                 for (const auto& b : component_cover)
                     if (auto o = overlap(a, b)) overlaps.push_back(*o);
-            const std::vector<Rect> regions = cover(overlaps);
-            if (regions.empty()) continue;
             std::vector<std::int64_t> owners = contributors;
             std::sort(owners.begin(), owners.end());
-            Array cover_values, region_values;
+            Array cover_values;
             for (const auto& r : component_cover) cover_values.push_back(rect_value(r));
-            for (const auto& r : regions) region_values.push_back(rect_value(r));
             const std::string key = geometry_key(array({integer_value(axis), integer_value(sign), value(plane),
                                                         array(cover_values)}));
-            result.push_back(array({text("surface:" + key), value(plane), ints(owners), array(std::move(region_values))}));
+            result.push_back({"surface:" + key, plane, owners, component_cover, cover(overlaps)});
         }
     }
+    return result;
+}
+
+Array rect_values(const std::vector<Rect>& rects) {
+    Array out;
+    for (const auto& r : rects) out.push_back(rect_value(r));
+    return out;
+}
+
+std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::size_t>(2 * axis + (sign > 0)); }
+
+}  // namespace
+
+Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& clearance_value,
+                                     std::vector<std::int64_t> members) const {
+    Array result;
+    for (auto& c : components_of(boxes_, axis, sign, number_of(clearance_value), std::move(members))) {
+        if (c.regions.empty()) continue;
+        result.push_back(array({text(c.id), value(c.plane), ints(c.members), array(rect_values(c.regions))}));
+    }
     return array(std::move(result));
+}
+
+SceneGeometry::SceneGeometry(const Value& solids, std::vector<std::string> block_ids)
+    : SceneGeometry(solids) {
+    if (block_ids.size() != boxes_.size()) fail("The face table needs one block id per solid");
+    block_ids_ = std::move(block_ids);
+    build_faces();
+}
+
+void SceneGeometry::build_faces() {
+    std::vector<std::int64_t> all(boxes_.size());
+    std::iota(all.begin(), all.end(), 0);
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1}) {
+            static const char* const kSides[3][2] = {{" X-", " X+"}, {" under", ""}, {" Z-", " Z+"}};
+            const std::size_t d = direction(axis, sign);
+            const int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
+            std::vector<Face>& out = faces_[d];
+            std::vector<std::array<double, 4>> order_keys;  // plane, then the cover's lowest world X, Z and Y
+            for (auto& c : components_of(boxes_, axis, sign, flt(kSolverMargin), all)) {
+                std::set<std::string> ids;  // byte order is code-point order for UTF-8
+                for (auto m : c.members) ids.insert(block_ids_[static_cast<std::size_t>(m)]);
+                std::string name;
+                for (const auto& id : ids) name += (name.empty() ? "" : "+") + id;
+                Face face{name + kSides[axis][sign > 0], c.id, axis, sign, value(c.plane), c.members, {},
+                          rect_values(c.cover), rect_values(c.regions)};
+                for (auto m : c.members) face.boxes.push_back(solids_.at(static_cast<std::size_t>(m)));
+                std::array<double, 3> low{INFINITY, INFINITY, INFINITY};
+                low[static_cast<std::size_t>(axis)] = c.plane.value;
+                for (const auto& r : c.cover) {
+                    low[static_cast<std::size_t>(u)] = std::min(low[static_cast<std::size_t>(u)], r[0].value);
+                    low[static_cast<std::size_t>(v)] = std::min(low[static_cast<std::size_t>(v)], r[1].value);
+                }
+                order_keys.push_back({c.plane.value, low[0], low[2], low[1]});
+                out.push_back(std::move(face));
+            }
+            std::map<std::string, std::vector<std::size_t>> same;
+            for (std::size_t i = 0; i < out.size(); ++i) same[out[i].name].push_back(i);
+            for (auto& [_, indices] : same) {
+                if (indices.size() < 2) continue;
+                std::stable_sort(indices.begin(), indices.end(),
+                                 [&](std::size_t a, std::size_t b) { return order_keys[a] < order_keys[b]; });
+                for (std::size_t k = 0; k < indices.size(); ++k) out[indices[k]].name += "#" + std::to_string(k + 1);
+            }
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                by_name_.emplace(out[i].name, std::pair{d, i});
+                by_id_.emplace(out[i].id, std::pair{d, i});
+                if (!out[i].regions.empty()) contact_faces_[d].push_back(out[i]);
+            }
+        }
+}
+
+const std::vector<Face>& SceneGeometry::faces(int axis, std::int64_t sign) const {
+    if (block_ids_.empty()) fail("This scene geometry has no face table");
+    return faces_[direction(axis, sign)];
+}
+
+const std::vector<Face>& SceneGeometry::contact_faces(int axis, std::int64_t sign) const {
+    if (block_ids_.empty()) fail("This scene geometry has no face table");
+    return contact_faces_[direction(axis, sign)];
+}
+
+const Face* SceneGeometry::find_face(const std::string& name) const {
+    const auto found = by_name_.find(name);
+    return found == by_name_.end() ? nullptr : &faces_[found->second.first][found->second.second];
+}
+
+const Face& SceneGeometry::face(const std::string& name) const {
+    if (const Face* found = find_face(name)) return *found;
+    fail("No face named '" + name + "'");
+}
+
+const Face* SceneGeometry::face_by_id(const std::string& id) const {
+    const auto found = by_id_.find(id);
+    return found == by_id_.end() ? nullptr : &faces_[found->second.first][found->second.second];
+}
+
+std::vector<const Face*> SceneGeometry::faces_of(std::int64_t solid, int axis, std::int64_t sign) const {
+    std::vector<const Face*> out;
+    for (const Face& f : faces(axis, sign))
+        if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
+    return out;
+}
+
+SceneGeometry scene_geometry(const Value& scene) {
+    const Value& solids = at(fields(at(fields(scene), "collisionScene")), "solids");
+    std::vector<std::string> ids(items(solids).size());
+    for (const auto& b : items(at(fields(scene), "blocks"))) {
+        const Object& block = fields(b);
+        ids.at(static_cast<std::size_t>(as_int(at(block, "solidIndex")))) = as_text(at(block, "id"));
+    }
+    return SceneGeometry(solids, std::move(ids));
+}
+
+Value SceneGeometry::faces_value() const {
+    Array out;
+    for (const auto& direction_faces : faces_)
+        for (const Face& f : direction_faces) {
+            Array members;
+            for (auto m : f.members) members.push_back(text(block_ids_[static_cast<std::size_t>(m)]));
+            out.push_back(object({{"name", text(f.name)},
+                                  {"id", text(f.id)},
+                                  {"axis", text(std::string(1, "XYZ"[f.axis]))},
+                                  {"sign", integer_value(f.sign)},
+                                  {"plane", f.plane},
+                                  {"members", array(std::move(members))},
+                                  {"cover", array(f.cover)},
+                                  {"regions", array(f.regions)}}));
+        }
+    return array(std::move(out));
 }
 
 std::vector<std::int64_t> SceneGeometry::near(double x0, double z0, double x1, double z1) const {
