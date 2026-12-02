@@ -56,8 +56,9 @@ NumBox expanded(const Value& scene, const Value& id) {
     return {};
 }
 
-// Every guide point of the solved route sits on its blocks: a support point on its block's expanded face on the row's
-// side, an obstacle point's tight corners (the pillar, which the route passes) at corners of the pillar's expanded box.
+// Every row of the solved route maps to a guide point before the solve, and the tight ones sit on their blocks: a
+// support point on its block's expanded face on the row's side, an obstacle point's tight corners (the pillar, which
+// the route passes) at corners of the pillar's expanded box.
 TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Value scene = pillar_scene();
@@ -68,10 +69,24 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     const Value replay = validate(key(rebuilt, "problem"), key(candidate, "yaw"));
     ASSERT_TRUE(json_equal(key(replay, "positions"), key(candidate, "positions")));
     const Value points = frame::tight_guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"),
-                                                   key(rebuilt, "problem"), replay, key(candidate, "y"));
+                                                   key(rebuilt, "problem"), replay);
+    const Value before = frame::guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"), key(rebuilt, "problem"));
+    // The guide points of a row, without what only the solve decides: its slack and which corners are tight.
+    auto row_point = [](const Value& point) {
+        Object out;
+        for (const auto& [k, v] : fields(point))
+            if (k != "slack" && k != "corners") out.emplace_back(k, v);
+        return dumps(object(std::move(out)), false, true);
+    };
+    std::set<std::string> rows;
+    for (const Value& point : items(before)) {
+        ASSERT_NE("unmapped", as_text(key(point, "kind"))) << dumps(point, false, true);
+        rows.insert(row_point(point));
+    }
     std::set<std::string> kinds;
     int corners = 0;
     for (const Value& point : items(points)) {
+        EXPECT_EQ(1u, rows.count(row_point(point))) << dumps(point, false, true);
         const std::string kind = as_text(key(point, "kind"));
         kinds.insert(kind);
         ASSERT_NE("unmapped", kind) << dumps(point, false, true);

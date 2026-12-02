@@ -2,7 +2,7 @@
 //
 // frame_facts tight REPORT OUT: one JSON line per feasible record with a witness: its problem rebuilt from the
 // witness as the independent replay rebuilds it, whether replaying the witness facings on it reproduces the witness
-// positions exactly, and its guide points (pkc/frame/guide_points.hpp).
+// positions exactly, its guide points before solving and the tight ones (pkc/frame/guide_points.hpp).
 //
 // frame_facts sequence: one named move sequence built and solved once (see sequence below).
 #include <algorithm>
@@ -61,8 +61,9 @@ Object witness_facts(const Value& scene, const Object& witness) {
     const Value& positions = at(fields(replay), "positions");
     out.emplace_back("relaxed", boolean(relaxed));
     out.emplace_back("reproduced", boolean(json_equal(positions, at(candidate, "positions"))));
-    out.emplace_back("guidePoints", frame::tight_guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem,
-                                                               replay, at(candidate, "y")));
+    out.emplace_back("guidePoints", frame::guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem));
+    out.emplace_back("tightPoints",
+                     frame::tight_guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem, replay));
     out.emplace_back("ground", frame::ground_contacts(scene, at(rebuilt, "route"), at(rebuilt, "plan")));
     out.emplace_back("positions", positions);
     Array blocks;
