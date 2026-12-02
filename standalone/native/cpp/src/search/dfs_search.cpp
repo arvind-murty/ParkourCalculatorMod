@@ -271,7 +271,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
     const std::string owner = digest(object({{"parents", array(std::move(keys))},
                                              {"cursor", to_value(cursor)},
                                              {"physics", codec::encode(options_.motion)},
-                                             {"domain", options_.domain_id}}));
+                                             {"domain", text(options_.domain_id)}}));
     if (state_.goal_owners.contains(owner)) return nullptr;
     state_.discovery[owner] = Discovery{owner, index, parents, parent, cursor, Value{nullptr}, false};
     state_.goal_owners[owner] = {};
@@ -607,7 +607,7 @@ void DfsSearch::generate(Frame& f) {
         notes.decision_turnaround =
             classify(options_.guide_plan, span, *notes.decision_point).is_turnaround;
     }
-    const Value policy_context = object({{"anchor", options_.policy_settings},
+    const Value policy_context = object({{"anchor", semantic_settings(options_.anchor_policy)},
                                          {"span", integer_value(span)},
                                          {"guide", text(options_.guide_plan.id)},
                                          {"score", text(stage(f).score_context)}});

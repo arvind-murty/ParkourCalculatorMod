@@ -377,8 +377,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     InteractionGate tables(domain_scene);
     plan.groups = encounter_groups(domain_scene, plan.anchors, tables, AnchorScene(domain_scene));
     const auto anchor_scene = std::make_shared<AnchorScene>(domain_scene);
-    const AnchorAdapter adapter(domain, event_graph_from_value(key(data, "graph")), policy, plan,
-                                semantic_settings(policy), anchor_scene);
+    const AnchorAdapter adapter(domain, event_graph_from_value(key(data, "graph")), policy, plan, anchor_scene);
     GenerationContext context;
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);

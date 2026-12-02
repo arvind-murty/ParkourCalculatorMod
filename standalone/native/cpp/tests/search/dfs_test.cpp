@@ -306,10 +306,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     TreeRun out;
     const Session session = session_of(t.request, t.anchor_search, t.seconds);
     const Scene& scene = session.scene;
-    const Value settings = semantic_settings(session.policy);
     auto anchors = std::make_shared<AnchorScene>(scene);
-    auto adapter = std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan,
-                                                   settings, anchors);
+    auto adapter =
+        std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
     out.task_block = session.data.task.value.value().block;
 
@@ -433,8 +432,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
-    o.policy_settings = settings;
-    o.domain_id = text(session.data.domain_id.value());
+    o.domain_id = session.data.domain_id.value();
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_block = out.task_block;
     o.caps = search_caps(fields(t.request));

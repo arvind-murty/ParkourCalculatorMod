@@ -39,17 +39,13 @@ FilterVerdict events_verdict(bool required, bool task, const char* validation) {
 
 Value to_value(const GoalRequest& request) { return codec::encode(request); }
 
-AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPolicy& anchor_policy,
-                             GuidePlan guide_plan,
-                             Value policy_settings,
+AnchorAdapter::AnchorAdapter(RouteDomain data, EventGraph graph, AnchorPolicy anchor_policy, GuidePlan guide_plan,
                              std::shared_ptr<AnchorScene> scene)
     : data_(std::move(data)),
       graph_(std::move(graph)),
       guide_plan_(std::move(guide_plan)),
-      policy_settings_(std::move(policy_settings)),
-      scene_(std::move(scene)) {
-    anchors_ = anchor_policy.anchors;
-}
+      anchor_policy_(std::move(anchor_policy)),
+      scene_(std::move(scene)) {}
 
 std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
     // The last pair of the encounter group holding pair `index`; a frame searches the whole group.
@@ -61,7 +57,7 @@ std::int64_t AnchorAdapter::group_end(std::int64_t index) const {
 EventCursor AnchorAdapter::initial_cursor(const std::vector<Program>& roots) const {
     EventCursor cursor = pkc::initial_cursor(data_, roots);
     std::vector<Audit> checks;
-    for (const Program& p : roots) checks.push_back(scene_->audit(p, anchors_));
+    for (const Program& p : roots) checks.push_back(scene_->audit(p, anchor_policy_.anchors));
     bool same = true;
     for (const auto& a : checks) same = same && a.reached == checks.front().reached;
     if (std::any_of(checks.begin(), checks.end(), [](const Audit& a) { return a.reason.has_value(); }) || !same ||
@@ -79,9 +75,9 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
     if (!is_null(continuation) && is_truthy(at(fields(continuation), "exhausted"))) return {{}, continuation, 0, 0};
     check();
     const std::int64_t end = cursor.group_end.value();
-    const bool terminal = end == static_cast<std::int64_t>(anchors_.size());
-    const std::string target = end < static_cast<std::int64_t>(anchors_.size())
-                                   ? anchors_[static_cast<std::size_t>(end)]
+    const bool terminal = end == static_cast<std::int64_t>(anchor_policy_.anchors.size());
+    const std::string target = end < static_cast<std::int64_t>(anchor_policy_.anchors.size())
+                                   ? anchor_policy_.anchors[static_cast<std::size_t>(end)]
                                    : data_.task.value.value().block;
     std::int64_t after = parents.front().profile.duration;
     for (const Program& p : parents) after = std::min(after, p.profile.duration);
@@ -122,7 +118,7 @@ StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& c
     const Objective objective = onward_objective(guide_plan_, end, data_.scene.objective);
     const std::string score_context =
         digest(object({{"request", to_value(request)}, {"guide", codec::encode(guide)},
-                       {"objective", to_value(objective)}, {"policy", policy_settings_}}));
+                       {"objective", to_value(objective)}, {"policy", semantic_settings(anchor_policy_)}}));
     EventCorridor corridor;
     corridor.domain_id = data_.domain_id.value();
     corridor.request = request.id;
@@ -146,11 +142,11 @@ EventCursor AnchorAdapter::advance(const EventCursor& cursor, const Program& chi
 
 AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const GoalRequest& request,
                                                    const EventCursor& cursor, bool node_query) {
-    const auto anchors = static_cast<std::int64_t>(anchors_.size());
+    const auto anchors = static_cast<std::int64_t>(anchor_policy_.anchors.size());
     // A group-end arrival must have visited every anchor inside the group.
     const std::int64_t required =
         node_query ? cursor.anchor_index.value() : std::min(cursor.group_end.value() + 1, anchors);
-    const Audit prior = scene_->audit(program, anchors_, required);
+    const Audit prior = scene_->audit(program, anchor_policy_.anchors, required);
     if (prior.reason || node_query) {
         const FilterVerdict verdict =
             prior.reason ? audit_verdict(prior) : events_verdict(true, false, "exact_node_prior_anchors_only");

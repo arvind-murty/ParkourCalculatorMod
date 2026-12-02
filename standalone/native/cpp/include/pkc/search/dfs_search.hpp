@@ -107,8 +107,7 @@ struct DfsOptions {
     MotionBound motion;
     AnchorPolicy anchor_policy;  // the adapter's
     GuidePlan guide_plan;
-    Value policy_settings;         // the anchor policy's semantic settings
-    Value domain_id;               // the adapter domain's domainId
+    std::string domain_id;         // the adapter domain's domainId
     std::vector<Program> roots;    // the first frame's parents
     std::string task_block;
     SearchCaps caps;  // the admitted programs' caps

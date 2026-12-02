@@ -299,8 +299,7 @@ struct AdapterView {
         Array names;
         for (const auto& a : anchors) names.push_back(text(a));
         const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
-        adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan,
-                                                  semantic_settings(policy), guide.scene);
+        adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan, guide.scene);
     }
     std::string task_block() const { return data.task.value.value().block; }
     bool program_allowed(const EventCursor& cursor, const Program& program) const {

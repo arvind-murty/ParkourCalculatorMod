@@ -67,9 +67,8 @@ Value to_value(const GoalRequest& request);
 
 class AnchorAdapter {
 public:
-    // data, graph, anchor_policy and guide_plan are the adapter's; policy_settings is semantic_settings(anchor_policy).
-    AnchorAdapter(RouteDomain data, EventGraph graph, const AnchorPolicy& anchor_policy, GuidePlan guide_plan,
-                  Value policy_settings,
+    // data, graph, anchor_policy and guide_plan are the adapter's.
+    AnchorAdapter(RouteDomain data, EventGraph graph, AnchorPolicy anchor_policy, GuidePlan guide_plan,
                   std::shared_ptr<AnchorScene> scene);
 
     using Candidate = CandidateCheck;
@@ -97,8 +96,7 @@ private:
     RouteDomain data_;
     EventGraph graph_;
     GuidePlan guide_plan_;
-    Value policy_settings_;
-    std::vector<std::string> anchors_;
+    AnchorPolicy anchor_policy_;
     std::shared_ptr<AnchorScene> scene_;
     std::int64_t event_audits_ = 0, required_event_rejections_ = 0;
 };

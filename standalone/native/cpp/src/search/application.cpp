@@ -551,7 +551,6 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
     Array root_keys;
     for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
-    const Value policy_settings = semantic_settings(s.anchor_policy);
     const std::string context = digest(object({
         {"version", integer_value(8)},
         {"kind", text("ordered_goal_dfs")},
@@ -566,7 +565,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"filter", codec::encode(s.checkpoint_identity)},
         {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
-        {"anchorPolicy", policy_settings},
+        {"anchorPolicy", semantic_settings(s.anchor_policy)},
         {"guidePlan", text(s.guide_plan.id)},
         {"minimumRunPolicy", s.minimum_run_pruning ? integer_value(kMinimumRunPolicy) : kNull},
         {"comparisonPolicy", integer_value(kComparisonPolicy)},
@@ -594,7 +593,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     if (!run.core) run.core = std::make_shared<InteractionGate>(s.scene);
     Gate gate(run.core, run.gate_cache, run.counted, s.candidate_seconds);
 
-    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, policy_settings, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, anchors);
     const Scene scene_value = s.scene;
     DfsHooks h;
     h.monotonic = [] { return seconds_now(); };
@@ -649,8 +648,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.motion = s.motion;
     o.guide_plan = s.guide_plan;
     o.anchor_policy = s.anchor_policy;
-    o.policy_settings = policy_settings;
-    o.domain_id = text(s.data.domain_id.value());
+    o.domain_id = s.data.domain_id.value();
     o.roots = roots;
     o.task_block = s.data.task.value.value().block;
     o.caps = s.caps;
