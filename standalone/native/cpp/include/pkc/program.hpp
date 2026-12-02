@@ -40,18 +40,12 @@ struct ScalarState {  // program initial state, boundary_state()
     Num velocity;
 };
 
-struct PositionConstraint {  // profile.positionConstraints rows, addressed by state
+struct PositionConstraint {  // profile.positionConstraints rows and walk-off/region-choice options, addressed by state
     std::string cmp, mode;
     std::optional<std::string> name;
     Num rhs;
     std::int64_t t1 = 0;
     std::optional<std::int64_t> t2;
-};
-
-struct LegConstraint {  // walk-off and region-choice options, addressed by leg and input offset
-    std::string cmp, mode, name;
-    Num rhs;
-    std::int64_t leg = 0, offset = 0;
 };
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
@@ -64,7 +58,7 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
 struct ContactEvent {  // profile.contactEvents
     std::string axis;
     std::int64_t direction = 0, offset = 0;
-    std::optional<std::int64_t> leg, state, solid_index;  // state: ladder-ceiling contacts
+    std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
     std::optional<Num> plane;
     std::optional<Box> box;
     std::optional<std::vector<Box>> boxes;
@@ -105,12 +99,12 @@ struct MovementUnit {
 struct RegionChoice {
     std::int64_t offset = 0;
     std::string owner, surface;
-    std::vector<std::vector<LegConstraint>> options;
+    std::vector<std::vector<PositionConstraint>> options;
 };
 
 struct WalkOff {
     std::int64_t offset = 0;
-    std::vector<LegConstraint> options;
+    std::vector<PositionConstraint> options;
     std::vector<std::int64_t> solids;
 };
 

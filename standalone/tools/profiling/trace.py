@@ -19,10 +19,10 @@ REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 def branch_key(rows, passages, hits):
     """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
-    return json.dumps([sorted({(r['leg'], r['offset'], r['mode'], r['cmp'], r['rhs']) for r in rows}),
-        sorted((p['leg'], p['solidIndex'], tuple((f['axis'], f['direction'], f['plane']) for f in p['faces']),
+    return json.dumps([sorted({(r['t1'], r['mode'], r['cmp'], r['rhs']) for r in rows}),
+        sorted((p['solidIndex'], tuple((f['axis'], f['direction'], f['plane']) for f in p['faces']),
                 tuple(p['gates'])) for p in passages),
-        sorted((h['leg'], h['offset'], h['axis'], h['direction'], h['solidIndex']) for h in hits)], sort_keys=True)
+        sorted((h['offset'], h['axis'], h['direction'], h['solidIndex']) for h in hits)], sort_keys=True)
 
 
 def read_report(path, tool=REPORT_TOOL):
@@ -99,7 +99,7 @@ def item_label(item):
     if 'contactCheck' in item:
         return 'contact check', [item['contactCheck']['offset']]*2
     rows = [r for option in item.get('rows',[]) for r in option]
-    ticks = [r.get('t1',r.get('offset')) for r in rows]
+    ticks = [r['t1'] for r in rows]
     name = rows[0].get('name','') if rows else ''
     if item.get('role') == 'contact_region':
         name = item['owner']+' region'
@@ -110,7 +110,7 @@ def family_sides(choices, family, regions=()):
     first = family['points'][family['order'][0]]['keys'][0]
     chosen = {tuple(r) for r in json.loads(first)[0]}
     rectangles = [f'{item["owner"].upper()}: '+region_text(option) for item in regions for option in item['rows']
-                  if all((r['leg'],r['offset'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
+                  if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
     return '; '.join([f'{p["blockId"].upper()}: '+' then '.join(side(f) for f in p['faces'])
                       for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
 
@@ -132,7 +132,7 @@ def repair_trace(repair, final=False):
         encounters=[dict(owner=i['owner'],members=i['members'],begin=i['begin'],end=i['end'])
                     for i in items if 'clusterId' in i],
         contactChecks=sum('contactCheck' in i for i in items),
-        contactRegions=[dict(ticks=sorted({r['offset'] for option in i['rows'] for r in option}),owner=i['owner'],
+        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),owner=i['owner'],
                              surface=i['surface'],options=i['rows']) for i in items if i.get('role') == 'contact_region'],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
@@ -499,9 +499,9 @@ def rows_text(rows, owners=()):
     parts = {}
     for row in rows:
         if isinstance(row,(list,tuple)):
-            tick, axis, cmp, rhs = row[1], row[2], row[3], row[4]
+            tick, axis, cmp, rhs = row
         else:
-            tick, axis, cmp, rhs = row.get('t1',row.get('offset')), row['mode'], row['cmp'], row['rhs']
+            tick, axis, cmp, rhs = row['t1'], row['mode'], row['cmp'], row['rhs']
         parts.setdefault((axis,cmp,rhs),[]).append(tick)
     text = []
     for (axis,cmp,rhs),ticks in sorted(parts.items(),key=lambda kv:min(kv[1])):

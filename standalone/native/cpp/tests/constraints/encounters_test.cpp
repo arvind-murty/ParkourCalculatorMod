@@ -168,8 +168,7 @@ bool clear(const std::vector<Box6>& boxes, const std::vector<double>& y, const s
 bool satisfies(const Value& rows, const std::vector<Point>& positions) {
     for (const Value& r : items(rows)) {
         const Object& row = fields(r);
-        const Value* t1 = get(row, "t1");
-        const std::int64_t t = std::get<std::int64_t>((t1 ? *t1 : at(row, "offset")).data);
+        const std::int64_t t = std::get<std::int64_t>(at(row, "t1").data);
         const double coordinate = positions.at(t)[as_text(at(row, "mode")) == "X" ? 0 : 1];
         if ((coordinate - d(at(row, "rhs"))) * (as_text(at(row, "cmp")) == "GE" ? 1 : -1) < -1e-8) return false;
     }
@@ -202,7 +201,7 @@ int assert_paths_covered(const std::vector<Value>& variants, const std::vector<B
 }
 
 TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
-    const Value east = json(R"({"leg": 0, "offset": 1, "mode": "X", "cmp": "GE", "rhs": -0.5, "name": "walk_off:start"})");
+    const Value east = json(R"({"t1": 1, "mode": "X", "cmp": "GE", "rhs": -0.5, "name": "walk_off:start"})");
     const Value north = object(with(with(fields(east), "mode", text("Z")), "rhs", real(.5)));
     auto variants = [&](const Array& options, std::int64_t settled = 0) {
         Args a;
@@ -358,9 +357,9 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
     a.n = 2;
     Source s = source(a);
     const Value base = s.owner->envelopes();
-    const Value rows = json(R"([{"mode": "Z", "offset": 1, "cmp": "GE", "rhs": 0.8}])");
+    const Value rows = json(R"([{"mode": "Z", "t1": 1, "cmp": "GE", "rhs": 0.8}])");
     const Value av = s.owner->analyze(items(rows));
-    const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "offset": 1, "cmp": "LE", "rhs": -0.8}])")));
+    const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "t1": 1, "cmp": "LE", "rhs": -0.8}])")));
     std::vector<Value> prepared;
     std::vector<Source> preparers;
     for (const Value* analysis : {&av, &bv}) {
@@ -387,7 +386,7 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
 }
 
 Value ge_row(std::int64_t t, const char* axis, double value, const char* name = nullptr) {
-    Object row{{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", text(axis)}, {"cmp", text("GE")},
+    Object row{{"t1", integer_value(t)}, {"mode", text(axis)}, {"cmp", text("GE")},
                {"rhs", real(value)}};
     if (name) row.emplace_back("name", text(name));
     return object(std::move(row));
@@ -437,7 +436,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     ASSERT_EQ(1u, variants.size());  // exactly one variant
     bool found = false;
     for (const Value& r : items(key(variants[0], "rows")))
-        found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "offset"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
+        found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "t1"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
     EXPECT_TRUE(found);
     EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
 }
@@ -445,7 +444,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
     Array options;
     for (double v : {-.5, .5, 1.5})
-        options.push_back(array({object({{"leg", integer_value(0)}, {"offset", integer_value(2)}, {"mode", text("X")},
+        options.push_back(array({object({{"t1", integer_value(2)}, {"mode", text("X")},
                                          {"cmp", text("LE")}, {"rhs", real(v)}, {"name", text("contact:region")}})}));
     Args a;
     a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"surface", text("surface:test")},
@@ -780,7 +779,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     const Array& x = items(key(items(key(s.envelopes, "states")).at(4), "X"));
     const double middle = (d(x[0]) + d(x[1])) / 2;
     auto rect = [&](const char* cmp) {
-        return array({object({{"leg", integer_value(0)}, {"offset", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
+        return array({object({{"t1", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
                               {"rhs", real(middle)}})});
     };
     const Array rectangles{rect("LE"), rect("GE")};
@@ -792,7 +791,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
         const std::string cmp = as_text(key(r, "cmp"));
         const double rhs = d(key(r, "rhs"));
         for (const Value& x : items(rows))
-            if (json_equal(key(x, "offset"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
+            if (json_equal(key(x, "t1"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
                 (cmp == "LE" ? d(key(x, "rhs")) <= rhs : d(key(x, "rhs")) >= rhs))
                 return true;
         return false;
@@ -835,7 +834,7 @@ std::int64_t assert_dropped_members_are_clear(const Value& scene, const std::vec
         const Value node_value = to_value(node);
         const Value prepared = node.profile.duration ? gate.prepare(node_value, scene, false) : kNull;
         if (is_null(prepared)) continue;
-        const Value &route = key(prepared, "route"), &profile = items(key(prepared, "profiles")).at(0),
+        const Value &route = key(prepared, "route"), &profile = key(prepared, "profile"),
                     &plan = key(prepared, "plan");
         const Value envelopes = key(core->analyze_model(route, plan, key(prepared, "vertical"), kNull), "envelopes");
         const std::int64_t through = as_int(key(plan, "ticks"));

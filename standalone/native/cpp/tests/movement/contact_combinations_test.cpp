@@ -47,7 +47,7 @@ Object event(const std::string& axis, std::int64_t tick = 0, std::int64_t direct
     const Array& b = items(box);
     const Num plane = direction > 0 ? sub(num(b[a]), flt(width))
                                     : add(num(b[a + 3]), axis == "Y" ? whole(0) : flt(width));
-    return {{"leg", integer_value(0)}, {"offset", integer_value(tick)}, {"axis", text(axis)},
+    return {{"offset", integer_value(tick)}, {"axis", text(axis)},
             {"direction", integer_value(direction)}, {"plane", value(plane)}, {"boxes", array({box})},
             {"surface", kNull}, {"regions", array({expanded_face(b, a, flt(1e-6))})}, {"role", text(role)}};
 }
@@ -89,10 +89,16 @@ Array walls_where(const Value& plan, const std::function<bool(const std::string&
     return out;
 }
 
-Value route_request(const Array& contacts) {
-    return object(with(fields(json(R"({"version": 1, "initial": {"position": [0, 1, 0], "velocity": [0, 0, 0]},
-        "blocks": [{"bounds": [-1, 1, -1, 1], "top": 1}, {"bounds": [0, 2, 0, 2], "top": 1}],
-        "airtimes": [4], "sharedMovement": true})")), "contactEvents", array(contacts)));
+// A route of one 4-tick jump.
+Value route_request(const Array& contacts, const char* blocks = R"([{"bounds": [-1, 1, -1, 1], "top": 1},
+                                                                    {"bounds": [0, 2, 0, 2], "top": 1}])") {
+    Object request = fields(json(R"({"version": 2, "initial": {"position": [0, 1, 0], "velocity": [0, 0, 0]},
+        "profile": {"duration": 4, "grounded": [true, false, false, false, true], "jump": [true, false, false, false],
+                    "landingPhase": "pre", "contacts": []},
+        "sharedMovement": true})"));
+    put(request, "blocks", json(blocks));
+    put(request, "contactEvents", array(contacts));
+    return object(std::move(request));
 }
 
 Value with_rest_carry(const Value& request) {
@@ -105,20 +111,15 @@ Value with_rest_carry(const Value& request) {
 TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherClearance) {
     const Object h = event("X", 1);
     const Value plane = at(h, "plane");
-    Object request = fields(json(R"({"version": 1, "initial": {"position": [0, 1, 0]},
-        "blocks": [{"bounds": [-1, 1, -1, 1], "top": 1}, {"bounds": [-1, 1, -1, 1], "top": 1}],
-        "airtimes": [4], "sharedMovement": true})"));
-    put(request, "initial", object(with(fields(at(request, "initial")), "velocity",
-                                        array({integer_value(0), real(kRestCarry), integer_value(0)}))));
-    put(request, "contactEvents", array({object(h)}));
-    const Value r = prepare_route(object(request));
+    const Value r = prepare_route(with_rest_carry(route_request(
+        {object(h)}, R"([{"bounds": [-1, 1, -1, 1], "top": 1}, {"bounds": [-1, 1, -1, 1], "top": 1}])")));
     // Route passages are deprecated (docs/design/ROUTE_EVENT_EVALUATION.md): their blockage rows at inputs 0..4 had rhs
     // plane - face_clearance, so the rows' checks (rhs == plane at 2, below it elsewhere) read face_clearance directly.
     const Object touched{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", plane}};
     std::optional<Value> at_two;
     bool others_below = true;
     for (std::int64_t t = 0; t <= 4; ++t) {
-        const Num clearance = face_clearance(fields(r), 0, t, touched);
+        const Num clearance = face_clearance(fields(r), t, touched);
         if (t == 2) {
             at_two = value(clearance);
         } else {
@@ -129,7 +130,7 @@ TEST(CombinationTests, SelectedHitCanTouchItsAvoidanceFaceWithoutErasingOtherCle
     EXPECT_TRUE(json_eq(real(0.), *at_two));
     EXPECT_TRUE(others_below);
     const Object face{{"axis", text("X")}, {"direction", integer_value(-1)}, {"plane", real(num(plane).value + .1)}};
-    EXPECT_TRUE(json_eq(real(kSolverMargin), value(face_clearance(fields(r), 0, 2, face))));
+    EXPECT_TRUE(json_eq(real(kSolverMargin), value(face_clearance(fields(r), 2, face))));
 }
 
 TEST(CombinationTests, EverySameTickAxisSubsetAndTwoTickPairIsGenerated) {
@@ -157,7 +158,7 @@ TEST(CombinationTests, EverySameTickAxisSubsetAndTwoTickPairIsGenerated) {
 TEST(CombinationTests, FreeGapIsIndependentButFullLadderSequenceIsCombined) {
     const Array pool{ev("X", 0), ev("Y", 3), ev("Z", 8)};
     EXPECT_EQ(3u, combinations(pool, 3, 100).size());
-    const auto combined = combinations(pool, 3, 100, items(json(R"([{"leg": 0, "start": 0, "end": 8}])")));
+    const auto combined = combinations(pool, 3, 100, items(json(R"([{"start": 0, "end": 8}])")));
     EXPECT_EQ(7u, combined.size());
 }
 
@@ -202,35 +203,29 @@ TEST(CombinationTests, SameTickAlternativesAreNeverCombined) {
     EXPECT_EQ(2u, combinations(pool, 2).size());
 }
 
-TEST(CombinationTests, EventsAndBeforeAfterAvoidanceFollowRunInsertion) {
+TEST(CombinationTests, EventsAndBeforeAfterAvoidanceKeepTheirTicks) {
     Array contacts;
     for (Object e : {event("X"), event("Z", 1), event("Y", 1)}) {
         put(e, "avoidBefore", json(R"([{"mode": "Z", "t1": 0, "cmp": "GE", "rhs": -0.5}])"));
         put(e, "avoidAfter", json(R"([{"mode": "X", "t1": 2, "cmp": "LE", "rhs": 2}])"));
         contacts.push_back(object(e));
     }
-    const Value r = prepare_route(with_rest_carry(route_request(contacts)));
-    const Value a = schedule(r, {0}), b = schedule(r, {3});
-    for (const char* field : {"sceneContacts", "verticalContacts"}) {
-        Array shifted, later;
-        for (const Value& c : items(key(a, field))) shifted.push_back(integer_value(as_int(key(c, "state")) + 3));
-        for (const Value& c : items(key(b, field))) later.push_back(key(c, "state"));
-        EXPECT_TRUE(json_eq(array(shifted), array(later))) << field;
-    }
-    auto contact = [](const std::string& n) { return n.rfind("contact:", 0) == 0; };
-    Array x, y;
-    for (const Value& w : walls_where(a, contact)) x.push_back(integer_value(as_int(key(w, "t1")) + 3));
-    for (const Value& w : walls_where(b, contact)) y.push_back(key(w, "t1"));
-    EXPECT_TRUE(json_eq(array(x), array(y)));
-    EXPECT_TRUE(json_eq(json("[]"), key(schedule(r, {3}, "run"), "sceneContacts")));
-    EXPECT_TRUE(walls_where(a, [](const std::string& n) { return n.find("reverse") != std::string::npos; }).empty());
+    const Value plan = schedule(prepare_route(with_rest_carry(route_request(contacts))));
+    Array states;
+    for (const Value& c : items(key(plan, "sceneContacts"))) states.push_back(key(c, "state"));
+    EXPECT_TRUE(json_eq(json("[1, 2, 2]"), array(states)));
+    Array avoidance;
+    for (const Value& w : walls_where(plan, [](const std::string& n) { return n == "contact:avoidance"; }))
+        avoidance.push_back(array({key(w, "t1"), key(w, "mode")}));
+    EXPECT_TRUE(json_eq(json(R"([[0, "Z"], [2, "X"], [0, "Z"], [2, "X"], [0, "Z"], [2, "X"]])"), array(avoidance)));
+    EXPECT_TRUE(walls_where(plan, [](const std::string& n) { return n.find("reverse") != std::string::npos; }).empty());
 }
 
 TEST(CombinationTests, ContactOnLandingInputAndActualStepHaveExplicitRepresentation) {
     const Array contacts{ev("X", 3), ev("Y", 3, -1, json("[-2, 0, -2, 2, 1, 2]"), "landing")};
     const Value r = prepare_route(with_rest_carry(route_request(contacts)));
     std::set<std::int64_t> states;
-    const Value plan = schedule(r, {0});
+    const Value plan = schedule(r);
     for (const Value& c : items(key(plan, "sceneContacts"))) states.insert(as_int(key(c, "state")));
     EXPECT_EQ((std::set<std::int64_t>{4}), states);
     Object changed = fields(r);

@@ -67,9 +67,6 @@ SolveHooks route_compiler() {
     h.derive_footprints = [within](const Value& route, double seconds) {
         return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
     };
-    h.derive_standing_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
-    };
     h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                              double seconds, const Value& contacts, const Object& contract) {
         for (const auto& [name, _] : contract)

@@ -398,15 +398,14 @@ Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, c
 
 Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
     const Object& route = fields(inputs_.route);
-    const Num margin = face_clearance(route, 0, t, face);
+    const Num margin = face_clearance(route, t, face);
     const std::int64_t direction = i64(at(face, "direction"));
     const Value& plane_value = at(face, "plane");
     const Num plane = std::holds_alternative<std::int64_t>(plane_value.data) ? whole(i64(plane_value)) : flt(d(plane_value));
     // The name lists the solids whose face this is, so the row's obstacle is read off the row, never guessed.
     std::string name = "avoidance:";
     for (const auto& owner : items(at(face, "owners"))) name += (name.back() == ':' ? "" : ",") + std::to_string(i64(owner));
-    return object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", at(face, "axis")},
-                   {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
+    return object({{"mode", at(face, "axis")}, {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
                    {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text(name)}});
 }
 
@@ -480,7 +479,7 @@ Value ConstraintVariants::prepare_item(Value item_value) {
                 x = (d(r[0]) + d(r[2])) / 2;
                 z = (d(r[1]) + d(r[3])) / 2;
             }
-            for (const auto& row : avoid_contact_rows(i64(at(c, "leg")), t, as_text(at(c, "reason")),
+            for (const auto& row : avoid_contact_rows(t, as_text(at(c, "reason")),
                                                       as_text(at(fields(at(c, "block")), "id")), r, x, z))
                 if (!ruled_out(interaction_reachability(envelopes, array({row})))) rows.push_back(array({row}));
         }
@@ -620,13 +619,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
             }
             s.seen.push_back(key);
             ++s.emitted;
-            Array out_rows, observations, family, switches;
-            for (const auto& r : rows) {
-                Object row;
-                for (const auto& field : fields(r))
-                    if (field.first != "t1") row.push_back(field);
-                out_rows.push_back(object(std::move(row)));
-            }
+            Array observations, family, switches;
             for (const auto& p : done.passages) observations.push_back(object(with(fields(p), "kind", text("passage"))));
             for (const auto& c_value : ordered) {
                 const Object& c = fields(c_value);
@@ -634,7 +627,7 @@ std::optional<Value> ConstraintVariants::next_variant() {
                 family.push_back(array({at(c, "item"), sides ? *sides : get_or_null(c, "key")}));
                 for (const auto& t : listed(c, "switches")) switches.push_back(t);
             }
-            return object({{"rows", array(std::move(out_rows))},
+            return object({{"rows", array(rows)},
                            {"passages", array({})},
                            {"selectedPassages", array(done.passages)},
                            {"semanticObservations", array(std::move(observations))},

@@ -28,29 +28,14 @@ bool is_program(const Object& profile) {
 
 }  // namespace
 
-Value validate_vertical_schedule(const Value& route_value, const Value& profiles_value, const Value& plan_value) {
+Value validate_vertical_schedule(const Value& route_value, const Value& profile_value, const Value& plan_value) {
     const Object& route = fields(route_value);
-    const Array& profiles = items(profiles_value);
+    const Object& profile = fields(profile_value);
     const Object& plan = fields(plan_value);
     const std::int64_t n = as_int(at(plan, "ticks"));
-    const Array& events = items(at(plan, "events"));
-    const std::size_t pairs = std::min(events.size(), profiles.size());
-    Array contacts;
-    for (std::size_t i = 0; i < pairs; ++i) {
-        const Object& event = fields(events[i]);
-        const Object& profile = fields(profiles[i]);
-        const std::int64_t jump = as_int(at(event, "jump"));
-        if (!is_null(at(event, "landing")))
-            for (const auto& contact : items(at(profile, "contacts")))
-                contacts.push_back(object(with(fields(contact), "state",
-                                               value(add(whole(jump), num(at(fields(contact), "state")))))));
-        for (std::int64_t tick = as_int(at(event, "landed")); tick < jump; ++tick)
-            contacts.push_back(object({{"state", integer_value(tick + 1)},
-                                       {"plane", items(at(profile, "position"))[0]},
-                                       {"direction", integer_value(-1)}}));
-    }
     Array tagged;
-    for (const auto& c : contacts) tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
+    for (const auto& c : items(at(profile, "contacts")))
+        tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
     if (const Value* extra = get(plan, "verticalContacts"))
         tagged.insert(tagged.end(), items(*extra).begin(), items(*extra).end());
     Array untagged;
@@ -103,25 +88,13 @@ Value validate_vertical_schedule(const Value& route_value, const Value& profiles
     }));
     const Value checked_value = validate(problem, at(fields(problem), "yaw"));
     const Object& checked = fields(checked_value);
-    bool terminal_ground = true;
-    if (!profiles.empty() && as_text(at(plan, "stage")) == "jump") {
-        // the profile of the plan's last event; no events reads the last profile.
-        const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
-        const Object& last_profile = fields(profiles.at(last));
-        if (is_program(last_profile)) terminal_ground = is_truthy(items(at(last_profile, "grounded")).back());
-    }
-    bool matched = true;
+    // A movement program fixes its own terminal ground and its whole vertical trace.
+    const bool program = is_program(profile);
+    const bool terminal_ground = !program || is_truthy(items(at(profile, "grounded")).back());
     const Array& y = items(at(checked, "y"));
     const Array& vy = items(at(checked, "vy"));
-    for (std::size_t i = 0; i < pairs; ++i) {
-        const Object& event = fields(events[i]);
-        const Object& profile = fields(profiles[i]);
-        if (is_program(profile) && !is_null(at(event, "landing"))) {
-            const std::int64_t first = as_int(at(event, "jump")), end = as_int(at(event, "landing")) + 1;
-            matched = matched && json_equal(slice(y, first, end), at(profile, "position")) &&
-                      json_equal(slice(vy, first, end), at(profile, "velocity"));
-        }
-    }
+    const bool matched = !program || (json_equal(slice(y, 0, n + 1), at(profile, "position")) &&
+                                      json_equal(slice(vy, 0, n + 1), at(profile, "velocity")));
     Array expected_ground = items(at(plan, "grounded"));
     expected_ground.push_back(boolean(terminal_ground));
     const bool feasible = matched && is_truthy(at(checked, "feasible")) &&

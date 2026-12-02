@@ -7,7 +7,7 @@
 
 namespace pkc {
 
-// The program's route and profiles on `scene`: {status, route, profiles}.
+// The program's prepared route and profile on `scene`: {status, route, profile}.
 Value compile_program(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
                       bool require_complete);
 

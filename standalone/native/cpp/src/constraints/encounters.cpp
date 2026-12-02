@@ -277,24 +277,20 @@ std::int64_t settled_through(const Object& profile, std::int64_t through) {
 }
 
 Array canonical_rows(const Array& rows) {
-    using Key = std::tuple<std::int64_t, std::int64_t, std::string, std::string>;
+    using Key = std::tuple<std::int64_t, std::string, std::string>;
     std::vector<std::pair<Key, Object>> bounds;
     for (const auto& r : rows) {
         const Object& row = fields(r);
-        const Value* t1 = get(row, "t1");
-        const Value t = t1 ? *t1 : get_or_null(row, "offset");
-        const Value* leg = get(row, "leg");
         const std::string& cmp = as_text(at(row, "cmp"));
-        const Key key{leg ? i64(*leg) : 0, i64(t), as_text(at(row, "mode")), cmp};
+        const Key key{i64(at(row, "t1")), as_text(at(row, "mode")), cmp};
         auto found = std::find_if(bounds.begin(), bounds.end(), [&](const auto& b) { return b.first == key; });
         const double rhs = d(at(row, "rhs"));
         if (found == bounds.end() ||
             (cmp == "GE" ? rhs > d(at(found->second, "rhs")) : rhs < d(at(found->second, "rhs")))) {
-            Object entry = with(with(with(row, "leg", integer_value(std::get<0>(key))), "offset", t), "t1", t);
             if (found == bounds.end())
-                bounds.emplace_back(key, std::move(entry));
+                bounds.emplace_back(key, row);
             else
-                found->second = std::move(entry);
+                found->second = row;
         }
     }
     std::stable_sort(bounds.begin(), bounds.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -312,13 +308,9 @@ bool rows_entailed(const Value& envelopes, const Array& selected, const Array& r
         bounds.push_back({{t, axis}, range_of(fields(states.at(t)), axis)});
         return bounds.back().second;
     };
-    auto tick = [](const Object& row) {
-        const Value* t1 = get(row, "t1");
-        return i64(t1 ? *t1 : at(row, "offset"));
-    };
     for (const auto& r : selected) {
         const Object& row = fields(r);
-        auto& [lo, hi] = lookup(tick(row), as_text(at(row, "mode")));
+        auto& [lo, hi] = lookup(i64(at(row, "t1")), as_text(at(row, "mode")));
         const double rhs = d(at(row, "rhs"));
         const std::string& cmp = as_text(at(row, "cmp"));
         if (cmp == "GE") lo = std::max(lo, rhs);
@@ -326,7 +318,7 @@ bool rows_entailed(const Value& envelopes, const Array& selected, const Array& r
     }
     for (const auto& r : required) {
         const Object& row = fields(r);
-        const auto [lo, hi] = lookup(tick(row), as_text(at(row, "mode")));
+        const auto [lo, hi] = lookup(i64(at(row, "t1")), as_text(at(row, "mode")));
         const double rhs = d(at(row, "rhs"));
         const std::string& cmp = as_text(at(row, "cmp"));
         if ((cmp == "GE" && lo < rhs) || (cmp == "LE" && hi > rhs)) return false;
@@ -584,8 +576,7 @@ Value describe(const Object& item, const Array& spans) {
     for (const auto& i : entry) entry_faces.push_back(sides.at(i64(i)));
     for (const auto& i : items(at(item, "exitFaces"))) exit_faces.push_back(sides.at(i64(i)));
     const auto count = static_cast<std::int64_t>(fs.size());
-    return object({{"leg", integer_value(0)},
-                   {"clusterId", at(item, "clusterId")},
+    return object({{"clusterId", at(item, "clusterId")},
                    {"members", at(item, "members")},
                    {"blockId", at(item, "owner")},
                    {"segment", array({at(item, "begin"), at(item, "end")})},

@@ -127,16 +127,15 @@ Value prepare_scene(const Value& request) {
         }
     for (std::size_t i = 0; i < blocks.size(); ++i)
         if (ids[i] != start_id) ordered.push_back(blocks[i]);
-    Object checked = fields(prepare_route(object(
-        {{"version", get_or_null(scene, "version")}, {"initial", get_or_null(scene, "initial")},
-         {"blocks", array(ordered)}, {"airtimes", array(Array(blocks.size() - 1, integer_value(12)))},
-         {"inputs", object(inputs)}, {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")}})));
+    const auto* version = std::get_if<std::int64_t>(&get_or_null(scene, "version").data);
+    if (!version || *version != 1) fail("Expected a version 1 scene");
+    for (std::size_t i = 0; i < ordered.size(); ++i) prepare_support(ordered[i], i);
     if (scene_model == "coplanar_support_planes")
         for (const auto& block : blocks)
             if (!json_equal(at(fields(block), "top"), at(fields(ordered[0]), "top")))
                 fail("Use sceneModel=support_planes for different support heights");
-    put(scene, "inputs", at(checked, "inputs"));
-    put(scene, "initial", at(checked, "initial"));
+    put(scene, "inputs", prepare_inputs(object(inputs)));
+    put(scene, "initial", prepare_initial(get_or_null(scene, "initial"), fields(ordered[0])));
     if (solid_scene)
         for (const auto& field : fields(at(scene, "initial")))
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")

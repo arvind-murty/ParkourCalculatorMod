@@ -276,7 +276,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
 TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAndRefinesOwnership) {
     const Program empty = empty_program(scalar_value(initial()));
     ChoiceParts parts;
-    parts.finite = contact_events_from_value(json(R"([{"leg": 0, "offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
+    parts.finite = contact_events_from_value(json(R"([{"offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
                                                        "box": [1, 0, 0, 2, 3, 1], "role": "contact"}])"));
     const auto choice = event_choice(GenerationContext{}, "normal", initial(), 1, true, parts);
     ASSERT_TRUE(choice.has_value());
@@ -479,14 +479,14 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 // checks.
 Value numerical_solve(const Value& scene, const Program& program) {
     const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
-    const Value profiles = key(compiled, "profiles");
+    const Value profile = key(compiled, "profile");
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, items(profiles), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), route_compiler(), options, nullptr);
+    const Array checks = floor_checks(scene, fields(profile), nullptr);
+    const Value result = solve_contact_branches(key(compiled, "route"), profile, array(checks), route_compiler(), options, nullptr);
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");

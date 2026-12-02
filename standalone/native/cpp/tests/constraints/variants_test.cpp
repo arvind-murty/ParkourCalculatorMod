@@ -42,7 +42,7 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const Value row = json(R"({"mode": "Z", "offset": 1, "cmp": "GE", "rhs": -0.0})");
+    const Value row = json(R"({"mode": "Z", "t1": 1, "cmp": "GE", "rhs": -0.0})");
     EXPECT_NE(owner->effective_key({row}), owner->effective_key({object(with(fields(row), "rhs", real(0.)))}));
     const std::vector<Value> options = drain(*owner);
     EXPECT_GT(options.size(), 1u);
@@ -129,9 +129,9 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
             return json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{"diagnostics": [{
                 "status": "unknown", "termination": "worker_finished", "workerStatus": "Infeasible_Problem_Detected"}]}]})");
         };
-        const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+        const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [],
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return solve_contact_branches(route, json("[]"), json("[]"), hooks, o, variants);
+        return solve_contact_branches(route, json("{}"), json("[]"), hooks, o, variants);
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
@@ -184,7 +184,7 @@ std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Valu
 
 // A row on leg 0 at `offset`: `axis` GE `value`.
 Value ge_row(const char* axis, std::int64_t offset, double value) {
-    return object({{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"mode", text(axis)},
+    return object({{"t1", integer_value(offset)}, {"mode", text(axis)},
                    {"cmp", text("GE")}, {"rhs", real(value)}});
 }
 
@@ -212,7 +212,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     ASSERT_EQ(1u, result.size());
     EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
     Array seen;
-    for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "offset"), key(r, "rhs")}));
+    for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "t1"), key(r, "rhs")}));
     const Array expected = items(json(R"([["X", 1, -0.1], ["Z", 1, 0.2]])"));
     EXPECT_TRUE(same_set(expected, seen)) << canonical_json(array(seen));
     const Value state = owner->state();

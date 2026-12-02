@@ -174,7 +174,7 @@ TEST(MovementUnitTests, OpenTerminalRejectsARealFloorContactInsteadOfLabelingItA
     const Value request = json(R"({"version": 1, "initial": {"position": 0.1, "velocity": -0.8}, "region": {"minY": 0, "maxY": 2},
         "entries": [{"family": "front", "firstCandidateState": 0}], "exitKinds": ["side"],
         "exitStates": [1], "entryDelay": 0, "finishAtExit": true, "maxInputs": 1,
-        "contactVariants": [[{"leg": 0, "offset": 0, "axis": "Y", "direction": -1, "plane": 0,
+        "contactVariants": [[{"offset": 0, "axis": "Y", "direction": -1, "plane": 0,
                               "boxes": [[0, -1, 0, 1, 0, 1]], "surface": null,
                               "regions": [[-0.299999, -0.299999, 1.299999, 1.299999]], "role": "landing"}]]})");
     const Value result = generate_ladder_schedules(request);

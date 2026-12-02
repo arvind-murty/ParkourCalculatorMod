@@ -146,7 +146,7 @@ std::vector<std::pair<Array, Array>> top_choices(const GenerationContext& contex
         Array options;
         for (const auto& region : option->regions) {
             Array named;
-            for (const auto& r : finite_rows(1, items(region), {{"leg", integer_value(0)}, {"offset", integer_value(state)}}))
+            for (const auto& r : finite_rows(1, items(region), {{"t1", integer_value(state)}}))
                 named.push_back(with_name(r, name));
             options.push_back(array(std::move(named)));
         }
@@ -232,7 +232,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Array&
 
 Value contact_event(const Face& option, const std::string& axis, std::int64_t direction, std::int64_t offset,
                     const std::string& role, Object extra) {
-    Object event{{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"axis", text(axis)},
+    Object event{{"offset", integer_value(offset)}, {"axis", text(axis)},
                  {"direction", integer_value(direction)}, {"plane", option.plane}, {"boxes", array(option.boxes)},
                  {"surface", text(option.id)}, {"regions", array(option.regions)}, {"role", text(role)}};
     if (!option.name.empty()) event.emplace_back("face", text(option.name));  // ladder geometry has no face table
@@ -250,7 +250,7 @@ Array region_choices(const GenerationContext& context, const Value& event_value,
     Array options;
     for (const auto& r : regions)
         options.push_back(array(finite_rows(axis == "X" ? 0 : axis == "Y" ? 1 : 2, items(r),
-                                            {{"leg", integer_value(0)}, {"offset", integer_value(offset)}})));
+                                            {{"t1", integer_value(offset)}})));
     return {object({{"offset", integer_value(offset)}, {"surface", at(event, "surface")}, {"owner", text(owner)},
                     {"options", array(std::move(options))}})};
 }

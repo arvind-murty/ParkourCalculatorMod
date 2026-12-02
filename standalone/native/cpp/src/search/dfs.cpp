@@ -55,7 +55,7 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     const Object& best = fields(best_value);
     const Object& plan = fields(at(best, "plan"));
     std::vector<std::string> repaired;
-    for (const auto& w : route_constraint_walls(fields(at(best, "route")), items(at(plan, "events"))))
+    for (const auto& w : route_constraint_walls(fields(at(best, "route"))))
         repaired.push_back(canonical_json(w));
     for (const auto& row_value : items(at(plan, "walls"))) {
         const Object& row = fields(row_value);
@@ -78,12 +78,6 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     put(result, "profile", object(std::move(profile)));
     put(result, "guideSeedYaw", at(fields(at(best, "candidate")), "yaw"));
     return result;
-}
-
-// The tick a row of `event` applies at.
-Num row_tick(const Object& event, const Object& row) {
-    const bool run = json_equal(get_or(row, "phase", text("departure")), text("run"));
-    return add(num(at(event, run ? "landed" : "jump")), num(at(row, "offset")));
 }
 
 }  // namespace
@@ -215,7 +209,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
         eo.climb_families = true;
         eo.timings = {{"programCompilation", real(prepared_at - t)}};
         result_value = evaluate_prepared(scene, object(program), object(std::move(route)),
-                                         at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
+                                         at(fields(prepared), "profile"), at(fields(prepared), "vertical"), evaluate, eo);
     }
     const Object& result = fields(result_value);
     const Value& result_repair = get_or_null(result, "repairState");
@@ -264,16 +258,12 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
             // so later checks never re-decide them; the open stretch's rows go.
             Object witness = fields(chosen);
             Object plan = fields(at(witness, "plan"));
-            const Array& events = items(at(plan, "events"));
             std::vector<Array> unsettled;
             const Value alternative_rows = get_or(witness, "alternativeRows", array({}));  // held: a missing key's
             for (const auto& r : items(alternative_rows)) {                                 // fallback is a temporary
                 const Object& row = fields(r);
-                const std::int64_t leg = as_int(at(row, "leg"));
-                if (leg >= static_cast<std::int64_t>(events.size())) continue;
-                const Num tick = row_tick(fields(events[leg]), row);
-                if (tick.value >= settled)
-                    unsettled.push_back({at(row, "mode"), value(tick), at(row, "cmp"), at(row, "rhs")});
+                if (as_int(at(row, "t1")) >= settled)
+                    unsettled.push_back({at(row, "mode"), at(row, "t1"), at(row, "cmp"), at(row, "rhs")});
             }
             Array walls;
             for (const auto& w : items(at(plan, "walls"))) {

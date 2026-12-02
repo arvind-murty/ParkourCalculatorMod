@@ -15,11 +15,11 @@ namespace pkc {
 // exposed_tops(scene, block) for a scene with a collisionScene: [[x0, z0, x1, z1], ...].
 Array exposed_tops(const SceneGeometry& geometry, const Object& block);
 
-// The floor checks of the one leg in `profiles`, landing on the scene's goal face; `envelopes` may be null.
-Array floor_checks(const Value& scene, const Array& profiles, const Value* envelopes);
+// The floor checks of the program `profile`, landing on the scene's goal face; `envelopes` may be null.
+Array floor_checks(const Value& scene, const Object& profile, const Value* envelopes);
 
-// The rows that avoid a contact conflict, given its leg, offset, reason, block id, region and position.
-Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
+// The rows that avoid a contact conflict, given its tick, reason, block id, region and position.
+Array avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& block_id,
                          const Array& region, double x, double z);
 
 // The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.

@@ -15,7 +15,7 @@ struct UnitMasks {  // compile_units' result
 
 bool is_ladder_type(const std::string& type);  // throws for an unknown type
 Value movement_unit(const std::string& kind, std::int64_t start, std::int64_t end, Object parameters = {});
-// movement_program(ticks, events); the overload without events is a leg without ladders.
+// movement_program(ticks, events); the overload without events is a program without ladders.
 Array movement_program(std::int64_t ticks);
 Array movement_program(std::int64_t ticks, const Array& events);
 // The units of a ladder schedule; `region_id` may be null.

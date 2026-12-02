@@ -288,7 +288,7 @@ ContactCombinations::ContactCombinations(const Array& opportunities, std::int64_
     for (const Value& e : opportunities) {
         const Object& event = fields(e);
         const Value* role = get(event, "role");
-        const std::string key = key_of({at(event, "leg"), at(event, "offset"), at(event, "axis"), at(event, "plane"),
+        const std::string key = key_of({at(event, "offset"), at(event, "axis"), at(event, "plane"),
                                         at(event, "direction"), role ? *role : text("contact"),
                                         get_or_null(event, "surface"), at(event, "regions"), at(event, "boxes")});
         if (seen.insert(key).second) s.pool.push_back(e);
@@ -324,24 +324,20 @@ std::optional<Array> ContactCombinations::next() {
         ++s.inspected;
         Array chosen;
         for (const std::size_t i : stream->chosen) chosen.push_back(s.pool[i]);
-        std::set<std::int64_t> legs;
         std::set<std::pair<std::int64_t, std::string>> slots;
         std::int64_t low = INT64_MAX, high = INT64_MIN;
         for (const Value& e : chosen) {
             const Object& event = fields(e);
             const std::int64_t offset = as_int(at(event, "offset"));
-            legs.insert(as_int(at(event, "leg")));
             slots.insert({offset, as_text(at(event, "axis"))});
             low = std::min(low, offset);
             high = std::max(high, offset);
         }
-        if (legs.size() != 1 || slots.size() != chosen.size()) continue;
-        const std::int64_t leg = *legs.begin();
+        if (slots.size() != chosen.size()) continue;
         if (!s.independent && high - low > 1 &&
             std::none_of(s.ladder_windows.begin(), s.ladder_windows.end(), [&](const Value& w) {
                 const Object& window = fields(w);
-                return as_int(at(window, "leg")) == leg && as_int(at(window, "start")) <= low &&
-                       high <= as_int(at(window, "end"));
+                return as_int(at(window, "start")) <= low && high <= as_int(at(window, "end"));
             }))
             continue;
         Array stated;

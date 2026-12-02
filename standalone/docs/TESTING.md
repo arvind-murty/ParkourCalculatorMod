@@ -21,9 +21,9 @@ whenever it has casadi; without it they fail rather than skip.
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation | `search/repair_test.cpp` |
-| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp`, `validation/numerical_test.cpp` |
+| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
-| Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` |
+| Full acceptance | `search/ordered_route_test.cpp` |
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
@@ -88,9 +88,6 @@ reports it as a heap use after free).
 
 Use fixture paths under [tests/fixtures/movement](../tests/fixtures/movement). Examples:
 
-- `blocks-flat-two-jumps.json`, `two-jumps.json`, `turning-two-jumps.json`, `blocks-route-choice.json`: composition, turns, alternate route and common-goal comparisons.
-- `blocks-required-run.json`, `one-required-run-tick.json`, `blocks-momentum-choice.json`: grounded run requirements, timing/state tradeoffs and preserved momentum.
-- `blocks-runoff.json`, `blocks-jump-runoff.json`, `blocks-lower-target.json`: run-off, lower goals and airborne continuation.
 - `obstacle-cross-neo.json`, `obstacle-wide-neo.json`, `obstacle-interleaved.json`, `obstacle-under-ceiling.json`, `contact-wide-neo.json`: signed faces, interacting obstacles, Y clearance and passage order.
 - `ceiling-bonk.json`, `appended-air-ceiling.json`, `final-air-ceiling.json`, `generic-repeat-ceiling.json`, `generic-grind-blip.json` and [stepping fixtures](../tests/fixtures/movement/stepping): ceiling regeneration, step/corner/blip variants and phase-changing events.
 - [side-variants fixtures](../tests/fixtures/movement/side-variants): steps and slab boosts onto a block with a forward side and others held behind it (O12). Each `sideVariant` names the leg, the forward, reserved and normally queued sides, an optional decision point and per-case overrides, and for `corridor-diagonal` the measured start whose forward row is slack after 3 run ticks and tight after 5.

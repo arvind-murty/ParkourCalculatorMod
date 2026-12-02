@@ -62,7 +62,7 @@ Array exposed_tops(const SceneGeometry& geometry, const Object& block) {
     return out;
 }
 
-Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
+Array avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& block_id,
                          const Array& region, double x, double z) {
     const double clearance = kSolverMargin;
     std::vector<std::pair<double, Value>> rows;
@@ -71,8 +71,8 @@ Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::strin
     for (const auto& [axis, coordinate, lo, hi] : axes)
         for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}})
             rows.emplace_back(std::fabs(coordinate - edge),
-                              object({{"leg", integer_value(leg)}, {"offset", integer_value(offset)},
-                                      {"mode", text(axis)}, {"cmp", text(cmp)}, {"rhs", real(edge)},
+                              object({{"mode", text(axis)}, {"t1", integer_value(tick)}, {"cmp", text(cmp)},
+                                      {"rhs", real(edge)},
                                       {"name", text(reason + ":" + block_id)}}));
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     Array out;
@@ -80,7 +80,7 @@ Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::strin
     return out;
 }
 
-Array floor_checks(const Value& scene_value, const Array& profiles, const Value* envelopes) {
+Array floor_checks(const Value& scene_value, const Object& profile, const Value* envelopes) {
     const Object& scene = fields(scene_value);
     const Array& blocks = items(at(scene, "blocks"));
     const Value* collision = get(scene, "collisionScene");
@@ -101,9 +101,8 @@ Array floor_checks(const Value& scene_value, const Array& profiles, const Value*
         if (!found) fail("Unknown block '" + id + "'");
         return *found;
     };
-    // The one leg lands on the scene's goal face (a frame's goalFace); a scene without collision solids has no face
+    // The program lands on the scene's goal face (a frame's goalFace); a scene without collision solids has no face
     // table, and its goal block is its own support.
-    if (profiles.size() != 1) fail("Floor checks take the one leg to the goal");
     if (collision) geometry.emplace(scene_geometry(scene_value));
     const Face* goal = geometry ? &geometry->goal_face(scene_value) : nullptr;
     const std::string target_id = goal ? std::string() : as_text(at(scene, "goalBlock"));
@@ -114,84 +113,80 @@ Array floor_checks(const Value& scene_value, const Array& profiles, const Value*
     };
     // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
     Array checks;
-    for (std::size_t leg = 0; leg < profiles.size(); ++leg) {
-        const Object& profile = fields(profiles[leg]);
-        const std::int64_t duration = as_int(at(profile, "duration"));
-        auto listed_or = [&](const char* key, std::size_t size, bool first) {
-            if (const Value* list = get(profile, key)) return items(*list);
-            Array out(size, boolean(false));
-            if (first && size) out[0] = boolean(true);
-            return out;
-        };
-        const Array jump = listed_or("jump", duration, true);
-        const Array sneak = listed_or("sneak", duration, false);
-        const Array ladder = listed_or("ladderTicks", duration + 1, false);
-        const Value* threshold_value = get(profile, "threshold");
-        const Value threshold = threshold_value ? *threshold_value : real(.005);
-        Array jump_velocity;
-        std::vector<std::optional<Num>> jumps;
-        std::vector<bool> sneaking;
-        for (const auto& j : jump) {
-            jump_velocity.push_back(is_truthy(j) ? real(kJumpVelocity) : kNull);
-            jumps.push_back(is_truthy(j) ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
-        }
-        for (const auto& s : sneak) sneaking.push_back(is_truthy(s));
-        const Object config{{"threshold", threshold}, {"jumpVelocity", array(jump_velocity)}, {"sneak", array(sneak)}};
-        const Array& position = items(at(profile, "position"));
-        const Array& velocity = items(at(profile, "velocity"));
-        const Value* contact_events = get(profile, "contactEvents");
-        const Value* case_events = get(profile, "caseEvents");
-        auto emit = [&](std::int64_t offset, const Value& block, const char* reason) {
-            for (const auto& region : tops(fields(block)))
-                checks.push_back(object({{"leg", integer_value(static_cast<std::int64_t>(leg))},
-                                         {"offset", integer_value(offset)}, {"block", block}, {"region", region},
-                                         {"reason", text(reason)}}));
-        };
-        for (std::int64_t offset = 0; offset < duration; ++offset) {
-            const double y = n(position.at(offset)), next_y = n(position.at(offset + 1));
-            if (n(vertical_move(config, offset, velocity.at(offset), is_truthy(ladder.at(offset)))) >= 0) continue;
-            for (const auto& b : blocks) {
-                const Object& block = fields(b);
-                const Value& top = at(block, "top");
-                // Looked up only where used: solidIndex is read lazily.
-                auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-                if (!(next_y <= n(top) && n(top) <= y) || (offset + 1 == duration && n(top) == target_top)) continue;
-                bool planned_floor = false;
-                if (contact_events)
-                    for (const auto& e : items(*contact_events)) {
-                        const Object& event = fields(e);
-                        const Value& role = get_or_null(event, "role");
-                        planned_floor |= as_int(at(event, "offset")) == offset &&
-                                         (json_equal(role, text("landing")) || json_equal(role, text("step"))) &&
-                                         json_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
-                    }
-                if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
-                emit(offset, b, "earlier_floor");
-            }
-        }
-        const Value& kind = get_or_null(profile, "profileKind");
+    const std::int64_t duration = as_int(at(profile, "duration"));
+    auto listed_or = [&](const char* key, std::size_t size, bool first) {
+        if (const Value* list = get(profile, key)) return items(*list);
+        Array out(size, boolean(false));
+        if (first && size) out[0] = boolean(true);
+        return out;
+    };
+    const Array jump = listed_or("jump", duration, true);
+    const Array sneak = listed_or("sneak", duration, false);
+    const Array ladder = listed_or("ladderTicks", duration + 1, false);
+    const Value* threshold_value = get(profile, "threshold");
+    const Value threshold = threshold_value ? *threshold_value : real(.005);
+    Array jump_velocity;
+    std::vector<std::optional<Num>> jumps;
+    std::vector<bool> sneaking;
+    for (const auto& j : jump) {
+        jump_velocity.push_back(is_truthy(j) ? real(kJumpVelocity) : kNull);
+        jumps.push_back(is_truthy(j) ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
+    }
+    for (const auto& s : sneak) sneaking.push_back(is_truthy(s));
+    const Object config{{"threshold", threshold}, {"jumpVelocity", array(jump_velocity)}, {"sneak", array(sneak)}};
+    const Array& position = items(at(profile, "position"));
+    const Array& velocity = items(at(profile, "velocity"));
+    const Value* contact_events = get(profile, "contactEvents");
+    const Value* case_events = get(profile, "caseEvents");
+    auto emit = [&](std::int64_t offset, const Value& block, const char* reason) {
+        for (const auto& region : tops(fields(block)))
+            checks.push_back(object({{"offset", integer_value(offset)}, {"block", block}, {"region", region},
+                                     {"reason", text(reason)}}));
+    };
+    for (std::int64_t offset = 0; offset < duration; ++offset) {
+        const double y = n(position.at(offset)), next_y = n(position.at(offset + 1));
+        if (n(vertical_move(config, offset, velocity.at(offset), is_truthy(ladder.at(offset)))) >= 0) continue;
         for (const auto& b : blocks) {
             const Object& block = fields(b);
+            const Value& top = at(block, "top");
+            // Looked up only where used: solidIndex is read lazily.
             auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-            bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) && is_target(block);
-            if (case_events)
-                for (const auto& e : items(*case_events)) {
+            if (!(next_y <= n(top) && n(top) <= y) || (offset + 1 == duration && n(top) == target_top)) continue;
+            bool planned_floor = false;
+            if (contact_events)
+                for (const auto& e : items(*contact_events)) {
                     const Object& event = fields(e);
-                    const Value& movement_case = at(event, "case");
-                    selected_step |= json_equal(at(event, "input"), integer_value(0)) &&
-                                     (json_equal(movement_case, text("normal_step")) ||
-                                      json_equal(movement_case, text("slab_boost"))) &&
-                                     contains(items(at(event, "boxes")), solid());
+                    const Value& role = get_or_null(event, "role");
+                    planned_floor |= as_int(at(event, "offset")) == offset &&
+                                     (json_equal(role, text("landing")) || json_equal(role, text("step"))) &&
+                                     json_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
                 }
-            if (selected_step) continue;
-            VerticalContactRow row{1, -1, num(at(block, "top"))};
-            row.step = true;
-            Array failures;
-            vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)), num(velocity.at(0)), false,
-                          true, 0, &failures);
-            if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
-            emit(1, b, "unplanned_stair");
+            if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
+            emit(offset, b, "earlier_floor");
         }
+    }
+    const Value& kind = get_or_null(profile, "profileKind");
+    for (const auto& b : blocks) {
+        const Object& block = fields(b);
+        auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
+        bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) && is_target(block);
+        if (case_events)
+            for (const auto& e : items(*case_events)) {
+                const Object& event = fields(e);
+                const Value& movement_case = at(event, "case");
+                selected_step |= json_equal(at(event, "input"), integer_value(0)) &&
+                                 (json_equal(movement_case, text("normal_step")) ||
+                                  json_equal(movement_case, text("slab_boost"))) &&
+                                 contains(items(at(event, "boxes")), solid());
+            }
+        if (selected_step) continue;
+        VerticalContactRow row{1, -1, num(at(block, "top"))};
+        row.step = true;
+        Array failures;
+        vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)), num(velocity.at(0)), false,
+                      true, 0, &failures);
+        if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
+        emit(1, b, "unplanned_stair");
     }
     return checks;
 }
@@ -294,7 +289,7 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     const Array &sx = items(at(state, "X")), &sz = items(at(state, "Z"));
     std::string id;
     for (const auto& [name, _] : blocks) id += (id.empty() ? "" : "+") + name;
-    const Array rows = avoid_contact_rows(0, cut, "walk_off", id, region, (0. + n(sx[0]) + n(sx[1])) / 2,
+    const Array rows = avoid_contact_rows(cut, "walk_off", id, region, (0. + n(sx[0]) + n(sx[1])) / 2,
                                           (0. + n(sz[0]) + n(sz[1])) / 2);
     std::map<std::pair<std::string, int>, Value> face;
     for (const auto& row : rows) {

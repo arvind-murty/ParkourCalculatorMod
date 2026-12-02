@@ -94,7 +94,7 @@ solid/sub-box ID
 firstFace  = (axis, sign)
 secondFace = (different axis, sign)
 edgeSpan   = the finite interval on the remaining axis
-leg/event anchor
+event anchor (program tick)
 candidate pass-state interval
 timing     = derived from the version's collision order
 ```

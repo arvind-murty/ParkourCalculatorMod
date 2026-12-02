@@ -194,10 +194,10 @@ work remains unresolved rather than acquiring an absence certificate.
 Collision-driven repair (callers without an initial generator, such as the
 frame-end re-solve of a fixed branch)
 uses `ConstraintVariants` `for_plan` after an observed mismatch. It builds bounds
-with the real compiler and selected vertical schedule for that fixed allocation,
-then assigns every applicable box jointly. It uses the same phase builder and
-maps rows back to event-relative offsets. There is no second bounded permutation
-implementation. Earlier facings and later numerical run allocation remain adjustable;
+with the real compiler and selected vertical schedule for that fixed program,
+then assigns every applicable box jointly. It uses the same phase builder; its
+rows carry program ticks. There is no second bounded permutation
+implementation. Earlier facings remain adjustable;
 shared scene validation still judges the result.
 
 ## Budgets, continuation and compatibility
@@ -301,8 +301,8 @@ resume continues the same climb before the node's choice is used.
 Generated descriptions carry `clusterId`, `members`, `blockId` (the cluster's
 block names joined with `+`), side dicts as `faces` (`key`, `bounds` with
 per-bound owners, `region`, and `axis` `X`/`Z`, `XZ` for a corner or `Y` for a
-vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases`; repair adds
-`phaseReferences` for retiming. Integer gates are convenient labels. These new
+vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases` (program
+phases). Integer gates are convenient labels. These new
 phase covers are never fed to the authored full-leg passage compiler: actual rows
 are in the route constraints. `best.passages`, timeline and descriptive counts
 also expose the selected covers. Authored route passages are refused

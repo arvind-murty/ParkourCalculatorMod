@@ -9,6 +9,6 @@ void validate_hits(Object& route);
 struct CompiledHits {
     Array scene_contacts, rows;
 };
-CompiledHits compile_hits(const Object& route, const Array& events);
+CompiledHits compile_hits(const Object& route);
 
 }  // namespace pkc

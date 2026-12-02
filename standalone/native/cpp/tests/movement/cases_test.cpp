@@ -318,66 +318,41 @@ std::vector<std::string> fixture_names() {
     return out;
 }
 
-Value tail(const Value& list, std::size_t from) {  // list[from:]
-    const Array& all = items(list);
-    return array(Array(all.begin() + static_cast<std::ptrdiff_t>(std::min(from, all.size())), all.end()));
-}
-
 Value head(const Value& list, std::size_t to) {  // list[:to]
     const Array& all = items(list);
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(to, all.size()))));
 }
 
-TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneContacts) {
+TEST(SteppingCaseTests, GeneratedUnitsCarryAllCaseControlsConstraintsAndSceneContacts) {
     for (const std::string& name : fixture_names()) {
         SCOPED_TRACE(name);
         const Value data = fixture(name);
         const Value scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
         const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
-        Object request = fields(key(compiled, "route"));
-        put(request, "maxTotalRunTicks", integer_value(2));
-        put(request, "runBounds", json("[[0, 2]]"));
-        const Value route = prepare_route(object(request));
-        const Value a = schedule(route, {0}), b = schedule(route, {2});
+        const Value route = key(compiled, "route");
+        const Value plan = schedule(route);
         const Value profile = to_value(program.profile);
-        EXPECT_TRUE(json_eq(key(profile, "duration"), key(a, "ticks")));
+        EXPECT_TRUE(json_eq(key(profile, "duration"), key(plan, "ticks")));
         const Value grounded = key(profile, "grounded");
-        EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
-        EXPECT_TRUE(json_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
-        Array shifted;
-        for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(shifted_unit(u, 2));
-        EXPECT_TRUE(json_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
-        Array moved;
-        for (const Value& c : items(key(a, "sceneContacts")))
-            moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
-        EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
-        const Value profiles = key(compiled, "profiles");
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, b), "feasible")));
-        const Value partial = schedule(route, {2}, "run");
-        EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, partial), "feasible")));
+        EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), key(plan, "grounded")));
+        EXPECT_TRUE(json_eq(key(profile, "jump"), key(plan, "jump")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, key(compiled, "profile"), plan), "feasible")));
         Array typed;
-        for (const Value& u : items(key(a, "movementUnits"))) {
+        for (const Value& u : items(key(plan, "movementUnits"))) {
             const std::string type = as_text(key(u, "type"));
             if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
         }
         EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
         const Value* rows = get(fields(profile), "positionConstraints");
-        for (const Value& row : rows ? items(*rows) : Array{}) {
-            const Value wanted = object(with(fields(row), "t1", integer_value(as_int(key(row, "t1")) + 2)));
-            bool found = false;
-            for (const Value& wall : items(key(b, "walls"))) found = found || json_equal(wanted, wall);
-            EXPECT_TRUE(found) << canonical_json(wanted);
-        }
+        for (const Value& row : rows ? items(*rows) : Array{})
+            EXPECT_TRUE(contains(items(key(plan, "walls")), row)) << canonical_json(row);
         Object broken = fields(route);
-        Array vertical_profiles = items(at(broken, "verticalProfiles"));
-        Object first = fields(vertical_profiles.at(0));
+        Object first = fields(at(broken, "profile"));
         Array units = items(at(first, "generatedUnits"));
         units.at(0) = object(with(fields(units.at(0)), "jumpInputs", json("[199]")));
         put(first, "generatedUnits", array(units));
-        vertical_profiles.at(0) = object(first);
-        put(broken, "verticalProfiles", array(vertical_profiles));
+        put(broken, "profile", object(first));
         EXPECT_THROW(prepare_route(object(broken)), std::invalid_argument);
     }
 }
@@ -465,14 +440,14 @@ using test::route_compiler;
 // floor checks.
 Value solve(const Value& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
-    const Value profiles = key(compiled, "profiles");
+    const Value profile = key(compiled, "profile");
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
-    const Array checks = floor_checks(scene, items(profiles), nullptr);
-    return solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
+    const Array checks = floor_checks(scene, fields(profile), nullptr);
+    return solve_contact_branches(key(compiled, "route"), profile, array(checks), compiler, options, nullptr);
 }
 
 // The best's vertical with the candidate's y, vy and onGround.

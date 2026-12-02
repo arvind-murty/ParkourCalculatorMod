@@ -44,10 +44,12 @@ bool unique(const Array& values) {
     return true;
 }
 
-// The events as validate_contact_events leaves them on a shared-movement route of one n-tick leg
+// The events as validate_contact_events leaves them on a shared-movement route of an n-tick program
 // (it edits them in place).
 Array checked_events(const Value& events, std::int64_t n) {
-    Object route{{"contactEvents", events}, {"airtimes", array({integer_value(n)})}, {"sharedMovement", boolean(true)}};
+    Object route{{"contactEvents", events},
+                 {"profile", object({{"duration", integer_value(n)}})},
+                 {"sharedMovement", boolean(true)}};
     validate_contact_events(route);
     return items(at(route, "contactEvents"));
 }

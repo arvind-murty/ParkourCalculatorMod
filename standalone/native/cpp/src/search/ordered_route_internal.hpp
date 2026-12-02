@@ -14,10 +14,4 @@ namespace pkc {
 // The objective's seed for a numerical problem.
 Value objective_seed(const Object& problem);
 
-// search_allocations(route, evaluate, seconds=, improve=, rank_equal_cost=); evaluate(allocation, stage, parent, s).
-Value search_allocations(const Value& route_value,
-                         const std::function<Value(const std::vector<std::int64_t>&, const std::string&, const Value&,
-                                                   double)>& evaluate,
-                         double seconds, bool improve, bool rank_equal_cost, const SolveHooks& hooks);
-
 }  // namespace pkc

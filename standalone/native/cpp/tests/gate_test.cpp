@@ -55,7 +55,7 @@ TEST(GatePreparationTests, ALadderProgramIsRefused) {
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
     ASSERT_TRUE(gate_prepare(key(entry, "scene"), scene_geometry(key(entry, "scene")), program_from_value(prefix), false).has_value());
-    const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"leg": 0}])")));
+    const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"offset": 0}])")));
     try {
         gate_prepare(key(entry, "scene"), scene_geometry(key(entry, "scene")), program_from_value(ladder), false);
         ADD_FAILURE() << "no Unsupported";

@@ -71,11 +71,11 @@ Deleted tests: `HitEventTests.RelativeHitAndAllAvoidanceRowsFollowInsertedRuns`,
 solves, the mixed approach-ladder-air solve and the corner-probe blockage orders.
 
 Kept on purpose: the repair's branch `passages` and `hits` fields and the `branch_key` format, which saved
-checkpoints store (`native/cpp/src/search/repair.cpp:1813`); the plan's empty `passageFailures` and the attempts' zero
+checkpoints store (`native/cpp/src/search/repair.cpp:1757`); the plan's empty `passageFailures` and the attempts' zero
 `wallHitGeneration`, which the expected-output fixtures record (`tests/fixtures/expected/programs.json.gz`,
-`gate.json.gz`); the integer-gate branch of `gate_timeline`, which the saved composition and interleaved-blockage
-evidence reads (`native/cpp/src/search/repair.cpp:198`, `native/cpp/tests/movement/ladder/episodes_test.cpp`,
-`native/cpp/tests/validation/numerical_test.cpp`); and ladder composition and ladder physics
+`gate.json.gz`); the integer-gate branch of `gate_timeline`, which the saved composition evidence reads
+(`native/cpp/src/search/repair.cpp:195`, `native/cpp/tests/movement/ladder/episodes_test.cpp`); and ladder composition
+and ladder physics
 ([movement units](MOVEMENT_UNITS.md)).
 
 ## Evidence to start from

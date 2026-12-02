@@ -95,7 +95,7 @@ Value numerical_counts(const Array& diagnostics) {
 }
 
 Value evaluate_prepared(const Value& scene_value, const Value& program_value, const Value& route_value,
-                        const Value& profiles, const Value& vertical_value, const EvaluateHooks& hooks,
+                        const Value& profile, const Value& vertical_value, const EvaluateHooks& hooks,
                         const EvaluateOptions& options) {
     Object timings = options.timings;
     double marked = monotonic();
@@ -115,7 +115,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     Array owners;
     for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "id"));
 
-    Object plan = fields(schedule(route_value, {0}));
+    Object plan = fields(schedule(route_value));
     if (!is_truthy(at(vertical, "feasible")))
         return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
                        {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
@@ -150,7 +150,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
     const Array& solid_indices = items(at(scope, "solidIndices"));
-    for (const auto& c_value : floor_checks(scene_value, items(profiles), &envelopes)) {
+    for (const auto& c_value : floor_checks(scene_value, fields(profile), &envelopes)) {
         const Object& c = fields(c_value);
         const Value& solid = at(fields(at(c, "block")), "solidIndex");
         if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
@@ -172,7 +172,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
 
     VariantInputs inputs;
     inputs.route = route_value;
-    inputs.profile = items(profiles).at(0);
+    inputs.profile = profile;
     inputs.geometry = at(scene, "collisionScene");
     inputs.envelopes = envelopes;
     inputs.scope = scope_value;
@@ -195,7 +195,6 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     repair.seconds = options.seconds;
     repair.candidate_seconds = options.candidate_seconds;
     repair.retries = 0;
-    repair.improve = true;
     repair.rank_equal_cost = is_truthy(at(fields(policy), "rankEqualCost"));
     repair.optimize_goal = true;
     repair.stop_on_feasible = is_truthy(at(fields(policy), "stopOnFeasible"));
@@ -223,7 +222,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
     ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
     Object result = fields(
-        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants));
+        solve_contact_branches(repair_route, profile, array(checks), hooks.solve, repair, initial_variants));
     if (hooks.observe_repair)
         hooks.observe_repair(repair_route, initial_variants != nullptr, policy, at(result, "best"));
     mark("physicalSearchAndValidation");

@@ -80,9 +80,9 @@ Value sorted_set(std::vector<Value> tuples) {
     return array(std::move(unique));
 }
 
-// The repair's resume context of a route, its profiles, geometry and scope.
-const char* kVariableRouteFields[] = {"airtimes", "constraints", "objective", "guideObjective", "warmYaw",
-                                      "verticalProfiles", "movementUnits", "contactEvents", "ceilingEvents",
+// The repair's resume context of a route, its profile, geometry and scope.
+const char* kVariableRouteFields[] = {"constraints", "objective", "guideObjective", "warmYaw",
+                                      "profile", "movementUnits", "contactEvents", "ceilingEvents",
                                       "terminalSupportRequired", "profileDerivation"};
 
 bool probe_row(const Value& row) {
@@ -91,7 +91,7 @@ bool probe_row(const Value& row) {
            as_text(name).rfind("checkpoint_probe:", 0) == 0;
 }
 
-Value repair_context(const Object& route, const Value& profiles, const Value& geometry, const Value& scope) {
+Value repair_context(const Object& route, const Value& profile, const Value& geometry, const Value& scope) {
     Object kept;
     for (const auto& field : route)
         if (std::none_of(std::begin(kVariableRouteFields), std::end(kVariableRouteFields),
@@ -103,7 +103,7 @@ Value repair_context(const Object& route, const Value& profiles, const Value& ge
     const Value* terminal = get(route, "terminalSupportRequired");
     return sorted_keys(object({{"route", object(std::move(kept))},
                                {"constraints", array(std::move(constraints))},
-                               {"profiles", profiles},
+                               {"profile", profile},
                                {"geometry", geometry},
                                {"scope", scope},
                                {"objective", guide ? *guide : at(route, "objective")},
@@ -152,14 +152,12 @@ bool compatible(const Value& previous_value, const Value& current_value) {
     for (const char* key : {"objective", "probeConstraints", "terminalSupportRequired"})
         if (!json_equal(get_or_null(previous, key), get_or_null(current, key))) return false;
     if (!subset(row_keys(listed(previous, "constraints")), row_keys(items(at(current, "constraints"))))) return false;
-    const Array old_profiles = listed(previous, "profiles");
-    const Array& new_profiles = items(at(current, "profiles"));
-    if (json_equal(array(old_profiles), array(new_profiles))) return true;
-    if (old_profiles.size() != 1 || new_profiles.size() != 1 ||
-        !json_equal(get_or_null(fields(old_profiles[0]), "composition"), text("movement_program")) ||
-        !json_equal(get_or_null(fields(new_profiles[0]), "composition"), text("movement_program")))
+    const Value &old_profile = get_or_null(previous, "profile"), &new_profile = at(current, "profile");
+    if (json_equal(old_profile, new_profile)) return true;
+    if (!is_object(old_profile) || !json_equal(get_or_null(fields(old_profile), "composition"), text("movement_program")) ||
+        !json_equal(get_or_null(fields(new_profile), "composition"), text("movement_program")))
         return false;
-    const Object &old = fields(old_profiles[0]), &now = fields(new_profiles[0]);
+    const Object &old = fields(old_profile), &now = fields(new_profile);
     const std::int64_t n = as_int(at(old, "duration"));
     if (n > as_int(at(now, "duration"))) return false;
     for (const char* key : {"position", "velocity", "grounded", "ladderTicks", "jump", "sneak"}) {
@@ -177,14 +175,13 @@ bool compatible(const Value& previous_value, const Value& current_value) {
 
 }  // namespace
 
-// The contact conflicts of the candidate against the plan's checks.
-Array contact_conflicts(const Array& checks, const Object& plan, const Object& candidate) {
+// The contact conflicts of the candidate against the checks.
+Array contact_conflicts(const Array& checks, const Object& candidate) {
     Array conflicts;
-    const Array& events = items(at(plan, "events"));
     const Array& positions = items(at(candidate, "positions"));
     for (const auto& c : checks) {
         const Object& check = fields(c);
-        const std::int64_t tick = as_int(at(fields(events.at(as_int(at(check, "leg")))), "jump")) + as_int(at(check, "offset"));
+        const std::int64_t tick = as_int(at(check, "offset"));
         const Array& p = items(positions.at(tick));
         const double x = d(p[0]), z = d(p[1]);
         const Array& region = items(at(check, "region"));
@@ -194,8 +191,8 @@ Array contact_conflicts(const Array& checks, const Object& plan, const Object& c
     return conflicts;
 }
 
-// avoidance.gate_timeline(passages, events) and blockage_usage(passages).
-Array gate_timeline(const Array& passages, const Array& events) {
+// avoidance.gate_timeline(passages) and blockage_usage(passages).
+Array gate_timeline(const Array& passages) {
     static const char* kPhases[3] = {"Y", "X", "Z"};
     static const auto order = [](const std::string& axis) { return axis == "Y" ? 0 : axis == "X" ? 1 : axis == "Z" ? 2 : -1; };
     std::vector<Object> timeline;
@@ -206,13 +203,7 @@ Array gate_timeline(const Array& passages, const Array& events) {
             const Array& switches = items(at(passage, "switchPhases"));
             for (std::size_t i = 0; i + 1 < faces.size() && i < switches.size(); ++i) {
                 const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
-                std::int64_t at_phase = as_int(switches[i]);
-                if (const Value* references = get(passage, "phaseReferences")) {
-                    const Object& reference = fields(items(*references).at(i));
-                    at_phase = 3 * (as_int(at(fields(events.at(as_int(at(reference, "leg")))), "jump")) +
-                                    as_int(at(reference, "offset"))) +
-                               as_int(at(reference, "phase"));
-                }
+                const std::int64_t at_phase = as_int(switches[i]);
                 const std::int64_t previous = std::max<std::int64_t>(0, at_phase - 1);
                 auto axes = [](const Object& face) {
                     const std::string& axis = as_text(at(face, "axis"));
@@ -225,29 +216,25 @@ Array gate_timeline(const Array& passages, const Array& events) {
                 for (const auto& a : axes(second))
                     for (auto s : phase_states(at_phase / 3, kPhases[at_phase % 3], a)) second_state = std::min(second_state, s);
                 const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
-                timeline.push_back({{"blockId", at(passage, "blockId")}, {"leg", at(passage, "leg")},
+                timeline.push_back({{"blockId", at(passage, "blockId")},
                                     {"firstState", integer_value(first_state)}, {"secondState", integer_value(second_state)},
                                     {"phase", integer_value(at_phase)}, {"type", text(fa + "->" + sa)},
                                     {"kind", text(fa == "Y" || sa == "Y" ? "vertical" : "horizontal")}});
             }
             continue;
         }
-        const std::int64_t leg = as_int(at(passage, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& event = fields(events[leg]);
-        if (is_null(at(event, "landing"))) continue;
         const Array& gates = items(at(passage, "gates"));
         for (std::size_t i = 0; i + 1 < faces.size() && i < gates.size(); ++i) {
             const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
             const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
             if (order(fa) < 0 || order(sa) < 0) fail("Unknown face axis '" + (order(fa) < 0 ? fa : sa) + "'");
-            const std::int64_t state = as_int(at(event, "jump")) + as_int(gates[i]);
+            const std::int64_t state = as_int(gates[i]);
             const Value& block = get_or_null(passage, "blockId");
             const Value block_id = get(passage, "blockId") ? block
                                                            : text("solid:" + (is_null(get_or_null(passage, "solidIndex"))
                                                                                   ? std::string("None")
                                                                                   : std::to_string(as_int(at(passage, "solidIndex")))));
-            timeline.push_back({{"blockId", block_id}, {"solidIndex", get_or_null(passage, "solidIndex")}, {"leg", at(passage, "leg")},
+            timeline.push_back({{"blockId", block_id}, {"solidIndex", get_or_null(passage, "solidIndex")},
                                 {"firstState", integer_value(state)},
                                 {"secondState", integer_value(state + (order(fa) > order(sa)))},
                                 {"type", text(fa + "->" + sa)},
@@ -255,7 +242,7 @@ Array gate_timeline(const Array& passages, const Array& events) {
         }
     }
     std::stable_sort(timeline.begin(), timeline.end(), [](const Object& a, const Object& b) {
-        for (const char* key : {"firstState", "secondState", "blockId", "leg"})
+        for (const char* key : {"firstState", "secondState", "blockId"})
             if (int c = json_compare(at(a, key), at(b, key))) return c < 0;
         return false;
     });
@@ -525,9 +512,9 @@ Value alarmed(const Object& result) {
 
 class RepairLoop {
 public:
-    RepairLoop(const Value& route_value, const Value& profiles, const Value& checks, const SolveHooks& hooks,
+    RepairLoop(const Value& route_value, const Value& profile, const Value& checks, const SolveHooks& hooks,
                const RepairOptions& options, ConstraintVariants* initial)
-        : route_(fields(route_value)), profiles_(profiles), checks_(items(checks)), hooks_(hooks), o_(options),
+        : route_(fields(route_value)), profile_(profile), checks_(items(checks)), hooks_(hooks), o_(options),
           source_(initial) {}
 
     Value run();
@@ -565,12 +552,12 @@ private:
         return o_.route_search ? o_.route_search(branch, hooks_, search, confirmation) : find_route(branch, hooks_, search);
     }
     Value vertical_check(const Value& route, const Value& plan) const {
-        return o_.vertical_check ? o_.vertical_check(route, profiles_, plan)
-                                 : validate_vertical_schedule(route, profiles_, plan);
+        return o_.vertical_check ? o_.vertical_check(route, profile_, plan)
+                                 : validate_vertical_schedule(route, profile_, plan);
     }
 
     Object route_;
-    Value profiles_;
+    Value profile_;
     Array checks_;
     const SolveHooks& hooks_;
     const RepairOptions& o_;
@@ -913,7 +900,7 @@ Value RepairLoop::build_branch(const Array& rows, const Array& passages, const A
 Object RepairLoop::audit_point(const Object& best, const Value& branch, const Array& passages) {
     const Object& plan = fields(at(best, "plan"));
     const Object& candidate = fields(at(best, "candidate"));
-    const Array conflicts = contact_conflicts(checks_, plan, candidate);
+    const Array conflicts = contact_conflicts(checks_, candidate);
     Object checked{{"conflicts", array(conflicts)}, {"accepted", boolean(false)}};
     if (!conflicts.empty()) return checked;
     const Value vertical = vertical_check(branch, at(best, "plan"));
@@ -978,12 +965,12 @@ Value RepairLoop::enrich_point(const Object& best_in, const Object& checked, con
     }
     const Value* own_route = get(best, "route");
     put(best, "route", own_route ? *own_route : branch);
-    put(best, "profiles", profiles_);
+    put(best, "profile", profile_);
     put(best, "contactChecks", array(checks_));
     put(best, "passages", array(described));
     put(best, "hitEvents", array(hits));
     put(best, "ceilingEvents", array(listed(fields(branch), "ceilingEvents")));
-    put(best, "blockageTimeline", array(gate_timeline(described, items(at(fields(at(best, "plan")), "events")))));
+    put(best, "blockageTimeline", array(gate_timeline(described)));
     put(best, "blockageUsage", array(blockage_usage(described)));
     const Object& vertical = fields(at(checked, "vertical"));
     put(best, "vertical", at(vertical, "vertical"));
@@ -1048,8 +1035,6 @@ Value RepairLoop::examine(std::size_t index) {
     search.seconds = deadline_ - monotonic();
     search.candidate_seconds = o_.candidate_seconds;
     search.retries = o_.retries;
-    search.improve = o_.improve;
-    search.rank_equal_cost = o_.rank_equal_cost;
     search.optimize_goal = o_.optimize_goal;
     search.stop_on_feasible = o_.stop_on_feasible;
     search.numerical = o_.confirm;
@@ -1118,7 +1103,7 @@ void RepairLoop::walk() {
                                items(at(saved, "hits")), at(fields(at(fields(incumbent->first), "candidate")), "yaw"),
                                get_or_null(saved, "meta"));
     best_result_ = Object{{"status", text("feasible")}, {"best", incumbent->first},
-                          {"termination", text("validated_incumbent")}, {"minimumProven", boolean(false)}};
+                          {"termination", text("validated_incumbent")}};
     best_aliased_ = false;
 }
 
@@ -1157,7 +1142,7 @@ void RepairLoop::grow(const Object& collision) {
 }
 
 std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const Object& record, double seconds) {
-    // ConstraintVariants.for_plan: the same builder for a fixed-allocation collision repair, its inputs rebuilt from
+    // ConstraintVariants.for_plan: the same builder for a collision repair of the record's plan, its inputs rebuilt from
     // the record (completed numerical requests and the generation cursor are not).
     const Value& route_value = at(record, "route");
     const Object& route = fields(route_value);
@@ -1189,17 +1174,10 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const Object& record, d
         const std::int64_t axis = as_int(at(c, "axis"));
         Object contact = with(c, "axis", text(kAxes[axis]));
         put(contact, "offset", integer_value(as_int(at(c, "state")) - 1));
-        put(contact, "leg", integer_value(0));
         put(contact, "role", text(axis == 1 && d(at(c, "direction")) == -1 ? "landing" : "contact"));
         contacts.push_back(object(std::move(contact)));
     }
-    Array cases;
-    const Array& profiles = items(profiles_);
-    const Array& events = items(at(plan, "events"));
-    for (std::size_t i = 0; i < std::min(profiles.size(), events.size()); ++i)
-        for (const auto& c : listed(fields(profiles[i]), "caseEvents"))
-            cases.push_back(object(with(fields(c), "input", integer_value(as_int(at(fields(c), "input")) +
-                                                                          as_int(at(fields(events[i]), "jump"))))));
+    Array cases = listed(fields(profile_), "caseEvents");
     VariantInputs inputs;
     inputs.profile = object({{"position", at(vertical, "y")}, {"grounded", at(vertical, "onGround")},
                              {"contactEvents", array(contacts)}, {"caseEvents", array(std::move(cases))}});
@@ -1243,7 +1221,7 @@ Value RepairLoop::run() {
                                  {"optimizeGoal", boolean(o_.optimize_goal)},
                                  {"rankEqualCost", boolean(o_.rank_equal_cost)},
                                  {"oracleRejection", boolean(o_.oracle_rejection)}});
-    current_context_ = repair_context(route_, profiles_, o_.geometry,
+    current_context_ = repair_context(route_, profile_, o_.geometry,
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
     const Value& resume = o_.resume_state;
@@ -1414,36 +1392,6 @@ Value RepairLoop::run() {
                 continue;
             }
             const Object& v = fields(*variant);
-            const Array& events = items(at(fields(at(record.record, "plan")), "events"));
-            auto leg_of = [&](std::int64_t tick) {
-                std::int64_t leg = -1;
-                for (std::size_t i = 0; i < events.size(); ++i)
-                    if (as_int(at(fields(events[i]), "landed")) <= tick) leg = static_cast<std::int64_t>(i);
-                if (leg < 0) fail("No event has landed by tick " + std::to_string(tick));
-                return leg;
-            };
-            Array converted;
-            for (const auto& row_value : items(at(v, "rows"))) {
-                const Object& row = fields(row_value);
-                const std::int64_t tick = as_int(at(row, "offset"));
-                const std::int64_t leg = leg_of(tick);
-                converted.push_back(object(with(with(row, "leg", integer_value(leg)), "offset",
-                                                integer_value(tick - as_int(at(fields(events[leg]), "jump"))))));
-            }
-            Array selected;
-            for (const auto& p_value : listed(v, "selectedPassages")) {
-                Object passage = fields(p_value);
-                Array references;
-                for (const auto& a : items(at(passage, "switchPhases"))) {
-                    const std::int64_t at_phase = as_int(a);
-                    const std::int64_t leg = leg_of(at_phase / 3);
-                    references.push_back(object({{"leg", integer_value(leg)},
-                                                 {"offset", integer_value(at_phase / 3 - as_int(at(fields(events[leg]), "jump")))},
-                                                 {"phase", integer_value(at_phase % 3)}}));
-                }
-                put(passage, "phaseReferences", array(std::move(references)));
-                selected.push_back(object(std::move(passage)));
-            }
             const std::string source_key = branch_key(items(at(record.record, "rows")), items(at(record.record, "passages")),
                                                       items(at(record.record, "hits")));
             Value meta{nullptr};
@@ -1452,9 +1400,10 @@ Value RepairLoop::run() {
                                {"switches", at(v, "switches")}, {"branchChoices", at(v, "branchChoices")},
                                {"branchKey", at(v, "branchKey")}});
             const Value score = value(add(any_num(at(record.record, "score")), mul(any_num(at(v, "score")), flt(1e-9))));
-            arrive(score, joined(items(at(record.record, "rows")), converted), items(at(record.record, "passages")),
-                   items(at(record.record, "hits")), at(fields(at(record.record, "candidate")), "yaw"), array(std::move(selected)),
-                   meta, text(source_key));
+            arrive(score, joined(items(at(record.record, "rows")), items(at(v, "rows"))),
+                   items(at(record.record, "passages")), items(at(record.record, "hits")),
+                   at(fields(at(record.record, "candidate")), "yaw"), array(listed(v, "selectedPassages")), meta,
+                   text(source_key));
             continue;
         }
         if (source() && !source_exhausted_ && queue_.empty()) {
@@ -1506,9 +1455,6 @@ Value RepairLoop::run() {
         publish();
         const std::string key = branch_key(rows, passages, hits);
         Object branch_fields = fields(build_branch(rows, passages, hits, !is_null(reference_yaw_) ? reference_yaw_ : proposal_yaw));
-        if (best_result_)
-            put(branch_fields, "maxTotalRunTicks",
-                integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), as_int(at(fields(at(*best_result_, "best")), "cost")))));
         const Value branch = object(std::move(branch_fields));
         std::vector<std::pair<std::string, std::shared_ptr<Object>>> audit_cache;
         Array audit_errors;
@@ -1516,7 +1462,7 @@ Value RepairLoop::run() {
             // Equal facings with different relaxed accelerations are different trajectories.
             const Object& candidate = fields(at(best, "candidate"));
             const Value* controls = get(candidate, "controls");
-            const std::string k = dumps(array({at(best, "allocation"), at(fields(at(best, "plan")), "ticks"),
+            const std::string k = dumps(array({at(fields(at(best, "plan")), "ticks"),
                                                at(candidate, "yaw"), controls ? text(digest(*controls)) : Value{nullptr}}),
                                         false, true);
             for (const auto& [cached_key, cached] : audit_cache)
@@ -1553,7 +1499,7 @@ Value RepairLoop::run() {
                 put(*checked, "reportedAcceptance", boolean(true));
             }
             best_result_ = Object{{"status", text("feasible")}, {"best", accepted}, {"termination", text("validated_incumbent")},
-                                  {"attempts", array({})}, {"contactAttempts", array({})}, {"minimumProven", boolean(false)}};
+                                  {"attempts", array({})}, {"contactAttempts", array({})}};
             best_aliased_ = true;
             publish();
         };
@@ -1561,8 +1507,6 @@ Value RepairLoop::run() {
         search.seconds = remaining;
         search.candidate_seconds = o_.candidate_seconds;
         search.retries = o_.retries;
-        search.improve = o_.improve;
-        search.rank_equal_cost = o_.rank_equal_cost;
         search.optimize_goal = o_.optimize_goal;
         search.stop_on_feasible = o_.stop_on_feasible;
         search.numerical = o_.numerical;
@@ -1694,7 +1638,7 @@ Value RepairLoop::run() {
                     Array requests;
                     for (const auto& t : tried) {
                         Object request;
-                        for (const char* k : {"problemHash", "status", "allocation", "stage", "leg"})
+                        for (const char* k : {"problemHash", "status"})
                             if (const Value* v = get(fields(t), k)) request.emplace_back(k, *v);
                         requests.push_back(object(std::move(request)));
                     }
@@ -1789,7 +1733,7 @@ Value RepairLoop::run() {
         }
         const Object& conflict = fields(conflicts[0]);
         const Array& position = items(at(conflict, "position"));
-        for (const auto& row : avoid_contact_rows(as_int(at(conflict, "leg")), as_int(at(conflict, "offset")),
+        for (const auto& row : avoid_contact_rows(as_int(at(conflict, "offset")),
                                                   as_text(at(conflict, "reason")), as_text(at(fields(at(conflict, "block")), "id")),
                                                   items(at(conflict, "region")), d(position[0]), d(position[1]))) {
             const Object& r = fields(row);
@@ -1817,11 +1761,11 @@ std::string branch_key(const Array& rows, const Array& passages, const Array& hi
     std::vector<Value> row_tuples, hit_tuples;
     for (const auto& r : rows) {
         const Object& row = fields(r);
-        row_tuples.push_back(array({at(row, "leg"), at(row, "offset"), at(row, "mode"), at(row, "cmp"), at(row, "rhs")}));
+        row_tuples.push_back(array({at(row, "t1"), at(row, "mode"), at(row, "cmp"), at(row, "rhs")}));
     }
     for (const auto& h : hits) {
         const Object& hit = fields(h);
-        hit_tuples.push_back(array({at(hit, "leg"), at(hit, "offset"), at(hit, "axis"), at(hit, "direction"), at(hit, "solidIndex")}));
+        hit_tuples.push_back(array({at(hit, "offset"), at(hit, "axis"), at(hit, "direction"), at(hit, "solidIndex")}));
     }
     std::vector<Value> sorted_hits = hit_tuples;
     std::stable_sort(sorted_hits.begin(), sorted_hits.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
@@ -1829,9 +1773,9 @@ std::string branch_key(const Array& rows, const Array& passages, const Array& hi
                  true, false);
 }
 
-Value solve_contact_branches(const Value& route, const Value& profiles, const Value& checks, const SolveHooks& hooks,
+Value solve_contact_branches(const Value& route, const Value& profile, const Value& checks, const SolveHooks& hooks,
                              const RepairOptions& options, ConstraintVariants* initial_variants) {
-    RepairLoop loop(route, profiles, checks, hooks, options, initial_variants);
+    RepairLoop loop(route, profile, checks, hooks, options, initial_variants);
     return loop.run();
 }
 

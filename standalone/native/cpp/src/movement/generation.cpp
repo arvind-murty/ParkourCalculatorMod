@@ -408,7 +408,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             Array options;
             for (const auto& region : option->regions) {
                 Array rows;
-                for (const auto& r : finite_rows(1, items(region), {{"leg", integer_value(0)}, {"offset", integer_value(1)}}))
+                for (const auto& r : finite_rows(1, items(region), {{"t1", integer_value(1)}}))
                     rows.push_back(object(with(fields(r), "name", text("case:finite"))));
                 options.push_back(array(std::move(rows)));
             }

@@ -19,14 +19,14 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
 void validate_contact_events(Object& route);  // edits the route in place
 Value bounding_region(const Array& regions);
 Value expanded_face(const Array& box, int axis, const Num& clearance);
-// finite_rows(axis, region, **at): `at` holds the trailing keys (t1, or leg and offset).
+// finite_rows(axis, region, **at): `at` holds the trailing keys (t1).
 Array finite_rows(int axis, const Array& region, const Object& at);
-// The region rows ('contact:region') of a route contact event whose leg jumps at `jump`: its finite region on the
-// tangent X and Z axes, at the event's tick, one later for a Z contact or a step.
-Array contact_region_rows(const Object& event, std::int64_t jump);
+// The region rows ('contact:region') of a route contact event: its finite region on the tangent X and Z axes, at the
+// event's tick, one later for a Z contact or a step.
+Array contact_region_rows(const Object& event);
 struct CompiledContacts {
     Array rows, horizontal, scene, vertical;
 };
-CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks);
+CompiledContacts compile_contact_events(const Object& route);
 
 }  // namespace pkc

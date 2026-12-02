@@ -42,24 +42,6 @@ Array listed(const Object& object, const char* key) {
     return value ? items(*value) : Array{};
 }
 
-std::int64_t sum(const std::vector<std::int64_t>& values, std::size_t from = 0) {
-    std::int64_t total = 0;
-    for (std::size_t i = from; i < values.size(); ++i) total += values[i];
-    return total;
-}
-
-Value ints(const std::vector<std::int64_t>& values) {
-    Array out;
-    for (auto v : values) out.push_back(integer_value(v));
-    return array(std::move(out));
-}
-
-std::int64_t step_kinds(const Object& route) {
-    std::int64_t count = 0;
-    for (const auto& kind : listed(route, "kinds")) count += as_text(kind) == "step";
-    return count;
-}
-
 }  // namespace
 
 Value objective_seed(const Object& problem) {
@@ -87,170 +69,16 @@ void derive_footprints(Object& route, const SolveHooks& hooks, double seconds) {
     const Value footprints = hooks.derive_footprints(object(route), seconds);
     Array blocks = items(at(route, "blocks"));
     if (items(footprints).size() != blocks.size()) fail("The footprint compiler returned the wrong number of supports");
-    bool standing = false;
     for (std::size_t i = 0; i < blocks.size(); ++i) {
         const Value& footprint = items(footprints)[i];
         if (!is_list(footprint) || items(footprint).size() != 4) fail("Invalid derived footprint");
         for (const auto& v : items(footprint)) number(v, "derived footprint");
         blocks[i] = object(with(fields(blocks[i]), "_derivedFootprint", footprint));
-        standing = standing || get(fields(blocks[i]), "standingBounds");
     }
     put(route, "blocks", array(blocks));
-    if (standing) {
-        const Value standing_footprints = hooks.derive_standing_footprints(object(route), seconds);
-        for (std::size_t i = 0; i < std::min(blocks.size(), items(standing_footprints).size()); ++i)
-            blocks[i] = object(with(fields(blocks[i]), "_derivedStandingFootprint", items(standing_footprints)[i]));
-        put(route, "blocks", array(blocks));
-    }
 }
-
-struct Evaluation {
-    Value result;
-};
 
 }  // namespace
-
-// search_allocations(route, evaluate, ...).
-Value search_allocations(const Value& route_value, const std::function<Value(const std::vector<std::int64_t>&, const std::string&,
-                                                                              const Value&, double)>& evaluate,
-                         double seconds, bool improve, bool rank_equal_cost, const SolveHooks& hooks) {
-    const Value prepared = prepare_route(route_value);
-    const Object& route = fields(prepared);
-    if (seconds <= 0) fail("Search seconds must be positive");
-    const double started = monotonic(), deadline = started + seconds;
-    Array attempts;
-    std::vector<Value> unresolved;  // the attempt records
-    std::optional<Object> best;
-    std::int64_t backtracks = 0;
-    std::optional<std::string> stopped;
-    std::vector<std::int64_t> minima;
-    for (const auto& bounds : items(at(route, "runBounds"))) minima.push_back(as_int(items(bounds)[0]));
-    const std::int64_t max_total = as_int(at(route, "maxTotalRunTicks"));
-    const auto legs = items(at(route, "airtimes")).size();
-    const std::string sense = as_text(at(fields(at(route, "objective")), "sense"));
-
-    auto interrupted = [&] {
-        if (hooks.is_cancelled()) {
-            stopped = "cancelled";
-            return true;
-        }
-        if (monotonic() >= deadline) {
-            stopped = "deadline";
-            return true;
-        }
-        return false;
-    };
-    auto probe = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Value& parent) {
-        const Value result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
-        const Value& status = get_or_null(fields(result), "status");
-        static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
-        bool known = false;
-        for (const char* s : kStatuses) known = known || json_equal(status, text(s));
-        if (!known) fail("Invalid candidate evaluator result");
-        Object record;
-        for (const auto& field : fields(result))
-            if (field.first != "candidate" && field.first != "plan") record.push_back(field);
-        put(record, "allocation", ints(allocation));
-        put(record, "stage", text(stage));
-        put(record, "leg", integer_value(static_cast<std::int64_t>(allocation.size()) - 1));
-        const Value logged = object(std::move(record));
-        attempts.push_back(logged);
-        if (as_text(status) == "unknown") unresolved.push_back(logged);
-        return result;
-    };
-    std::function<void(const std::vector<std::int64_t>&, const Value&)> visit =
-        [&](const std::vector<std::int64_t>& prefix, const Value& parent) {
-            const std::size_t index = prefix.size();
-            const Array& bounds = items(items(at(route, "runBounds"))[index]);
-            const std::int64_t lo = as_int(bounds[0]), hi = as_int(bounds[1]);
-            for (std::int64_t extra = lo; extra <= hi; ++extra) {
-                if (interrupted()) return;
-                std::vector<std::int64_t> allocation = prefix;
-                allocation.push_back(extra);
-                const std::int64_t cost = sum(allocation);
-                const std::int64_t floor = cost + sum(minima, index + 1);
-                if (floor > max_total) break;
-                if (best && (floor > as_int(at(*best, "cost")) || (!rank_equal_cost && floor == as_int(at(*best, "cost")))))
-                    break;
-                Value seed = parent;
-                if (extra) {
-                    const Value run = probe(allocation, "run", parent);
-                    const std::string& status = as_text(at(fields(run), "status"));
-                    if (status == "error") {
-                        stopped = "error";
-                        return;
-                    }
-                    if (status == "cancelled") {
-                        stopped = "cancelled";
-                        return;
-                    }
-                    if (status == "blocked" || status == "unknown") break;
-                    seed = run;
-                }
-                if (interrupted()) return;
-                const Value result = probe(allocation, "jump", seed);
-                const Object& r = fields(result);
-                const std::string& status = as_text(at(r, "status"));
-                if (status == "error") {
-                    stopped = "error";
-                    return;
-                }
-                if (status == "cancelled") {
-                    stopped = "cancelled";
-                    return;
-                }
-                if (status != "feasible") continue;
-                if (index + 1 == legs) {
-                    const bool better_objective =
-                        rank_equal_cost && best && cost == as_int(at(*best, "cost")) &&
-                        (sense == "MAX" ? 1 : -1) * (d(at(fields(at(r, "candidate")), "objective")) -
-                                                     d(at(fields(at(*best, "candidate")), "objective"))) > 0;
-                    if (!best || cost < as_int(at(*best, "cost")) || better_objective)
-                        best = Object{{"allocation", ints(allocation)}, {"cost", integer_value(cost)},
-                                      {"candidate", at(r, "candidate")}, {"problemHash", get_or_null(r, "problemHash")},
-                                      {"plan", get_or_null(r, "plan")}};
-                    if (!rank_equal_cost && (!improve || cost == sum(minima))) {
-                        stopped = improve ? "lower_bound_reached" : "first_feasible";
-                        return;
-                    }
-                } else {
-                    visit(allocation, result);
-                    if (stopped) return;
-                }
-            }
-            ++backtracks;
-        };
-    visit({}, Value{nullptr});
-    if (!stopped) interrupted();
-    const std::int64_t lower = sum(minima);
-    Array cheaper, equal;
-    for (const auto& item : unresolved) {
-        std::vector<std::int64_t> allocation;
-        for (const auto& v : items(at(fields(item), "allocation"))) allocation.push_back(as_int(v));
-        const std::int64_t floor = sum(allocation) + sum(minima, allocation.size());
-        if (!best || floor < as_int(at(*best, "cost"))) cheaper.push_back(item);
-        if (best && floor == as_int(at(*best, "cost"))) equal.push_back(item);
-    }
-    bool declared = false;
-    for (const auto& b : items(at(route, "blocks"))) declared = declared || get(fields(b), "centerBounds");
-    const std::string status = best ? "feasible" : stopped == "cancelled" ? "cancelled" : stopped == "error" ? "error" : "unknown";
-    return object({{"status", text(status)},
-                   {"best", best ? object(*best) : Value{nullptr}},
-                   {"lowerBound", integer_value(lower)},
-                   {"minimumProven", boolean(best && as_int(at(*best, "cost")) == lower)},
-                   {"unresolved", array(std::move(cheaper))},
-                   {"unknownAttempts", integer_value(static_cast<std::int64_t>(unresolved.size()))},
-                   {"attempts", array(std::move(attempts))},
-                   {"backtracks", integer_value(backtracks)},
-                   {"unresolvedEqualCost", array(std::move(equal))},
-                   {"termination", text(stopped ? *stopped : "search_exhausted")},
-                   {"elapsedSeconds", real(monotonic() - started)},
-                   {"searchPolicy", text("first-failure-increment-backtrack")},
-                   {"source", get_or_null(route, "source")},
-                   {"validationLevel", text(declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
-                                                     : "continuous_horizontal_support_with_supplied_airtimes")},
-                   {"gameReplay", text("not_run")}});
-}
 
 Value candidate_rank(const Value& best_value, const Value& objective) {
     const Object& best = fields(best_value);
@@ -278,39 +106,28 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
     const Value route_value = object(route);
-    const auto legs = items(at(route, "airtimes")).size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
-    auto evaluate = [&](const std::vector<std::int64_t>& allocation, const std::string& stage, const Value& parent,
-                        double available) -> Value {
+    // The route's one numerical solve, with up to `retries` fallback attempts.
+    auto evaluate = [&](double available) -> Value {
         const double start = monotonic();
-        Object plan = fields(schedule(route_value, allocation, stage));
-        if (!is_truthy(at(plan, "ticks"))) {
-            const Array& position = items(at(fields(at(route, "initial")), "position"));
-            return object({{"status", text("feasible")},
-                           {"candidate", object({{"yaw", array({})}, {"positions", array({array({position[0], position[2]})})}})},
-                           {"plan", object(plan)}});
-        }
+        Object plan = fields(schedule(route_value));
         try {
-            if (is_truthy(get_or_null(route, "verticalProfiles"))) {
-                const Value vertical = validate_vertical_schedule(route_value, at(route, "verticalProfiles"), object(plan));
-                const Object& v = fields(vertical);
-                if (!is_truthy(at(v, "feasible")))
-                    return object({{"status", text("blocked")}, {"plan", object(plan)},
-                                   {"certificate", object({{"reason", text("vertical_schedule")}})}});
-                Object reference = fields(at(v, "vertical"));
-                put(reference, "referencePosition", at(v, "y"));
-                put(reference, "referenceVelocity", at(v, "vy"));
-                put(plan, "vertical", object(std::move(reference)));
-            }
+            const Value vertical = validate_vertical_schedule(route_value, at(route, "profile"), object(plan));
+            const Object& v = fields(vertical);
+            if (!is_truthy(at(v, "feasible")))
+                return object({{"status", text("blocked")}, {"plan", object(plan)},
+                               {"certificate", object({{"reason", text("vertical_schedule")}})}});
+            Object reference = fields(at(v, "vertical"));
+            put(reference, "referencePosition", at(v, "y"));
+            put(reference, "referenceVelocity", at(v, "vy"));
+            put(plan, "vertical", object(std::move(reference)));
             const Value plan_value = object(plan);
             const Value coefficients =
                 hooks.compile(route_value, plan_value, std::max(0.001, std::min(available, search.candidate_seconds)));
-            const Value parent_candidate = parent;
-            Object problem = fields(numerical_problem(route_value, plan_value, coefficients,
-                                                      is_null(parent) ? nullptr : &parent_candidate));
+            Object problem = fields(numerical_problem(route_value, plan_value, coefficients, nullptr));
             if (hooks.work_proposal) hooks.work_proposal(object(problem));
-            const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
+            const bool polish = search.optimize_goal;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const Value fallback = polish ? objective_seed(problem) : initial_guess(route_value, plan_value, nullptr);
             if (!json_equal(fallback, at(problem, "yaw"))) put(problem, "fallbackYaw", fallback);
@@ -329,15 +146,8 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                     const Array& check = items(c);
                     const auto tick = as_int(check[0]);
                     const Array& p = items(positions.at(tick));
-                    if (!supports(fields(blocks.at(as_int(check[1]))), d(p[0]), d(p[1]), as_text(check[2])))
+                    if (!supports(fields(blocks.at(as_int(check[1]))), d(p[0]), d(p[1])))
                         failed.push_back(object({{"state", check[0]}, {"block", check[1]}, {"kind", check[2]}}));
-                }
-                for (const auto& c : listed(plan, "exitChecks")) {
-                    const Array& check = items(c);
-                    const Array& p = items(positions.at(as_int(check[0])));
-                    if (supports(fields(blocks.at(as_int(check[1]))), d(p[0]), d(p[1]), "run"))
-                        failed.push_back(object({{"state", check[0]}, {"block", check[1]},
-                                                 {"kind", text("run_off_still_supported")}}));
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!is_truthy(at(candidate, "feasible")) || !failed.empty()) return std::nullopt;
@@ -374,16 +184,13 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
                 return candidate;
             };
             auto publish = [&](const Value& candidate) {
-                if (!search.on_candidate || stage != "jump" || allocation.size() != legs) return;
+                if (!search.on_candidate) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
-                search.on_candidate(object({{"allocation", ints(allocation)},
-                                            {"cost", integer_value(sum(allocation))},
-                                            {"candidate", object(std::move(*checked))},
+                search.on_candidate(object({{"candidate", object(std::move(*checked))},
                                             {"plan", plan_value},
                                             {"problemHash", text(fingerprint(object(problem)))},
-                                            {"route", route_value},
-                                            {"groundRunTicks", integer_value(sum(allocation) + step_kinds(route))}}));
+                                            {"route", route_value}}));
             };
             Array diagnostics;
             for (std::int64_t attempt = 0; attempt <= search.retries; ++attempt) {
@@ -437,18 +244,53 @@ Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearc
             return object({{"status", text("error")}, {"error", text(error.what())}});
         }
     };
-    const double remaining = std::max(1e-9, search.seconds - (monotonic() - started));
-    Object result = fields(search_allocations(route_value, evaluate, remaining, search.improve, search.rank_equal_cost, hooks));
-    put(result, "elapsedSeconds", real(monotonic() - started));
-    const std::int64_t mandatory = step_kinds(route);
-    put(result, "mandatoryGroundTicks", integer_value(mandatory));
-    if (is_truthy(at(result, "best"))) {
-        Object best = fields(at(result, "best"));
-        put(best, "groundRunTicks", integer_value(as_int(at(best, "cost")) + mandatory));
-        put(best, "route", route_value);
-        put(result, "best", object(std::move(best)));
+    const double deadline = started + search.seconds;
+    std::optional<std::string> stopped;
+    auto interrupted = [&] {
+        if (hooks.is_cancelled())
+            stopped = "cancelled";
+        else if (monotonic() >= deadline)
+            stopped = "deadline";
+        return stopped.has_value();
+    };
+    Array attempts, unresolved;
+    std::optional<Object> best;
+    if (!interrupted()) {
+        const Value result = evaluate(std::max(0.001, deadline - monotonic()));
+        const Object& r = fields(result);
+        const Value& status = get_or_null(r, "status");
+        static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
+        bool known = false;
+        for (const char* s : kStatuses) known = known || json_equal(status, text(s));
+        if (!known) fail("Invalid candidate evaluator result");
+        Object record;
+        for (const auto& field : r)
+            if (field.first != "candidate" && field.first != "plan") record.push_back(field);
+        const Value logged = object(std::move(record));
+        attempts.push_back(logged);
+        const std::string& outcome = as_text(status);
+        if (outcome == "unknown") unresolved.push_back(logged);
+        if (outcome == "error" || outcome == "cancelled") stopped = outcome;
+        if (outcome == "feasible")
+            best = Object{{"candidate", at(r, "candidate")}, {"problemHash", get_or_null(r, "problemHash")},
+                          {"plan", get_or_null(r, "plan")}, {"route", route_value}};
+        if (!stopped) interrupted();
     }
-    return object(std::move(result));
+    bool declared = false;
+    for (const auto& b : items(at(route, "blocks"))) declared = declared || get(fields(b), "centerBounds");
+    const std::string status = best ? "feasible" : stopped == "cancelled" ? "cancelled" : stopped == "error" ? "error" : "unknown";
+    const auto unknown = static_cast<std::int64_t>(unresolved.size());
+    return object({{"status", text(status)},
+                   {"best", best ? object(std::move(*best)) : Value{nullptr}},
+                   {"unresolved", array(std::move(unresolved))},
+                   {"unknownAttempts", integer_value(unknown)},
+                   {"attempts", array(std::move(attempts))},
+                   {"termination", text(stopped ? *stopped : "search_exhausted")},
+                   {"elapsedSeconds", real(monotonic() - started)},
+                   {"source", get_or_null(route, "source")},
+                   {"validationLevel", text(declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
+                                                     : "continuous_horizontal_support_with_supplied_airtimes")},
+                   {"gameReplay", text("not_run")}});
 }
 
 }  // namespace pkc

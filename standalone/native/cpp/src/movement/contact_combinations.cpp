@@ -85,8 +85,8 @@ void validate_contact_events(Object& route) {
     const Value& listed_events = get_or_insert(route, "contactEvents", array({}));
     if (!is_list(listed_events)) fail("contactEvents must be a list");
     Array events = items(listed_events);
-    const Array& airtimes = items(at(route, "airtimes"));
-    std::vector<std::tuple<std::int64_t, std::int64_t, std::string>> keys;  // merge key per event
+    const std::int64_t duration = as_int(at(fields(at(route, "profile")), "duration"));
+    std::vector<std::pair<std::int64_t, std::string>> keys;  // merge key per event
     for (auto& event_value : events) {
         if (!is_object(event_value)) fail("A contact event requires an X/Y/Z face");
         Object event = fields(event_value);
@@ -94,8 +94,6 @@ void validate_contact_events(Object& route) {
         if (!axis_text || (*axis_text != "X" && *axis_text != "Y" && *axis_text != "Z"))
             fail("A contact event requires an X/Y/Z face");
         const std::string axis_name = *axis_text;
-        std::int64_t leg = integer(get_or_null(event, "leg"), "contact leg", 0, airtimes.size() - 1);
-        std::int64_t duration = as_int(airtimes[leg]);
         std::int64_t offset = integer(get_or_null(event, "offset"), "contact input", 0, duration - 1);
         const auto* direction_value = std::get_if<std::int64_t>(&get_or_null(event, "direction").data);
         if (!direction_value || (*direction_value != -1 && *direction_value != 1))
@@ -152,12 +150,12 @@ void validate_contact_events(Object& route) {
             integer(get_or_null(row, "t1"), "avoidance state", 0, duration);
             number(get_or_null(row, "rhs"), "avoidance boundary");
         }
-        keys.emplace_back(offset + 1, leg, axis_name);
+        keys.emplace_back(offset + 1, axis_name);
         event_value = object(std::move(event));
     }
     if (!events.empty() && !is_truthy(get_or_null(route, "sharedMovement")))
         fail("Contact combinations require shared movement compilation");
-    // merge_contacts with axis=(leg, axis): only its conflict check matters.
+    // merge_contacts with axis=axis: only its conflict check matters.
     static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
                                   "higherHeight", "clearance", "movementCase", "surface"};
     for (std::size_t i = 0; i < keys.size(); ++i)
@@ -200,26 +198,21 @@ Array finite_rows(int axis, const Array& region, const Object& at) {
     return rows;
 }
 
-Array contact_region_rows(const Object& event, std::int64_t jump) {
+Array contact_region_rows(const Object& event) {
     const std::string& axis_name = as_text(at(event, "axis"));
     const bool step = as_text(at(event, "role")) == "step";
     const std::int64_t region_offset = as_int(at(event, "offset")) + (axis_name == "Z" || (axis_name == "Y" && step));
     return finite_rows(axis_index(axis_name), items(bounding_region(items(at(event, "regions")))),
-                       {{"t1", integer_value(jump + region_offset)}});
+                       {{"t1", integer_value(region_offset)}});
 }
 
-CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks) {
+CompiledContacts compile_contact_events(const Object& route) {
     CompiledContacts out;
     const Num margin = flt(kSolverMargin);
+    const std::int64_t ticks = as_int(at(fields(at(route, "profile")), "duration"));
     for (const auto& event_value : listed(route, "contactEvents")) {
         const Object& event = fields(event_value);
-        std::int64_t leg = as_int(at(event, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& at_leg = fields(events[leg]);
-        if (is_null(get_or_null(at_leg, "landing")) && is_null(get_or_null(at_leg, "end"))) continue;
-        std::int64_t jump = as_int(at(at_leg, "jump"));
-        std::int64_t offset = as_int(at(event, "offset"));
-        std::int64_t tick = jump + offset;
+        const std::int64_t tick = as_int(at(event, "offset"));
         const std::string& axis_name = as_text(at(event, "axis"));
         int axis = axis_index(axis_name);
         bool step = as_text(at(event, "role")) == "step";
@@ -237,18 +230,17 @@ CompiledContacts compile_contact_events(const Object& route, const Array& events
             out.horizontal.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(axis / 2)},
                                              {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
         }
-        for (auto& row : contact_region_rows(event, jump)) out.rows.push_back(std::move(row));
+        for (auto& row : contact_region_rows(event)) out.rows.push_back(std::move(row));
         std::int64_t direction = as_int(at(event, "direction"));
         for (const auto& avoid : listed(event, "avoidOffsets"))
             if (axis != 1)
-                out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(jump + as_int(avoid))},
+                out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(as_int(avoid))},
                                            {"cmp", text(direction > 0 ? "LE" : "GE")}, {"rhs", at(event, "plane")},
                                            {"name", text("contact:avoid")}}));
         Array avoidance = listed(event, "avoidBefore");
         for (const auto& row : listed(event, "avoidAfter")) avoidance.push_back(row);
         for (const auto& row : avoidance)
-            out.rows.push_back(object(with(with(fields(row), "t1", integer_value(jump + as_int(at(fields(row), "t1")))),
-                                           "name", text("contact:avoidance"))));
+            out.rows.push_back(object(with(fields(row), "name", text("contact:avoidance"))));
         if (as_text(at(event, "role")) == "reversal" && tick + 2 <= ticks)
             out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(tick + 2)},
                                        {"cmp", text(direction > 0 ? "LE" : "GE")},

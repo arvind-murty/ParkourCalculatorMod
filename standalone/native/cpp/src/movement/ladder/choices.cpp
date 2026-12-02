@@ -164,8 +164,7 @@ Array climb_contacts(const Object& schedule, const Object& wall) {
         }
         if (!part) fail("Climb hit has no finite face");
         const Value& box = at(fields(*part), "box");
-        contacts.push_back(object({{"leg", integer_value(0)},
-                                   {"offset", integer_value(static_cast<std::int64_t>(t))},
+        contacts.push_back(object({{"offset", integer_value(static_cast<std::int64_t>(t))},
                                    {"axis", at(wall, "axis")},
                                    {"plane", at(wall, "plane")},
                                    {"direction", at(wall, "direction")},

@@ -90,7 +90,7 @@ TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute)
     put(scene, "blocks", array(blocks));
     const Value profile = ordinary_jump_profile(2, 1);
     ASSERT_FALSE(is_null(profile));
-    const std::vector<std::string> ids = check_blocks(floor_checks(object(scene), {profile}, nullptr));
+    const std::vector<std::string> ids = check_blocks(floor_checks(object(scene), fields(profile), nullptr));
     EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
     EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
 }
@@ -104,7 +104,7 @@ TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
     const Value original = scene;
     const Value profile = ordinary_jump_profile(2, 2);
     ASSERT_FALSE(is_null(profile));
-    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, {profile}, nullptr))));
+    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, fields(profile), nullptr))));
     EXPECT_TRUE(json_eq(original, scene));  // floor_checks takes the scene by const reference
 }
 
@@ -136,12 +136,12 @@ Program ordinary_jump(const Value& scene) {  // the first normal landing program
     throw std::out_of_range("no ordinary jump");
 }
 
-Array profiles_of(const Program& p) { return {to_value(p.profile)}; }
+Value profile_of(const Program& p) { return to_value(p.profile); }
 
 TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     const Value scene = descending_collision_scene();
     bool found = false;
-    for (const Value& c : floor_checks(scene, profiles_of(run_off(scene)), nullptr))
+    for (const Value& c : floor_checks(scene, fields(profile_of(run_off(scene))), nullptr))
         if (as_text(key(c, "reason")) == "earlier_floor" && as_text(key(key(c, "block"), "id")) == "start" &&
             json_equal(key(c, "offset"), integer_value(0)))
             found = true;
@@ -155,57 +155,53 @@ TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
             return as_text(key(key(c, "block"), "id")) == "low_step" && as_text(key(c, "reason")) == "unplanned_stair";
         });
     };
-    EXPECT_TRUE(stair(floor_checks(scene, profiles_of(run_off(scene)), nullptr)));
-    EXPECT_FALSE(stair(floor_checks(scene, profiles_of(ordinary_jump(scene)), nullptr)));
+    EXPECT_TRUE(stair(floor_checks(scene, fields(profile_of(run_off(scene))), nullptr)));
+    EXPECT_FALSE(stair(floor_checks(scene, fields(profile_of(ordinary_jump(scene))), nullptr)));
 }
 
 TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCancel) {
     Value scene = descending_collision_scene(2.5);
-    const Array ordinary = profiles_of(ordinary_jump(scene));
-    const Array checks = floor_checks(scene, ordinary, nullptr);
+    const Value ordinary = profile_of(ordinary_jump(scene));
+    const Array checks = floor_checks(scene, fields(ordinary), nullptr);
     Array described;
     for (const Value& c : checks) described.push_back(array({key(c, "reason"), key(c, "offset")}));
     EXPECT_TRUE(json_eq(json(R"([["unplanned_stair", 1]])"), array(described)));
     scene = object(with(fields(scene), "stairBoost", boolean(false)));
-    EXPECT_TRUE(json_eq(array(checks), array(floor_checks(scene, ordinary, nullptr))));
+    EXPECT_TRUE(json_eq(array(checks), array(floor_checks(scene, fields(ordinary), nullptr))));
     const std::vector<Program> stairs = test::landing_programs(scene, "stepping", "goal", std::set<std::string>{"slab_boost"});
     ASSERT_FALSE(stairs.empty());
-    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, profiles_of(stairs[0]), nullptr))));
+    EXPECT_TRUE(json_eq(json("[]"), array(floor_checks(scene, fields(profile_of(stairs[0])), nullptr))));
 }
 
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
     const Value scene = descending_collision_scene();
     const Value compiled = compile_program(scene, scene_geometry(scene), ordinary_jump(scene), true);
-    const Array checks = floor_checks(scene, items(key(compiled, "profiles")), nullptr);
+    const Array checks = floor_checks(scene, fields(key(compiled, "profile")), nullptr);
     Array described;
     for (const Value& c : checks) described.push_back(array({key(key(c, "block"), "id"), key(c, "offset")}));
     EXPECT_TRUE(json_eq(json(R"([["start", 11]])"), array(described)));
-    Object request = fields(key(compiled, "route"));
-    put(request, "maxTotalRunTicks", integer_value(2));
-    put(request, "runBounds", json("[[0, 2]]"));
-    const Value route = prepare_route(object(request));
-    const Value plan = schedule(route, {2});
+    const Value plan = schedule(key(compiled, "route"));
     Array positions(static_cast<std::size_t>(as_int(key(plan, "ticks")) + 1), json("[10, 10]"));
-    positions.at(13) = json("[0.5, 0.5]");
-    const Array conflicts = contact_conflicts(checks, fields(plan), {{"positions", array(positions)}});
+    positions.at(11) = json("[0.5, 0.5]");
+    const Array conflicts = contact_conflicts(checks, {{"positions", array(positions)}});
     ASSERT_EQ(1u, conflicts.size());
     const Value& conflict = conflicts[0];
-    EXPECT_TRUE(json_eq(json("13"), key(conflict, "state")));
+    EXPECT_TRUE(json_eq(json("11"), key(conflict, "state")));
     const Value region = key(conflict, "region");
     const Array& position = items(key(conflict, "position"));
-    const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
+    const Array rows = avoid_contact_rows(as_int(key(conflict, "offset")),
                                           as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
                                           items(region), num(position.at(0)).value, num(position.at(1)).value);
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
     for (const Value& r : rows) {
         kinds.insert({as_text(key(r, "mode")), as_text(key(r, "cmp"))});
-        placed = placed && json_equal(key(r, "leg"), integer_value(0)) && json_equal(key(r, "offset"), integer_value(11));
+        placed = placed && json_equal(key(r, "t1"), integer_value(11));
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
     EXPECT_TRUE(placed);
-    positions.at(13) = json("[2, 0.5]");
-    EXPECT_TRUE(contact_conflicts(checks, fields(plan), {{"positions", array(positions)}}).empty());
+    positions.at(11) = json("[2, 0.5]");
+    EXPECT_TRUE(contact_conflicts(checks, {{"positions", array(positions)}}).empty());
 }
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
@@ -446,21 +442,20 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
                                    "jump": [false, false], "sneak": [false, false]})");
     const Value toward_pillar = object(with(fields(scene), "goalFace", text("pillar")));  // a target the floor is not
     Array checks;
-    for (const Value& c : floor_checks(toward_pillar, {profile}, nullptr))
+    for (const Value& c : floor_checks(toward_pillar, fields(profile), nullptr))
         if (as_text(key(key(c, "block"), "id")) == "floor" && as_text(key(c, "reason")) == "earlier_floor") checks.push_back(c);
     EXPECT_EQ(2u, checks.size());
-    const Object plan = fields(json(R"({"events": [{"jump": 0}]})"));
     const Object inside = fields(json("{\"positions\": [[0, 0], [1, 1.5], [0, 0]]}"));
     const Object notch = fields(json("{\"positions\": [[0, 0], [2.0, 1.5], [0, 0]]}"));
-    EXPECT_EQ(1u, contact_conflicts(checks, plan, inside).size());
-    EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(checks, plan, notch))));
-    const Array conflicts = contact_conflicts(checks, plan, inside);
+    EXPECT_EQ(1u, contact_conflicts(checks, inside).size());
+    EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(checks, notch))));
+    const Array conflicts = contact_conflicts(checks, inside);
     ASSERT_EQ(1u, conflicts.size());  // conflict, = ...
     const Value& conflict = conflicts[0];
     const Value region_value = key(conflict, "region");
     const Array& region = items(region_value);
     const Array& position = items(key(conflict, "position"));
-    const Array rows = avoid_contact_rows(as_int(key(conflict, "leg")), as_int(key(conflict, "offset")),
+    const Array rows = avoid_contact_rows(as_int(key(conflict, "offset")),
                                           as_text(key(conflict, "reason")), as_text(key(key(conflict, "block"), "id")),
                                           region, num(position.at(0)).value, num(position.at(1)).value);
     std::set<std::tuple<std::string, std::string, double>> found;
@@ -640,7 +635,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     ASSERT_EQ(1u, rows.size());
     EXPECT_TRUE(json_eq(array({integer_value(3), array({integer_value(*start)}), text("X"), text("GE"), integer_value(3)}),
                       array({key(selections[0], "offset"), key(selections[0], "solids"), key(rows[0], "mode"),
-                             key(rows[0], "cmp"), key(rows[0], "offset")})));
+                             key(rows[0], "cmp"), key(rows[0], "t1")})));
 }
 
 TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {

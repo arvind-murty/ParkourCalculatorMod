@@ -85,8 +85,8 @@ class TraceTests(unittest.TestCase):
                             contactEvents=[dict(offset=3, axis='Y', direction=-1, boxes=[[0, 0, 0, 1, 1, 1]], role='landing')]),
                             guideSeedYaw=[1.],
                                                       repairState=repair or {}))
-        branch = json.dumps([[[0, 2, 'Z', 'LE', -2.]], [], []])
-        later = json.dumps([[[0, 3, 'Z', 'LE', -2.]], [], []])
+        branch = json.dumps([[[2, 'Z', 'LE', -2.]], [], []])
+        later = json.dumps([[[3, 'Z', 'LE', -2.]], [], []])
         point = dict(status='settled', held=[], pending=0)
         repair = dict(completed=[dict(branch=branch, status='feasible', validationStatus='passed', problemHashes=['h1']),
                                  dict(branch=later, status='feasible', validationStatus='accepted', problemHashes=[])],
@@ -96,7 +96,7 @@ class TraceTests(unittest.TestCase):
                           '[4]': dict(point, switches=[4], status='held', rank=None, objective=None, held=[{}], keys=['k4'])})),
                       interactionChoices={branch: [dict(blockId='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       fallbackVariants=[dict(branch=later, best={})],
-                      incumbent=dict(rows=[dict(leg=0, offset=2, mode='Z', cmp='LE', rhs=-2.)], passages=[], hits=[]),
+                      incumbent=dict(rows=[dict(t1=2, mode='Z', cmp='LE', rhs=-2.)], passages=[], hits=[]),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
                       constraintGeneration=dict(items=[dict(owner='b6', clusterId=0, members=[0], names=['b6'], begin=0, end=2),
                                                        dict(contactCheck={})],
@@ -123,7 +123,7 @@ class TraceTests(unittest.TestCase):
                          ([dict(phase=[1, 'Y'], certainFaces=['X-'])], [dict(phase=[1, 'X'], face='X+')], 'dominated'))
         self.assertEqual(trace['alternatives'][0]['solves'], [dict(problemHash='h1', status='feasible', reason=None)])
         self.assertEqual((routes['s']['repairOwner'], routes['s']['repair']), ('p', None))
-        self.assertEqual(routes['s']['acceptedAlternative'], [[0, 2, 'Z', 'LE', -2.]])
+        self.assertEqual(routes['s']['acceptedAlternative'], [[2, 'Z', 'LE', -2.]])
         self.assertEqual((routes['c']['parent'], routes['c']['inheritedRows'], routes['c']['seededFacings']),
                          ('p', [dict(avoid, t2=2)], True))
         from tools.profiling.trace import render, stop_report
@@ -254,7 +254,7 @@ class TraceTests(unittest.TestCase):
     def test_contact_region_items_and_chosen_rectangles_are_named(self):
         import json
         from tools.profiling.trace import family_sides, item_label, repair_trace
-        options = [[dict(leg=0, offset=6, mode=m, cmp=c, rhs=v, name='contact:region') for m, c, v in rows]
+        options = [[dict(t1=6, mode=m, cmp=c, rhs=v, name='contact:region') for m, c, v in rows]
                    for rows in ([('X', 'GE', 728.7), ('X', 'LE', 729.7), ('Z', 'GE', -1095.3), ('Z', 'LE', -1092.7)],
                                 [('X', 'GE', 729.7), ('X', 'LE', 730.3), ('Z', 'GE', -1093.7), ('Z', 'LE', -1092.7)])]
         item = dict(rows=options, role='contact_region', surface='surface:b7', owner='b7')

@@ -317,8 +317,10 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
         for (const auto& i : items(at(s, "solids"))) w.solids.push_back(as_int(i));
         for (const auto& row : items(at(s, "options"))) {
             const Object& r = fields(row);
-            w.options.push_back(LegConstraint{as_text(at(r, "cmp")), as_text(at(r, "mode")), as_text(at(r, "name")),
-                                              num(at(r, "rhs")), as_int(at(r, "leg")), as_int(at(r, "offset"))});
+            PositionConstraint option{as_text(at(r, "cmp")), as_text(at(r, "mode")), as_text(at(r, "name")),
+                                      num(at(r, "rhs"))};
+            option.t1 = as_int(at(r, "t1"));
+            w.options.push_back(std::move(option));
         }
         walk_offs.push_back(std::move(w));
         program.walk_offs = std::move(walk_offs);

@@ -10,8 +10,8 @@
 namespace pkc {
 
 // InteractionGate.prepare's build for an open or complete program prefix:
-// compile_program -> prepare_route -> schedule([0]) -> validate_vertical_schedule.
-// Returns {route, profiles, plan, vertical}, or nullopt when the vertical
+// compile_program (which prepares the route) -> schedule -> validate_vertical_schedule.
+// Returns {route, profile, plan, vertical}, or nullopt when the vertical
 // schedule is infeasible. Supports the routes compile_program builds on a
 // collision_boxes scene without ladder events (production never builds those);
 // anything else throws std::invalid_argument.

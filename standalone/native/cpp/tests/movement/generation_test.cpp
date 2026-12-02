@@ -169,9 +169,9 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
-    const Value profiles = key(compiled, "profiles");
-    const Array checks = floor_checks(scene, items(profiles), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
+    const Value profile = key(compiled, "profile");
+    const Array checks = floor_checks(scene, fields(profile), nullptr);
+    const Value result = solve_contact_branches(key(compiled, "route"), profile, array(checks), compiler, options, nullptr);
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -182,11 +182,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
     EXPECT_TRUE(sprinting);
     EXPECT_FALSE(collided);
-    Object route_request = fields(key(compiled, "route"));
-    put(route_request, "maxTotalRunTicks", integer_value(2));
-    put(route_request, "runBounds", json("[[0, 2]]"));
-    const Value route = prepare_route(object(route_request));
-    const Value plan = schedule(route, {2});
+    const Value route = key(compiled, "route");
+    const Value plan = schedule(route);
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))
         if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")).value > 0) {
@@ -194,8 +191,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
             first_up = first_up ? std::min(*first_up, state) : state;
         }
     ASSERT_TRUE(first_up.has_value());
-    EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
+    EXPECT_EQ(1, *first_up);
+    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profile, plan), "feasible")));
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},
@@ -293,7 +290,7 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     bool all = true;
     for (const Value& rows : items(key(entry, "options")))
         for (const Value& r : items(rows))
-            all = all && json_equal(key(r, "offset"), key(event, "offset")) && json_equal(key(r, "leg"), integer_value(0));
+            all = all && json_equal(key(r, "t1"), key(event, "offset"));
     EXPECT_TRUE(all);
     const std::vector<MovementChoice> legacies = choices(array({ceiling, pillar}));
     ASSERT_EQ(1u, legacies.size());

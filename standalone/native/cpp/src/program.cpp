@@ -26,7 +26,6 @@ namespace codec {
 
 PKC_RECORD(ScalarState);
 PKC_RECORD(PositionConstraint);
-PKC_RECORD(LegConstraint);
 PKC_RECORD(VerticalContact);
 PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
@@ -59,16 +58,6 @@ void describe(R& c, V& v, PositionConstraint*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, LegConstraint*) {
-    v.req("cmp", c.cmp);
-    v.req("mode", c.mode);
-    v.req("name", c.name);
-    v.req("rhs", c.rhs);
-    v.req("leg", c.leg);
-    v.req("offset", c.offset);
-}
-
-template <class R, class V>
 void describe(R& c, V& v, VerticalContact*) {
     v.req("state", c.state);
     v.req("direction", c.direction);
@@ -84,7 +73,6 @@ void describe(R& e, V& v, ContactEvent*) {
     v.req("axis", e.axis);
     v.req("direction", e.direction);
     v.req("offset", e.offset);
-    v.opt("leg", e.leg);
     v.opt("state", e.state);
     v.opt("solidIndex", e.solid_index);
     v.opt("plane", e.plane);
@@ -820,7 +808,7 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
         entry.offset += cut;
         for (auto& rows : entry.options)
-            for (auto& row : rows) row.offset += cut;
+            for (auto& row : rows) row.t1 += cut;
         region_choices.push_back(std::move(entry));
     }
     std::vector<MovementUnit> units;

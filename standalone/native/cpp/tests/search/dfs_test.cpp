@@ -238,17 +238,12 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
         put(candidate, "controls", filled_value(json("[0.0, 0.0]"), n));
     }
     Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-    // A plan carries its events, as schedule writes them: retention and decision checks read them.
-    if (!hook)
-        put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                           {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
     Object alternatives;
     // The repair's rows: the route's own constraints, which a kept node retains.
     Object route = fields(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})"));
     if (hook) {
         const Value extra = hook(n);
         put(plan, "walls", key(extra, "walls"));
-        put(plan, "events", key(extra, "events"));
         for (const auto& [k, v] : fields(extra)) {
             if (k.rfind("alternative", 0) == 0) alternatives.emplace_back(k, v);
             if (k == "positions") put(candidate, "positions", v);
@@ -256,8 +251,8 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
             if (k == "constraints") put(route, "constraints", v);
         }
     }
-    Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))}, {"allocation", json("[0]")},
-                {"cost", integer_value(0)}, {"route", object(std::move(route))}};
+    Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))},
+                {"route", object(std::move(route))}};
     for (const auto& [k, v] : alternatives) put(best, k, v);
     return object(std::move(best));
 }
@@ -500,7 +495,7 @@ double objective_of(const Value& best) { return num(key(key(best, "candidate"), 
 
 // A fallback variant of `best`: its repair chose one more row, X >= rhs at tick 1, named 'fallback'.
 Value fallback_best(const Value& best, double rhs) {
-    const Value row = object({{"leg", integer_value(0)}, {"offset", integer_value(1)}, {"mode", text("X")},
+    const Value row = object({{"t1", integer_value(1)}, {"mode", text("X")},
                               {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("fallback")}});
     Array walls = items(key(key(best, "plan"), "walls"));
     walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")}, {"rhs", real(rhs)},
@@ -518,9 +513,7 @@ Value physical(const Value& p, double objective) {
                                          {"positions", filled_value(json("[0.5, 0.6]"), n + 1)},
                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                          {"objective", real(objective)}})},
-                   {"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}, {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)}, {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}})},
-                   {"allocation", json("[0]")},
-                   {"cost", integer_value(0)},
+                   {"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
 }
 
@@ -629,17 +622,12 @@ Tree recovery_tree(const Recovery& rule) {
         const bool rejected = rule.reject_first && finish && (rule.reject_all ? !fallback_row : frame == **first_frame);
         Value best = kNull;
         Object plan{{"ticks", integer_value(n)}, {"walls", key(key(p, "profile"), "positionConstraints")}};
-        // A plan carries its events, as schedule writes them: retention and decision checks read them.
-        put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                           {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
         if (!rejected)
             best = object({{"plan", object(std::move(plan))},
                            {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                  {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                  {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                  {"objective", real(0.)}})},
-                           {"allocation", json("[0]")},
-                           {"cost", integer_value(0)},
                            {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         // Fallbacks on anchor-leg solves only: the real frontier's decision checks
@@ -731,13 +719,11 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
         const Value walls = key(key(p, "profile"), "positionConstraints");
         const Value best =
             rejected ? kNull
-                     : object({{"plan", object({{"ticks", integer_value(n)}, {"walls", walls}, {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)}, {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}})},
+                     : object({{"plan", object({{"ticks", integer_value(n)}, {"walls", walls}})},
                                {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                      {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                      {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                      {"objective", real(0.)}})},
-                               {"allocation", json("[0]")},
-                               {"cost", integer_value(0)},
                                {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         if (rule.fallbacks && support_of(p) == kAnchor) {
@@ -997,8 +983,6 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
 std::function<Value(std::int64_t)> best_at(const char* point) {
     return [point](std::int64_t n) {
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"positions", filled(json(point), n + 1)}});
     };
 }
@@ -1270,9 +1254,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
         put(record, "arrival", integer_value(n));
         put(record, "ticks", integer_value(n));
         put(record, "tried", boolean(false));
-        put(record, "witness", object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}, {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)}, {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}})},
-                                       {"allocation", json("[0]")},
-                                       {"cost", integer_value(0)},
+        put(record, "witness", object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
                                        {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")},
                                        {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                              {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
@@ -1424,9 +1406,9 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
 
 // The probe's program goes to evaluate_node directly (H-N) instead of through the faked DFS.
 TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
-    const Value settled = json(R"({"leg": 0, "offset": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
-    const Value unsettled = json(R"({"leg": 0, "offset": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
-    const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route:0"})");
+    const Value settled = json(R"({"t1": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
+    const Value unsettled = json(R"({"t1": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
+    const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
     // A region row compiled from the program itself, never kept.
     const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
     const Value choice = json(R"({"kind": "cluster", "clusterId": 0, "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
@@ -1435,9 +1417,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
                                         json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
                                         derived})},
-                       {"constraints", array({settled, unsettled, json(R"({"leg": 0, "offset": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
+                       {"constraints", array({settled, unsettled, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
                        {"alternativeRows", array({settled, unsettled})},
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")}});
@@ -1473,18 +1453,14 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
 // The probe's program goes to evaluate_node directly (H-N).
 TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
-        const Value row = object({{"leg", integer_value(0)}, {"offset", integer_value(3)}, {"mode", text("X")},
+        const Value row = object({{"t1", integer_value(3)}, {"mode", text("X")},
                                   {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("avoidance")}});
         return object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                              {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                              {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                              {"objective", real(value)}})},
                        {"plan", object({{"ticks", integer_value(n)},
-                                        {"walls", array({object(with(fields(row), "t1", integer_value(3)))})},
-                                        {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                                  {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}})},
-                       {"allocation", json("[0]")},
-                       {"cost", integer_value(0)},
+                                        {"walls", array({row})}})},
                        {"route", object({{"objective", json(R"({"axis": "X", "sense": "MAX"})")},
                                          {"constraints", array({row})}})},
                        {"alternativeRows", array({row})},
@@ -1494,7 +1470,6 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     check.node_best = [&](std::int64_t n) {
         const Value winner = choice(n, .25, "a", 1.), other = choice(n, .5, "b", .5);
         return object({{"walls", key(key(winner, "plan"), "walls")},
-                       {"events", key(key(winner, "plan"), "events")},
                        {"alternativeRows", key(winner, "alternativeRows")},
                        {"alternativeBranchKey", text("a")},
                        {"repairState", object({{"incumbent", json(R"({"rows": [], "passages": [], "hits": []})")},
@@ -1522,8 +1497,6 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     NodeCheck check;
     check.node_best = [](std::int64_t n) {
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"repairState", json(R"({"pending": [{"rows": [], "passages": [], "hits": [], "score": 0.0}], "completed": []})")}});
     };
     const Value s = scene();
@@ -1542,8 +1515,6 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
         Array positions(static_cast<std::size_t>(n + 1), json("[0.5, 0.5]"));
         positions.at(4) = json("[0.5, 0.9997]");
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"positions", array(std::move(positions))}});
     };
     const Value s = scene();
@@ -1596,11 +1567,9 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) 
     t.leg_best = [](std::int64_t n) {
         return object({{"walls", array({object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                                 {"rhs", real(.25)}, {"name", text("avoidance")}})})},
-                       {"constraints", array({object({{"leg", integer_value(0)}, {"offset", integer_value(n - 2)},
+                       {"constraints", array({object({{"t1", integer_value(n - 2)},
                                                       {"mode", text("X")}, {"cmp", text("GE")}, {"rhs", real(.25)},
-                                                      {"name", text("avoidance")}})})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}});
+                                                      {"name", text("avoidance")}})})}});
     };
     const TreeRun r = run_tree(t);
     ASSERT_FALSE(is_null(key(r.result, "best")));
@@ -2068,17 +2037,12 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
             (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         }
         Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-        // A plan carries its events, as schedule writes them: retention and decision checks read them.
-        put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                           {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
         const Value best = object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                          {"positions", filled_value(json("[0.5, 0.0]"), n + 1)},
                                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                          {"objective", real(0.)}})},
                                    {"plan", object(std::move(plan))},
-                                   {"profiles", array({key(p, "profile")})},
-                                   {"allocation", json("[0]")},
-                                   {"cost", integer_value(0)},
+                                   {"profile", key(p, "profile")},
                                    {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});

@@ -103,7 +103,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(candidate, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(candidate, "velocity")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "y"), key(candidate, "y")));
-        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(key(e, "route"), key(e, "profiles"), key(e, "plan")), "feasible")));
+        EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(key(e, "route"), key(e, "profile"), key(e, "plan")), "feasible")));
         EXPECT_TRUE(is_truthy(key(check(e), "feasible")));
     }
 }

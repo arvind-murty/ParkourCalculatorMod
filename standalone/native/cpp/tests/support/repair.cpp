@@ -6,12 +6,12 @@
 namespace pkc::test::repair_resume {
 
 Value route() {
-    return json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+    return json(R"({"constraints": [], "passages": [], "hitEvents": [],
                     "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
 }
 
 Value best(const Value& value) {
-    return object({{"allocation", json("[0]")}, {"cost", integer_value(0)}, {"plan", json(R"({"ticks": 2, "events": []})")},
+    return object({{"plan", json(R"({"ticks": 2})")},
                    {"candidate", object({{"yaw", array({value, value})}, {"positions", json("[[0, 0], [0, 0], [0, 0]]")},
                                          {"objective", value}})}});
 }
@@ -49,7 +49,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         return find(r, search);
     };
     o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    return solve_contact_branches(request, json("[]"), json("[]"), hooks, o, nullptr);
+    return solve_contact_branches(request, json("{}"), json("[]"), hooks, o, nullptr);
 }
 
 }  // namespace pkc::test::repair_resume

@@ -22,15 +22,14 @@ void validate_hits(Object& route) {
     if (!items(hits).empty())
         throw Unsupported("a route with wall hits is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const Array& airtimes = items(at(route, "airtimes"));
+    const std::int64_t duration = as_int(at(fields(at(route, "profile")), "duration"));
     const Value& ceilings = get_or_insert(route, "ceilingEvents", array({}));
     if (!is_list(ceilings)) fail("ceilingEvents must be a list of objects");
     for (const auto& c : items(ceilings))
         if (!is_object(c)) fail("ceilingEvents must be a list of objects");
     for (const auto& contact_value : items(ceilings)) {
         const Object& contact = fields(contact_value);
-        std::int64_t leg = integer(get_or_null(contact, "leg"), "ceiling leg", 0, airtimes.size() - 1);
-        integer(get_or_null(contact, "offset"), "ceiling input offset", 0, as_int(airtimes[leg]) - 2);
+        integer(get_or_null(contact, "offset"), "ceiling input offset", 0, duration - 2);
         const Value& boxes = get_or_null(contact, "boxes");
         const Value& regions = get_or_null(contact, "regions");
         if (!is_list(boxes) || items(boxes).empty() || !is_list(regions) || items(regions).empty())
@@ -52,23 +51,17 @@ void validate_hits(Object& route) {
     }
 }
 
-CompiledHits compile_hits(const Object& route, const Array& events) {
+CompiledHits compile_hits(const Object& route) {
     CompiledHits out;
     for (const auto& contact_value : listed(route, "ceilingEvents")) {
         const Object& contact = fields(contact_value);
-        std::int64_t leg = as_int(at(contact, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size()) || is_null(get_or_null(fields(events[leg]), "landing")))
-            continue;
-        std::int64_t jump = as_int(at(fields(events[leg]), "jump"));
-        std::int64_t tick = jump + as_int(at(contact, "offset"));
+        const std::int64_t tick = as_int(at(contact, "offset"));
         out.scene_contacts.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(1)},
                                              {"plane", at(contact, "plane")}, {"direction", integer_value(1)},
                                              {"boxes", at(contact, "boxes")}, {"regions", at(contact, "regions")}}));
         for (auto& row : finite_rows(1, items(bounding_region(items(at(contact, "regions")))), {{"t1", integer_value(tick)}}))
             out.rows.push_back(std::move(row));
-        for (const auto& choice : listed(contact, "avoidBefore"))
-            out.rows.push_back(
-                object(with(fields(choice), "t1", integer_value(jump + as_int(at(fields(choice), "t1"))))));
+        for (const auto& choice : listed(contact, "avoidBefore")) out.rows.push_back(choice);
     }
     return out;
 }

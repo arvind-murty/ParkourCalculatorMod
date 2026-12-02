@@ -19,7 +19,7 @@ Value check_geometry(const Value& geometry, const Object& plan, const Object& ca
 struct RepairOptions {
     double seconds = 0, candidate_seconds = 0;
     std::int64_t retries = 0;
-    bool improve = false, rank_equal_cost = false, optimize_goal = false;
+    bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
     Value geometry, solid_blocks, resume_state, repair_scope, validation_scope;  // each may be null
@@ -30,12 +30,12 @@ struct RepairOptions {
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
     std::function<Value(const Value& request, const SolveHooks& hooks, const RouteSearch& search, bool confirmation)>
         route_search;
-    std::function<Value(const Value& route, const Value& profiles, const Value& plan)> vertical_check;
+    std::function<Value(const Value& route, const Value& profile, const Value& plan)> vertical_check;
 };
 
-// solve_contact_branches(route, profiles, checks, compiler, ...). `initial_variants` (may be null) is the caller's
+// solve_contact_branches(route, profile, checks, compiler, ...). `initial_variants` (may be null) is the caller's
 // generator; the loop may replace it with conflict-driven successors, which it owns.
-Value solve_contact_branches(const Value& route, const Value& profiles, const Value& checks, const SolveHooks& hooks,
+Value solve_contact_branches(const Value& route, const Value& profile, const Value& checks, const SolveHooks& hooks,
                              const RepairOptions& options, ConstraintVariants* initial_variants);
 
 // A decision check's held alternatives, best first. `incumbent` may be null.

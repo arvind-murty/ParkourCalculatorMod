@@ -794,7 +794,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
     eo.climb_families = true;
     eo.timings = {{"programCompilation", real(prepared_at - started)}};
     return evaluate_prepared(object(with(fields(options_.scene), "goalFace", landing)), program, object(std::move(route)),
-                             at(fields(prepared), "profiles"), at(fields(prepared), "vertical"), evaluate, eo);
+                             at(fields(prepared), "profile"), at(fields(prepared), "vertical"), evaluate, eo);
 }
 
 void DfsSearch::score_progress(const Value& repair) {

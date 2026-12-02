@@ -39,8 +39,8 @@ Value compile_program(const Value& scene_value, const SceneGeometry& geometry, c
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    // The one-leg route from the start face to the goal face. Faces are player space, so the route takes each one's
-    // cover bounds as its centre region (the compiler does not widen it again). Its only start row is the fixed
+    // The route of the program from the start face to the goal face. Faces are player space, so the route takes each
+    // one's cover bounds as its centre region (the compiler does not widen it again). Its only start row is the fixed
     // initial position's; on a face of several rectangles the landing rows bound the cover's bounding box and the
     // landing contact's region choice holds the player on the face.
     Array blocks;
@@ -53,33 +53,20 @@ Value compile_program(const Value& scene_value, const SceneGeometry& geometry, c
     put(profile, "sourceFace", at(fields(blocks[0]), "id"));
     put(profile, "targetFace", at(fields(blocks[1]), "id"));
     put(profile, "profileKind", text("movement"));
-    Object route = {{"version", integer_value(1)},
+    Object route = {{"version", integer_value(2)},
                     {"initial", at(scene, "initial")},
                     {"blocks", array(blocks)},
                     {"inputs", at(scene, "inputs")},
                     {"objective", at(scene, "objective")},
-                    {"airtimes", array({integer_value(program.profile.duration)})},
-                    {"kinds", array({text("movement")})},
-                    {"landingPhases", array({text(program.profile.landing_phase)})},
-                    {"contactEntries", array({kNull})},
-                    {"walkOffExits", array({kNull})},
-                    {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")},
-                    {"runBounds", array({array({integer_value(0), at(scene, "maxRunTicksPerJump")})})}};
-    route = fields(prepare_route(object(std::move(route))));
-    put(route, "profileDerivation",
-        object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
-                {"verticalModel", text("parkour_solver.physics.vertical")}, {"solidSideFaces", boolean(false)}}));
-    put(route, "sharedMovement", boolean(true));
-    put(route, "ceilingEvents", array({}));
-    put(route, "verticalProfiles", array({object(profile)}));
-    put(route, "ladderEvents", array({}));
-    Array contact_events;
-    for (const auto& event : items(at(profile, "contactEvents")))
-        contact_events.push_back(object(with(fields(event), "leg", integer_value(0))));
-    put(route, "contactEvents", array(std::move(contact_events)));
-    // compile_program's edits to the compiled route
-    put(route, "maxTotalRunTicks", integer_value(0));
-    put(route, "runBounds", array({array({integer_value(0), integer_value(0)})}));
+                    {"profileDerivation",
+                     object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
+                             {"verticalModel", text("parkour_solver.physics.vertical")},
+                             {"solidSideFaces", boolean(false)}})},
+                    {"sharedMovement", boolean(true)},
+                    {"ceilingEvents", array({})},
+                    {"profile", object(profile)},
+                    {"ladderEvents", array({})},
+                    {"contactEvents", at(profile, "contactEvents")}};
     if (!require_complete) put(route, "terminalSupportRequired", boolean(false));
     if (program.threshold) put(route, "physicsThreshold", value(*program.threshold));
     if (program.guide_seed_yaw) {
@@ -88,26 +75,25 @@ Value compile_program(const Value& scene_value, const SceneGeometry& geometry, c
         put(route, "warmYaw", array(std::move(yaw)));
     }
     return object({{"status", text("derived")},
-                   {"route", object(std::move(route))},
-                   {"profiles", array({object(std::move(profile))})}});
+                   {"route", prepare_route(object(std::move(route)))},
+                   {"profile", object(std::move(profile))}});
 }
 
 std::optional<Value> gate_prepare(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
                                   bool require_complete) {
     const Value compiled_value = compile_program(scene_value, geometry, program, require_complete);
     const Object& compiled = fields(compiled_value);
-    Object profile = fields(items(at(compiled, "profiles")).at(0));
-    // InteractionGate.prepare's build
-    Object route = fields(prepare_route(at(compiled, "route")));
-    Object plan = fields(schedule(object(route), {0}));
-    Object vertical = fields(validate_vertical_schedule(object(route), array({object(profile)}), object(plan)));
+    const Value& route = at(compiled, "route");
+    const Value& profile = at(compiled, "profile");
+    Object plan = fields(schedule(route));
+    Object vertical = fields(validate_vertical_schedule(route, profile, object(plan)));
     if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
     Object plan_vertical = fields(at(vertical, "vertical"));
     put(plan_vertical, "referencePosition", at(vertical, "y"));
     put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
     put(plan, "vertical", object(std::move(plan_vertical)));
-    return object({{"route", object(std::move(route))},
-                   {"profiles", array({object(std::move(profile))})},
+    return object({{"route", route},
+                   {"profile", profile},
                    {"plan", object(std::move(plan))},
                    {"vertical", object(std::move(vertical))}});
 }

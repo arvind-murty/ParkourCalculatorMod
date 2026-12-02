@@ -455,21 +455,11 @@ Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     Array blocks = items(at(route, "blocks"));
     const Value footprints = route_footprints(array(blocks), false);
-    bool standing = false;
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        Object block = fields(blocks[i]);
-        standing = standing || get(block, "standingBounds");
-        put(block, "_derivedFootprint", items(footprints).at(i));
-        blocks[i] = object(std::move(block));
-    }
-    if (standing) {
-        const Value standing_footprints = route_footprints(array(blocks), true);
-        for (std::size_t i = 0; i < blocks.size(); ++i)
-            blocks[i] = object(with(fields(blocks[i]), "_derivedStandingFootprint", items(standing_footprints).at(i)));
-    }
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+        blocks[i] = object(with(fields(blocks[i]), "_derivedFootprint", items(footprints).at(i)));
     put(route, "blocks", array(std::move(blocks)));
     const Value route_value = object(std::move(route));
-    Object plan = fields(schedule(route_value, {0}));
+    Object plan = fields(schedule(route_value));
     put(plan, "vertical", at(fields(at(fields(prepared->result), "plan")), "vertical"));
     const Value problem = numerical_problem(route_value, object(std::move(plan)), analysis.coefficient, nullptr);
     return disk_screen(problem, array({}), nullptr, DiskLimits{});

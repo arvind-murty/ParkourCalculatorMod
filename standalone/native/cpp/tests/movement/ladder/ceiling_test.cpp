@@ -408,7 +408,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value initial = object({{"position", integer_value(1)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
                                   {"previousHorizontalCollision", boolean(false)}});
     const Value box = json("[1, 0, 0, 2, 3, 1]");
-    const Value wall = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
+    const Value wall = object({{"offset", integer_value(0)}, {"axis", text("X")},
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
                                {"surface", kNull}, {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
                                {"role", text("contact")}});

@@ -1278,8 +1278,8 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
     const Object& route = fields(route_value);
     if (!json_equal(at(route, "initial"), at(scene, "initial")))
         throw std::invalid_argument("Replay changed the original initial state");
-    Object plan = fields(schedule(route_value, {0}));
-    const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profiles"), object(plan));
+    Object plan = fields(schedule(route_value));
+    const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profile"), object(plan));
     const Object& vertical = fields(vertical_value);
     if (!is_truthy(at(vertical, "feasible")))
         return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});

@@ -45,9 +45,9 @@ struct EvaluateOptions {
     Object timings;  // the marks taken before the call; this call adds its own
 };
 
-// evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
+// evaluate_program's result for a preparation's route (with any guide objective applied), profile and vertical
 // schedule.
-Value evaluate_prepared(const Value& scene, const Value& program, const Value& route, const Value& profiles,
+Value evaluate_prepared(const Value& scene, const Value& program, const Value& route, const Value& profile,
                         const Value& vertical, const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.

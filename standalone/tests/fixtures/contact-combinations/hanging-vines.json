@@ -667,7 +667,7 @@
     "maxIterations": 10000
   },
   "route": {
-    "version": 1,
+    "version": 2,
     "initial": {
       "position": [
         0.4,
@@ -726,29 +726,7 @@
       "axis": "X",
       "sense": "MAX"
     },
-    "airtimes": [
-      17
-    ],
-    "kinds": [
-      "jump"
-    ],
-    "contactEntries": [
-      null
-    ],
-    "walkOffExits": [
-      null
-    ],
-    "maxTotalRunTicks": 0,
-    "runBounds": [
-      [
-        0,
-        0
-      ]
-    ],
     "supportClearance": 1e-06,
-    "landingPhases": [
-      "pre"
-    ],
     "constraints": [],
     "passageCaps": {
       "horizontal": 2,
@@ -1109,30 +1087,27 @@
           "axis": "Z",
           "direction": 1,
           "plane": 1
-        },
-        "leg": 0
+        }
       }
     ],
     "movementUnits": [
-      [
-        {
-          "type": "ladder_fall",
-          "start": 0,
-          "end": 6,
-          "region": "(0, 0, 0)",
-          "occupiedStates": [
-            1,
-            6
-          ],
-          "sneakInputs": []
-        },
-        {
-          "type": "normal",
-          "start": 6,
-          "end": 17,
-          "sneakInputs": []
-        }
-      ]
+      {
+        "type": "ladder_fall",
+        "start": 0,
+        "end": 6,
+        "region": "(0, 0, 0)",
+        "occupiedStates": [
+          1,
+          6
+        ],
+        "sneakInputs": []
+      },
+      {
+        "type": "normal",
+        "start": 6,
+        "end": 17,
+        "sneakInputs": []
+      }
     ],
     "contactEvents": [],
     "profileDerivation": {
@@ -1142,144 +1117,7 @@
       "solidSideFaces": false
     },
     "sharedMovement": true,
-    "verticalProfiles": [
-      {
-        "airtime": 17,
-        "landingPhase": "pre",
-        "position": [
-          4,
-          4.419999986886978,
-          4.7531999805212015,
-          5.001335979112147,
-          5.166109260938214,
-          5.249187078744681,
-          5.249187078744681,
-          5.170787077218802,
-          5.0155550727022,
-          4.785027703789236,
-          4.480710876331692,
-          4.104080378093037,
-          3.656582481109619,
-          3.1396345320046457,
-          2.5546255304958936,
-          1.9029166963332762,
-          1.1858420248976729,
-          1
-        ],
-        "velocity": [
-          -0.0784000015258789,
-          0.33319999363422365,
-          0.24813599859094576,
-          0.16477328182606651,
-          0.08307781780646721,
-          0.0030162615090425808,
-          -0.0784000015258789,
-          -0.1552320045166016,
-          -0.230527368912964,
-          -0.30431682745754424,
-          -0.37663049823865513,
-          -0.44749789698341763,
-          -0.5169479491049732,
-          -0.5850090015087522,
-          -0.6517088341626173,
-          -0.7170746714356033,
-          -0.7811331932098841,
-          -0.0784000015258789
-        ],
-        "grounded": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          true
-        ],
-        "contacts": [
-          {
-            "state": 17,
-            "plane": 1,
-            "direction": -1
-          }
-        ],
-        "jump": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "sneak": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "ladderTicks": [
-          false,
-          true,
-          true,
-          true,
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "contactEvents": [],
-        "sourceBlock": "start@0",
-        "targetBlock": "goal@1",
-        "profileKind": "ladder"
-      }
-    ]
-  },
-  "profiles": [
-    {
+    "profile": {
       "airtime": 17,
       "landingPhase": "pre",
       "position": [
@@ -1412,7 +1250,140 @@
       "targetBlock": "goal@1",
       "profileKind": "ladder"
     }
-  ],
+  },
+  "profile": {
+    "airtime": 17,
+    "landingPhase": "pre",
+    "position": [
+      4,
+      4.419999986886978,
+      4.7531999805212015,
+      5.001335979112147,
+      5.166109260938214,
+      5.249187078744681,
+      5.249187078744681,
+      5.170787077218802,
+      5.0155550727022,
+      4.785027703789236,
+      4.480710876331692,
+      4.104080378093037,
+      3.656582481109619,
+      3.1396345320046457,
+      2.5546255304958936,
+      1.9029166963332762,
+      1.1858420248976729,
+      1
+    ],
+    "velocity": [
+      -0.0784000015258789,
+      0.33319999363422365,
+      0.24813599859094576,
+      0.16477328182606651,
+      0.08307781780646721,
+      0.0030162615090425808,
+      -0.0784000015258789,
+      -0.1552320045166016,
+      -0.230527368912964,
+      -0.30431682745754424,
+      -0.37663049823865513,
+      -0.44749789698341763,
+      -0.5169479491049732,
+      -0.5850090015087522,
+      -0.6517088341626173,
+      -0.7170746714356033,
+      -0.7811331932098841,
+      -0.0784000015258789
+    ],
+    "grounded": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "contacts": [
+      {
+        "state": 17,
+        "plane": 1,
+        "direction": -1
+      }
+    ],
+    "jump": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "sneak": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "ladderTicks": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "contactEvents": [],
+    "sourceBlock": "start@0",
+    "targetBlock": "goal@1",
+    "profileKind": "ladder"
+  },
   "plan": {
     "ticks": 17,
     "grounded": [
@@ -1453,16 +1424,6 @@
       false,
       false
     ],
-    "events": [
-      {
-        "leg": 0,
-        "landed": 0,
-        "jump": 0,
-        "landing": 17,
-        "runTicks": 0,
-        "kind": "jump"
-      }
-    ],
     "supportChecks": [
       [
         0,
@@ -1475,7 +1436,6 @@
         "landing"
       ]
     ],
-    "exitChecks": [],
     "walls": [
       {
         "mode": "X",
@@ -1765,10 +1725,6 @@
         "name": "ladder:after_exit"
       }
     ],
-    "allocation": [
-      0
-    ],
-    "stage": "jump",
     "passageFailures": [],
     "contacts": [],
     "sceneContacts": [],

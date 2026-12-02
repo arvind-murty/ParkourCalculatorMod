@@ -784,7 +784,7 @@
     "maxIterations": 10000
   },
   "route": {
-    "version": 1,
+    "version": 2,
     "initial": {
       "position": [
         0.699999988079071,
@@ -843,28 +843,6 @@
       "axis": "X",
       "sense": "MAX"
     },
-    "airtimes": [
-      10
-    ],
-    "kinds": [
-      "movement"
-    ],
-    "landingPhases": [
-      "pre"
-    ],
-    "contactEntries": [
-      null
-    ],
-    "walkOffExits": [
-      null
-    ],
-    "maxTotalRunTicks": 0,
-    "runBounds": [
-      [
-        0,
-        0
-      ]
-    ],
     "supportClearance": 1e-06,
     "constraints": [],
     "passageCaps": {
@@ -874,7 +852,6 @@
     },
     "passages": [
       {
-        "leg": 0,
         "solidIndex": 2,
         "faces": [
           {
@@ -1117,7 +1094,6 @@
           },
           "contactEvents": [
             {
-              "leg": 0,
               "offset": 0,
               "axis": "Y",
               "plane": 2.200000047683716,
@@ -1140,7 +1116,6 @@
           "postExitTicks": 6,
           "ladderCeilingEvents": [
             {
-              "leg": 0,
               "offset": 0,
               "axis": "Y",
               "plane": 2.200000047683716,
@@ -1201,76 +1176,72 @@
           "axis": "Z",
           "direction": 1,
           "plane": 1
-        },
-        "leg": 0
+        }
       }
     ],
     "movementUnits": [
-      [
-        {
-          "type": "ladder_climb",
-          "start": 0,
-          "end": 4,
-          "region": "(0, 0, 0)",
-          "hitWindow": [
-            0,
-            3
-          ],
-          "stopInputs": [
-            0,
-            2
-          ],
-          "hitInputs": [
-            1
-          ],
-          "occupiedStates": [
-            0,
-            4
-          ],
-          "sneakInputs": [],
-          "jumpInputs": [
-            0
-          ],
-          "groundedInputs": [
-            0
-          ],
-          "effects": [
-            {
-              "type": "ladder_ceiling",
-              "case": "ceiling_hit",
-              "start": 0,
-              "end": 1,
-              "successorType": "ladder_climb",
-              "anchors": {
-                "hit": 1,
-                "nextClimb": 1
-              },
-              "plane": 2.200000047683716,
-              "box": [
-                -0.5,
-                4,
-                0,
-                1,
-                5,
-                0.5
-              ],
-              "region": "(0, 0, 0)"
-            }
-          ]
-        },
-        {
-          "type": "normal",
-          "start": 4,
-          "end": 10,
-          "jumpInputs": [],
-          "groundedInputs": [],
-          "sneakInputs": []
-        }
-      ]
+      {
+        "type": "ladder_climb",
+        "start": 0,
+        "end": 4,
+        "region": "(0, 0, 0)",
+        "hitWindow": [
+          0,
+          3
+        ],
+        "stopInputs": [
+          0,
+          2
+        ],
+        "hitInputs": [
+          1
+        ],
+        "occupiedStates": [
+          0,
+          4
+        ],
+        "sneakInputs": [],
+        "jumpInputs": [
+          0
+        ],
+        "groundedInputs": [
+          0
+        ],
+        "effects": [
+          {
+            "type": "ladder_ceiling",
+            "case": "ceiling_hit",
+            "start": 0,
+            "end": 1,
+            "successorType": "ladder_climb",
+            "anchors": {
+              "hit": 1,
+              "nextClimb": 1
+            },
+            "plane": 2.200000047683716,
+            "box": [
+              -0.5,
+              4,
+              0,
+              1,
+              5,
+              0.5
+            ],
+            "region": "(0, 0, 0)"
+          }
+        ]
+      },
+      {
+        "type": "normal",
+        "start": 4,
+        "end": 10,
+        "jumpInputs": [],
+        "groundedInputs": [],
+        "sneakInputs": []
+      }
     ],
     "contactEvents": [
       {
-        "leg": 0,
         "offset": 0,
         "axis": "Y",
         "plane": 2.200000047683716,
@@ -1290,7 +1261,6 @@
         "ownerRegion": "(0, 0, 0)"
       },
       {
-        "leg": 0,
         "offset": 1,
         "axis": "X",
         "plane": 0.699999988079071,
@@ -1306,7 +1276,6 @@
         "role": "climb"
       },
       {
-        "leg": 0,
         "offset": 9,
         "axis": "Y",
         "direction": -1,
@@ -1329,253 +1298,7 @@
       "solidSideFaces": false
     },
     "sharedMovement": true,
-    "verticalProfiles": [
-      {
-        "airtime": 10,
-        "position": [
-          2,
-          2.200000047683716,
-          2.121600046157837,
-          2.2392000484466554,
-          2.2760480514068604,
-          2.233759093484802,
-          2.1139159123887086,
-          1.9180695911028307,
-          1.6477401909813194,
-          1.3044173721802352,
-          1
-        ],
-        "velocity": [
-          -0.0784000015258789,
-          -0.0784000015258789,
-          0.11760000228881837,
-          0.03684800296020513,
-          -0.042288957922058,
-          -0.11984318109609361,
-          -0.19584632128587792,
-          -0.2703294001215114,
-          -0.34332281880108423,
-          -0.41485637049930457,
-          -0.0784000015258789
-        ],
-        "grounded": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          true
-        ],
-        "jump": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "sneak": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "ladderTicks": [
-          true,
-          true,
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "contacts": [
-          {
-            "state": 1,
-            "plane": 2.200000047683716,
-            "direction": 1
-          },
-          {
-            "state": 10,
-            "direction": -1,
-            "plane": 1
-          }
-        ],
-        "contactEvents": [
-          {
-            "leg": 0,
-            "offset": 0,
-            "axis": "Y",
-            "plane": 2.200000047683716,
-            "direction": 1,
-            "box": [
-              -0.5,
-              4,
-              0,
-              1,
-              5,
-              0.5
-            ],
-            "role": "ceiling",
-            "effect": "ladder_ceiling",
-            "ownerType": "ladder_climb",
-            "successorType": "ladder_climb",
-            "ownerRegion": "(0, 0, 0)"
-          },
-          {
-            "leg": 0,
-            "offset": 1,
-            "axis": "X",
-            "plane": 0.699999988079071,
-            "direction": 1,
-            "box": [
-              1,
-              0,
-              -1,
-              2,
-              4,
-              2
-            ],
-            "role": "climb"
-          },
-          {
-            "leg": 0,
-            "offset": 9,
-            "axis": "Y",
-            "direction": -1,
-            "plane": 1,
-            "box": [
-              -0.5,
-              0,
-              1,
-              1,
-              1,
-              3
-            ],
-            "role": "landing"
-          }
-        ],
-        "caseEvents": [],
-        "positionConstraints": [
-          {
-            "mode": "X",
-            "t1": 9,
-            "cmp": "GE",
-            "rhs": -0.7999990119209289,
-            "name": "normal:landing"
-          },
-          {
-            "mode": "X",
-            "t1": 9,
-            "cmp": "LE",
-            "rhs": 1.299999011920929,
-            "name": "normal:landing"
-          },
-          {
-            "mode": "Z",
-            "t1": 9,
-            "cmp": "GE",
-            "rhs": 0.7000009880790711,
-            "name": "normal:landing"
-          },
-          {
-            "mode": "Z",
-            "t1": 9,
-            "cmp": "LE",
-            "rhs": 3.299999011920929,
-            "name": "normal:landing"
-          }
-        ],
-        "landingPhase": "pre",
-        "composition": "movement_program",
-        "generatedUnits": [
-          {
-            "type": "ladder_climb",
-            "start": 0,
-            "end": 4,
-            "region": "(0, 0, 0)",
-            "hitWindow": [
-              0,
-              3
-            ],
-            "stopInputs": [
-              0,
-              2
-            ],
-            "hitInputs": [
-              1
-            ],
-            "occupiedStates": [
-              0,
-              4
-            ],
-            "sneakInputs": [],
-            "jumpInputs": [
-              0
-            ],
-            "groundedInputs": [
-              0
-            ],
-            "effects": [
-              {
-                "type": "ladder_ceiling",
-                "case": "ceiling_hit",
-                "start": 0,
-                "end": 1,
-                "successorType": "ladder_climb",
-                "anchors": {
-                  "hit": 1,
-                  "nextClimb": 1
-                },
-                "plane": 2.200000047683716,
-                "box": [
-                  -0.5,
-                  4,
-                  0,
-                  1,
-                  5,
-                  0.5
-                ],
-                "region": "(0, 0, 0)"
-              }
-            ]
-          },
-          {
-            "type": "normal",
-            "start": 4,
-            "end": 10,
-            "jumpInputs": [],
-            "groundedInputs": [],
-            "sneakInputs": []
-          }
-        ],
-        "sourceBlock": "start@0",
-        "targetBlock": "goal@1",
-        "profileKind": "movement"
-      }
-    ]
-  },
-  "profiles": [
-    {
+    "profile": {
       "airtime": 10,
       "position": [
         2,
@@ -1667,7 +1390,6 @@
       ],
       "contactEvents": [
         {
-          "leg": 0,
           "offset": 0,
           "axis": "Y",
           "plane": 2.200000047683716,
@@ -1687,7 +1409,6 @@
           "ownerRegion": "(0, 0, 0)"
         },
         {
-          "leg": 0,
           "offset": 1,
           "axis": "X",
           "plane": 0.699999988079071,
@@ -1703,7 +1424,6 @@
           "role": "climb"
         },
         {
-          "leg": 0,
           "offset": 9,
           "axis": "Y",
           "direction": -1,
@@ -1817,7 +1537,246 @@
       "targetBlock": "goal@1",
       "profileKind": "movement"
     }
-  ],
+  },
+  "profile": {
+    "airtime": 10,
+    "position": [
+      2,
+      2.200000047683716,
+      2.121600046157837,
+      2.2392000484466554,
+      2.2760480514068604,
+      2.233759093484802,
+      2.1139159123887086,
+      1.9180695911028307,
+      1.6477401909813194,
+      1.3044173721802352,
+      1
+    ],
+    "velocity": [
+      -0.0784000015258789,
+      -0.0784000015258789,
+      0.11760000228881837,
+      0.03684800296020513,
+      -0.042288957922058,
+      -0.11984318109609361,
+      -0.19584632128587792,
+      -0.2703294001215114,
+      -0.34332281880108423,
+      -0.41485637049930457,
+      -0.0784000015258789
+    ],
+    "grounded": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "jump": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "sneak": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "ladderTicks": [
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "contacts": [
+      {
+        "state": 1,
+        "plane": 2.200000047683716,
+        "direction": 1
+      },
+      {
+        "state": 10,
+        "direction": -1,
+        "plane": 1
+      }
+    ],
+    "contactEvents": [
+      {
+        "offset": 0,
+        "axis": "Y",
+        "plane": 2.200000047683716,
+        "direction": 1,
+        "box": [
+          -0.5,
+          4,
+          0,
+          1,
+          5,
+          0.5
+        ],
+        "role": "ceiling",
+        "effect": "ladder_ceiling",
+        "ownerType": "ladder_climb",
+        "successorType": "ladder_climb",
+        "ownerRegion": "(0, 0, 0)"
+      },
+      {
+        "offset": 1,
+        "axis": "X",
+        "plane": 0.699999988079071,
+        "direction": 1,
+        "box": [
+          1,
+          0,
+          -1,
+          2,
+          4,
+          2
+        ],
+        "role": "climb"
+      },
+      {
+        "offset": 9,
+        "axis": "Y",
+        "direction": -1,
+        "plane": 1,
+        "box": [
+          -0.5,
+          0,
+          1,
+          1,
+          1,
+          3
+        ],
+        "role": "landing"
+      }
+    ],
+    "caseEvents": [],
+    "positionConstraints": [
+      {
+        "mode": "X",
+        "t1": 9,
+        "cmp": "GE",
+        "rhs": -0.7999990119209289,
+        "name": "normal:landing"
+      },
+      {
+        "mode": "X",
+        "t1": 9,
+        "cmp": "LE",
+        "rhs": 1.299999011920929,
+        "name": "normal:landing"
+      },
+      {
+        "mode": "Z",
+        "t1": 9,
+        "cmp": "GE",
+        "rhs": 0.7000009880790711,
+        "name": "normal:landing"
+      },
+      {
+        "mode": "Z",
+        "t1": 9,
+        "cmp": "LE",
+        "rhs": 3.299999011920929,
+        "name": "normal:landing"
+      }
+    ],
+    "landingPhase": "pre",
+    "composition": "movement_program",
+    "generatedUnits": [
+      {
+        "type": "ladder_climb",
+        "start": 0,
+        "end": 4,
+        "region": "(0, 0, 0)",
+        "hitWindow": [
+          0,
+          3
+        ],
+        "stopInputs": [
+          0,
+          2
+        ],
+        "hitInputs": [
+          1
+        ],
+        "occupiedStates": [
+          0,
+          4
+        ],
+        "sneakInputs": [],
+        "jumpInputs": [
+          0
+        ],
+        "groundedInputs": [
+          0
+        ],
+        "effects": [
+          {
+            "type": "ladder_ceiling",
+            "case": "ceiling_hit",
+            "start": 0,
+            "end": 1,
+            "successorType": "ladder_climb",
+            "anchors": {
+              "hit": 1,
+              "nextClimb": 1
+            },
+            "plane": 2.200000047683716,
+            "box": [
+              -0.5,
+              4,
+              0,
+              1,
+              5,
+              0.5
+            ],
+            "region": "(0, 0, 0)"
+          }
+        ]
+      },
+      {
+        "type": "normal",
+        "start": 4,
+        "end": 10,
+        "jumpInputs": [],
+        "groundedInputs": [],
+        "sneakInputs": []
+      }
+    ],
+    "sourceBlock": "start@0",
+    "targetBlock": "goal@1",
+    "profileKind": "movement"
+  },
   "plan": {
     "ticks": 10,
     "grounded": [
@@ -1844,16 +1803,6 @@
       false,
       false
     ],
-    "events": [
-      {
-        "leg": 0,
-        "landed": 0,
-        "jump": 0,
-        "landing": 10,
-        "runTicks": 0,
-        "kind": "movement"
-      }
-    ],
     "supportChecks": [
       [
         0,
@@ -1866,7 +1815,6 @@
         "landing"
       ]
     ],
-    "exitChecks": [],
     "walls": [
       {
         "mode": "X",
@@ -2338,10 +2286,6 @@
         "name": "contact:finite_hi"
       }
     ],
-    "allocation": [
-      0
-    ],
-    "stage": "jump",
     "passageFailures": [],
     "contacts": [
       {

@@ -57,9 +57,8 @@ public:
         return invoke("compile", seconds, [&] { return compile_coefficients(coefficient_message(route, plan)); });
     }
 
-    Value footprints(const Value& route, double seconds, bool standing) {
-        return invoke(standing ? "derive_standing_footprints" : "derive_footprints", seconds,
-                      [&] { return route_footprints(at(fields(route), "blocks"), standing); });
+    Value footprints(const Value& route, double seconds) {
+        return invoke("derive_footprints", seconds, [&] { return route_footprints(at(fields(route), "blocks"), false); });
     }
 
     Value check_scene(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
@@ -83,8 +82,7 @@ public:
     SolveHooks hooks() {
         SolveHooks h;
         h.compile = [this](const Value& route, const Value& plan, double seconds) { return compile(route, plan, seconds); };
-        h.derive_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, false); };
-        h.derive_standing_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds, true); };
+        h.derive_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds); };
         h.check_scene = [this](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                                double seconds, const Value& contacts, const Object& contract) {
             return check_scene(geometry, positions, movement, ground, seconds, contacts, contract);

@@ -1,4 +1,4 @@
-// Run-allocation search over one scheduled route, with the services it calls (compiler, numerical solver, work budget)
+// The numerical solve of one scheduled route, with the services it calls (compiler, numerical solver, work budget)
 // as hooks. Routes with passages, wall hits or ladder events throw Unsupported.
 #pragma once
 
@@ -21,7 +21,7 @@ using NumericalSolve =
 // std::runtime_error.
 struct SolveHooks {
     std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
-    std::function<Value(const Value& route, double seconds)> derive_footprints, derive_standing_footprints;
+    std::function<Value(const Value& route, double seconds)> derive_footprints;
     // the compiler's scene check of the replayed positions, movement and ground
     std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
                         double seconds, const Value& contacts, const Object& contract)>
@@ -38,13 +38,13 @@ struct SolveHooks {
 struct RouteSearch {
     double seconds = 60, candidate_seconds = 2;
     std::int64_t retries = 1;
-    bool improve = false, rank_equal_cost = false, optimize_goal = false;
+    bool optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     NumericalSolve numerical;                             // empty: hooks.solve
     std::function<void(const Value& best)> on_candidate;  // may be empty
 };
 
-// find_route(request, compiler, ...).
+// find_route(request, compiler, ...): the route's one numerical solve, its candidate checked on the route's supports.
 Value find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search);
 
 // The rank of a best candidate as [ticks, signed objective].
