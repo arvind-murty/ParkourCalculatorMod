@@ -23,7 +23,7 @@ struct Preparation {
     VerticalCheck vertical;
 };
 
-// The preparation of an open or complete program prefix: compile_program, prepare_route, schedule([0]) and
+// The preparation of an open or complete program prefix: compile_program, schedule([0]) and
 // validate_vertical_schedule. nullopt when the vertical schedule is infeasible. Supports the routes compile_program
 // builds on a collision_boxes scene without ladder events (production never builds those); anything else throws
 // std::invalid_argument.

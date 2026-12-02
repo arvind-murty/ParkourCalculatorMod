@@ -112,6 +112,15 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
     return result;
 }
 
+void validate_route_start(const Route& route) {
+    const auto& position = route.initial.position;
+    const RouteBlock& start = route.blocks.at(0);
+    if (std::abs(sub(position[1], start.top).value) > 1e-7)
+        fail("The initial feet height must equal the start block top");
+    if (!supports(start, position[0].value, position[2].value))
+        fail("The initial player must overlap the start block");
+}
+
 Route prepare_route(const Value& request) {
     if (!is_object(request)) fail("Expected a version 1 block route");
     Object route = fields(request);
@@ -204,12 +213,6 @@ Route prepare_route(const Value& request) {
         for (const auto& v : items(values)) number(v, std::string("initial ") + key);
     }
     number(get_or_insert(initial, "yaw", real(0.0)), "initial yaw");
-    const Array& position = items(at(initial, "position"));
-    const RouteBlock start = codec::from_value<RouteBlock>(blocks[0], "route.blocks[0]");
-    if (std::abs(sub(num(position[1]), start.top).value) > 1e-7)
-        fail("The initial feet height must equal the start block top");
-    if (!supports(start, num(position[0]).value, num(position[2]).value))
-        fail("The initial player must overlap the start block");
     put(route, "initial", object(std::move(initial)));
     const Value& inputs_value = get_or_insert(route, "inputs", object({}));
     if (!is_object(inputs_value)) fail("Invalid input policy");
@@ -258,6 +261,7 @@ Route prepare_route(const Value& request) {
     validate_ladder_events(route);
     get_or_insert(route, "contactEvents", array({}));
     Route prepared = route_from_value(object(std::move(route)));
+    validate_route_start(prepared);
     const bool shared = prepared.shared_movement.value_or(false);
     validate_ceiling_events(prepared.ceiling_events, prepared.airtimes, shared);
     validate_contact_events(prepared.contact_events, prepared.airtimes, shared);

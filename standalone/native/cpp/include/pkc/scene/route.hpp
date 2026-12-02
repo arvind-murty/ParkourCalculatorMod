@@ -162,6 +162,8 @@ Plan plan_from_value(const Value& value);
 
 // The prepared route of a request. Routes with passages, wall hits or ladder events throw Unsupported.
 Route prepare_route(const Value& request);
+// The initial feet must be on and overlapping the route's first support.
+void validate_route_start(const Route& route);
 // A prepared route's JSON, strictly.
 Route route_from_value(const Value& value);
 Value to_value(const Route& route);

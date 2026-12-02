@@ -485,8 +485,8 @@ Program select(const Program& program, const Scene& scene, const std::string& ki
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
 // checks.
 Value numerical_solve(const Scene& scene, const Program& program) {
-    const Value compiled = compile_program(scene, program, true);
-    const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
+    const Route route = compile_program(scene, program, true);
+    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
@@ -495,7 +495,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       profiles, nullptr);
     const Value result = to_value(
-        solve_contact_branches(prepare_route(key(compiled, "route")), profiles, checks, route_compiler(), options,
+        solve_contact_branches(route, profiles, checks, route_compiler(), options,
                                nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);

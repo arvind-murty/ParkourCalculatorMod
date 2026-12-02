@@ -179,16 +179,14 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
 
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
     const Scene scene = descending_collision_scene();
-    const Value compiled = compile_program(scene, ordinary_jump(scene), true);
+    Route route = compile_program(scene, ordinary_jump(scene), true);
     const std::vector<ContactCheck> checks =
-        floor_checks(scene, {"start", "goal"}, test::leg_profiles(key(compiled, "profiles")), nullptr);
+        floor_checks(scene, {"start", "goal"}, *route.vertical_profiles, nullptr);
     std::vector<std::pair<std::string, std::int64_t>> described;
     for (const ContactCheck& c : checks) described.emplace_back(c.block.id, c.offset);
     EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"start", 11}}), described);
-    Object request = fields(key(compiled, "route"));
-    put(request, "maxTotalRunTicks", integer_value(2));
-    put(request, "runBounds", json("[[0, 2]]"));
-    const Route route = prepare_route(object(request));
+    route.max_total_run_ticks = 2;
+    route.run_bounds = {{{0, 2}}};
     const Plan plan = schedule(route, {2});
     Candidate candidate;
     candidate.positions.assign(static_cast<std::size_t>(plan.ticks + 1), {whole(10), whole(10)});

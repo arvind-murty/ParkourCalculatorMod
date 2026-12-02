@@ -166,17 +166,17 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
-    const Value compiled = compile_program(scene, *bonk, true);
+    Route route = compile_program(scene, *bonk, true);
     const SolveHooks compiler = route_compiler();
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
+    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
     const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, profiles, nullptr);
     const Value result = to_value(
-        solve_contact_branches(prepare_route(key(compiled, "route")), profiles, checks, compiler, options, nullptr));
+        solve_contact_branches(route, profiles, checks, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -187,10 +187,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
     EXPECT_TRUE(sprinting);
     EXPECT_FALSE(collided);
-    Object route_request = fields(key(compiled, "route"));
-    put(route_request, "maxTotalRunTicks", integer_value(2));
-    put(route_request, "runBounds", json("[[0, 2]]"));
-    const Route route = prepare_route(object(route_request));
+    route.max_total_run_ticks = 2;
+    route.run_bounds = {{{0, 2}}};
     const Value plan = to_value(schedule(route, {2}));
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))

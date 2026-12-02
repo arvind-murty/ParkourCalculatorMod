@@ -341,11 +341,9 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         const Value data = fixture(name);
         const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
-        const Value compiled = compile_program(scene, program, true);
-        Object request = fields(key(compiled, "route"));
-        put(request, "maxTotalRunTicks", integer_value(2));
-        put(request, "runBounds", json("[[0, 2]]"));
-        const Route route = prepare_route(object(request));
+        Route route = compile_program(scene, program, true);
+        route.max_total_run_ticks = 2;
+        route.run_bounds = {{{0, 2}}};
         const Value a = to_value(schedule(route, {0})), b = to_value(schedule(route, {2}));
         const Value profile = to_value(program.profile);
         EXPECT_TRUE(json_eq(key(profile, "duration"), key(a, "ticks")));
@@ -359,7 +357,7 @@ TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneCo
         for (const Value& c : items(key(a, "sceneContacts")))
             moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
         EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
-        const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
+        const std::vector<LegProfile>& profiles = *route.vertical_profiles;
         EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(b)).feasible);
         const Value partial = to_value(schedule(route, {2}, "run"));
         EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
@@ -471,8 +469,8 @@ using test::route_compiler;
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
 Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
-    const Value compiled = compile_program(scene, program, true);
-    const std::vector<LegProfile> profiles = test::leg_profiles(key(compiled, "profiles"));
+    const Route route = compile_program(scene, program, true);
+    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
@@ -481,7 +479,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       profiles, nullptr);
     return to_value(
-        solve_contact_branches(prepare_route(key(compiled, "route")), profiles, checks, compiler, options, nullptr));
+        solve_contact_branches(route, profiles, checks, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.

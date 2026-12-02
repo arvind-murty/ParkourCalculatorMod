@@ -23,6 +23,8 @@ repeated jumps on the current face are generated.
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
    screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
+   The gate builds a typed one-leg route directly from the scene and program, using the shared start-support,
+   contact-event and movement-unit checks; JSON is used only when serializing the preparation.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
    (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
    to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve

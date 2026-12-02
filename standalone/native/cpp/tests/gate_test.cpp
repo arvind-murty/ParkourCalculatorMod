@@ -66,5 +66,17 @@ TEST(GatePreparationTests, ALadderProgramIsRefused) {
     }
 }
 
+TEST(GatePreparationTests, CompiledRoutesStillRequireTheInitialStartSupport) {
+    const Value g = expected("gate");
+    const Value& entry = items(key(g, "scenes")).at(1);
+    const Program prefix = program_from_value(key(items(key(entry, "nodes")).at(0), "program"));
+    Scene scene = scene_from_value(key(entry, "scene"));
+    scene.initial.position[1] = add(scene.initial.position[1], whole(1));
+    EXPECT_THROW(gate_prepare(scene, prefix, false), std::invalid_argument);
+    scene = scene_from_value(key(entry, "scene"));
+    scene.initial.position[0] = add(support_named(scene, scene.start_block).bounds[1], whole(1));
+    EXPECT_THROW(gate_prepare(scene, prefix, false), std::invalid_argument);
+}
+
 }  // namespace
 }  // namespace pkc
