@@ -65,6 +65,25 @@ TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
     EXPECT_TRUE(all);
 }
 
+// A grounded route that runs past its face's player-space edge is rejected by the replay's per-tick ground check, so the
+// start, like every face, needs no support rows of its own; on an L-shaped face the missing corner is not support. Each
+// tick sweeps Y first, so the tick after leaving the face is the one that falls.
+TEST(SharedContactTests, ReplayRejectsGroundedTicksOffTheFace) {
+    const double fall = -0.0784000015258789;  // the grounded vertical move, clipped back to the top
+    auto run = [&](const Value& scene, double x0, double z0, double dx, double dz) {
+        Array positions, movement;
+        for (int t = 0; t <= 3; ++t) positions.push_back(point(r(x0 + t * dx), i(1), r(z0 + t * dz)));
+        for (int t = 0; t < 3; ++t) movement.push_back(point(r(dx), r(fall), r(dz)));
+        return feasible(scene_check(scene, array(positions), array(movement), json("[true, true, true, true]"), 5));
+    };
+    const Value block = box_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    EXPECT_TRUE(run(block, .2, .5, .3, 0));    // ends at x 1.1, inside the expanded edge 1.3
+    EXPECT_FALSE(run(block, .2, .5, .6, 0));   // x 1.4 at tick 2, past the edge 1.3, so tick 3 falls
+    const Value l_shape = box_scene(json("[[0, 0, 0, 2, 1, 1], [0, 0, 1, 1, 1, 2]]"));
+    EXPECT_TRUE(run(l_shape, .2, 1.5, .3, 0));    // along the arm at z 1.5, ends at x 1.1
+    EXPECT_FALSE(run(l_shape, .5, 1.6, .5, .1));  // into the missing corner (x 1.5, z 1.8) at tick 2
+}
+
 TEST(SharedContactTests, RawWallClipAndOutwardFollowingMovement) {
     const Value box = json("[1, 0, -1, 2, 5, 1]");
     const Value scene = box_scene(array({box}));

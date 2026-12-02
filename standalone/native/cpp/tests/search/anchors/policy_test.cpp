@@ -667,6 +667,59 @@ TEST(AnchorPolicyTests, AnchorsStartAndGoalOnMergedTopsAreTheirFaces) {
     EXPECT_TRUE(json_eq(json(R"({"kind": "landing", "face": "goal+pad"})"), goal_spec(padded_goal, kNull)));
 }
 
+// A merged anchor face is reached by landing on either member, and its encounter group ends on it.
+TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
+    const Value s = flush_scene();
+    const AnchorScene a(s);
+    for (const char* member : {"A", "B"}) {
+        SCOPED_TRACE(member);
+        const Audit audit = a.audit(history(s, {"start", member}), {"A+B"});
+        EXPECT_EQ(1, audit.reached);
+        EXPECT_FALSE(audit.reason.has_value());
+    }
+    InteractionGate gate(s);
+    const Value groups = encounter_groups({"start", "A+B", "goal"}, gate);
+    ASSERT_FALSE(items(groups).empty());
+    EXPECT_TRUE(json_eq(json(R"(["A+B"])"), key(items(groups).at(0), "anchors")));
+}
+
+// Landing on any member of a merged goal face is a landing prefix on that face.
+TEST(AnchorPolicyTests, ALandingOnAMergedGoalMemberEndsOnTheGoalFace) {
+    const Value s = flush_scene(block_json("pad", "[7, 0, 0, 8, 1, 1]"));
+    const SceneGeometry geometry = scene_geometry(s);
+    const Face& goal = geometry.goal_face(s);
+    ASSERT_EQ("goal+pad", goal.name);
+    const std::vector<LandingPrefix> prefixes = landing_prefixes(history(s, {"start", "pad"}), goal, false);
+    ASSERT_EQ(1u, prefixes.size());
+    EXPECT_EQ(2, prefixes[0].program.profile.duration);
+    EXPECT_EQ("goal+pad", *prefixes[0].program.terminal_support.value);
+}
+
+// A notch cut into the goal's far edge leaves the terminal anchor guide point on the face, at its far edge.
+TEST(AnchorPolicyTests, ANotchedGoalKeepsItsTerminalPointOnTheFace) {
+    const Value s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
+        "initial": {"position": [0.5, 1, -2.5], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "geometryBounds": [-5, -5, -5, 10, 10, 10], "startBlock": "start", "goalBlock": "goal",
+        "blocks": [{"id": "start", "boxes": [[0, 0, -3, 1, 1, -2]]}, {"id": "goal", "boxes": [[0, 0, 0, 4, 1, 4]]},
+                   {"id": "notch", "boxes": [[1, 1, 2, 3, 4, 5]]}],
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
+    const Value guides = build_guides(s, goal_spec(s, kNull), settings(json("{}"), s));
+    const Array& point = items(items(key(guides, "points")).back());
+    const SceneGeometry geometry = scene_geometry(s);
+    const Face& goal = geometry.goal_face(s);
+    double far = -INFINITY;
+    bool on = false;
+    for (const Value& r : goal.cover) {
+        const Array& c = items(r);
+        far = std::max(far, num(c[3]).value);
+        on = on || (num(c[0]).value <= num(point[0]).value && num(point[0]).value <= num(c[2]).value &&
+                    num(c[1]).value <= num(point[2]).value && num(point[2]).value <= num(c[3]).value);
+    }
+    EXPECT_TRUE(on) << canonical_json(array(point));
+    EXPECT_EQ(far, num(point[2]).value);
+    EXPECT_NE(2., num(point[0]).value);  // the far edge's midpoint (x 2) is in the notch
+}
+
 TEST(AnchorPolicyTests, TopsLessThanTheFreeWidthApartAreOneFace) {
     // Gaps are 0.6 or 0.625 in practice; 0.612 absorbs rounding between them (user, 2026-11-23).
     for (const auto& [gap, shared] : std::vector<std::pair<double, bool>>{{.6, true}, {.605, true}, {.625, false}}) {
