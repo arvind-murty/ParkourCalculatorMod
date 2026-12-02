@@ -203,15 +203,10 @@ public:
         const Value request = coefficient_request(object({{"route", route_value}, {"plan", plan_value}}));
         const Value coefficient = cached("coefficients\x1f" + digest(request), "coefficient",
                                          [&] { return compiler_.compile(route_value, plan_value, seconds_); });
-        Array rows;
-        for (const Value& row : items(at(plan, "walls"))) {
-            const Value* name = get(fields(row), "name");
-            if (!(name && as_text(*name).rfind("landing:1:", 0) == 0)) rows.push_back(row);
-        }
         const std::int64_t ticks = as_int(at(plan, "ticks"));
         Object model = fields(coefficient);
         put(model, "ticks", at(plan, "ticks"));
-        put(model, "walls", array(std::move(rows)));
+        put(model, "walls", at(plan, "walls"));
         put(model, "contacts", at(plan, "contacts"));
         put(model, "position", every_other(at(fields(at(route, "initial")), "position")));
         put(model, "velocity", every_other(at(fields(at(route, "initial")), "velocity")));

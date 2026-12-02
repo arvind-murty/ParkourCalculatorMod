@@ -148,13 +148,11 @@ exist); `summarize` counts the states that give a real choice.
 `frame_facts tight REPORT OUT` writes one JSON line per feasible record: its numerical problem rebuilt from the
 witness as the independent replay does (`search/application.hpp` `witness_problem`), whether replaying the witness
 facings reproduces its positions exactly, its guide points (`pkc/frame/guide_points.hpp`) and its tight points.
-`guidePoints` maps every X or Z row before solving, from the row itself: the face of the solids an obstacle row names
-(`avoidance:<solids>`, `walk_off:<blocks>`, `earlier_floor:<block>`) with that face's two corners, or the region edge
-of the contact event (floor, ceiling or wall) whose region row it equals, or the start block. Route-level names such
-as `landing:1:X:lo` index the route of the program that built them, and rows kept from an earlier frame keep the
-earlier frame's goal, so those rows are mapped by their bound, not their name. `tightPoints` keeps the rows with slack
-at most 1e-3, and an obstacle's corners the player is at, past or reaching. Rows of the named movement cases stay
-unmapped. `tight_points.py collect` and `summarize` run it over the unpacked runs
+`guidePoints` maps every X or Z row before solving, by its name: the face of the solids an obstacle row names
+(`avoidance:<solids>`, `walk_off:<blocks>`, `earlier_floor:<block>`) with that face's two corners, the region edge of
+a contact event (floor, ceiling or wall) for `contact:region`, or the route block a route-level row indexes
+(`landing:1:X:lo`). `tightPoints` keeps the rows with slack at most 1e-3, and an obstacle's corners the player is at,
+past or reaching. Rows of the named movement cases stay unmapped. `tight_points.py collect` and `summarize` run it over the unpacked runs
 ([results/tight-points.md](results/tight-points.md)).
 
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in

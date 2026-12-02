@@ -69,7 +69,7 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     const Value replay = validate(key(rebuilt, "problem"), key(candidate, "yaw"));
     ASSERT_TRUE(json_equal(key(replay, "positions"), key(candidate, "positions")));
     const Value points = frame::tight_guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"),
-                                                   key(rebuilt, "problem"), replay);
+                                                   key(rebuilt, "problem"), replay, key(candidate, "y"));
     const Value before = frame::guide_points(scene, key(rebuilt, "route"), key(rebuilt, "plan"), key(rebuilt, "problem"));
     // The guide points of a row, without what only the solve decides: its slack and which corners are tight.
     auto row_point = [](const Value& point) {

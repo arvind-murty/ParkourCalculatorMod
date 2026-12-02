@@ -268,7 +268,7 @@ witness's exact rows (avoidance, contact-region, contact-check and contact-repai
 rows) before it as retained position constraints; rows at or after it, which
 belong to the open stretch, are dropped, and so are `regionChoices` before it.
 The program records `settledThrough`; `append_choice` passes it to children and
-`truncate_program` clamps it. Group-end arrivals already keep every row up to the
+`truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
 arrival and record `settledThrough` = the arrival tick. Every later solve builds
 `ConstraintVariants(settled=settledThrough)`, which creates no contact-check item
 before the settled tick and no item for an obstacle stretch ending by it, so a

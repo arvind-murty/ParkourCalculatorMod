@@ -63,7 +63,8 @@ Object witness_facts(const Value& scene, const Object& witness) {
     out.emplace_back("reproduced", boolean(json_equal(positions, at(candidate, "positions"))));
     out.emplace_back("guidePoints", frame::guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem));
     out.emplace_back("tightPoints",
-                     frame::tight_guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem, replay));
+                     frame::tight_guide_points(scene, at(rebuilt, "route"), at(rebuilt, "plan"), problem, replay,
+                                                at(candidate, "y")));
     out.emplace_back("ground", frame::ground_contacts(scene, at(rebuilt, "route"), at(rebuilt, "plan")));
     out.emplace_back("positions", positions);
     Array blocks;

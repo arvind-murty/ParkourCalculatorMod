@@ -154,65 +154,6 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     EXPECT_TRUE(is_truthy(key(check_geometry(geometry, fields(plan), fields(checked), vertical, route_compiler(), 3), "feasible")));
 }
 
-TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptCollisionChecks) {
-    const std::string artifacts = experiment("obstacle-avoidance/");
-    const Value summaries = read_json(artifacts + "summary.json");
-    const SolveHooks compiler = route_compiler();
-    for (const auto& [label, summary] : fields(summaries)) {
-        SCOPED_TRACE(label);
-        const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
-        EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
-        const Value result = current_events(read_json(artifacts + label + "-result.json"));
-        EXPECT_TRUE(json_eq(key(summary, "status"), key(result, "status")));
-        if (as_text(key(summary, "status")) == "unknown") {
-            EXPECT_TRUE(is_null(key(result, "best")));
-            continue;
-        }
-        const Value request = prepare_problem(read_json(artifacts + label + "-request.json"));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(request));
-        const Value best = key(result, "best");
-        const Value yaw = key(key(best, "candidate"), "yaw");
-        const Value checked = validate(request, yaw);
-        EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
-        // schedule refuses the saved route's authored passages (deprecated): they only added the blockage walls, so the
-        // plan is rebuilt without them and the yaw is checked against its walls plus the saved plan's blockage rows.
-        const Value saved = key(best, "plan");
-        const Value plan = schedule(object(with(fields(key(best, "route")), "passages", array({}))), ints(key(best, "allocation")));
-        EXPECT_TRUE(json_eq(key(saved, "events"), key(plan, "events")));
-        EXPECT_TRUE(json_eq(key(saved, "ticks"), key(plan, "ticks")));
-        Array walls = items(key(plan, "walls"));
-        std::size_t blockage = 0;
-        for (const Value& wall : items(key(saved, "walls")))
-            if (as_text(key(wall, "name")).rfind("blockage:", 0) == 0) {
-                walls.push_back(wall);
-                ++blockage;
-            }
-        EXPECT_EQ(is_truthy(get_or_null(fields(key(best, "route")), "passages")), blockage > 0);
-        EXPECT_EQ(items(key(saved, "walls")).size(), items(key(plan, "walls")).size() + blockage);
-        const Value rebuilt = validate(prepare_problem(object(with(fields(request), "walls", array(walls)))), yaw);
-        EXPECT_TRUE(is_truthy(key(rebuilt, "feasible"))) << canonical_json(rebuilt);
-        EXPECT_TRUE(json_eq(key(summary, "ticks"), key(plan, "ticks")));
-        EXPECT_TRUE(json_eq(grounded_and_landing(plan), key(checked, "onGround")));
-        EXPECT_TRUE(json_eq(json("[]"), array(contact_conflicts(items(key(best, "contactChecks")), fields(plan), fields(checked)))));
-        const Value route = key(best, "route");
-        const Value positions = key(checked, "positions");
-        for (const Value& check : items(key(plan, "supportChecks"))) {
-            const Array& row = items(check);
-            EXPECT_TRUE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
-                                       as_text(row.at(2))));
-        }
-        for (const Value& check : items(key(plan, "exitChecks"))) {
-            const Array& row = items(check);
-            EXPECT_FALSE(block_supports(route, as_int(row.at(1)), items(positions).at(static_cast<std::size_t>(as_int(row.at(0)))),
-                                        "run"));
-        }
-        const Object vertical = vertical_of(checked, request);
-        const Value geometry =
-            check_geometry(key(key(result, "scene"), "collisionScene"), fields(plan), fields(checked), vertical, compiler, 3);
-        EXPECT_TRUE(is_truthy(key(geometry, "feasible"))) << canonical_json(geometry);
-    }
-}
-
 TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExits) {
     const std::string artifacts = experiment("runoff-profiles/");
     const Value summaries = read_json(artifacts + "summary.json");

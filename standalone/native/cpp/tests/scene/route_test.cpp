@@ -195,13 +195,14 @@ TEST(RunOffTests, AddedRunsRetimePrecedingSupportAndCurrentExitTogether) {
 }
 
 TEST(RunOffTests, AuthoredRegionsAreNotExpandedTwice) {
-    Object r = fields(runoff_route());
-    Array blocks = items(at(r, "blocks"));
-    blocks[1] = json(R"({"centerBounds": [2, 2.4, -0.3, 1.3], "top": 0.5})");
-    put(r, "blocks", array(blocks));
-    const Value p = schedule(object(r), {0});
-    const Value row = walls_named(p, "landing:1:X:lo").at(0);
-    EXPECT_TRUE(almost_equal(rhs(row), 2.0001));
+    EXPECT_EQ(2., center_bounds(fields(json(R"({"centerBounds": [2, 2.4, -0.3, 1.3], "top": 0.5})")))[0].value);
+}
+
+// The final landing is validated on its block but has no rows: its contact or named case bounds its region.
+TEST(RunOffTests, FinalLandingIsCheckedWithoutRows) {
+    const Value p = schedule(runoff_route(), {0});
+    EXPECT_TRUE(contains(items(key(p, "supportChecks")), json(R"([3, 1, "landing"])")));
+    EXPECT_TRUE(walls_starting(p, "landing:").empty());
 }
 
 TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {

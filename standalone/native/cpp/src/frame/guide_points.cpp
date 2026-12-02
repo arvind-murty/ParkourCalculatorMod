@@ -110,29 +110,48 @@ std::vector<std::string> split(const std::string& list, char separator) {
     return out;
 }
 
-// A guide point with what the tight variant needs: its wall, and for an obstacle its face.
+// A guide point with what the tight variant needs: its wall, and an obstacle row's named solids.
 struct Point {
     std::size_t wall;
     Object fields;
-    bool obstacle = false;
-    double plane = 0, from = 0, to = 0;  // an obstacle's expanded face: its plane, from..to along the other axis
+    std::vector<std::int64_t> solids;
 };
 
+struct Face {
+    double plane, from, to;  // the plane, and the extent from..to along the other axis
+};
+
+// The expanded face of `solids` (none empty) that a row on `mode` holds the player beyond, from below (`lo`) or above.
+Face face_of(const SceneGeometry& geometry, const std::vector<std::int64_t>& solids, const std::string& mode, bool lo) {
+    const int a = mode == "X" ? 0 : 2, b = mode == "X" ? 2 : 0;
+    auto plane_of = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
+    Face face{plane_of(solids.front()), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+    for (auto s : solids) face.plane = lo ? std::max(face.plane, plane_of(s)) : std::min(face.plane, plane_of(s));
+    for (auto s : solids)
+        if (plane_of(s) == face.plane) {
+            face.from = std::min(face.from, geometry.boxes()[s][b].value);
+            face.to = std::max(face.to, geometry.boxes()[s][b + 3].value);
+        }
+    return face;
+}
+
+Value corner(const std::string& mode, double plane, double end) {
+    return mode == "X" ? array({real(plane), real(end)}) : array({real(end), real(plane)});
+}
+
 using RowKey = std::tuple<std::string, std::int64_t, std::string, double>;  // mode, tick, cmp, rhs
-using BoundKey = std::tuple<std::string, std::int64_t, std::string>;       // mode, tick, cmp
 
 struct Contact {
-    double rhs;
     std::string kind;
     std::set<std::string> blocks;
     Value surface;
 };
 
 // The region rows of the route's contact events, as the route compiles them, with the contact they bound.
-std::map<BoundKey, std::vector<Contact>> contact_rows(const Object& route, const Object& plan, const Array& solids,
-                                                      const SolidOwners& owners) {
+std::map<RowKey, Contact> contact_rows(const Object& route, const Object& plan, const Array& solids,
+                                       const SolidOwners& owners) {
     const Array& events = items(at(plan, "events"));
-    std::map<BoundKey, std::vector<Contact>> out;
+    std::map<RowKey, Contact> out;
     for (const Value& e : items(get_or_null(route, "contactEvents"))) {
         const Object& event = fields(e);
         const std::int64_t leg = as_int(at(event, "leg"));
@@ -145,23 +164,34 @@ std::map<BoundKey, std::vector<Contact>> contact_rows(const Object& route, const
         const std::set<std::string> blocks = owners_of(solid_indices(items(at(event, "boxes")), solids), owners);
         for (const Value& r : contact_region_rows(event, as_int(at(at_leg, "jump")))) {
             const Object& row = fields(r);
-            out[{as_text(at(row, "mode")), as_int(at(row, "t1")), as_text(at(row, "cmp"))}].push_back(
-                {num(at(row, "rhs")).value, kind, blocks, get_or_null(event, "surface")});
+            Contact& contact = out[{as_text(at(row, "mode")), as_int(at(row, "t1")), as_text(at(row, "cmp")),
+                                    num(at(row, "rhs")).value}];
+            contact.kind = kind;
+            contact.blocks.insert(blocks.begin(), blocks.end());
+            contact.surface = get_or_null(event, "surface");
         }
     }
     return out;
 }
 
-// The contacts whose region row is `key`: a route-level support row and the contact's own row bound the same region,
-// rounded apart in the last bits.
-std::vector<const Contact*> bounding(const std::map<BoundKey, std::vector<Contact>>& contacts, const RowKey& key) {
-    constexpr double kSameBound = 1e-9;
-    std::vector<const Contact*> out;
-    const auto found = contacts.find({std::get<0>(key), std::get<1>(key), std::get<2>(key)});
-    if (found != contacts.end())
-        for (const Contact& contact : found->second)
-            if (std::fabs(contact.rhs - std::get<3>(key)) <= kSameBound) out.push_back(&contact);
-    return out;
+// The scene block whose region a route-level row bounds (scene/route.cpp): '<initial|run|landing|contact>:<i>:<axis>:
+// <side>' for route block i, 'contact_enter:<leg>' and 'contact_outside:<leg>' for the block the leg enters. A route
+// block's id is its scene block's id with '@<i>' appended (gate.cpp).
+std::string route_block(const std::string& name, const Array& route_blocks) {
+    const std::vector<std::string> parts = split(name, ':');
+    auto digits = [](const std::string& s) {
+        return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+    };
+    std::size_t block;
+    if (parts.size() == 4 && (parts[0] == "initial" || parts[0] == "run" || parts[0] == "landing" || parts[0] == "contact") &&
+        digits(parts[1]))
+        block = std::stoull(parts[1]);
+    else if (parts.size() == 2 && (parts[0] == "contact_enter" || parts[0] == "contact_outside") && digits(parts[1]))
+        block = std::stoull(parts[1]) + 1;
+    else
+        return "";
+    const std::string& id = as_text(at(fields(route_blocks.at(block)), "id"));
+    return id.substr(0, id.size() - ("@" + std::to_string(block)).size());
 }
 
 // The solids an obstacle row holds the player off, from its name; none for any other row.
@@ -189,7 +219,8 @@ std::vector<Point> points(const Value& scene_value, const Value& route_value, co
     const Object& route = fields(route_value);
     const Array& solids = items(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
     const SolidOwners owners = solid_owners(scene_value);
-    const std::map<BoundKey, std::vector<Contact>> contacts = contact_rows(route, fields(plan_value), solids, owners);
+    const std::map<RowKey, Contact> contacts = contact_rows(route, fields(plan_value), solids, owners);
+    const Array& route_blocks = items(at(route, "blocks"));
     const Array& walls = items(at(fields(problem_value), "walls"));
     std::set<RowKey> seen;
     std::vector<Point> out;
@@ -205,41 +236,27 @@ std::vector<Point> points(const Value& scene_value, const Value& route_value, co
         const std::string name = is_null(name_value) ? "" : as_text(name_value);
         const bool lo = cmp == "GE";
         Point point{i, {{"tick", integer_value(tick)}, {"axis", text(mode)}, {"side", text(lo ? "lo" : "hi")},
-                        {"coordinate", at(wall, "rhs")}, {"name", name_value}}};
+                        {"coordinate", at(wall, "rhs")}, {"name", name_value}},
+                    {}};
         std::string kind = "unmapped";
         std::set<std::string> blocks;
         Value surface;
         Array corners;
-        if (const std::vector<std::int64_t> named = named_solids(name, owners); !named.empty()) {
-            // The face of the named solids the row holds the player beyond, and its extent along the other axis.
-            const int a = mode == "X" ? 0 : 2, b = mode == "X" ? 2 : 0;
-            auto face = [&](std::int64_t s) { return (lo ? geometry.boxes()[s][a + 3] : geometry.boxes()[s][a]).value; };
-            double plane = face(named.front());
-            for (auto s : named) plane = lo ? std::max(plane, face(s)) : std::min(plane, face(s));
-            double from = std::numeric_limits<double>::infinity(), to = -from;
-            for (auto s : named)
-                if (face(s) == plane) {
-                    from = std::min(from, geometry.boxes()[s][b].value);
-                    to = std::max(to, geometry.boxes()[s][b + 3].value);
-                }
+        if (std::vector<std::int64_t> named = named_solids(name, owners); !named.empty()) {
+            const Face face = face_of(geometry, named, mode, lo);
             kind = "obstacle";
             blocks = owners_of(named, owners);
-            point.obstacle = true;
-            point.plane = plane;
-            point.from = from;
-            point.to = to;
-            for (const double end : {from, to})
-                corners.push_back(mode == "X" ? array({real(plane), real(end)}) : array({real(end), real(plane)}));
-        } else if (const std::vector<const Contact*> bounded = bounding(contacts, key); !bounded.empty()) {
-            // By the bound, not the name: a route-level row ('landing:1:...') kept from an earlier frame's program
-            // names that program's route blocks, whose goal block differs.
-            kind = bounded.front()->kind;
-            for (const Contact* contact : bounded) blocks.insert(contact->blocks.begin(), contact->blocks.end());
-            surface = bounded.front()->surface;
-        } else if (name.rfind("initial:0:", 0) == 0) {
-            // Every search program starts on the task's start block; only the goal block changes per frame.
+            for (const double end : {face.from, face.to}) corners.push_back(corner(mode, face.plane, end));
+            point.solids = std::move(named);
+        } else if (name == "contact:region") {
+            if (const auto found = contacts.find(key); found != contacts.end()) {
+                kind = found->second.kind;
+                blocks = found->second.blocks;
+                surface = found->second.surface;
+            }
+        } else if (const std::string block = route_block(name, route_blocks); !block.empty()) {
             kind = "support";
-            blocks.insert(as_text(at(fields(scene_value), "startBlock")));
+            blocks.insert(block);
         }
         point.fields.emplace_back("kind", text(kind));
         point.fields.emplace_back("blocks", array(names(blocks)));
@@ -271,28 +288,38 @@ Value guide_points(const Value& scene_value, const Value& route_value, const Val
 }
 
 Value tight_guide_points(const Value& scene_value, const Value& route_value, const Value& plan_value,
-                         const Value& problem_value, const Value& replay_value) {
+                         const Value& problem_value, const Value& replay_value, const Value& y_value) {
     const SceneGeometry geometry(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
     const Object& replay = fields(replay_value);
     const Array& positions = items(at(replay, "positions"));
+    const Array& ys = items(y_value);
     const Array slacks = items(wall_slacks(problem_value, at(replay, "positions"), at(replay, "yaw")));
     Array out;
     for (Point& point : points(scene_value, route_value, plan_value, problem_value, geometry)) {
         const double slack = num(slacks[point.wall]).value;
         if (slack > kTightSlack) continue;
-        if (point.obstacle) {
+        if (!point.solids.empty()) {
             const std::int64_t tick = as_int(at(point.fields, "tick"));
-            const int other_axis = as_text(at(point.fields, "axis")) == "X" ? 1 : 0;
+            const std::string& mode = as_text(at(point.fields, "axis"));
+            const int other_axis = mode == "X" ? 1 : 0;
             const double other = num(items(positions.at(tick)).at(other_axis)).value;
             const double step = tick + 1 < static_cast<std::int64_t>(positions.size())
                                     ? num(items(positions.at(tick + 1)).at(other_axis)).value - other
                                     : 0.;
+            // The name lists every solid of the face over the heights the player could have; the witness's feet
+            // decide which of them it passes beside.
+            const double feet = num(ys.at(tick)).value;
+            std::vector<std::int64_t> beside;
+            for (auto s : point.solids)
+                if (feet > geometry.boxes()[s][1].value && feet < geometry.boxes()[s][4].value) beside.push_back(s);
             Array tight;
-            for (const double end : {point.from, point.to}) {
-                const bool past = end == point.from ? other <= end : other >= end;
-                const bool reaches = (end - other) * step > 0 && std::fabs(end - other) <= std::fabs(step);
-                if (!past && !reaches) continue;
-                tight.push_back(other_axis == 1 ? array({real(point.plane), real(end)}) : array({real(end), real(point.plane)}));
+            if (!beside.empty()) {
+                const Face face = face_of(geometry, beside, mode, as_text(at(point.fields, "side")) == "lo");
+                for (const double end : {face.from, face.to}) {
+                    const bool past = end == face.from ? other <= end : other >= end;
+                    const bool reaches = (end - other) * step > 0 && std::fabs(end - other) <= std::fabs(step);
+                    if (past || reaches) tight.push_back(corner(mode, face.plane, end));
+                }
             }
             put(point.fields, "corners", array(std::move(tight)));
         }

@@ -18,7 +18,7 @@ inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate 
 Value coefficient_request(const Value& prepared);
 
 // InteractionGate.analyze_model's model for a preparation ({route, plan, vertical}) and its coefficients.
-Value analysis_model(const Value& prepared, const Value& coefficient, bool open_terminal);
+Value analysis_model(const Value& prepared, const Value& coefficient);
 // InteractionGate.analyze_model's build for a prepared program: `key` is the
 // analysis key the gate computed from the preparation key.
 struct GateAnalysis {
@@ -26,7 +26,7 @@ struct GateAnalysis {
     Value model, envelopes, coefficient, y;  // envelopes carry modelKey, not the model itself
 };
 
-GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient,
                               std::optional<std::int64_t> parent_ticks, std::string key);
 
 // InteractionGate.required for the program the analysis was prepared from: a

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -223,6 +224,30 @@ Value prepare_route(const Value& request) {
     return object(std::move(route));
 }
 
+Array route_constraint_walls(const Object& route, const Array& events) {
+    Array walls;
+    for (const auto& row_value : items(at(route, "constraints"))) {
+        const Object& row = fields(row_value);
+        std::int64_t leg = as_int(at(row, "leg"));
+        if (leg >= static_cast<std::int64_t>(events.size())) continue;
+        const Object& event = fields(events[leg]);
+        bool run = json_equal(get_or_null(row, "phase"), text("run"));
+        std::int64_t offset = as_int(at(row, "offset"));
+        if (run) {
+            if (offset >= as_int(at(event, "runTicks"))) continue;
+        } else if (is_null(get_or_null(event, "landing"))) {
+            continue;
+        }
+        std::int64_t tick = (run ? as_int(at(event, "landed")) : as_int(at(event, "jump"))) + offset;
+        if (!run && tick > as_int(at(event, "landing"))) fail("Constraint lies beyond its transition");
+        const Value* name = get(row, "name");
+        walls.push_back(object({{"mode", at(row, "mode")}, {"t1", integer_value(tick)}, {"cmp", at(row, "cmp")},
+                                {"rhs", at(row, "rhs")},
+                                {"name", name ? *name : text("route:" + std::to_string(leg))}}));
+    }
+    return walls;
+}
+
 Value schedule(const Value& route_value, const std::vector<std::int64_t>& allocation, const std::string& stage) {
     const Object& route = fields(route_value);
     // A route that skipped prepare_route (a saved one) gets the same refusal instead of a schedule without its events.
@@ -243,6 +268,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
     std::int64_t state = 0;
     const Value* required = get(route, "terminalSupportRequired");
     const bool terminal = !required || is_truthy(*required);
+    std::optional<std::tuple<std::int64_t, std::int64_t, std::string>> final_landing;
     for (std::size_t i = 0; i < allocation.size(); ++i) {
         const Array& bounds = items(items(at(route, "runBounds"))[i]);
         std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", as_int(bounds[0]), as_int(bounds[1]));
@@ -287,7 +313,11 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
         state += airtime;
         if (terminal || i + 1 < airtimes.size()) {
             bool post = as_text(items(at(route, "landingPhases"))[i]) == "post";
-            supports_at.emplace_back(post ? state : state - 1, i + 1, "landing");
+            const std::tuple<std::int64_t, std::int64_t, std::string> support{post ? state : state - 1, i + 1, "landing"};
+            if (i + 1 < airtimes.size())
+                supports_at.push_back(support);
+            else
+                final_landing = support;
         }
         events.push_back(event(integer_value(state)));
     }
@@ -310,6 +340,8 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
                                     {"rhs", value(upper)}, {"name", text(name + ":hi")}}));
         }
     }
+    // The final landing is checked but has no rows of its own: its contact or named case bounds its region.
+    if (final_landing) supports_at.push_back(*final_landing);
     for (const auto& [tick, index] : exit_checks) {
         auto source = center_bounds(fields(blocks.at(index)), "run");
         auto target = center_bounds(fields(blocks.at(index + 1)));
@@ -361,25 +393,7 @@ Value schedule(const Value& route_value, const std::vector<std::int64_t>& alloca
                                     {"rhs", value(sub(target[2 * a + 1], clearance))}, {"name", text(enter)}}));
         }
     }
-    for (const auto& row_value : items(at(route, "constraints"))) {
-        const Object& row = fields(row_value);
-        std::int64_t leg = as_int(at(row, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& event = fields(events[leg]);
-        bool run = json_equal(get_or_null(row, "phase"), text("run"));
-        std::int64_t offset = as_int(at(row, "offset"));
-        if (run) {
-            if (offset >= as_int(at(event, "runTicks"))) continue;
-        } else if (is_null(get_or_null(event, "landing"))) {
-            continue;
-        }
-        std::int64_t tick = (run ? as_int(at(event, "landed")) : as_int(at(event, "jump"))) + offset;
-        if (!run && tick > as_int(at(event, "landing"))) fail("Constraint lies beyond its transition");
-        const Value* name = get(row, "name");
-        walls.push_back(object({{"mode", at(row, "mode")}, {"t1", integer_value(tick)}, {"cmp", at(row, "cmp")},
-                                {"rhs", at(row, "rhs")},
-                                {"name", name ? *name : text("route:" + std::to_string(leg))}}));
-    }
+    for (auto& wall : route_constraint_walls(route, events)) walls.push_back(std::move(wall));
     CompiledHits hits = compile_hits(route, events);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
     Array contacts, scene_contacts = hits.scene_contacts;
