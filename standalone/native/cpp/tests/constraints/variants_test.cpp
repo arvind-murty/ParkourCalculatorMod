@@ -1,6 +1,7 @@
 #include "pkc/constraints/variants.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -118,8 +119,8 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         hooks.work_check = [work] { work->check(); };
         hooks.work_accepted = [work](const Value&) { work->accepted(); };
         RepairOptions o;
-        o.seconds = 30;
-        o.candidate_seconds = .1;
+        o.seconds = INFINITY;
+        o.candidate_seconds = INFINITY;
         o.retries = 0;
         o.resume_state = state;
         o.oracle_rejection = true;

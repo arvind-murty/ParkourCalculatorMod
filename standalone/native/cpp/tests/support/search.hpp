@@ -14,7 +14,14 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
 
+namespace pkc {
+struct Settings;  // search/application_internal.hpp
+}
+
 namespace pkc::test {
+
+// Settings as task_settings makes them for a `work_only` case: no wall-time limit decides the outcome.
+Settings work_only_settings();
 
 Value route(int jumps = 2);  // a scheduled route of `jumps` jumps over equal blocks
 Object flat_request();       // flat_scene's request, unprepared
@@ -49,7 +56,6 @@ struct FrontierRun {
     bool latched = false;  // a hard latch on the start→goal span
     Array guide_points;
     Value policy_context;
-    double seconds = 2;
     std::function<void(const Value& event)> record;  // the search records' sink; unset writes none
 
     explicit FrontierRun(const Value& s);

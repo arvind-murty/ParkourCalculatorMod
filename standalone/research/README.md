@@ -45,7 +45,7 @@ Read those files with the old key, or with the frozen bundle's own scripts.
 [Relocation catalog](../tools/layout-migration.json) records all old/new paths and
 protected hashes. `python -m tools.validate_layout` verifies the902 protected
 files. Keep report manifests and companion SQLite databases together and decode
-with `parkour_solver.io.checkpoint_store.read_report`.
+with `pkc_report`.
 
 [Real11 extension](real11-extension/README.md) is new geometry evidence, separate
 from the frozen relocated bundles: unit B6/B7, supplied continuation and exact

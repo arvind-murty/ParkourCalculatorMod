@@ -1,5 +1,6 @@
 #include "pkc/reachability/service.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -194,6 +195,8 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 // The decided cache is keyed by content across kinds, so two calls of which one is solved are two calls with one
 // content.
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
+    // For the whole run: machine load cannot decide the outcome, and a change of mode empties the decided cache.
+    const test::WorkOnly mode;
     const Value scene = test::flat_scene();
     Value p = test::flight(scene, 2);
     const Value objective = json(R"({"axis": "X", "sense": "MAX", "customYaw": 30.0})");
@@ -222,8 +225,8 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
         core->remember_answer(kind, fingerprint, result);
     };
     RouteSearch search;
-    search.seconds = 5;
-    search.candidate_seconds = 1;
+    search.seconds = INFINITY;
+    search.candidate_seconds = INFINITY;
     search.retries = 0;
     search.stop_on_feasible = false;
     search.numerical = [relaxed](const Value& problem, double seconds, bool stop_on_feasible,

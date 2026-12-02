@@ -154,6 +154,7 @@ using test::route_compiler;
 
 TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) {
     REQUIRE_WORKER();
+    const test::WorkOnly mode;  // machine load cannot decide the outcome
     const Value scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
     bool jumping = false;
     for (const Program& p : landing_programs(scene, "normal")) jumping = jumping || p.profile.jump.at(0);
@@ -165,8 +166,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const Value compiled = compile_program(scene, *bonk, true);
     const SolveHooks compiler = route_compiler();
     RepairOptions options;
-    options.seconds = 15;
-    options.candidate_seconds = 1;
+    options.seconds = INFINITY;
+    options.candidate_seconds = INFINITY;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
     const Value profiles = key(compiled, "profiles");

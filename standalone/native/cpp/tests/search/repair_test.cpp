@@ -154,7 +154,7 @@ std::int64_t switch_tick(const Twin& twin, std::size_t i) { return as_int(items(
 struct Sourced {
     std::shared_ptr<SearchWork> work = std::make_shared<SearchWork>(1);
     std::function<void()> work_check;  // in place of work->check()
-    double seconds = 1;
+    double seconds = INFINITY;  // unbounded: the faked solves, not machine load, decide the outcome
     bool climb_families = false, confirm = false;
     Value geometry, resume_state;
     Value vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
@@ -176,7 +176,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     hooks.compile = o.compile;
     RepairOptions r;
     r.seconds = o.seconds;
-    r.candidate_seconds = .1;
+    r.candidate_seconds = INFINITY;
     r.retries = 0;
     r.rank_equal_cost = true;
     r.optimize_goal = true;
@@ -208,7 +208,6 @@ Climb climb(const Twin& twin, ConstraintVariants* source, const std::function<st
     Climb out;
     Sourced o;
     o.work = std::make_shared<SearchWork>(solves);
-    o.seconds = 30;  // bounds generation of the larger sources, not the contract
     o.climb_families = climb_families;
     o.resume_state = resume_state;
     out.result = invoke_source(o, source, [&](const Value& request, bool) {
@@ -419,7 +418,6 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
     out.owner = two_walls(4, Obstacles{wall0});
     Sourced o;
     o.work = std::make_shared<SearchWork>(solves);
-    o.seconds = 30;
     o.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
@@ -935,8 +933,8 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
                                    "objective": {"axis": "X", "sense": "MAX"}})");
     std::vector<Value> calls;
     RepairOptions o;
-    o.seconds = 1;
-    o.candidate_seconds = .1;
+    o.seconds = INFINITY;
+    o.candidate_seconds = INFINITY;
     o.retries = 0;
     o.rank_equal_cost = true;
     o.optimize_goal = true;
@@ -984,8 +982,8 @@ TEST(IncumbentFixTests, OuterIncumbentSurvivesLaterCancellation) { exercise_incu
 // is set only when `patch_vertical`.
 RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     RepairOptions o;
-    o.seconds = 1;
-    o.candidate_seconds = .1;
+    o.seconds = INFINITY;
+    o.candidate_seconds = INFINITY;
     o.retries = 0;
     o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) { return find(r, search); };
     if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };

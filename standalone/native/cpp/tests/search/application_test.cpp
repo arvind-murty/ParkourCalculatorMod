@@ -1,6 +1,7 @@
 #include "pkc/search/application.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -47,6 +48,7 @@ using test::json;
 using test::json_eq;
 
 using test::worker;
+using test::WorkOnly;
 
 // The IPOPT worker built beside the tests: without it the tests skip.
 #define REQUIRE_WORKER() \
@@ -75,7 +77,8 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
     const Value fixture = object({{"request", flat_scene()},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
-                                                        "score_call_limit": 4, "max_candidates": 4})")}});
+                                                        "score_call_limit": 4, "max_candidates": 4,
+                                                        "work_only": true})")}});
     const Value run = run_case(fixture);
     const Value result = key(run, "result"), validation = key(run, "validation");
     ASSERT_FALSE(is_null(key(result, "best")));
@@ -98,14 +101,15 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
 }
 
 // RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
-// seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
+// seconds=12, max_solver_calls=40, work-only, program_filter=InitialJumpDomain([0], max_inputs=28).
 Value search_fixture(const Object& extra_settings = {}) {
     Object request = fields(flat_scene());
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
     put(movement, "maxPrefixes", integer_value(64));
     put(request, "movementSearch", object(movement));
-    Object settings{{"seconds", integer_value(12)}, {"max_solver_calls", integer_value(40)}};
+    Object settings{
+        {"seconds", integer_value(12)}, {"max_solver_calls", integer_value(40)}, {"work_only", boolean(true)}};
     for (const auto& [k, v] : extra_settings) put(settings, k, v);
     return object({{"request", object(request)}, {"anchorSearch", json("{}")},
                    {"initialJumpInputs", json("[0]")}, {"settings", object(settings)}});
@@ -143,25 +147,20 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
 // raced run's outcome must equal the reference while a timed run stops at its first deadline.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyRunDoesNotReadTheClockIntoItsOutcome) {
     REQUIRE_WORKER();
-    const Value reference = search({{"work_only", boolean(true)}});
-    const Value raced = search({{"work_only", boolean(true)}, {"seconds", real(1e-9)}, {"candidate_seconds", real(1e-9)}});
-    const Value timed = search({{"seconds", real(1e-9)}});
+    const Value reference = search();
+    const Value raced = search({{"seconds", real(1e-9)}, {"candidate_seconds", real(1e-9)}});
+    const Value timed = search({{"work_only", boolean(false)}, {"seconds", real(1e-9)}});
     EXPECT_NE(std::string::npos, as_text(key(timed, "termination")).find("deadline"));
     EXPECT_FALSE(is_null(key(reference, "best")));
     EXPECT_TRUE(json_eq(test::timeless(reference), test::timeless(raced)));
     EXPECT_THROW(search({{"work_only", integer_value(1)}}), std::invalid_argument);
 }
 
-struct WorkOnly {  // work-only mode for the scope
-    WorkOnly() { set_work_only(true); }
-    ~WorkOnly() { set_work_only(false); }
-};
-
-// Only the work-only half: the timed replay's Timeout needs the 5 s compile budget inside replay_witness
-// (application.cpp:1253) to expire, which no test can make happen without a clock seam.
+// Only the work-only half: the timed replay's Timeout needs the 5 s compile budget inside replay_witness to expire,
+// which no test can make happen without a clock seam.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
-    const Value result = search({{"work_only", boolean(true)}});
+    const Value result = search();
     ASSERT_FALSE(is_null(key(result, "best")));
     const Value scene = prepare_scene(key(result, "effectiveRequest"));
     WorkOnly mode;
@@ -236,10 +235,10 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
-// anchor_search={}, seconds=20, max_solver_calls=40) and its checks; the incumbent.
+// anchor_search={}, seconds=20, max_solver_calls=40, work-only) and its checks; the incumbent.
 Value solve_relaxed(const Value& request, const VariantObserver& observe_variants = {}) {
     const Value fixture = object({{"request", prepare_scene(request)}, {"anchorSearch", json("{}")},
-                                  {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
+                                  {"settings", json(R"({"seconds": 20, "max_solver_calls": 40, "work_only": true})")}});
     const Value result = key(run_case(fixture, kNull, observe_variants), "result");
     const Value best = key(result, "best");
     EXPECT_FALSE(is_null(best)) << dumps(key(result, "termination"), false, false);
@@ -392,11 +391,13 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
                                                       {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
                                                       {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])")},
                 {"anchorSearch", json(R"({"anchors": []})")},
-                {"settings", json(R"({"seconds": 20, "score_seconds": 4, "max_solver_calls": 40})")}});
+                {"settings",
+                 json(R"({"seconds": 20, "score_seconds": 4, "max_solver_calls": 40, "work_only": true})")}});
     std::vector<std::string> requests, frame_ends;
     std::vector<std::shared_ptr<bool>> cancel_next;
-    const auto request_key = [](const Value& problem, double seconds) {
-        return fingerprint(prepare_problem(object(with(fields(problem), "seconds", real(seconds)))));
+    const auto request_key = [](const Value& problem, double seconds) {  // seconds as solve_numerical sends them
+        const Value limit = std::isfinite(seconds) ? real(seconds) : Value{nullptr};
+        return fingerprint(prepare_problem(object(with(fields(problem), "seconds", limit))));
     };
     const auto frame_end_started = [&](const Value& problem, double seconds) {
         frame_ends.push_back(request_key(problem, seconds));

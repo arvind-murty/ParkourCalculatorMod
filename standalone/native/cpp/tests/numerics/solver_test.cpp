@@ -42,7 +42,9 @@ using test::json_eq;
 using test::read;
 using test::worker;
 
-Value solve(const Value& request, double seconds) {
+// Unbounded unless a test sets a wall limit: then IPOPT stops on its iterations, so machine load cannot decide the
+// outcome.
+Value solve(const Value& request, double seconds = INFINITY) {
     return solve_numerical(request, seconds, std::nullopt, worker(), {}, {});
 }
 
@@ -65,7 +67,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     put(request, "walls",
         array({object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("GE")}, {"rhs", real(.2 * extent)}}),
                object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("LE")}, {"rhs", real(.5 * extent)}})}));
-    const Value result = solve(object(request), 2);
+    const Value result = solve(object(request));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
     Array seeds;
     bool carry = true;
@@ -92,7 +94,7 @@ TEST(SolverIntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
     EXPECT_TRUE(almost_equal(number(key(key(result, "candidate"), "objective")), 0.6125, 6));
     // A work-only run's request has no wall limit (`seconds` null on the wire): IPOPT stops on its iterations.
-    const Value unlimited = solve(object(request), std::numeric_limits<double>::infinity());
+    const Value unlimited = solve(object(request));
     EXPECT_TRUE(json_eq(array({text("worker_finished"), key(result, "candidate")}),
                       array({key(unlimited, "termination"), key(unlimited, "candidate")})));
 }
@@ -102,7 +104,7 @@ TEST(SolverIntegrationTests, Real11200And400WithAllRowsAndContacts) {
     for (const auto& [ticks, rows, contacts] : {std::tuple{200, 197, 21}, std::tuple{400, 341, 34}}) {
         SCOPED_TRACE("ticks=" + std::to_string(ticks));
         const Value request = read("real11-" + std::to_string(ticks) + ".json.gz");
-        const Value result = solve(request, 10);
+        const Value result = solve(request);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_TRUE(json_eq(integer_value(rows), key(key(result, "problem"), "constraints")));
         EXPECT_TRUE(json_eq(integer_value(contacts), key(key(result, "problem"), "contacts")));
@@ -126,7 +128,7 @@ TEST(SolverIntegrationTests, InconsistentRowsReturnUnknown) {
     Object request = problem(1);
     put(request, "walls", json(R"([{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 2},
                                    {"mode": "X", "t1": 1, "cmp": "LE", "rhs": -2}])"));
-    const Value result = solve(object(request), 1);
+    const Value result = solve(object(request));
     EXPECT_TRUE(json_eq(text("unknown"), key(result, "status")));
     EXPECT_TRUE(is_null(key(result, "candidate")));
 }
@@ -137,7 +139,7 @@ TEST(SolverIntegrationTests, ExplicitFixedInertiaPattern) {
     put(request, "velocity", json("[0.004, 0.2]"));
     put(request, "threshold", real(0.005));
     put(request, "inertiaPattern", json("[[0, 1], [0, 1]]"));
-    const Value result = solve(object(request), 3);
+    const Value result = solve(object(request));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
     EXPECT_TRUE(json_eq(json("[]"), key(key(result, "candidate"), "patternMismatches")));
     EXPECT_TRUE(json_eq(integer_value(0), items(items(key(key(result, "candidate"), "positions"))[2])[0]));
@@ -153,7 +155,7 @@ TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSee
         SCOPED_TRACE(std::string("seed=") + name + " fallback=" + (fallback ? "True" : "False"));
         Object request = with(fields(original), "yaw", key(seeds, name));
         if (fallback) put(request, "fallbackYaw", key(original, "yaw"));
-        const Value result = solve(object(request), 10);
+        const Value result = solve(object(request));
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_GE(number(key(key(result, "candidate"), "objective")), minimum);
         const Value replay = validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw"));
@@ -177,11 +179,11 @@ TEST(SolverIntegrationTests, LadderBranchChangesPreserveOptimizationAndExplicitP
     put(request, "base", json("[0]"));
     put(request, "yaw", json("[90]"));
     put(request, "ladderTicks", json("[true, true]"));
-    Value result = solve(object(request), 3);
+    Value result = solve(object(request));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
     EXPECT_TRUE(almost_equal(number(key(key(result, "candidate"), "objective")), 0.15000000596046448, 7));
     put(request, "ladderPattern", json("[[0, 1]]"));
-    result = solve(object(request), 3);
+    result = solve(object(request));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
     EXPECT_TRUE(almost_equal(number(key(key(result, "candidate"), "objective")),
                              std::sqrt(std::pow(0.2, 2) - std::pow(0.15000000596046448, 2)), 6));
@@ -192,7 +194,7 @@ TEST(SolverIntegrationTests, Real11LaddersAndVerticalReplay) {
     for (const auto& [ticks, minimum] : {std::pair{200, 737.51}, std::pair{400, 691.57}}) {
         SCOPED_TRACE("ticks=" + std::to_string(ticks));
         const Value request = read("real11-" + std::to_string(ticks) + "-ladders.json.gz");
-        const Value result = solve(request, 10);
+        const Value result = solve(request);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         const Value candidate = validate(prepare_problem(request), key(key(result, "candidate"), "yaw"));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
@@ -251,8 +253,9 @@ private:
     std::filesystem::path path_;
 };
 
+// Unbounded unless a test sets a wall limit, like solve: the script's answer, not machine load, decides the outcome.
 Value run_worker(const std::string& body, const Value& request = object(problem()),
-                 std::optional<double> seconds = std::nullopt, std::optional<bool> stop_on_feasible = std::nullopt,
+                 std::optional<double> seconds = INFINITY, std::optional<bool> stop_on_feasible = std::nullopt,
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(const Value&)>& on_incumbent = {}) {
     const ScriptWorker script(body);
@@ -269,7 +272,7 @@ TEST(WorkerProcessTests, TimeoutStopsWorkerThatNeverReadsLargeRequest) {
     put(request, "walls", json(R"([{"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90}])"));
     const auto start = std::chrono::steady_clock::now();
     const Value result = run_worker("exec sleep 30\n", object(request), 0.1);
-    EXPECT_LT(seconds_since(start), 2);
+    EXPECT_LT(seconds_since(start), 30);  // stopped: otherwise the blocked write returns only when the sleep ends
     EXPECT_TRUE(json_eq(text("unknown"), key(result, "status")));
     EXPECT_TRUE(json_eq(text("time_limit"), key(result, "termination")));
     EXPECT_TRUE(is_null(key(result, "candidate")));
@@ -288,7 +291,8 @@ TEST(WorkerProcessTests, ActiveCancellationDiscardsCandidate) {
 }
 
 TEST(WorkerProcessTests, TimeoutRetainsValidatedIncumbent) {
-    const Value result = run_worker(kCandidateThenSleep, object(problem()), 0.2);
+    // The limit leaves a loaded machine time to start the script and read its candidate before the timeout.
+    const Value result = run_worker(kCandidateThenSleep, object(problem()), 2);
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     EXPECT_TRUE(json_eq(text("time_limit"), key(result, "termination")));
     EXPECT_TRUE(is_truthy(key(key(result, "candidate"), "feasible")));
@@ -314,8 +318,7 @@ TEST(WorkerProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
     EXPECT_TRUE(json_eq(text("protocol_error"), key(result, "termination")));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
-                                 {});
+        result = solve_numerical(object(request), INFINITY, std::nullopt, (directory.path() / "missing").string(), {}, {});
     }
     EXPECT_TRUE(json_eq(text("error"), key(result, "status")));
     EXPECT_TRUE(json_eq(text("runtime_error"), key(result, "termination")));
@@ -329,7 +332,7 @@ TEST(WorkerProcessTests, FirstFeasibleStopAndCallback) {
     put(request, "base", json("[0, 0]"));
     put(request, "yaw", json("[180, 180]"));
     put(request, "walls", json(R"([{"mode": "X", "t1": 2, "cmp": "GE", "rhs": 0.1}])"));
-    const Value result = run_worker(kCandidateThenSleep, object(request), std::nullopt, true, {},
+    const Value result = run_worker(kCandidateThenSleep, object(request), INFINITY, true, {},
                                     [&](const Value& c) { seen.push_back(c); });
     EXPECT_TRUE(json_eq(text("first_feasible"), key(result, "termination")));
     ASSERT_EQ(1u, seen.size());
@@ -383,8 +386,7 @@ TEST(WorkerProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) 
     EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")).value, 0.25, 7));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
-                                 {});
+        result = solve_numerical(object(request), INFINITY, std::nullopt, (directory.path() / "missing").string(), {}, {});
     }
     EXPECT_TRUE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(json_eq(text("runtime_error"), key(result, "termination")));

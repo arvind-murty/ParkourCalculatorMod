@@ -42,6 +42,7 @@
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -477,13 +478,14 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 }
 
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
-// checks.
+// checks, work-only so machine load cannot decide the outcome.
 Value numerical_solve(const Value& scene, const Program& program) {
+    const test::WorkOnly mode;
     const Value compiled = compile_program(scene, program, true);
     const Value profiles = key(compiled, "profiles");
     RepairOptions options;
-    options.seconds = 15;
-    options.candidate_seconds = 2;
+    options.seconds = INFINITY;
+    options.candidate_seconds = INFINITY;
     options.retries = 1;
     options.geometry = key(scene, "collisionScene");
     const Array checks = floor_checks(scene, {as_text(key(scene, "startBlock")), as_text(key(scene, "goalBlock"))},
@@ -537,8 +539,7 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     SolveCaseOptions options;
     options.worker = worker();
     pkc::Run run{options};
-    Settings settings;
-    settings.seconds = 60;
+    const Settings settings = test::work_only_settings();
     const Value result = find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");

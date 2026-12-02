@@ -136,6 +136,7 @@ current revision; files under `research/` are dated evidence.
 | [research/literature/PRUNING_RESEARCH.md](../research/literature/PRUNING_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: Pruning research and search framework |
 | [research/literature/SPATIAL_ROUTE_RESEARCH.md](../research/literature/SPATIAL_ROUTE_RESEARCH.md) | Frozen source-era evidence; use research guide for reproduction: From collision geometry to spatial route families |
 | [research/literature/STRATFINDER_INVESTIGATION.md](../research/literature/STRATFINDER_INVESTIGATION.md) | Frozen source-era evidence; use research guide for reproduction: Stratfinder investigation: route selection and pruning |
+| [research/load-sensitive-tests/README.md](../research/load-sensitive-tests/README.md) | Frozen source-era evidence; use research guide for reproduction: Load-sensitive tests (register item P17) |
 | [research/native-core/2026-11-30-records/README.md](../research/native-core/2026-11-30-records/README.md) | Frozen source-era evidence; use research guide for reproduction: Search records: acceptance |
 | [research/native-core/README.md](../research/native-core/README.md) | Frozen source-era evidence; use research guide for reproduction: Native core in production solves |
 | [research/obstacle-avoidance/README.md](../research/obstacle-avoidance/README.md) | Frozen source-era evidence; use research guide for reproduction: Finite obstacle avoidance results |

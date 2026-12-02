@@ -87,6 +87,7 @@ Value attempt(const Value& content, const std::vector<DiskCut>& cuts = {},
 }
 
 using test::worker;
+using test::WorkOnly;
 // The IPOPT worker built beside the tests; without it the IPOPT tests skip.
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker to compare with IPOPT"
@@ -119,11 +120,6 @@ struct Dispatch {
                      const std::function<void(const Value&)>& on_incumbent = {}) {
         return relaxed_dispatch(p, seconds, stop_on_feasible, mode, on_incumbent, services);
     }
-};
-
-struct WorkOnly {  // work-only mode for the scope
-    WorkOnly() { set_work_only(true); }
-    ~WorkOnly() { set_work_only(false); }
 };
 
 // ---- ValidatorParityTests

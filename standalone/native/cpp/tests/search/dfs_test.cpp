@@ -5,6 +5,7 @@
 #include "pkc/search/dfs.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -184,7 +185,7 @@ struct Tree {
     Value request = scene_f();
     Value anchor_search = json(R"({"anchors": ["goal"], "observability": true, "solveEveryDecisionLevels": 1})");
     std::int64_t calls = 20;
-    double seconds = 30;
+    double seconds = INFINITY;  // the run deadline: unbounded unless a test drives the clock
     bool minimum_run_pruning = false;
     Value motion = json("{}");
     std::int64_t requests_per_evaluation = 1;
@@ -693,7 +694,6 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     put(request, "movementSearch", object(with(fields(search), "maxInputs", integer_value(inputs))));
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["goal"]})");
-    t.seconds = 3;
     t.calls = 20;
     t.minimum_run_pruning = true;
     const Value s = prepare_scene(t.request);
@@ -1135,7 +1135,8 @@ TEST(AnchorDFSTests, AnchorSearchUsesRunBudgetAcrossRoutesAndConstraintRequests)
     REQUIRE_WORKER();
     const Value result = solve(object({{"request", scene_f()},
                                        {"anchorSearch", json(R"({"anchors": ["goal"]})")},
-                                       {"settings", json(R"({"seconds": 30, "max_solver_calls": 100})")}}));
+                                       {"settings",
+                                        json(R"({"seconds": 30, "max_solver_calls": 100, "work_only": true})")}}));
     const Array& allocations = items(key(key(result, "searchState"), "allocations"));
     ASSERT_EQ(1u, allocations.size());
     EXPECT_TRUE(json_eq(key(key(result, "work"), "solverCalls"), key(allocations[0], "calls")));
@@ -1224,7 +1225,9 @@ TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) 
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
                                                         "score_call_limit": 4, "max_candidates": 4})")}});
-    const Value first = solve(fixture);
+    // The first session runs work-only so machine load cannot decide its incumbent; the resume is timed.
+    const Value work_only = object(with(fields(key(fixture, "settings")), "work_only", boolean(true)));
+    const Value first = solve(object(with(fields(fixture), "settings", work_only)));
     ASSERT_FALSE(is_null(key(first, "best")));
     const Value saved = object(with(fields(round_trip(key(first, "searchState"))), "best", kNull));
     const Value result = solve(fixture, 1e-6, saved);
@@ -1407,7 +1410,8 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
     const Value fixture =
         object({{"request", anchor_tree_request()},
                 {"anchorSearch", mid_anchor_search()},
-                {"settings", json(R"({"seconds": 30, "max_solver_calls": 2, "minimum_run_pruning": false})")}});
+                {"settings", json(R"({"seconds": 30, "max_solver_calls": 2, "minimum_run_pruning": false,
+                                       "work_only": true})")}});
     const Value first = solve(fixture);
     const Value saved = round_trip(key(first, "searchState"));
     const std::string context = as_text(key(saved, "context"));
@@ -1700,7 +1704,6 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     put(request, "maxRunTicksPerJump", integer_value(60));
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["mid"], "observability": true, "solveEveryDecisionLevels": 1})");
-    t.seconds = 3;
     const Value s = scene();
     auto generated = std::make_shared<std::vector<std::vector<Value>>>();
     t.frame_source = [s, generated](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
@@ -2015,7 +2018,6 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     std::map<int, Value> found;
     SolveCaseOptions options;
     options.worker = worker();
-    options.seconds = 60;
     options.frame_source = [&](const Value&, const std::vector<Value>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
@@ -2027,7 +2029,10 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             }
         return cursor_source(generation, {});
     };
-    solve_case(object({{"request", s}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
+    solve_case(object({{"request", s},
+                       {"anchorSearch", json(R"({"anchors": []})")},
+                       {"settings", json(R"({"work_only": true})")}}),
+               options);
     // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
     ASSERT_EQ(2u, found.size());
     EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));
@@ -2048,7 +2053,6 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
     t.anchor_search = json(R"({"anchors": ["mid"]})");
     t.motion = json(R"({"movementAfterSupportCheck": 0.5})");
-    t.seconds = 2;
     t.calls = 100;
     t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork& work,
                     TreeRun& out) -> Value {

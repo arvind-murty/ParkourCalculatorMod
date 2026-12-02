@@ -215,7 +215,7 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
     put(request, "movementSearch", object(movement));
     const Value fixture = object({{"request", object(request)}, {"anchorSearch", json("{}")},
                                   {"initialJumpInputs", json("[0]")},
-                                  {"settings", json(R"({"seconds": 8, "max_solver_calls": 20})")}});
+                                  {"settings", json(R"({"seconds": 8, "max_solver_calls": 20, "work_only": true})")}});
     std::int64_t checked = 0;
     std::vector<bool> owners;
     std::vector<std::string> hooks;
