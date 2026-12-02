@@ -16,7 +16,9 @@ std::string node_identity(const Program& program, const std::optional<DecisionPo
     // Repair cursors, warm yaws, observations and mutable queue state do not identify a physical node.
     Program physical = program;
     physical.repair_state.reset();
-    return digest(object({{"version", integer_value(1)}, {"program", text(program_search_key(physical))}, {"context", decision_policy_key(context)}}));
+    return digest(object({{"version", integer_value(1)},
+                          {"program", text(program_search_key(physical))},
+                          {"context", decision_policy_key(context)}}));
 }
 
 bool meaningful_choice(const MovementChoice& choice) {
