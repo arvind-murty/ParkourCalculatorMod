@@ -32,15 +32,23 @@ struct RouteAllocation {
     bool advanced = false;
 };
 
+struct SearchTask {
+    Scene scene;
+    GoalSpec goal;
+    SearchCaps caps;
+};
+
+SearchTask prepare_search_task(const Value& fixture);
+
 struct EventSearchState {
-    std::int64_t schema = 2;
+    std::int64_t schema = 3;
     EventSearchKind kind = EventSearchKind::event_route_search;
     std::string context;
     RouteDomain domain;
     EventGraph graph;
     Nullable<DfsState> dfs;
     Nullable<std::vector<Program>> initial_roots;
-    Value effective_request;  // the authored request, solved again when resuming
+    SearchTask task;
     Nullable<Incumbent> best;
     std::int64_t sessions = 0;
     std::vector<RouteAllocation> allocations;

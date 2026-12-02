@@ -730,7 +730,7 @@ struct EventTotals {
 
 // The event search's report: the last session's part, when a session ran, and the search's totals.
 Value event_report(Run& run, const Session& s, const EventSearchState& state, const std::optional<SessionSummary>& last,
-                   const EventTotals& totals, const GoalSpec& task, std::int64_t max_solver_calls, bool resumed) {
+                   const EventTotals& totals, std::int64_t max_solver_calls, bool resumed) {
     const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
     Object report = last ? session_report(s, *last, *dfs) : Object{};
     const std::string status = state.best.value                   ? "feasible"
@@ -740,8 +740,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
     put(report, "termination", text(totals.termination));
     put(report, "best", codec::encode(state.best));
     put(report, "searchState", codec::encode(state));
-    put(report, "effectiveRequest", state.effective_request);
-    put(report, "taskGoal", codec::encode(task));
+    put(report, "task", codec::encode(state.task));
     WorkCounts work;
     for (const char* k : kNumericalCounts) work[k] = 0;
     for (const auto& [name, n] : totals.numerical.items) work[name] = n;
@@ -801,15 +800,13 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
 }
 
 // The event route search over the request's sessions.
-Value search_event_routes(Run& run, const Value& fixture_request, const Value& task_goal, const Value& discovery,
+Value search_event_routes(Run& run, const SearchTask& input, const Value& discovery,
                           const Value& anchor_search, const Settings& settings,
-                          const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
                           const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits limits = discovery_settings(discovery);
-    Value request_value = fixture_request;  // a resumed run's is the saved effectiveRequest
-    Scene scene = prepare_scene(request_value);
-    const GoalSpec task = goal_spec(scene, task_goal);
+    Scene scene = input.scene;
+    const GoalSpec& task = input.goal;
     if (task.kind != "landing")
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const AnchorPolicy anchor_policy =
@@ -833,7 +830,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     std::optional<EventSearchState> saved;
     if (run.options.load_resume_state) saved = run.options.load_resume_state();
     if (saved) {
-        if (saved->schema != 2 || saved->context != context)
+        if (saved->schema != 3 || saved->context != context)
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
@@ -841,15 +838,14 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     if (saved) {
         check_route_domain(saved->domain);
         state = std::move(*saved);
-        request_value = state.effective_request;
-        scene = prepare_scene(request_value);
+        scene = state.task.scene;
         scene.movement_search = resolved;
     } else {
         state.context = context;
         state.domain =
             build_route_domain(scene, Nullable<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
         state.graph = build_event_graph(state.domain);
-        state.effective_request = request_value;
+        state.task = input;
     }
     ++state.sessions;
     if (saved) {
@@ -884,8 +880,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.anchor_policy = anchor_policy;
     s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
-    s.caps = search_caps(fields(request_value));
-    s.caps.initial_jump_inputs = initial_jump_inputs;
+    s.caps = state.task.caps;
     s.deadline = deadline;
     s.started = started;
     s.candidate_seconds = settings.candidate_seconds;
@@ -947,7 +942,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     if (seconds_now() >= deadline) totals.termination = "deadline";
     else if (totals.calls >= settings.max_solver_calls) totals.termination = "numerical_call_limit";
     else if (totals.expanded >= max_prefixes) totals.termination = "prefix_limit";
-    const Value report = event_report(run, s, state, last, totals, task, settings.max_solver_calls, saved.has_value());
+    const Value report = event_report(run, s, state, last, totals, settings.max_solver_calls, saved.has_value());
     if (progress) save_state(run, state);
     return report;
 }
@@ -992,22 +987,40 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
 
 }  // namespace
 
-// The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
-                            const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
-                            const Nullable<CheckpointIdentity>& checkpoint_identity) {
-    const double started = seconds_now();
+SearchTask prepare_search_task(const Value& fixture_value) {
+    const Object& fixture = fields(fixture_value);
+    const Value& request_value = at(fixture, "request");
     const Object& request = fields(request_value);
+    Scene scene = prepare_scene(request_value);
     if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
         throw std::invalid_argument("Intentional wall-hit experiments are excluded");
-    const Scene scene = prepare_scene(object(with(request, "maxWallHits", integer_value(0))));
-    if (scene.scene_model != "collision_boxes" || (scene.climbable_cells && !scene.climbable_cells->empty()) ||
-        scene.max_wall_hits.value_or(0) != 0)
+    if (scene.scene_model != "collision_boxes" || (scene.climbable_cells && !scene.climbable_cells->empty()))
         throw std::invalid_argument("Checkpoint search requires non-ladder collision geometry with maxWallHits=0");
     if (scene.movement_search && scene.movement_search->types)
         for (MovementType t : *scene.movement_search->types)
             if (t != MovementType::normal && t != MovementType::ceiling && t != MovementType::stepping)
                 throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
+    GoalSpec goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
+    SearchCaps caps = search_caps(request);
+    if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
+        const std::int64_t max_inputs = movement_settings(scene).domain.max_inputs;
+        std::vector<std::int64_t>& sorted = caps.initial_jump_inputs.emplace();
+        for (const Value& t : items(*given)) {
+            const auto* n = std::get_if<std::int64_t>(&t.data);
+            if (!n || *n < 0 || *n >= max_inputs)
+                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+            if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
+        }
+        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+        std::sort(sorted.begin(), sorted.end());
+    }
+    return {std::move(scene), std::move(goal), std::move(caps)};
+}
+
+// The checkpoint route search for a run with an initial-jump domain.
+Value find_checkpoint_route(Run& run, const SearchTask& task, const Value& fixture, const Settings& settings,
+                            const Nullable<CheckpointIdentity>& checkpoint_identity) {
+    const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
     const auto unfinished = [&](const std::string& reason) {
         return object({{"status", text(reason == "cancelled" ? "cancelled" : "unknown")},
@@ -1029,8 +1042,8 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
     const Object& f = fields(fixture);
     const WorkOnlyMode mode(settings.work_only);
     try {
-        return search_event_routes(run, request_value, get_or_null(f, "terminalGoal"), get_or_null(f, "discoverySettings"),
-                                   get_or_null(f, "anchorSearch"), settings, initial_jump_inputs, checkpoint_identity);
+        return search_event_routes(run, task, get_or_null(f, "discoverySettings"), get_or_null(f, "anchorSearch"),
+                                   settings, checkpoint_identity);
     } catch (const Timeout& error) {
         return unfinished(error.what());
     }
@@ -1112,22 +1125,9 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
-    const Value& request = at(fixture, "request");
-    const std::int64_t max_inputs = movement_settings(prepare_scene(request)).domain.max_inputs;
-    // The initial-jump domain from the fixture's initialJumpInputs.
-    std::optional<std::vector<std::int64_t>> inputs;
-    if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
-        std::vector<std::int64_t>& sorted = inputs.emplace();
-        for (const Value& t : items(*given)) {
-            const auto* n = std::get_if<std::int64_t>(&t.data);
-            if (!n || *n < 0 || *n >= max_inputs)
-                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
-            if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
-        }
-        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
-        std::sort(sorted.begin(), sorted.end());
-    }
-    const CheckpointIdentity identity{{inputs}, max_inputs};
+    const SearchTask task = prepare_search_task(fixture_value);
+    const std::int64_t max_inputs = movement_settings(task.scene).domain.max_inputs;
+    const CheckpointIdentity identity{{task.caps.initial_jump_inputs}, max_inputs};
     const Settings settings = task_settings(fixture_value, options);
     if (options.records)
         options.records->write(!options.load_resume_state
@@ -1136,14 +1136,15 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, {identity});
+    const Value result = find_checkpoint_route(run, task, fixture_value, settings, {identity});
     Array validation;
     const Object& r = fields(result);
     if (!is_null(at(r, "best"))) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
         // The replay checks the written result: the report's incumbent and the request it solved.
         const Incumbent best = codec::from_value<Incumbent>(at(r, "best"), "best");
-        const WitnessReplay checked = replay_witness(prepare_scene(at(r, "effectiveRequest")), best.witness);
+        const SearchTask solved_task = codec::from_value<SearchTask>(at(r, "task"), "task");
+        const WitnessReplay checked = replay_witness(solved_task.scene, best.witness);
         validation.push_back(codec::encode(checked));
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");

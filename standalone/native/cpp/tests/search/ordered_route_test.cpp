@@ -25,6 +25,7 @@
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
+#include "search/application_records.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
 #include "support/repair.hpp"
@@ -264,7 +265,8 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     Run run{options};
     Settings settings;
     settings.seconds = 60;
-    return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, std::nullopt, {});
+    return find_checkpoint_route(run, prepare_search_task(object({{"request", changed}})),
+                                 json(R"({"anchorSearch": {}})"), settings, {});
 }
 
 TEST(OrderedRouteIntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
@@ -321,7 +323,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
-        const Scene scene = prepare_scene(key(result, "effectiveRequest"));
+        const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
         const Coefficients coefficients = compile(route_from_value(key(best, "route")), plan_from_value(plan), 2);
         const Value candidate = key(best, "candidate");
         const Value initial = to_value(scene.initial);

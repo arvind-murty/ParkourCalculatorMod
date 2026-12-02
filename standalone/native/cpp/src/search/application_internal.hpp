@@ -295,8 +295,7 @@ struct CheckpointIdentity {
     std::int64_t search_horizon = 0;
 };
 // The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
-                            const std::optional<std::vector<std::int64_t>>& initial_jump_inputs,
+Value find_checkpoint_route(Run& run, const SearchTask& task, const Value& fixture, const Settings& settings,
                             const Nullable<CheckpointIdentity>& checkpoint_identity);
 
 }  // namespace pkc

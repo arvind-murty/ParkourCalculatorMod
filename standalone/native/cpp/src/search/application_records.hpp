@@ -33,6 +33,14 @@ PKC_RECORD(RouteAllocation);
 PKC_RECORD(SpanTurns);
 PKC_RECORD(WitnessReplay);
 PKC_RECORD(EventSearchState);
+PKC_RECORD(SearchTask);
+
+template <class R, class V>
+void describe(R& t, V& v, SearchTask*) {
+    v.req("scene", t.scene);
+    v.req("goal", t.goal);
+    v.req("caps", t.caps);
+}
 
 template <class R, class V>
 void describe(R& c, V& v, CheckpointIdentity*) {
@@ -104,7 +112,7 @@ void describe_event_search_state(R& s, V& v, D& dfs) {
     v.req("graph", s.graph);
     v.req("dfs", dfs);
     v.req("initialRoots", s.initial_roots);
-    v.req("effectiveRequest", s.effective_request);
+    v.req("task", s.task);
     v.req("best", s.best);
     v.req("sessions", s.sessions);
     v.req("allocations", s.allocations);

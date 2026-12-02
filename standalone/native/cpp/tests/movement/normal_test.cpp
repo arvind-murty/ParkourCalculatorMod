@@ -551,7 +551,8 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     Settings settings;
     settings.seconds = 60;
     const Value result =
-        find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, std::nullopt, {});
+        find_checkpoint_route(run, prepare_search_task(object({{"request", request}})),
+                              json(R"({"anchorSearch": {}})"), settings, {});
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...

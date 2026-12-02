@@ -55,7 +55,8 @@ class TraceTests(unittest.TestCase):
             for t in (3,)])
         joint = dict(reason='required_interaction_unreachable', input=9, proof=dict(
             ruledOut=True, reason='interval_reach_contradiction', state=9, axis=0))
-        result = dict(effectiveRequest=dict(blocks=[dict(id='b4', boxes=[[0, 0, 0, 1, 1, 1]])]), interactionGate=dict(exclusions=[
+        scene = dict(blocks=[dict(id='b4', solidIndex=0)], collisionScene=dict(solids=[[0, 0, 0, 1, 1, 1]]))
+        result = dict(task=dict(scene=scene), interactionGate=dict(exclusions=[
             dict(owner='b1', role='landing', frame=0, horizontal=[1., 2., 3., 4.], input=t, proof=far) for t in (3, 4, 6)] + [
             dict(reason='joint_prerequisites_unreachable', frame=2, input=5, proof=joint,
                  cases=[dict(case='blip', boxes=[[0, 0, 0, 1, 1, 1]])])]))
@@ -112,7 +113,8 @@ class TraceTests(unittest.TestCase):
         child = record('c', 'k1', [landing, dict(avoid, t2=2)])
         state = dict(dfs=dict(frames=[dict(id=0, goal=dict(block='b2'), parent=None, records=[parent, sibling]),
                                       dict(id=1, goal=dict(block='b3'), parent=dict(frame=0, candidate='p'), records=[child])]))
-        routes = {r['record']: r for r in route_trace(state, dict(blocks=[dict(id='b2', boxes=[[0, 0, 0, 1, 1, 1]])]))}
+        scene = dict(blocks=[dict(id='b2', solidIndex=0)], collisionScene=dict(solids=[[0, 0, 0, 1, 1, 1]]))
+        routes = {r['record']: r for r in route_trace(state, scene)}
         trace = routes['p']['repair']
         self.assertEqual([e['owner'] for e in trace['encounters']], ['b6'])
         self.assertEqual(trace['contactChecks'], 1)
@@ -181,11 +183,12 @@ class TraceTests(unittest.TestCase):
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))
         state = dict(dfs=dict(stack=[frame]))
-        scene = dict(blocks=[dict(id='b1', boxes=[low]), dict(id='b2', boxes=[high]), dict(id='b3', boxes=[lid, [0, 4, 0, 1, 5, 1]])])
+        scene = dict(blocks=[dict(id=name, solidIndex=i) for i, name in enumerate(('b1', 'b2', 'b3#0', 'b3#1'))],
+                     collisionScene=dict(solids=[low, high, lid, [0, 4, 0, 1, 5, 1]]))
         trees = node_trace(state, scene)
         requests = [dict(index=4, fingerprint='h1', status='feasible', workerStatus='Solved', backend='clarabel', seconds=.01)]
         report = dict(result=dict(best=None, termination='deadline', elapsedSeconds=1., work=dict(solverCalls=1, workerLaunches=0),
-                                  expandedPrefixes=2, searchState=state, effectiveRequest=scene))
+                                  expandedPrefixes=2, searchState=state, task=dict(scene=scene)))
         markdown = render(report, requests, [], stop_report(state, requests), trees)
         self.assertIn('| Block | X | Y | Z |\n|---|---|---|---|\n| B1 | [0, 1] | [0, 1] | [0, 1] |\n'
                       '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3#0 | [0, 1] | [3, 4] | [0, 1] |\n| B3#1 | [0, 1] | [4, 5] | [0, 1] |', markdown)
@@ -224,7 +227,8 @@ class TraceTests(unittest.TestCase):
                                                                            caseEvents=[], positionConstraints=[])))
         frame = dict(id=1, goal=dict(block='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(continuation=dict(nodes=dict(a=node), decisionParents={})))
-        trees = node_trace(dict(dfs=dict(stack=[frame])), dict(blocks=[dict(id='b3', boxes=[lid])]))
+        scene = dict(blocks=[dict(id='b3', solidIndex=0)], collisionScene=dict(solids=[lid]))
+        trees = node_trace(dict(dfs=dict(stack=[frame])), scene)
         self.assertEqual(trees[1]['nodes'][0]['steps'], 'jumps t0, keeps to the under side of B3, then the X- side of B3 (t0-4)')
 
     def test_case_steps_name_their_faces_and_wall_hits_their_face(self):

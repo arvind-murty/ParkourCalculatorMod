@@ -15,6 +15,15 @@ PKC_RECORD(TransferTerm);
 PKC_RECORD(CoverSegment);
 PKC_RECORD(RemainingBound);
 PKC_RECORD(TransferStructure);
+PKC_RECORD(SearchCaps);
+
+template <class R, class V>
+void describe(R& c, V& v, SearchCaps*) {
+    v.opt("maxJumps", c.max_jumps);
+    v.opt("maxTotalRunTicks", c.max_total_run_ticks);
+    v.opt("maxRunTicksPerJump", c.max_run_ticks_per_jump);
+    v.opt("initialJumpInputs", c.initial_jump_inputs);
+}
 
 template <class R, class V>
 void describe(R& t, V& v, TransferStructure*) {

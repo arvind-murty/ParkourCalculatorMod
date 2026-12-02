@@ -80,7 +80,7 @@ Value run_case(const Value& fixture, const Value& resume_state = kNull, const Va
 RouteBest incumbent(const Value& result) { return codec::from_value<Incumbent>(key(result, "best"), "best").witness; }
 
 bool replays(const Value& result) {
-    return replay_witness(prepare_scene(key(result, "effectiveRequest")), incumbent(result)).passed;
+    return replay_witness(codec::from_value<SearchTask>(key(result, "task"), "task").scene, incumbent(result)).passed;
 }
 
 using test::number;
@@ -153,6 +153,36 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
     EXPECT_THROW(search({{"post_alarm", text("race")}}), std::invalid_argument);
 }
 
+TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringSceneDefaults) {
+    REQUIRE_WORKER();
+    Program five_jumps;
+    five_jumps.profile.duration = 5;
+    five_jumps.profile.grounded.assign(6, true);
+    five_jumps.profile.jump.assign(5, true);
+    for (bool explicit_cap : {false, true}) {
+        SCOPED_TRACE(explicit_cap);
+        Object fixture = fields(search_fixture({{"work_only", boolean(true)}}));
+        Object request = fields(at(fixture, "request"));
+        erase(request, "maxJumps");
+        if (explicit_cap) put(request, "maxJumps", integer_value(4));
+        put(fixture, "request", object(std::move(request)));
+        SolveCaseOptions options;
+        options.worker = worker();
+        options.max_solver_calls = 1;
+        const Value partial = solve_case(object(fixture), options);
+        const Value saved = key(key(partial, "result"), "searchState");
+        options.load_resume_state = [saved] { return codec::from_value<EventSearchState>(saved, "state"); };
+        options.max_solver_calls = 1024;
+        const Value resumed = solve_case(object(fixture), options);
+        const SearchTask task = codec::from_value<SearchTask>(key(key(resumed, "result"), "task"), "task");
+        EXPECT_EQ(4, task.scene.max_jumps);
+        EXPECT_EQ(explicit_cap, task.caps.max_jumps.has_value());
+        EXPECT_EQ(!explicit_cap, within_caps(task.caps, five_jumps));
+        EXPECT_TRUE(identical(codec::encode(task), codec::encode(codec::from_value<SearchTask>(
+                                                     codec::encode(task), "task"))));
+    }
+}
+
 TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
     REQUIRE_WORKER();
     const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});
@@ -202,7 +232,7 @@ TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
     const Value result = search({{"work_only", boolean(true)}});
     ASSERT_FALSE(is_null(key(result, "best")));
-    const Scene scene = prepare_scene(key(result, "effectiveRequest"));
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
     WorkOnly mode;
     EXPECT_TRUE(replay_witness(scene, incumbent(result)).passed);
 }
@@ -259,7 +289,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     EXPECT_TRUE(json_eq(integer_value(0), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
-    const Scene scene = prepare_scene(key(result, "effectiveRequest"));
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
     const WitnessReplay physical = replay_witness(scene, incumbent(result));
     EXPECT_TRUE(physical.passed);
     ASSERT_TRUE(physical.model.has_value());

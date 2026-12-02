@@ -162,9 +162,10 @@ def repair_trace(repair, final=False):
 
 
 def block_names(scene):
-    """Box -> name; a block of several boxes names each `id#index`, as the solve's support ids do."""
-    return {tuple(box):block['id']+(f'#{i}' if len(block['boxes']) > 1 else '') for block in (scene or {}).get('blocks',[])
-            for i,box in enumerate(block.get('boxes',[]))}
+    """Collision solid -> its prepared support ID, including any sub-box suffix."""
+    solids = ((scene or {}).get('collisionScene') or {}).get('solids', [])
+    return {tuple(solids[block['solidIndex']]):block['id'] for block in (scene or {}).get('blocks', [])
+            if 'solidIndex' in block}
 
 
 # Rows putting the player beside a case's block before the case, as (row name, ticks after the case input, axes): the
@@ -388,7 +389,7 @@ OUTCOMES = dict(
 
 def generator_exclusions(result):
     """The movement generators' reachability rejections per DFS frame, one row per choice and check."""
-    names = block_names(result.get('effectiveRequest'))
+    names = block_names((result.get('task') or {}).get('scene'))
     grouped = {}
     for entry in (result.get('interactionGate') or {}).get('exclusions', []):
         proof = entry['proof']
@@ -841,11 +842,11 @@ def render(report, requests, routes, stop, trees):
         screens = relaxation.get('screen', {})
         lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved ({screens.get("cacheHits", 0)} more from cache), '
                   f'{screens.get("infeasible", 0)} proved infeasible.','']
-    blocks = (result.get('effectiveRequest') or {}).get('blocks',[])
-    if blocks:
+    names = block_names((result.get('task') or {}).get('scene'))
+    if names:
         lines += ['## Blocks','','Collision boxes in world coordinates, exact; a block of several boxes lists each.','']
         lines += table(['Block','X','Y','Z'],
-                       [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in block_names(dict(blocks=blocks)).items()])
+                       [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in names.items()])
     lines += ['## Route tree','','Each frame extends one parent route to the next anchor. Route `F.N` is route N of frame F.','']
     def tree(fid, depth):
         group = by_frame[fid]
@@ -930,7 +931,7 @@ def write(directory, report, requests):
     owners = request_owners(state)
     for request in requests:
         request['owners'] = owners.get(request['fingerprint'],[])
-    scene = report.get('result',report).get('effectiveRequest')
+    scene = (report.get('result',report).get('task') or {}).get('scene')
     routes = route_trace(state,scene)
     trees = node_trace(state,scene)
     stop = stop_report(state,requests)

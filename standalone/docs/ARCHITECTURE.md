@@ -37,7 +37,8 @@ repeated jumps on the current face are generated.
 ## The solve, end to end
 
 `pkc_solve` (`tools/solve.cpp`) runs one task through the solve entry (`search/application`): it validates the
-scene and limits (`find_checkpoint_route`, which refuses ladder scenes and wall hits), builds the services (work
+scene, goal and explicit caps once (`prepare_search_task`, which refuses ladder scenes and wall hits), carries them
+as a `SearchTask` through `find_checkpoint_route`, builds the services (work
 budget, compiler, gate, node solves, transfer-time bounds, final replay), and runs the anchor DFS loop
 (`search/dfs_search`). The loop owns the typed search state (`search/dfs_state`) and works frame by frame:
 

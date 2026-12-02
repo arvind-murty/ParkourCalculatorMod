@@ -31,6 +31,12 @@ the checkpoint at that boundary for each invocation; the search takes the loaded
 therefore does not share mutable DFS frames between runs. The spatial domain owner checks its typed schema and
 recomputes its content digest with the original number kinds.
 
+State schema 3 stores a typed `SearchTask`: the prepared `Scene`, `GoalSpec` and optional `SearchCaps`. The input
+boundary prepares these once, preserving explicitly supplied caps before scene defaults are applied. Resume loads
+the task directly; replay reads its scene. The report's `task` uses the same codec as the saved state. The raw
+`effectiveRequest` and separate `taskGoal` fields are removed. Report rendering maps each collision solid to its
+prepared support ID through `solidIndex`.
+
 Archived windows are stored once; repeated programs, long seen-key strings, witnesses and diagnostics share stored
 content. The runtime still keeps audit history in memory: the store removes repeated stored content and serialization
 work, not in-memory copies. It does not hash or alter the search's seen-key semantics or canonicalize solver rows.
