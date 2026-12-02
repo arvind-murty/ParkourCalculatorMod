@@ -7,12 +7,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "pkc/io/store.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+using CheckpointPathStep = std::variant<std::string, std::int64_t>;
+using CheckpointPath = std::vector<CheckpointPathStep>;
 
 // Where the program of the repair a checkpoint saver follows sits in a published state (paths from the state's root),
 // and where each extra target sits (a decision check's node entry): until the next full save, the saver writes the
@@ -21,9 +25,19 @@ namespace pkc {
 struct RepairTargets {
     std::int64_t token = 0;  // the full save these paths belong to
     bool patch = false;      // a repair's progress: patch that save rather than saving in full
-    std::vector<Array> program;
-    std::vector<std::vector<Array>> targets;
+    std::vector<CheckpointPath> program;
+    std::vector<std::vector<CheckpointPath>> targets;
 };
+
+struct DfsState;
+
+// The encoded checkpoint publication stays frozen while the live search continues.
+struct DfsSnapshot {
+    Value state;
+    RepairTargets repair;
+};
+using Snapshot = std::shared_ptr<const DfsSnapshot>;
+Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair);
 
 class SearchSaver {
 public:

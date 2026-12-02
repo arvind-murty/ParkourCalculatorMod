@@ -6,7 +6,9 @@
 #include <stdexcept>
 
 #include "../value_ops.hpp"
+#include "../codec.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/search/dfs_state.hpp"
 
 namespace pkc {
 namespace {
@@ -22,9 +24,9 @@ const Value& at_path(const Value& root, const Array& path) {
     return *node;
 }
 
-Array joined(const Array& head, const Array& tail) {
+Array joined(const Array& head, const CheckpointPath& tail) {
     Array out = head;
-    out.insert(out.end(), tail.begin(), tail.end());
+    for (const CheckpointPathStep& part : tail) out.push_back(codec::encode(part));
     return out;
 }
 
@@ -40,6 +42,10 @@ struct Timer {
 };
 
 }  // namespace
+
+Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair) {
+    return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state), std::move(repair)});
+}
 
 SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer,
                          std::vector<std::string> windows)
@@ -99,10 +105,10 @@ void SearchSaver::save(const Value& state, const RepairTargets& repair) {
     token_ = repair.token;
     paths_.clear();
     extra_.clear();
-    for (const Array& path : repair.program) paths_.push_back(joined(dfs_path_, path));
+    for (const CheckpointPath& path : repair.program) paths_.push_back(joined(dfs_path_, path));
     for (const auto& paths : repair.targets) {
         std::vector<Array> full;
-        for (const Array& path : paths) full.push_back(joined(dfs_path_, path));
+        for (const CheckpointPath& path : paths) full.push_back(joined(dfs_path_, path));
         extra_.push_back(std::move(full));
     }
 }

@@ -31,13 +31,6 @@
 
 namespace pkc {
 
-// A published state, frozen, for the checkpoint saver to encode.
-struct DfsSnapshot {
-    Value state;
-    RepairTargets repair;
-};
-using Snapshot = std::shared_ptr<const DfsSnapshot>;
-
 // One leg solve's arguments: the landing block, the solve policy, the guide objective (or null) and the budget. A
 // frame-end re-solve runs on its own work with its own candidate budget and repairs the witness's route (else null).
 struct LegArgs {
@@ -203,8 +196,8 @@ private:
     void begin_repair(RepairTargets targets, const SharedProgram& program);
     void repair_progress();
     void report_repair(const Snapshot& state);  // to the native saver, else the repair_progress hook
-    std::vector<Array> frame_paths(const Frame& f) const;
-    std::vector<Array> program_paths(const SharedProgram& program) const;
+    std::vector<CheckpointPath> frame_paths(const Frame& f) const;
+    std::vector<CheckpointPath> program_paths(const SharedProgram& program) const;
     RepairTargets active_targets();
     std::vector<Program> live_programs(Frame& f);
     void apply(const NodeEffects& effects, Frame& f, const std::string& context_id);

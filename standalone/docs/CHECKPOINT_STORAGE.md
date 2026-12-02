@@ -47,6 +47,9 @@ The export expands shared copies again. Scripts that read `gzip`/`json` directly
 
 ## Code and callback contract
 
+DFS constructs checkpoint paths from typed string keys and integer indices. The I/O owner encodes those paths
+and freezes each published DFS state before the live search continues.
+
 | File | Responsibility |
 | --- | --- |
 | [store.hpp](../native/cpp/include/pkc/io/store.hpp) | The store: the manifest and its SQLite companion database, objects keyed by the SHA-256 of their uncompressed encoding and compressed with zlib, transactional commits before the manifest is replaced, patch roots, final compaction, and `read_report`, which reads manifests and plain JSON reports. |

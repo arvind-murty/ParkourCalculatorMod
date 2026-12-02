@@ -106,40 +106,40 @@ Frame& DfsSearch::current() {
 // ---- progress
 
 Snapshot DfsSearch::snapshot(RepairTargets repair) const {
-    return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state_), std::move(repair)});
+    return encode_search_snapshot(state_, std::move(repair));
 }
 
 // Every path at which a frame sits: the state holds one frame in several lists.
-std::vector<Array> DfsSearch::frame_paths(const Frame& f) const {
-    std::vector<Array> out;
+std::vector<CheckpointPath> DfsSearch::frame_paths(const Frame& f) const {
+    std::vector<CheckpointPath> out;
     const std::pair<const char*, const std::vector<FramePtr>*> groups[] = {
         {"stack", &state_.stack}, {"suspended", &state_.suspended}, {"frames", &state_.frames},
         {"goalQueue", &state_.goal_queue}};
     for (const auto& [group, frames] : groups)
         for (std::size_t i = 0; i < frames->size(); ++i)
-            if ((*frames)[i].get() == &f) out.push_back({text(group), integer_value(static_cast<std::int64_t>(i))});
+            if ((*frames)[i].get() == &f) out.push_back({std::string(group), static_cast<std::int64_t>(i)});
     return out;
 }
 
 // Every path at which a program sits, as SearchCheckpoint's identity search finds it.
-std::vector<Array> DfsSearch::program_paths(const SharedProgram& program) const {
-    std::vector<Array> out;
-    const auto at_path = [&](Array base, std::initializer_list<Value> rest) {
+std::vector<CheckpointPath> DfsSearch::program_paths(const SharedProgram& program) const {
+    std::vector<CheckpointPath> out;
+    const auto at_path = [&](CheckpointPath base, std::initializer_list<CheckpointPathStep> rest) {
         base.insert(base.end(), rest.begin(), rest.end());
         out.push_back(std::move(base));
     };
-    const auto record = [&](const Array& base, const Record& r) {
-        if (r.program == program) at_path(base, {text("program")});
-        if (r.child && *r.child == program) at_path(base, {text("child")});
+    const auto record = [&](const CheckpointPath& base, const Record& r) {
+        if (r.program == program) at_path(base, {"program"});
+        if (r.child && *r.child == program) at_path(base, {"child"});
     };
-    const auto frame = [&](const Array& base, const Frame& f) {
-        if (f.in_flight.value && f.in_flight.value->program == program) at_path(base, {text("inFlight"), text("program")});
+    const auto frame = [&](const CheckpointPath& base, const Frame& f) {
+        if (f.in_flight.value && f.in_flight.value->program == program) at_path(base, {"inFlight", "program"});
         for (std::size_t k = 0; k < f.ready.size(); ++k)
-            if (f.ready[k] == program) at_path(base, {text("ready"), integer_value(static_cast<std::int64_t>(k))});
+            if (f.ready[k] == program) at_path(base, {"ready", static_cast<std::int64_t>(k)});
         for (std::size_t j = 0; j < f.records.size(); ++j) {
-            Array path = base;
-            path.push_back(text("records"));
-            path.push_back(integer_value(static_cast<std::int64_t>(j)));
+            CheckpointPath path = base;
+            path.emplace_back("records");
+            path.emplace_back(static_cast<std::int64_t>(j));
             record(path, *f.records[j]);
         }
     };
@@ -148,11 +148,11 @@ std::vector<Array> DfsSearch::program_paths(const SharedProgram& program) const 
         {"goalQueue", &state_.goal_queue}};
     for (const auto& [group, frames] : groups)
         for (std::size_t i = 0; i < frames->size(); ++i)
-            frame({text(group), integer_value(static_cast<std::int64_t>(i))}, *(*frames)[i]);
+            frame({std::string(group), static_cast<std::int64_t>(i)}, *(*frames)[i]);
     for (std::size_t j = 0; j < state_.final_attempts.size(); ++j)
-        record({text("finalAttempts"), integer_value(static_cast<std::int64_t>(j))}, *state_.final_attempts[j]);
+        record({"finalAttempts", static_cast<std::int64_t>(j)}, *state_.final_attempts[j]);
     if (state_.best.value && state_.best.value->movement_program == program)
-        out.push_back({text("best"), text("movementProgram")});
+        out.push_back({"best", "movementProgram"});
     return out;
 }
 
@@ -1234,14 +1234,14 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         if (program.repair_state) entry.repair_state->value = program.repair_state;
         nodes[identity] = entry;
         RepairTargets targets;
-        std::vector<Array> entries;
-        for (const Array& path : frame_paths(f)) {
-            Array continuation = path;
-            for (const char* key : {"generation", "continuation"}) continuation.push_back(text(key));
-            Array in_flight = continuation, node = continuation;
-            in_flight.push_back(text("nodeInFlight"));
-            node.push_back(text("nodes"));
-            node.push_back(text(identity));
+        std::vector<CheckpointPath> entries;
+        for (const CheckpointPath& path : frame_paths(f)) {
+            CheckpointPath continuation = path;
+            for (const char* key : {"generation", "continuation"}) continuation.emplace_back(key);
+            CheckpointPath in_flight = continuation, node = continuation;
+            in_flight.emplace_back("nodeInFlight");
+            node.emplace_back("nodes");
+            node.emplace_back(identity);
             targets.program.push_back(std::move(in_flight));
             entries.push_back(std::move(node));
         }

@@ -24,6 +24,7 @@
 #include "support/repair.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
 
 namespace pkc {
 namespace {
@@ -38,7 +39,7 @@ using test::worker;
 
 using SearchCheckpointTests = StoreCase;
 
-Array path_of(const char* literal) { return items(json(literal)); }
+CheckpointPath path_of(const char* literal) { return codec::from_value<CheckpointPath>(json(literal), "path"); }
 
 Value nested_dfs(const Value& repair, std::int64_t calls) {
     const Value program = object({{"repairState", repair}});
