@@ -61,6 +61,8 @@ struct CeilingEvent {
     std::optional<std::vector<ConstraintRow>> avoid_before;
 };
 
+enum class RouteKind { jump, movement, step, walk_off };
+
 // A prepared route: one leg per airtime between consecutive blocks. Passages, wall hits and ladder events are
 // deprecated: prepare_route refuses them, and schedule refuses a saved route that has any.
 struct Route {
@@ -70,7 +72,7 @@ struct Route {
     InputPolicy inputs;
     Objective objective;
     std::vector<std::int64_t> airtimes;
-    std::vector<std::string> kinds;
+    std::vector<RouteKind> kinds;
     std::vector<LandingPhase> landing_phases;
     std::vector<Nullable<ContactEntry>> contact_entries;
     std::vector<Nullable<WalkOffExit>> walk_off_exits;
@@ -96,7 +98,7 @@ struct PlanEvent {
     std::int64_t leg = 0, landed = 0, jump = 0;
     Nullable<std::int64_t> landing;
     std::int64_t run_ticks = 0;
-    std::string kind;
+    RouteKind kind = RouteKind::jump;
 };
 
 // The vertical setup of a plan's ticks: the start state, the jump and sneak inputs and the vertical contacts, with the
@@ -114,7 +116,9 @@ struct VerticalSetup {
 
 Value to_value(const VerticalSetup& setup);
 
-using SupportCheck = std::tuple<std::int64_t, std::int64_t, std::string>;  // (state, block index, support kind)
+// Lexical order preserves the ordering of scheduled support rows.
+enum class SupportKind { contact, initial, landing, run };
+using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (state, block index, support kind)
 
 // At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
 struct HorizontalContact {
@@ -174,8 +178,8 @@ Value to_value(const RouteBlock& block);
 
 // The plan of `allocation` run ticks per leg; stage "run" stops at the last allocated leg's run-up.
 Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, ScheduleStage stage = ScheduleStage::jump);
-bool supports(const RouteBlock& block, double x, double z, const std::string& kind = "landing");
-Region center_bounds(const RouteBlock& block, const std::string& kind = "landing");
+bool supports(const RouteBlock& block, double x, double z, SupportKind kind = SupportKind::landing);
+Region center_bounds(const RouteBlock& block, SupportKind kind = SupportKind::landing);
 // The solver's starting yaws for the plan; parent may be null.
 std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candidate* parent);
 

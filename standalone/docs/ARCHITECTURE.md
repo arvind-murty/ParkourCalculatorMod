@@ -26,7 +26,8 @@ repeated jumps on the current face are generated.
    The gate builds a typed one-leg route directly from the scene and program, using the shared start-support,
    contact-event and movement-unit checks; JSON is used only when serializing the preparation.
    Route allocation probes and their plans share `ScheduleStage`: `run` stops after the final run-up, while
-   `jump` includes the flight. Support-check kinds describe which footprint must contain the player separately.
+   `jump` includes the flight. `RouteKind` selects each transition; `SupportKind` selects the footprint check.
+   A failed run-off exit is distinct from a failed support check and does not select a footprint.
    Physical selectors share `Axis` and guide moves pair an axis with a direction. Constraint rows use
    `ConstraintMode` for coordinate, facing and cross-axis rows; `MovementPhase` identifies a state or collision
    sweep. Encounter sides use `EncounterAxis`, whose `XZ` corner has two physical axes rather than one.

@@ -105,7 +105,8 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
 // Whether the saved route's `block` supports the player at `position`.
 bool block_supports(const Value& route, std::int64_t block, const Value& position, const std::string& kind) {
     return supports(test::route_block(items(key(route, "blocks")).at(static_cast<std::size_t>(block))),
-                    number_at(position, 0), number_at(position, 1), kind);
+                    number_at(position, 0), number_at(position, 1),
+                    codec::from_value<SupportKind>(text(kind), "support kind"));
 }
 
 using test::route_compiler;

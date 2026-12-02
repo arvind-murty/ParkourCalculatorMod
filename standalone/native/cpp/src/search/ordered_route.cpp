@@ -36,7 +36,7 @@ std::int64_t sum(const std::vector<std::int64_t>& values, std::size_t from = 0) 
 }
 
 std::int64_t step_kinds(const Route& route) {
-    return std::count(route.kinds.begin(), route.kinds.end(), "step");
+    return std::count(route.kinds.begin(), route.kinds.end(), RouteKind::step);
 }
 
 }  // namespace
@@ -291,8 +291,8 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 }
                 for (const auto& [tick, block] : scheduled.exit_checks) {
                     const std::array<Num, 2>& p = positions.at(tick);
-                    if (supports(blocks.at(block), p[0].value, p[1].value, "run"))
-                        failed.push_back({tick, block, "run_off_still_supported"});
+                    if (supports(blocks.at(block), p[0].value, p[1].value, SupportKind::run))
+                        failed.push_back({tick, block, RunOffFailure::still_supported});
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;

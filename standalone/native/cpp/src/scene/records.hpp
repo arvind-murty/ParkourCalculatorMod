@@ -10,6 +10,20 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<RouteKind> {
+    inline static constexpr std::array<std::pair<RouteKind, std::string_view>, 4> values{{
+        {RouteKind::jump, "jump"}, {RouteKind::movement, "movement"},
+        {RouteKind::step, "step"}, {RouteKind::walk_off, "walk_off"}}};
+};
+
+template <>
+struct EnumNames<SupportKind> {
+    inline static constexpr std::array<std::pair<SupportKind, std::string_view>, 4> values{{
+        {SupportKind::contact, "contact"}, {SupportKind::initial, "initial"},
+        {SupportKind::landing, "landing"}, {SupportKind::run, "run"}}};
+};
+
+template <>
 struct EnumNames<SceneModel> {
     inline static constexpr std::array<std::pair<SceneModel, std::string_view>, 3> values{{
         {SceneModel::collision_boxes, "collision_boxes"},

@@ -139,7 +139,7 @@ TEST(ContactScheduleTests, RunSupportIsNotLimitedToTheLandingRectangle) {
     const int leg = index_of(key(full_route_source(), "jumpIndices"), 10);
     const RouteBlock& block = r.blocks.at(leg);
     EXPECT_FALSE(supports(block, 732.8, -1088.2));
-    EXPECT_TRUE(supports(block, 732.8, -1088.2, "run"));
+    EXPECT_TRUE(supports(block, 732.8, -1088.2, SupportKind::run));
     const Value p = recorded(r);
     const Value run = walls_named(p, "run:" + std::to_string(leg) + ":Z:hi").at(0);
     const Value landing = walls_named(p, "landing:" + std::to_string(leg) + ":Z:hi").at(0);

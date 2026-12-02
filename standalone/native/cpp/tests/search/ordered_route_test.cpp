@@ -28,6 +28,7 @@
 #include "search/application_records.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
+#include "scene/records.hpp"
 #include "support/repair.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
@@ -119,7 +120,8 @@ Value movement_fixture(const std::string& name) { return test::fixture("movement
 double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
 
 bool supported(const Value& blocks, std::int64_t block, double x, double z, const std::string& kind = "landing") {
-    return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z, kind);
+    return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z,
+                    codec::from_value<SupportKind>(text(kind), "support kind"));
 }
 
 Value slice(const Value& list, std::size_t from, std::size_t to) {

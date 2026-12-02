@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
@@ -102,10 +103,12 @@ struct RouteBest {
     std::optional<SolveScope> validation_scope;
 };
 
+enum class RunOffFailure { still_supported };
+
 // A support or exit check a solved candidate failed: the state, the block index and the check's kind.
 struct SupportFailure {
     std::int64_t state = 0, block = 0;
-    std::string kind;
+    std::variant<SupportKind, RunOffFailure> kind;
 };
 
 struct NumericalCallOptions {

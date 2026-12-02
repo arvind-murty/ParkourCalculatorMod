@@ -44,7 +44,7 @@ Route compile_program(const Scene& scene, const Program& program, bool require_c
     route.inputs = scene.inputs;
     route.objective = scene.objective;
     route.airtimes = {program.profile.duration};
-    route.kinds = {"movement"};
+    route.kinds = {RouteKind::movement};
     route.landing_phases = {program.profile.landing_phase};
     route.contact_entries.resize(1);
     route.walk_off_exits.resize(1);

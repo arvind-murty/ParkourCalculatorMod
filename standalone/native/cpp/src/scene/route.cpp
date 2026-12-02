@@ -43,23 +43,23 @@ Array nulls(std::size_t n) { return Array(n, kNull); }
 
 }  // namespace
 
-bool supports(const RouteBlock& block, double x, double z, const std::string& kind) {
+bool supports(const RouteBlock& block, double x, double z, SupportKind kind) {
     auto overlaps = [&](const Region& b) {
         return x + kHalfWidth > b[0].value && x - kHalfWidth < b[1].value && z + kHalfWidth > b[2].value &&
                z - kHalfWidth < b[3].value;
     };
-    if (kind == "run" && block.standing_bounds) return overlaps(*block.standing_bounds);
+    if (kind == SupportKind::run && block.standing_bounds) return overlaps(*block.standing_bounds);
     if (const auto& b = block.center_bounds) return (*b)[0].value < x && x < (*b)[1].value && (*b)[2].value < z && z < (*b)[3].value;
     return overlaps(block.bounds.value());
 }
 
-Region center_bounds(const RouteBlock& block, const std::string& kind) {
+Region center_bounds(const RouteBlock& block, SupportKind kind) {
     auto widened = [](const Region& b) {
         const Num half = flt(kHalfWidth);
         return Region{sub(b[0], half), add(b[1], half), sub(b[2], half), add(b[3], half)};
     };
-    if (kind == "run" && block.derived_standing_footprint) return *block.derived_standing_footprint;
-    if (kind == "run" && block.standing_bounds) return widened(*block.standing_bounds);
+    if (kind == SupportKind::run && block.derived_standing_footprint) return *block.derived_standing_footprint;
+    if (kind == SupportKind::run && block.standing_bounds) return widened(*block.standing_bounds);
     if (block.derived_footprint) return *block.derived_footprint;
     if (block.center_bounds) return *block.center_bounds;
     return widened(block.bounds.value());
@@ -274,7 +274,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         throw Unsupported("a route with ladder events is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
     const std::vector<std::int64_t>& airtimes = route.airtimes;
-    const std::vector<std::string>& kinds = route.kinds;
+    const std::vector<RouteKind>& kinds = route.kinds;
     const std::vector<RouteBlock>& blocks = route.blocks;
     if (allocation.empty() || allocation.size() > airtimes.size())
         fail("Invalid allocation or stage");
@@ -282,7 +282,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     const std::vector<LegProfile>& profiles = route.vertical_profiles ? *route.vertical_profiles : no_profiles;
     std::vector<bool> grounded, jump;
     std::vector<PlanEvent> events;
-    std::vector<std::tuple<std::int64_t, std::int64_t, std::string>> supports_at = {{0, 0, "initial"}};
+    std::vector<SupportCheck> supports_at = {{0, 0, SupportKind::initial}};
     std::vector<std::pair<std::int64_t, std::int64_t>> exit_checks;
     std::int64_t state = 0;
     const bool terminal = route.terminal_support_required.value_or(true);
@@ -291,13 +291,13 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", bounds[0], bounds[1]);
         std::int64_t landing = state;
         for (std::int64_t k = 0; k < extra; ++k) {
-            supports_at.emplace_back(state, i, "run");
+            supports_at.emplace_back(state, i, SupportKind::run);
             grounded.push_back(true);
             jump.push_back(false);
             ++state;
         }
         std::int64_t fire = state;
-        const std::string& kind = kinds[i];
+        const RouteKind kind = kinds[i];
         auto event = [&](std::optional<std::int64_t> landed_at) {
             return PlanEvent{static_cast<std::int64_t>(i), landing, fire, {landed_at}, extra, kinds[i]};
         };
@@ -313,17 +313,17 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         } else {
             grounded.push_back(true);
             for (std::int64_t k = 1; k < airtime; ++k) grounded.push_back(false);
-            jump.push_back(kind == "jump");
+            jump.push_back(kind == RouteKind::jump);
             for (std::int64_t k = 1; k < airtime; ++k) jump.push_back(false);
         }
-        if (kind == "walk_off") {
-            if (fire > 0) supports_at.emplace_back(fire - 1, i, "run");
+        if (kind == RouteKind::walk_off) {
+            if (fire > 0) supports_at.emplace_back(fire - 1, i, SupportKind::run);
             exit_checks.emplace_back(fire, i);
         }
         state += airtime;
         if (terminal || i + 1 < airtimes.size()) {
             bool post = route.landing_phases[i] == LandingPhase::post;
-            supports_at.emplace_back(post ? state : state - 1, i + 1, "landing");
+            supports_at.emplace_back(post ? state : state - 1, i + 1, SupportKind::landing);
         }
         events.push_back(event(state));
     }
@@ -332,20 +332,21 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     if (allocated > route.max_total_run_ticks) fail("Allocation exceeds the total run-tick limit");
     std::vector<ConstraintRow> walls;
     const Num clearance = flt(kSolverMargin);
-    std::set<std::tuple<std::int64_t, std::int64_t, std::string>> checked(supports_at.begin(), supports_at.end());
+    std::set<SupportCheck> checked(supports_at.begin(), supports_at.end());
     for (const auto& [tick, index, kind] : checked) {
         auto bounds = center_bounds(blocks.at(index), kind);
         for (int a = 0; a < 2; ++a) {
             const Axis axis = a == 0 ? Axis::x : Axis::z;
             Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
             Num upper = sub(flt(std::nextafter(bounds[2 * a + 1].value, -INFINITY)), clearance);
-            std::string name = kind + ":" + std::to_string(index) + ":" + std::string(codec::enum_name(axis));
+            std::string name = std::string(codec::enum_name(kind)) + ":" + std::to_string(index) + ":" +
+                               std::string(codec::enum_name(axis));
             walls.push_back(ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), name + ":lo", lower, tick});
             walls.push_back(ConstraintRow{Comparison::less_equal, coordinate_mode(axis), name + ":hi", upper, tick});
         }
     }
     for (const auto& [tick, index] : exit_checks) {
-        auto source = center_bounds(blocks.at(index), "run");
+        auto source = center_bounds(blocks.at(index), SupportKind::run);
         auto target = center_bounds(blocks.at(index + 1));
         const std::optional<WalkOffExit>& exit = route.walk_off_exits[index].value;
         Axis axis;
@@ -380,7 +381,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
             walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), outside,
                                           add(edge, mul(whole(direction), clearance)), fire + offset});
         std::int64_t tick = fire + entry.enter;
-        supports_at.emplace_back(tick, leg + 1, "contact");
+        supports_at.emplace_back(tick, leg + 1, SupportKind::contact);
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
             const ConstraintMode name = a == 0 ? ConstraintMode::x : ConstraintMode::z;

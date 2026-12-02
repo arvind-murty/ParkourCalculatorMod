@@ -17,6 +17,12 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<RunOffFailure> {
+    inline static constexpr std::array<std::pair<RunOffFailure, std::string_view>, 1> values{{
+        {RunOffFailure::still_supported, "run_off_still_supported"}}};
+};
+
 PKC_RECORD(VerdictVisits);
 PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);
