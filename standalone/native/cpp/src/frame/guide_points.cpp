@@ -1,6 +1,7 @@
 #include "pkc/frame/guide_points.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -284,6 +285,61 @@ Value guide_points(const Value& scene_value, const Value& route_value, const Val
     Array out;
     for (Point& point : points(scene_value, route_value, plan_value, problem_value, geometry))
         out.push_back(object(std::move(point.fields)));
+    return array(std::move(out));
+}
+
+Value contact_guides(const Value& scene_value, const Value& route_value, const Value& plan_value,
+                     const Value& beyond_value) {
+    const Object& route = fields(route_value);
+    const Array& events = items(at(fields(plan_value), "events"));
+    const Array& solids = items(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
+    const SolidOwners owners = solid_owners(scene_value);
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    struct Guide {
+        std::int64_t tick;
+        Object fields;
+        std::array<double, 4> bounds;  // x lo, z lo, x hi, z hi of the region rows at the contact's first tick
+    };
+    std::vector<Guide> guides;
+    for (const Value& e : items(get_or_null(route, "contactEvents"))) {
+        const Object& event = fields(e);
+        const std::int64_t leg = as_int(at(event, "leg"));
+        if (leg >= static_cast<std::int64_t>(events.size())) continue;
+        const Object& at_leg = fields(events[static_cast<std::size_t>(leg)]);
+        if (is_null(get_or_null(at_leg, "landing")) && is_null(get_or_null(at_leg, "end"))) continue;
+        const std::int64_t jump = as_int(at(at_leg, "jump"));
+        const Array rows = contact_region_rows(event, jump);
+        std::int64_t tick = std::numeric_limits<std::int64_t>::max();
+        for (const Value& row : rows) tick = std::min(tick, as_int(at(fields(row), "t1")));
+        std::array<double, 4> bounds{-kInf, -kInf, kInf, kInf};
+        for (const Value& r : rows) {
+            const Object& row = fields(r);
+            if (as_int(at(row, "t1")) != tick) continue;
+            const int axis = as_text(at(row, "mode")) == "X" ? 0 : 1;
+            const std::string& cmp = as_text(at(row, "cmp"));
+            const double rhs = num(at(row, "rhs")).value;
+            if (cmp != "LE") bounds[axis] = std::max(bounds[axis], rhs);
+            if (cmp != "GE") bounds[axis + 2] = std::min(bounds[axis + 2], rhs);
+        }
+        const std::string kind = as_text(at(event, "axis")) != "Y"             ? "wall"
+                                 : as_int(at(event, "direction")) < 0 ? "support"
+                                                                       : "ceiling";
+        Array region;
+        for (const double bound : bounds) region.push_back(std::isfinite(bound) ? real(bound) : kNull);
+        guides.push_back({tick,
+                          {{"kind", text(kind)}, {"tick", integer_value(tick)}, {"region", array(std::move(region))},
+                           {"surface", get_or_null(event, "surface")},
+                           {"blocks", array(names(owners_of(solid_indices(items(at(event, "boxes")), solids), owners)))}},
+                          bounds});
+    }
+    std::stable_sort(guides.begin(), guides.end(), [](const Guide& a, const Guide& b) { return a.tick < b.tick; });
+    std::array<double, 2> next{num(items(beyond_value)[0]).value, num(items(beyond_value)[1]).value};
+    for (auto guide = guides.rbegin(); guide != guides.rend(); ++guide) {
+        for (int axis = 0; axis < 2; ++axis) next[axis] = std::clamp(next[axis], guide->bounds[axis], guide->bounds[axis + 2]);
+        guide->fields.emplace_back("point", array({real(next[0]), real(next[1])}));
+    }
+    Array out;
+    for (Guide& guide : guides) out.push_back(object(std::move(guide.fields)));
     return array(std::move(out));
 }
 

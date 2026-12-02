@@ -155,6 +155,10 @@ a contact event (floor, ceiling or wall) for `contact:region`, or the route bloc
 past or reaching. Rows of the named movement cases stay unmapped. `tight_points.py collect` and `summarize` run it over the unpacked runs
 ([results/tight-points.md](results/tight-points.md)).
 
+`pkc::frame::contact_guides` turns the route's contact events (the take-off floor, landings and steps, ceilings,
+walls) into distinct guide points in tick order: each region's point nearest the next one's, the last one's nearest
+a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
+
 `pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
 acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), the allowed heading whose
 landing lies nearest the next guide point. A held heading lands on a circle around the coast point, and each of the

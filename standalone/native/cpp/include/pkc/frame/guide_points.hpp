@@ -29,6 +29,13 @@ Value ground_contacts(const Value& scene, const Value& route, const Value& plan)
 // - kind 'unmapped' otherwise (the named movement cases' own rows), with no blocks.
 Value guide_points(const Value& scene, const Value& route, const Value& plan, const Value& problem);
 
+// The route's contacts as distinct guide points, in tick order: each contact event (a landing or step on a floor, a
+// ceiling, a wall; the take-off's own floor too) with the tick of its first region rows, that region [x lo, z lo,
+// x hi, z hi] (null where a side is unbounded), its surface and blocks, and its point: the region's point nearest the
+// next contact's point, the last one's nearest `beyond` [x, z] (the guide point past the sequence). A landing's point
+// is the edge of its region toward where the route goes next.
+Value contact_guides(const Value& scene, const Value& route, const Value& plan, const Value& beyond);
+
 // The guide points whose rows are tight at `replay` (validate's or validate_controls' output, with the witness's
 // vertical positions `y`), each with its slack. An obstacle point keeps the corners of its face at the witness's
 // height that the player is at or past, or reaches before the next tick, whichever tick it binds at; a face pressed

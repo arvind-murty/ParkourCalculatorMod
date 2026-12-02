@@ -99,7 +99,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/constraints/hit_events.hpp](../native/cpp/include/pkc/constraints/hit_events.hpp) | 295 |
 | [native/cpp/include/pkc/constraints/variants.hpp](../native/cpp/include/pkc/constraints/variants.hpp) | 4845 |
 | [native/cpp/include/pkc/envelopes.hpp](../native/cpp/include/pkc/envelopes.hpp) | 961 |
-| [native/cpp/include/pkc/frame/guide_points.hpp](../native/cpp/include/pkc/frame/guide_points.hpp) | 2904 |
+| [native/cpp/include/pkc/frame/guide_points.hpp](../native/cpp/include/pkc/frame/guide_points.hpp) | 3540 |
 | [native/cpp/include/pkc/frame/moves.hpp](../native/cpp/include/pkc/frame/moves.hpp) | 1025 |
 | [native/cpp/include/pkc/frame/natural_jump.hpp](../native/cpp/include/pkc/frame/natural_jump.hpp) | 1487 |
 | [native/cpp/include/pkc/gate.hpp](../native/cpp/include/pkc/gate.hpp) | 765 |
@@ -183,7 +183,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/constraints/variants.cpp](../native/cpp/src/constraints/variants.cpp) | 35269 |
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 21925 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 510 |
-| [native/cpp/src/frame/guide_points.cpp](../native/cpp/src/frame/guide_points.cpp) | 17627 |
+| [native/cpp/src/frame/guide_points.cpp](../native/cpp/src/frame/guide_points.cpp) | 21022 |
 | [native/cpp/src/frame/moves.cpp](../native/cpp/src/frame/moves.cpp) | 2239 |
 | [native/cpp/src/frame/natural_jump.cpp](../native/cpp/src/frame/natural_jump.cpp) | 6018 |
 | [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 5476 |
@@ -285,7 +285,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/constraints/encounters_test.cpp](../native/cpp/tests/constraints/encounters_test.cpp) | 42620 |
 | [native/cpp/tests/constraints/variants_test.cpp](../native/cpp/tests/constraints/variants_test.cpp) | 16686 |
 | [native/cpp/tests/envelopes_test.cpp](../native/cpp/tests/envelopes_test.cpp) | 1243 |
-| [native/cpp/tests/frame/guide_points_test.cpp](../native/cpp/tests/frame/guide_points_test.cpp) | 6198 |
+| [native/cpp/tests/frame/guide_points_test.cpp](../native/cpp/tests/frame/guide_points_test.cpp) | 8378 |
 | [native/cpp/tests/frame/moves_test.cpp](../native/cpp/tests/frame/moves_test.cpp) | 2844 |
 | [native/cpp/tests/frame/natural_jump_test.cpp](../native/cpp/tests/frame/natural_jump_test.cpp) | 4704 |
 | [native/cpp/tests/gate_test.cpp](../native/cpp/tests/gate_test.cpp) | 2814 |
@@ -1339,7 +1339,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2766 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 14995 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 15333 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |

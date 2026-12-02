@@ -110,6 +110,40 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
     EXPECT_GT(corners, 0) << dumps(points, false, true);
 }
 
+// Two jumps, start -> mid -> goal, the goal off to +Z: each landing's point is the edge of its region toward the next
+// point, the last one's toward the point past the route.
+TEST(ContactGuideTests, EachLandingPointsAtTheEdgeTowardTheNextPoint) {
+    REQUIRE_WORKER();
+    Object request = test::flat_request();
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                    {"id": "mid", "boxes": [[5, 0, -1, 6, 1, 1]]},
+                                    {"id": "goal", "boxes": [[8, 0, 1, 9, 1, 3]]}])"));
+    const Value scene = prepare_scene(object(request));
+    const Value best = solved_best(scene);
+    ASSERT_FALSE(is_null(best));
+    const Value rebuilt = witness_problem(scene, best);
+    const Value beyond = json("[20.0, 2.5]");
+    const Array guides = items(frame::contact_guides(scene, key(rebuilt, "route"), key(rebuilt, "plan"), beyond));
+    // The take-off's floor comes first, then the landings.
+    std::vector<const Value*> landings;
+    for (const Value& guide : guides)
+        if (as_text(key(guide, "kind")) == "support" && !json_equal(key(guide, "blocks"), json(R"(["start"])")))
+            landings.push_back(&guide);
+    ASSERT_EQ(2u, landings.size()) << dumps(array(guides), false, true);
+    EXPECT_TRUE(json_equal(key(*landings[0], "blocks"), json(R"(["mid"])")));
+    EXPECT_TRUE(json_equal(key(*landings[1], "blocks"), json(R"(["goal"])")));
+    for (std::size_t i = 1; i < guides.size(); ++i)
+        EXPECT_LE(as_int(key(guides[i - 1], "tick")), as_int(key(guides[i], "tick")));
+    auto point = [](const Value& guide, int axis) { return number(items(key(guide, "point"))[axis]); };
+    auto bound = [](const Value& guide, int side) { return number(items(key(guide, "region"))[side]); };
+    // The goal's point: its x+ edge, at z 2.5 (inside its z extent).
+    EXPECT_EQ(bound(*landings[1], 2), point(*landings[1], 0));
+    EXPECT_EQ(2.5, point(*landings[1], 1));
+    // Mid's point: its x+ edge and its z+ edge, the corner toward the goal's point.
+    EXPECT_EQ(bound(*landings[0], 2), point(*landings[0], 0));
+    EXPECT_EQ(bound(*landings[0], 3), point(*landings[0], 1));
+}
+
 // A side of the pillar is its expanded face on that axis, ending at the corners of its expanded box; a plane off the
 // face is no side.
 TEST(SideCornerTests, ASideEndsAtThePillarsExpandedCorners) {
