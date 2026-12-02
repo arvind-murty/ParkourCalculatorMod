@@ -110,6 +110,7 @@ Value natural_jump(const Value& start_value, const Value& coefficients_value, co
     const std::array<double, 2> coast{p0[0] + alpha[ticks] * v0[0], p0[1] + alpha[ticks] * v0[1]};
     double heading = std::atan2(target[1] - coast[1], target[0] - coast[0]);
     if (heading < 0) heading += kTau;
+    const double aimed = heading;
     if (!headings.empty() && std::none_of(headings.begin(), headings.end(), [&](const auto& a) {
             return a.first <= heading && heading <= a.second;
         })) {
@@ -136,6 +137,7 @@ Value natural_jump(const Value& start_value, const Value& coefficients_value, co
     for (const Row& row : rows) miss = std::max(miss, violation(row, d(items(positions[row.tick])[row.axis])));
     return object({{"fits", boolean(!headings.empty())},
                    {"heading", real(heading)},
+                   {"turn", real(turn(heading, aimed))},
                    {"positions", array(std::move(positions))},
                    {"distance", real(std::hypot(p[0] - target[0], p[1] - target[1]))},
                    {"miss", real(miss)}});

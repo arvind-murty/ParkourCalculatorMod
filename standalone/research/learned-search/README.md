@@ -143,6 +143,18 @@ solved), matched by `move_key` and the parent's duration; a key shared by two pa
 parent's fate. `moves_dataset.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run (skipping outputs that
 exist); `summarize` counts the states that give a real choice.
 
+## Natural jumps of the offered moves
+
+`frame_facts natural REPORT OUT` walks each feasible anchor arrival as `moves` does (the same offered moves and the
+same taken test). At every decision state it writes every move offered there, with the search's screen reason, its
+airtime and, for a jump, its natural jump (`pkc/frame/natural_jump.hpp`): from the arrival's solved state at that
+tick toward the frame's anchor guide point, under the move's own rows (its landing and contact regions, from the
+program's rows after the decision) and the per-tick coefficients of the gate's analysis of the move's program. The
+anchor guide point is what the search aims its node objective at before any move is chosen, so the target carries
+nothing of the choice. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run; `summarize`
+ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
+states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)).
+
 ## Guide points from a solve
 
 `frame_facts tight REPORT OUT` writes one JSON line per feasible record: its numerical problem rebuilt from the

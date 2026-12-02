@@ -15,8 +15,9 @@ namespace pkc::frame {
 // Held heading u = (cos heading, sin heading) puts state t at p + alpha_t v + beta_t u, so the landings form a circle
 // around the coast point and each row allows an arc of headings; the heading is the allowed one nearest to the one
 // pointing from the coast point at the target. Returns {fits (some heading meets every row), heading (radians, the
-// acceleration's angle from +X toward +Z), positions [[x, z]] for every state, distance (landing to target), miss (the
-// worst row violation: 0 when it fits)}. When no heading meets every row, the heading is the unconstrained one.
+// acceleration's angle from +X toward +Z), turn (radians the rows turned it away from the target), positions
+// [[x, z]] for every state, distance (landing to target), miss (the worst row violation: 0 when it fits)}. When no
+// heading meets every row, the heading is the unconstrained one.
 Value natural_jump(const Value& start, const Value& coefficients, const Value& target, const Value& rows);
 
 }  // namespace pkc::frame

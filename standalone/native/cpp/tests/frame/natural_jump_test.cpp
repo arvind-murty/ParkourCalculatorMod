@@ -61,6 +61,7 @@ TEST(NaturalJumpTests, AnUnconstrainedJumpHeadsFromTheCoastPointAtTheTarget) {
     const double reach = std::hypot(number(landing[0]) - cx, number(landing[1]) - cz);
     EXPECT_NEAR(number(key(jump, "distance")), std::fabs(std::hypot(4.0 - cx, 2.5 - cz) - reach), 1e-12);
     EXPECT_EQ(0., number(key(jump, "miss")));
+    EXPECT_EQ(0., number(key(jump, "turn")));
 }
 
 TEST(NaturalJumpTests, ARowItCrossesHoldsTheHeadingAtTheRowsBound) {
@@ -73,6 +74,7 @@ TEST(NaturalJumpTests, ARowItCrossesHoldsTheHeadingAtTheRowsBound) {
     EXPECT_NEAR(number(items(items(key(held, "positions")).back())[1]), 2.35, 1e-12);
     EXPECT_LT(number(key(held, "miss")), 1e-12);
     EXPECT_GT(number(key(held, "distance")), number(key(free, "distance")));
+    EXPECT_NEAR(number(key(held, "turn")), std::fabs(number(key(held, "heading")) - number(key(free, "heading"))), 1e-15);
     // Turning further from the target only lands farther from it.
     for (const double away : {1e-3, 1e-2}) {
         const double heading = number(key(held, "heading")) - away;

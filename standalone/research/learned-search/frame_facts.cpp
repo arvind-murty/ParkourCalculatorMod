@@ -4,6 +4,9 @@
 // witness as the independent replay rebuilds it, whether replaying the witness facings on it reproduces the witness
 // positions exactly, its guide points before solving and the tight ones (pkc/frame/guide_points.hpp).
 //
+// frame_facts moves and natural: the moves offered at each decision state along each arrival, with what the search did
+// with them (moves) or their natural jumps (natural); see each below.
+//
 // frame_facts sequence: one named move sequence built and solved once (see sequence below).
 #include <algorithm>
 #include <array>
@@ -23,6 +26,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/frame/guide_points.hpp"
 #include "pkc/frame/moves.hpp"
+#include "pkc/frame/natural_jump.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -201,6 +205,52 @@ struct RecordedFates {
     }
 };
 
+// A move the generators build from a decision state, with its program.
+struct Offered {
+    MovementChoice choice;
+    std::string generator;
+    Program child;
+};
+
+// Every move the core's generators build from `program` (all of them, unscreened), in generator order.
+std::vector<Offered> offered_moves(const GenerationContext& base, const Program& program) {
+    GenerationContext context = base;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = base.max_inputs - program.profile.duration;
+    std::vector<Offered> out;
+    for (const char* kind : {"normal", "stepping", "ceiling"})
+        for (const MovementChoice& choice : generate_choices(kind, context))
+            if (std::optional<Program> child = append_choice(program, choice)) out.push_back({choice, kind, std::move(*child)});
+    return out;
+}
+
+// Whether `child`, a move from `parent`, is the one `arrival` took: the same moves so far, and every row the move adds
+// is one of the arrival's (`arrival_rows`, row_text).
+bool takes(const Program& parent, const Program& child, const Program& arrival, const std::set<std::string>& arrival_rows) {
+    bool same = child.profile.duration <= arrival.profile.duration &&
+                move_signature(child, child.profile.duration) == move_signature(arrival, child.profile.duration);
+    for (std::size_t r = parent.profile.position_constraints.size(); same && r < child.profile.position_constraints.size(); ++r)
+        same = arrival_rows.count(row_text(child.profile.position_constraints[r])) > 0;
+    return same;
+}
+
+// The program a frame starts from: its parent candidate's recorded program, `initial` for the first frame; null when
+// the parent's program was not recorded.
+const Program* frame_start(const Object& frame, const std::map<std::string, Program>& programs, const Program& initial) {
+    const Value& parent = get_or_null(frame, "parent");
+    const Value candidate = is_null(parent) ? kNull : get_or_null(fields(parent), "candidate");
+    if (is_null(candidate)) return &initial;
+    const auto found = programs.find(as_text(candidate));
+    return found == programs.end() ? nullptr : &found->second;
+}
+
+std::set<std::string> rows_of(const Program& program) {
+    std::set<std::string> out;
+    for (const PositionConstraint& row : program.profile.position_constraints) out.insert(row_text(row));
+    return out;
+}
+
 int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "") {
     const std::optional<RecordedFates> recorded =
         records_path.empty() ? std::nullopt : std::optional<RecordedFates>(RecordedFates(records_path));
@@ -230,11 +280,9 @@ int moves(const std::string& report_path, const std::string& out_path, const std
     for (const Value& frame_value : frames) {
         const Object& frame = fields(frame_value);
         const std::int64_t frame_id = as_int(at(frame, "id"));
-        const Value& parent = get_or_null(frame, "parent");
-        const Value candidate = is_null(parent) ? kNull : get_or_null(fields(parent), "candidate");
-        const auto start_found = is_null(candidate) ? record_programs.end() : record_programs.find(as_text(candidate));
-        if (!is_null(candidate) && start_found == record_programs.end()) continue;
-        const Program& start = start_found == record_programs.end() ? initial : start_found->second;
+        const Program* start_program = frame_start(frame, record_programs, initial);
+        if (!start_program) continue;
+        const Program& start = *start_program;
         // What the search solved in this frame (feasible nodes and arrivals): a move one of them contains was tried.
         struct Solved {
             Program program;
@@ -289,15 +337,10 @@ int moves(const std::string& report_path, const std::string& out_path, const std
             if (as_text(at(record, "status")) != "feasible") continue;
             const std::string id = as_text(at(record, "id"));
             const Program& arrival = record_programs.at(id);
-            std::set<std::string> arrival_rows;
-            for (const PositionConstraint& row : arrival.profile.position_constraints) arrival_rows.insert(row_text(row));
+            const std::set<std::string> arrival_rows = rows_of(arrival);
             Program program = start;
             ++walked;
             while (program.profile.duration < arrival.profile.duration) {
-                GenerationContext context = base;
-                context.program = std::make_shared<const Program>(program);
-                context.state = boundary_state(program);
-                context.max_inputs = base.max_inputs - program.profile.duration;
                 const auto key = std::make_pair(frame_id, move_signature(program, program.profile.duration) + "#" +
                                                               std::to_string(program.profile.duration));
                 auto [entry, fresh] = states.try_emplace(key);
@@ -309,30 +352,20 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                     const Value proof = gate.check_program(std::make_shared<const Program>(child), kNull).first;
                     return is_null(proof) ? kNull : get_or_null(fields(proof), "reason");
                 };
-                for (const char* kind : {"normal", "stepping", "ceiling"})
-                    for (const MovementChoice& choice : generate_choices(kind, context)) {
-                        std::optional<Program> child = append_choice(program, choice);
-                        if (!child) continue;
-                        const auto index = static_cast<std::int64_t>(children.size());
-                        if (fresh)
-                            state.moves.push_back(object({{"move", text(frame::describe(choice))},
-                                                          {"generator", text(kind)},
-                                                          {"screen", screened(*child)},
-                                                          {"solved", boolean(tried(program, *child))},
-                                                          {"excluded", saved_exclusion(*child)},
-                                                          {"record", recorded ? recorded->record(frame_id, program.profile.duration,
-                                                                                                 move_key(program, *child))
-                                                                              : kNull}}));
-                        // Taken: the same moves as the arrival so far, and every row the move adds is one of the arrival's.
-                        bool same = child->profile.duration <= arrival.profile.duration &&
-                                    move_signature(*child, child->profile.duration) ==
-                                        move_signature(arrival, child->profile.duration);
-                        for (std::size_t r = program.profile.position_constraints.size();
-                             same && r < child->profile.position_constraints.size(); ++r)
-                            same = arrival_rows.count(row_text(child->profile.position_constraints[r])) > 0;
-                        if (same) matches.push_back(index);
-                        children.push_back(std::move(*child));
-                    }
+                for (Offered& offer : offered_moves(base, program)) {
+                    const auto index = static_cast<std::int64_t>(children.size());
+                    if (fresh)
+                        state.moves.push_back(object({{"move", text(frame::describe(offer.choice))},
+                                                      {"generator", text(offer.generator)},
+                                                      {"screen", screened(offer.child)},
+                                                      {"solved", boolean(tried(program, offer.child))},
+                                                      {"excluded", saved_exclusion(offer.child)},
+                                                      {"record", recorded ? recorded->record(frame_id, program.profile.duration,
+                                                                                             move_key(program, offer.child))
+                                                                          : kNull}}));
+                    if (takes(program, offer.child, arrival, arrival_rows)) matches.push_back(index);
+                    children.push_back(std::move(offer.child));
+                }
                 if (fresh) {
                     state.frame = frame_id;
                     state.tick = program.profile.duration;
@@ -364,6 +397,115 @@ int moves(const std::string& report_path, const std::string& out_path, const std
     }
     std::cerr << walked << " arrivals walked, " << order.size() << " states, " << unmatched << " unmatched, " << ambiguous
               << " ambiguous steps\n";
+    return 0;
+}
+
+// frame_facts natural REPORT OUT: the natural jump of every jump move offered along each feasible anchor arrival. At
+// each decision state of the arrival (as `moves` walks it), every move the generators build from there, with the
+// search's screen reason and, for a jump, its natural jump (frame/natural_jump.hpp) from the arrival's solved state at
+// that tick (the witness's position and velocity) toward the frame's anchor guide point, under the move's own rows
+// and per-tick coefficients from the gate's analysis of the move's program. The target is the anchor guide point,
+// which the search aims its node objective at before any move is chosen, so it carries nothing of the choice. One
+// JSON line per (arrival, state): frame, tick, record, target, start, taken (move indices) and moves.
+int natural(const std::string& report_path, const std::string& out_path) {
+    const Value report = read_report(report_path);
+    const Object& result = fields(at(fields(report), "result"));
+    const Value scene = prepare_scene(at(result, "effectiveRequest"));
+    GenerationContext base;
+    base.scene = std::make_shared<const GenerationScene>(scene);
+    base.threshold = Num{0., false};
+    base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
+    InteractionGate gate(scene);
+    const Array& frames = items(at(fields(at(fields(at(result, "searchState")), "dfs")), "frames"));
+    std::map<std::string, Program> record_programs;
+    for (const Value& frame : frames)
+        for (const Value& record : items(at(fields(frame), "records")))
+            if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
+                record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
+    const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
+    std::ofstream out(out_path);
+    int states = 0, unmatched = 0, unanalyzed = 0;
+    for (const Value& frame_value : frames) {
+        const Object& frame = fields(frame_value);
+        const Program* start = frame_start(frame, record_programs, initial);
+        const Value& guide = get_or_null(frame, "guide");
+        if (!start || is_null(guide) || is_null(get_or_null(fields(guide), "target"))) continue;
+        const Array& anchor = items(at(fields(guide), "target"));
+        const Value target = array({anchor[0], anchor[2]});
+        for (const Value& record_value : items(at(frame, "records"))) {
+            const Object& record = fields(record_value);
+            if (as_text(at(record, "status")) != "feasible" || is_null(get_or_null(record, "witness"))) continue;
+            const Program& arrival = record_programs.at(as_text(at(record, "id")));
+            const std::set<std::string> arrival_rows = rows_of(arrival);
+            const Object& witness = fields(at(fields(at(record, "witness")), "candidate"));
+            const Array &positions = items(at(witness, "positions")), &velocities = items(at(witness, "velocity"));
+            Program program = *start;
+            while (program.profile.duration < arrival.profile.duration) {
+                const std::int64_t tick = program.profile.duration;
+                const Value state_start = object({{"position", positions.at(tick)}, {"velocity", velocities.at(tick)}});
+                std::vector<Offered> offers = offered_moves(base, program);
+                Array moves, taken;
+                std::optional<std::size_t> next;
+                for (std::size_t i = 0; i < offers.size(); ++i) {
+                    const Program& child = offers[i].child;
+                    const Value proof = gate.check_program(std::make_shared<const Program>(child), kNull).first;
+                    Object move{{"move", text(frame::describe(offers[i].choice))},
+                                {"generator", text(offers[i].generator)},
+                                {"screen", is_null(proof) ? kNull : get_or_null(fields(proof), "reason")},
+                                {"airtime", integer_value(child.profile.duration - tick)}};
+                    Value jump = kNull;
+                    if (child.profile.jump.at(static_cast<std::size_t>(tick))) {
+                        const auto analysis = gate.analysis(std::make_shared<const Program>(child));
+                        if (analysis) {
+                            const Object& model = fields(analysis->model);
+                            const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
+                            const Value coefficients =
+                                object({{"magnitude", array(Array(magnitude.begin() + tick, magnitude.end()))},
+                                        {"friction", array(Array(friction.begin() + tick, friction.end()))}});
+                            // The move's own rows: the program's single-tick X/Z rows after the decision (its
+                            // landing and contact regions among them; the parent's end at `tick`).
+                            Array rows, names;
+                            for (const Value& wall_value : items(at(model, "walls"))) {
+                                const Object& wall = fields(wall_value);
+                                const std::string& mode = as_text(at(wall, "mode"));
+                                const std::int64_t t1 = as_int(at(wall, "t1"));
+                                if ((mode != "X" && mode != "Z") || !is_null(get_or_null(wall, "t2")) || t1 <= tick) continue;
+                                rows.push_back(object({{"mode", text(mode)}, {"t1", integer_value(t1 - tick)},
+                                                       {"cmp", at(wall, "cmp")}, {"rhs", at(wall, "rhs")}}));
+                                names.push_back(get_or_null(wall, "name"));
+                            }
+                            Object natural_jump = fields(frame::natural_jump(state_start, coefficients, target, array(std::move(rows))));
+                            natural_jump.erase(std::remove_if(natural_jump.begin(), natural_jump.end(),
+                                                              [](const auto& e) { return e.first == "positions"; }),
+                                               natural_jump.end());
+                            natural_jump.emplace_back("rows", array(std::move(names)));
+                            jump = object(std::move(natural_jump));
+                        } else {
+                            ++unanalyzed;
+                        }
+                    }
+                    move.emplace_back("natural", jump);
+                    moves.push_back(object(std::move(move)));
+                    if (takes(program, child, arrival, arrival_rows)) {
+                        taken.push_back(integer_value(static_cast<std::int64_t>(i)));
+                        if (!next) next = i;
+                    }
+                }
+                out << dumps(object({{"frame", at(frame, "id")}, {"tick", integer_value(tick)}, {"record", at(record, "id")},
+                                     {"target", target}, {"start", state_start}, {"taken", array(std::move(taken))},
+                                     {"moves", array(std::move(moves))}}),
+                             false, true)
+                    << '\n';
+                ++states;
+                if (!next) {
+                    ++unmatched;
+                    break;
+                }
+                program = std::move(offers[*next].child);
+            }
+        }
+    }
+    std::cerr << states << " states, " << unmatched << " unmatched, " << unanalyzed << " jumps without an analysis\n";
     return 0;
 }
 
@@ -518,7 +660,9 @@ int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
+    if (command == "natural" && argc == 4) return natural(argv[2], argv[3]);
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | sequence CASE MOVES OUT SECONDS\n";
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | natural REPORT OUT | "
+                 "sequence CASE MOVES OUT SECONDS\n";
     return 2;
 }
