@@ -561,7 +561,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
         EXPECT_TRUE(json_eq(json(R"("suspended")"), text(outcome(test::solve_result(other), "m", policy).status)));
     }
     // An unresolved branch is infeasible, not unfinished work.
-    const Value done = to_value(RepairBranch{{}, {}, {}, {}, {}, {}, text("done")});
+    const Value done = to_value(RepairBranch{{}, {}, {}, {}, {}, {}, "done"});
     const Value other =
         with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved", array({done})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), text(outcome(test::solve_result(other), "m", policy).status)));
@@ -599,7 +599,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                             text(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-        array({to_value(RepairBranch{{}, {}, {}, {}, {}, {}, text("uncertain_interactions")})})));
+        array({to_value(RepairBranch{{}, {}, {}, {}, {}, {}, "uncertain_interactions"})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
                         text(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");

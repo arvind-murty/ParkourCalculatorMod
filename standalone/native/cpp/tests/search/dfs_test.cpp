@@ -657,7 +657,7 @@ Tree recovery_tree(const Recovery& rule) {
                     with(fields(best), "plan",
                          object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}}))));
                 const std::string branch = std::to_string(n) + ":" + std::to_string(i);
-                alternatives.push_back(to_value(AcceptedVariant{branch, held, kNull, array({}), RepairBranch{}, {}}));
+                alternatives.push_back(to_value(AcceptedVariant{branch, held, {}, {}, RepairBranch{}, {}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -769,7 +769,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                     fields(best), "plan",
                     object({{"ticks", integer_value(n)}, {"walls", array(std::move(fallback_walls))}}))));
                 const std::string branch = std::to_string(n) + ":" + std::to_string(i);
-                alternatives.push_back(to_value(AcceptedVariant{branch, held, kNull, array({}), RepairBranch{}, {}}));
+                alternatives.push_back(to_value(AcceptedVariant{branch, held, {}, {}, RepairBranch{}, {}}));
             }
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
@@ -1525,7 +1525,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"alternativeBranchKey", text(branch)}})));
     };
     const auto accepted = [](const std::string& branch, const Value& best) {
-        return to_value(AcceptedVariant{branch, route_best_from_value(best), kNull, array({}), RepairBranch{}, {}});
+        return to_value(AcceptedVariant{branch, route_best_from_value(best), {}, {}, RepairBranch{}, {}});
     };
     NodeCheck check;
     check.node_best = [&](std::int64_t n) {

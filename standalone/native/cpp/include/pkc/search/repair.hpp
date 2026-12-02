@@ -54,14 +54,24 @@ SolveResult solve_contact_branches(const Value& route, const std::vector<LegProf
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants);
 
+// A generated branch's family meta: its variant's family, switch ticks and decisions with their key.
+struct BranchMeta {
+    std::string family;
+    std::vector<std::int64_t> switches;
+    std::vector<BranchChoice> branch_choices;
+    std::string branch_key;
+};
+
 // A contact branch: the rows a solve adds to the route and the route's hits, with its queue score, the yaw it
-// warm-starts from, its family meta, why it ended unresolved (`cause`) and a held branch's selected passages.
+// warm-starts from (null: the route's own), its family meta, why it ended unresolved (`cause`) and a held branch's
+// selected passages.
 struct RepairBranch {
-    Value score;
+    Num score;
     std::vector<ConstraintRow> rows;
     Array passages, hits;
-    Value warm_yaw;
-    std::optional<Value> meta, cause;
+    Nullable<std::vector<Num>> warm_yaw;
+    std::optional<BranchMeta> meta;
+    std::optional<std::string> cause;
     std::optional<std::vector<Passage>> selected;  // the passages the branch's variant selected
 };
 
@@ -72,14 +82,15 @@ RepairBranch repair_branch_from_value(const Value& value);
 std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& passages, const Array& hits);
 
 // A branch whose solve the repair loop accepted: its witness, branch family (null outside one), the alarm ticks a
-// confirmation walk re-solves, and the branch itself. The walk adds the confirmed point (a RouteBest's JSON) or
-// "rejected".
+// confirmation walk re-solves, and the branch itself. The walk adds its outcome: the confirmed point, or null when
+// the re-solve rejected it.
 struct AcceptedVariant {
     std::string branch;
     RouteBest best;
-    Value family, alarm_ticks;
+    Nullable<std::string> family;
+    std::vector<std::int64_t> alarm_ticks;
     RepairBranch state;
-    std::optional<Value> confirmation;
+    std::optional<Nullable<RouteBest>> confirmation;
 };
 
 Value to_value(const AcceptedVariant& variant);
@@ -87,7 +98,7 @@ AcceptedVariant accepted_variant_from_value(const Value& value);
 
 // One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
 struct RepairMember {
-    Value switches;
+    std::vector<std::int64_t> switches;
     std::string status = "held";
     Nullable<CandidateRank> rank;
     Nullable<Num> objective;
@@ -100,7 +111,7 @@ struct RepairMember {
 struct RepairFamily {
     OrderedMap<std::shared_ptr<RepairMember>> points;
     std::vector<std::string> order;
-    Value source{nullptr};
+    Nullable<std::string> source;  // the branch key of the repair source that generated it; null for the main one
     bool done = false;
 
     RepairMember* point(const std::string& name) {
@@ -111,10 +122,11 @@ struct RepairFamily {
 
 // A fixed-allocation collision repair: the branch's solve inputs and its generator's saved state.
 struct RepairSource {
-    Value route, plan, vertical, candidate, score;
+    Value route, plan, vertical, candidate;
+    Num score;
     std::vector<ConstraintRow> rows;
     Array passages, hits;
-    Value meta;
+    Nullable<BranchMeta> meta;
     std::optional<Value> state;
 };
 
@@ -142,7 +154,7 @@ struct RepairState {
     Nullable<SolveResult> accepted_result;
     Nullable<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
-    Value reference_warm_yaw;  // the first accepted yaw, or null
+    Nullable<std::vector<Num>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
     OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     Value constraint_generation;  // the generator's saved state, or null without one
@@ -155,6 +167,6 @@ Value to_value(const RepairState& state);
 
 // A decision check's held alternatives, best first.
 std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
-                                               const std::optional<RepairBranch>& incumbent, const Value& objective);
+                                               const std::optional<RepairBranch>& incumbent, const std::string& sense);
 
 }  // namespace pkc

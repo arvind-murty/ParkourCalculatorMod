@@ -51,6 +51,7 @@ PKC_RECORD(ContactConflictLog);
 PKC_RECORD(WallHitGeneration);
 PKC_RECORD(ContactAttempt);
 PKC_RECORD(RepairResume);
+PKC_RECORD(BranchMeta);
 PKC_RECORD(RepairBranch);
 PKC_RECORD(AcceptedVariant);
 PKC_RECORD(RepairMember);
@@ -238,6 +239,14 @@ void describe(R& r, V& v, RepairResume*) {
     v.req("compatible", r.compatible);
     v.req("exact", r.exact);
     v.req("resumedBranches", r.resumed_branches);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, BranchMeta*) {
+    v.req("family", m.family);
+    v.req("switches", m.switches);
+    v.req("branchChoices", m.branch_choices);
+    v.req("branchKey", m.branch_key);
 }
 
 template <class R, class V>
