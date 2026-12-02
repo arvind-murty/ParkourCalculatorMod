@@ -51,8 +51,18 @@ struct LegProfile {
     std::optional<std::string> source_block, target_block, profile_kind;
 };
 
-// A prepared route: one leg per airtime between consecutive blocks. Contact and ceiling events stay JSON until their
-// own records exist.
+// A selected ceiling on a leg: at input `offset` the player's head meets the underside `plane` of its member `boxes`,
+// inside the tangent `regions`; `avoid_before` holds leg-relative rows before it.
+struct CeilingEvent {
+    std::int64_t leg = 0, offset = 0;
+    Num plane;
+    std::vector<Box> boxes;
+    std::vector<Region> regions;
+    std::optional<std::vector<ConstraintRow>> avoid_before;
+};
+
+// A prepared route: one leg per airtime between consecutive blocks. Passages, wall hits and ladder events are
+// deprecated: prepare_route refuses them, and schedule refuses a saved route that has any.
 struct Route {
     std::int64_t version = 1;
     SceneInitial initial;
@@ -66,8 +76,9 @@ struct Route {
     std::int64_t max_total_run_ticks = 0;
     std::vector<std::array<std::int64_t, 2>> run_bounds;
     std::vector<ConstraintRow> constraints;
-    std::vector<Value> passages, hit_events, ceiling_events, ladder_events;
-    std::optional<Value> movement_units;
+    std::vector<Value> passages, hit_events, ladder_events;
+    std::vector<CeilingEvent> ceiling_events;
+    std::optional<std::vector<std::vector<MovementUnit>>> movement_units;  // per leg
     std::vector<ContactEvent> contact_events;
     std::optional<ProfileDerivation> profile_derivation;
     std::optional<bool> shared_movement;
@@ -144,7 +155,7 @@ struct Plan {
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;
     std::optional<std::vector<VerticalContact>> vertical_contacts;
-    std::vector<Value> movement_units;
+    std::vector<MovementUnit> movement_units;  // a run-up is a "normal" unit with every input grounded
     std::optional<VerticalSetup> vertical;  // set once the schedule is checked
 };
 

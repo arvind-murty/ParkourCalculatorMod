@@ -4,8 +4,6 @@
 #include <optional>
 #include <utility>
 
-#include "../../codec.hpp"
-#include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
@@ -18,37 +16,34 @@ void validate_ladder_events(Object& route) {
     if (!items(entries_value).empty())
         throw Unsupported("a route with ladder events is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const Array& airtimes = items(at(route, "airtimes"));
-    const Value* profiles_value = get(route, "verticalProfiles");
-    const Array profiles = profiles_value ? items(*profiles_value) : Array{};
-    Array all_units;
-    for (std::size_t leg = 0; leg < airtimes.size(); ++leg) {
-        const std::int64_t ticks = as_int(airtimes[leg]);
-        const Object empty;
-        const Object& profile = leg < profiles.size() ? fields(profiles[leg]) : empty;
-        // A leg's profile carries its program's units; a leg without one is the default movement program.
-        const std::vector<MovementUnit> units =
-            leg < profiles.size()
-                ? codec::from_value<std::vector<MovementUnit>>(at(profile, "generatedUnits"), "generatedUnits")
-                : movement_program(ticks);
-        UnitMasks compiled = compile_units(ticks, units);
-        for (const MovementUnit& unit : units) {
-            for (const auto& [listed, mask] :
-                 {std::pair{&unit.jump_inputs, "jump"}, std::pair{&unit.grounded_inputs, "grounded"},
-                  std::pair{&unit.sneak_inputs, "sneak"}}) {
-                const Value* flags = get(profile, mask);
-                if (!*listed || !flags) continue;
-                std::vector<std::int64_t> expected;
-                for (std::int64_t t = unit.start; t < unit.end; ++t)
-                    if (is_truthy(items(*flags).at(t))) expected.push_back(t);
-                if (**listed != expected) fail("Movement unit controls disagree with scalar profile");
-            }
-        }
+}
+
+std::vector<std::vector<MovementUnit>> route_movement_units(const Route& route) {
+    const std::vector<LegProfile> no_profiles;
+    const std::vector<LegProfile>& profiles = route.vertical_profiles ? *route.vertical_profiles : no_profiles;
+    std::vector<std::vector<MovementUnit>> all_units;
+    for (std::size_t leg = 0; leg < route.airtimes.size(); ++leg) {
+        const std::int64_t ticks = route.airtimes[leg];
+        const Profile* profile = leg < profiles.size() ? &profiles[leg].profile : nullptr;
+        std::vector<MovementUnit> units = profile ? profile->generated_units : movement_program(ticks);
+        const UnitMasks compiled = compile_units(ticks, units);
+        if (profile)
+            for (const MovementUnit& unit : units)
+                for (const auto& [listed, flags] : {std::pair{&unit.jump_inputs, &profile->jump},
+                                                    std::pair{&unit.grounded_inputs, &profile->grounded},
+                                                    std::pair{&unit.sneak_inputs, &profile->sneak}}) {
+                    if (!*listed) continue;
+                    std::vector<std::int64_t> expected;
+                    for (std::int64_t t = unit.start; t < unit.end; ++t)
+                        if (flags->at(static_cast<std::size_t>(t))) expected.push_back(t);
+                    if (**listed != expected) fail("Movement unit controls disagree with scalar profile");
+                }
         for (std::int64_t t = 0; t <= ticks; ++t)
-            if (compiled.ladder_ticks.at(t)) fail("Movement units disagree with ladder occupancy");
-        all_units.push_back(codec::encode(units));
+            if (compiled.ladder_ticks.at(static_cast<std::size_t>(t)))
+                fail("Movement units disagree with ladder occupancy");
+        all_units.push_back(std::move(units));
     }
-    put(route, "movementUnits", array(std::move(all_units)));
+    return all_units;
 }
 
 }  // namespace pkc

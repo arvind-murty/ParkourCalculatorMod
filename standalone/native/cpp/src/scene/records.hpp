@@ -135,6 +135,7 @@ PKC_RECORD(ContactEntry);
 PKC_RECORD(WalkOffExit);
 PKC_RECORD(ProfileDerivation);
 PKC_RECORD(LegProfile);
+PKC_RECORD(CeilingEvent);
 PKC_RECORD(Route);
 PKC_RECORD(VerticalSetup);
 PKC_RECORD(PlanEvent);
@@ -248,6 +249,16 @@ void describe(R& d, V& v, ProfileDerivation*) {
     v.req("suppliedAirtimes", d.supplied_airtimes);
     v.req("verticalModel", d.vertical_model);
     v.req("solidSideFaces", d.solid_side_faces);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, CeilingEvent*) {
+    v.req("leg", c.leg);
+    v.req("offset", c.offset);
+    v.req("plane", c.plane);
+    v.req("boxes", c.boxes);
+    v.req("regions", c.regions);
+    v.opt("avoidBefore", c.avoid_before);
 }
 
 template <class R, class V>

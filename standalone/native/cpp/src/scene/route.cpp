@@ -257,7 +257,10 @@ Route prepare_route(const Value& request) {
     validate_ladder_events(route);
     get_or_insert(route, "contactEvents", array({}));
     Route prepared = route_from_value(object(std::move(route)));
-    validate_contact_events(prepared.contact_events, prepared.airtimes, prepared.shared_movement.value_or(false));
+    const bool shared = prepared.shared_movement.value_or(false);
+    validate_ceiling_events(prepared.ceiling_events, prepared.airtimes, shared);
+    validate_contact_events(prepared.contact_events, prepared.airtimes, shared);
+    prepared.movement_units = route_movement_units(prepared);
     return prepared;
 }
 
@@ -461,22 +464,25 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
     if (!compiled.vertical.empty()) plan.vertical_contacts = merge_vertical_contacts(compiled.vertical);
     std::vector<std::vector<MovementUnit>> relative;
-    if (const std::optional<Value>& units_value = route.movement_units; units_value && !is_null(*units_value)) {
-        relative = codec::from_value<std::vector<std::vector<MovementUnit>>>(*units_value, "movementUnits");
+    if (route.movement_units) {
+        relative = *route.movement_units;
     } else {
         for (std::size_t leg = 0; leg < airtimes.size(); ++leg) relative.push_back(movement_program(airtimes[leg]));
     }
-    Array units;
     for (const PlanEvent& event : events) {
-        std::int64_t landed = event.landed, fire = event.jump;
-        if (event.run_ticks)
-            units.push_back(object({{"type", text("normal")}, {"start", integer_value(landed)},
-                                    {"end", integer_value(fire)}, {"grounded", boolean(true)}}));
+        const std::int64_t landed = event.landed, fire = event.jump;
+        if (event.run_ticks) {
+            MovementUnit& run = plan.movement_units.emplace_back();
+            run.type = "normal";
+            run.start = landed;
+            run.end = fire;
+            run.grounded_inputs.emplace();
+            for (std::int64_t t = landed; t < fire; ++t) run.grounded_inputs->push_back(t);
+        }
         if (event.landing.value)
             for (const MovementUnit& unit : relative.at(event.leg))
-                units.push_back(codec::encode(shifted_unit(unit, fire)));
+                plan.movement_units.push_back(shifted_unit(unit, fire));
     }
-    plan.movement_units = std::move(units);
     plan.ticks = state;
     plan.grounded = std::move(grounded);
     plan.jump = std::move(jump);
