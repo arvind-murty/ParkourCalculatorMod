@@ -131,7 +131,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
-    hooks.termination = [] { return Value{nullptr}; };
+    hooks.termination = [] { return std::optional<std::string>{}; };
     hooks.record = record;
     return Frontier(generation, std::move(options), std::move(hooks));
 }

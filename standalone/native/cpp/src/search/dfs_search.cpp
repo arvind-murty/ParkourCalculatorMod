@@ -1677,8 +1677,8 @@ std::string DfsSearch::run() {
         }
         if (state_.stack.empty() && !state_.suspended.empty()) termination = "numerical_unknown";
     } catch (const Timeout& error) {
-        const Value work_termination = hooks_.termination();
-        termination = is_truthy(work_termination) ? as_text(work_termination) : error.what();
+        const std::optional<std::string> work_termination = hooks_.termination();
+        termination = work_termination && !work_termination->empty() ? *work_termination : error.what();
         if (termination != "cancelled" && termination != "error") {
             try {
                 confirm_at_budget_end();

@@ -324,7 +324,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [](const Program&) { return false; };
-    hooks.termination = [] { return Value{nullptr}; };
+    hooks.termination = [] { return std::optional<std::string>{}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 

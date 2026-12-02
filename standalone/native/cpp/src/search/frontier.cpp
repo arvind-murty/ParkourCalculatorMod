@@ -601,8 +601,8 @@ std::optional<Program> Frontier::run() {
         s.exhausted = true;
         update("exhausted");
     } catch (const Timeout& error) {
-        const Value termination = hooks_.termination();
-        update(is_truthy(termination) ? as_text(termination) : std::string(error.what()));
+        const std::optional<std::string> termination = hooks_.termination();
+        update(termination && !termination->empty() ? *termination : std::string(error.what()));
     }
     return std::nullopt;
 }

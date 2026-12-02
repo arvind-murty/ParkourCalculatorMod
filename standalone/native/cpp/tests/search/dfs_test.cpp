@@ -391,7 +391,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
     h.accepted = [work] { work->accepted(); };
-    h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
+    h.termination = [work] { return work->termination; };
     if (t.frame_source) {
         h.prepare = [](const Program&) { return faked_preparation(); };
         h.prepare_leg = [](const Program&, const std::string&) { return faked_preparation(); };

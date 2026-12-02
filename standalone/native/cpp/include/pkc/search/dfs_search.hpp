@@ -62,12 +62,12 @@ struct DfsHooks {
     // The checkpoint saver, when no observer needs the three hooks above: it takes every snapshot instead.
     std::shared_ptr<SearchSaver> saver;
     // The work budget: check (throws once it is spent), the solver call count, a named counter, an accepted candidate
-    // and the termination (null while running).
+    // and the termination (none while running).
     std::function<void()> check;
     std::function<std::int64_t()> solver_calls;
     std::function<void(const std::string& name, std::int64_t by)> count;
     std::function<void()> accepted;
-    std::function<Value()> termination;
+    std::function<std::optional<std::string>()> termination;
     // An anchor-leg or finish solve, a node solve on the scene with `landing` as its goal block and the frame's stage
     // view, with `options` {landing, policy, firstWitness, guideObjective, seconds, finalRoute (or absent), progress,
     // ownWork, candidateSeconds}, runs after the gate's preparation of the complete program on that scene

@@ -624,7 +624,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
     h.accepted = [work] { work->accepted(); };
-    h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
+    h.termination = [work] { return work->termination; };
     h.transfer_bounds = [&s, &gate, work](const TransferBounds& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };
