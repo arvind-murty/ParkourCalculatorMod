@@ -40,3 +40,34 @@ the anchor guide point at 3,219 of 3,335 states (97%), and only 121 of 2,907 suc
 - The taken jump does not fit at 375 states (9%); those were not read individually.
 - Run-tick states where a jump already fits (1,909) are where the route runs although a natural jump fits; whether
   the run buys speed for a later jump or the anchor target misleads there was not read.
+
+## The two groups, read (2026-12-02)
+
+Scripts and outputs in `runs/learned-search/natural/groups/` (gitignored): `groups.py` (one row per state of each
+group, `groups.jsonl`), `circle.py` (landing circles from the witnesses), `fates.py` (`fates.txt`). Search-record
+fates come from `frame_facts moves` with each run's `records.jsonl` (`runs/learned-search/natural/fates/`, 467 runs,
+none unmatched), joined by frame, tick and record; move lists match move for move.
+
+**Taken jumps that do not fit (375): braking jumps.** None has any allowed held heading (turn 0 at all 375), so the
+target plays no part. Rebuilding each jump's coast point c and full-speed radius B from the witness (friction from
+|v_{k+1}| / |d_k|, input size |d_k - v_k|), the solved landing lies at |L - c| / B of median 0.71 (deciles 0.37 to
+0.98, max 0.999), against 0.95 or more for 90% of the 3,633 fitting taken jumps: the solve lands inside the circle by
+turning mid-air (its air inputs keep full size; heading spread median 22 degrees, a fifth above 180). 351 are hops
+back onto the launch face (288 after a move onto that face, 63 at tick 0 onto the start block), the jumps O11 holds;
+24 are short jumps at speed onto another face (a frame's first jump or the jump after a hop). All 375 were solved
+feasible by the search.
+
+**Run-tick states where an offered jump fits (1,909).**
+
+- 1,505 offer no fitting jump except hops back onto the face being run on. The search never checked 1,309 of the
+  1,660 such hops (it generates run ticks only as O9's minimum runs, not jumps at every run tick); it held 249 under
+  O11 and expanded 85.
+- 404 offer a fitting jump onto another face. 359 of them are followed in the same arrival by a route jump that also
+  fits; at 241 that later jump lands nearer the anchor guide point than every jump fitting now.
+- Of the other 118: 104 are one launchpad layout (sets p2a, p2b, p3a2, p3b2: start b1, goal slab b2, objective max Z)
+  where `jump 10t onto b2` fits from tick 1 but the route runs to tick 8 and slab-boosts. These states are in the run's
+  last frame, whose last jump keeps the search's own objective rather than the anchor guide point. The search never
+  checked those jumps (107 offers). 14 have an anchor guide point 6 to 7 blocks ahead, where the fitting and the later
+  landings are about as far from it (6.6 against 7.0).
+- Route jumps preceded by a run tick (1,120): at 1,100 (98%) the same landing did not fit at the tick before. Of the
+  19 where the same move fit a tick earlier, 16 are 2-tick jumps onto air; one fails to fit at its own tick.
