@@ -89,3 +89,21 @@ of the full-speed reach beyond the no-input drift (|L - c| / B).
   anchor guide point than every fitting one.
 - The search's own turnaround flag does not mark these: in p2a seed10 every observed decision has `isTurnaround`
   false, since its guide has no turn boundaries.
+
+### Aim where only a hop fits, and how the search took the braking jumps
+
+`hop_aim.txt`, `braking_events.py`, `runup_check.py` (`runup_check.txt`) in the same directory.
+
+- **Aim at the 1,505 run ticks where only a hop on the current block fits:** at 1,451 the route later jumps onto
+  another block in the same arrival, and at 1,436 of those (99%) that jump lands nearer the anchor guide point than
+  the hop available now (by 1.68 to 6.29 blocks, deciles). At the other 15 the route next jumps onto a block farther
+  from a guide point 8 to 13 blocks away. 54 have no later route jump in the arrival.
+- **Held hops:** 287 of the 375 braking jumps were held back by O11 (no same-face fit) and released later. At 135 every
+  run-then-jump the search built on the same node was physically impossible or solved infeasible; at 150 it built run
+  ticks 1 to 11 on the block but no jump after them landed anywhere; at 1 a run-then-jump solved feasible.
+- **Standing hops on the start block (65):** queued, not held. Rebuilding O11's own test (room along the guide leg's
+  heading against 0.7 of the full-speed jump) passes for 63: room 2.8 blocks for a 2.9 block jump. The other 2 are jumps
+  onto b2 at tick 0, not hops.
+- **Miss is not the smallest overshoot:** with no allowed heading, `natural_jump` reports the miss of the heading
+  toward the target, not the least miss over all headings, so the overshoot deciles above overstate how far some
+  jumps miss.
