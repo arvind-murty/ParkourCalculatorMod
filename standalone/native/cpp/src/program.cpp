@@ -686,7 +686,7 @@ std::string move_key(const Program& parent, const Program& child) {
     }
     const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)
-        out += "|row:" + rows[r].mode + rows[r].cmp + float_text(rows[r].rhs.value) + "@" +
+        out += "|row:" + rows[r].mode + as_text(codec::encode(rows[r].cmp)) + float_text(rows[r].rhs.value) + "@" +
                std::to_string(rows[r].t1.value()) + ":" + (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
     return out;
 }

@@ -27,7 +27,7 @@ double monotonic() {
 
 // The (mode, t1, t2, op, cmp, rhs) commit_arrival compares rows by; numbers by value.
 using RowKey = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
-                          std::optional<std::string>, std::string, double>;
+                          std::optional<RowOperation>, Comparison, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
 
 // The program's prefix retained up to a best candidate with these plan walls and facings. Rows are identified by their
@@ -55,7 +55,7 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
 
 // The tick a row of `event` applies at.
 Num row_tick(const PlanEvent& event, const ConstraintRow& row) {
-    const bool run = row.phase.value_or("departure") == "run";
+    const bool run = row.phase.value_or(RouteRowPhase::departure) == RouteRowPhase::run;
     return add(whole(run ? event.landed : event.jump), whole(row.offset.value()));
 }
 
@@ -201,7 +201,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             const auto& positions = best->candidate.positions;
             const double value = positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == "X" ? 0 : 1).value;
             const double rhs = row.rhs.value;
-            const double slack = row.cmp == "LE" ? rhs - value : value - rhs;
+            const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
             side_outcome = slack <= kSideSlack ? "tight" : "slack";
         }
         const std::int64_t duration = program.profile.duration;
@@ -214,7 +214,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // so later checks never re-decide them; the open stretch's rows go.
             RouteBest witness = chosen;
             const std::vector<PlanEvent>& events = witness.plan.events;
-            std::vector<std::tuple<std::string, double, std::string, double>> unsettled;
+            std::vector<std::tuple<std::string, double, Comparison, double>> unsettled;
             for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{})) {
                 const std::int64_t leg = row.leg.value();
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
@@ -223,7 +223,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             }
             std::vector<ConstraintRow> walls;
             for (const ConstraintRow& wall : witness.plan.walls) {
-                const std::tuple<std::string, double, std::string, double> key{
+                const std::tuple<std::string, double, Comparison, double> key{
                     wall.mode, static_cast<double>(wall.t1.value()), wall.cmp, wall.rhs.value};
                 if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
             }

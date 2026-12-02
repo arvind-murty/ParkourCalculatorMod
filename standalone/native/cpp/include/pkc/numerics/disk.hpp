@@ -21,7 +21,7 @@
 namespace pkc {
 
 // A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
-using DiskRow = std::tuple<std::string, std::int64_t, Nullable<std::int64_t>, std::string, std::string, Num>;
+using DiskRow = std::tuple<std::string, std::int64_t, Nullable<std::int64_t>, RowOperation, Comparison, Num>;
 
 // A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
 // value's missing fields are null.

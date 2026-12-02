@@ -11,6 +11,24 @@ PKC_RECORD(ScopeRequest);
 PKC_RECORD(SolveScope);
 
 template <>
+struct EnumNames<Comparison> {
+    inline static constexpr std::array<std::pair<Comparison, std::string_view>, 3> values{{
+        {Comparison::equal, "EQ"}, {Comparison::greater_equal, "GE"}, {Comparison::less_equal, "LE"}}};
+};
+
+template <>
+struct EnumNames<RowOperation> {
+    inline static constexpr std::array<std::pair<RowOperation, std::string_view>, 2> values{{
+        {RowOperation::minus, "MINUS"}, {RowOperation::plus, "PLUS"}}};
+};
+
+template <>
+struct EnumNames<RouteRowPhase> {
+    inline static constexpr std::array<std::pair<RouteRowPhase, std::string_view>, 2> values{{
+        {RouteRowPhase::departure, "departure"}, {RouteRowPhase::run, "run"}}};
+};
+
+template <>
 struct EnumNames<SolvePurpose> {
     inline static constexpr std::array<std::pair<SolvePurpose, std::string_view>, 2> values{{
         {SolvePurpose::preliminary, "preliminary"}, {SolvePurpose::complete, "complete"}}};

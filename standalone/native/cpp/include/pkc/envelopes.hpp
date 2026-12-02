@@ -78,7 +78,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
 
 // A row requirement a reach failed: the comparison and its right-hand side.
 struct RowRequirement {
-    std::string cmp;
+    Comparison cmp = Comparison::equal;
     Num rhs;
 };
 

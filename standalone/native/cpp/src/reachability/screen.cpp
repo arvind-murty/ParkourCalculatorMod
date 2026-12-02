@@ -36,12 +36,12 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
             if ((mode != "X" && mode != "Z") || row.t2) continue;
             SpaceBox& state = tightened.states.at(static_cast<std::size_t>(row.t1.value()));
             Interval& range = mode == "X" ? state.x : state.z;
-            const std::string& cmp = row.cmp;
+            const Comparison cmp = row.cmp;
             const double rhs = row.rhs.value;
             // max/min keep the first argument on ties.
-            if (cmp == "GE" || cmp == "EQ")
+            if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
                 if (rhs - 1e-7 > range[0].value) range[0] = flt(rhs - 1e-7);
-            if (cmp == "LE" || cmp == "EQ")
+            if (cmp == Comparison::less_equal || cmp == Comparison::equal)
                 if (rhs + 1e-7 < range[1].value) range[1] = flt(rhs + 1e-7);
         }
     }

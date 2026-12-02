@@ -66,10 +66,10 @@ ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t 
 
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
-    auto apply = [&](const std::string& mode, const std::string& cmp, double rhs) {
+    auto apply = [&](const std::string& mode, Comparison cmp, double rhs) {
         double* interval = mode == "X" ? x : z;
-        if (cmp == "GE" || cmp == "EQ") interval[0] = std::max(interval[0], rhs);
-        if (cmp == "LE" || cmp == "EQ") interval[1] = std::min(interval[1], rhs);
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) interval[0] = std::max(interval[0], rhs);
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal) interval[1] = std::min(interval[1], rhs);
     };
     for (const auto& r : profile.position_constraints)
         if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);

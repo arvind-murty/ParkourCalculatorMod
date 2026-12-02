@@ -340,8 +340,8 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
             Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
             Num upper = sub(flt(std::nextafter(bounds[2 * a + 1].value, -INFINITY)), clearance);
             std::string name = kind + ":" + std::to_string(index) + ":" + axis;
-            walls.push_back(ConstraintRow{"GE", axis, name + ":lo", lower, tick});
-            walls.push_back(ConstraintRow{"LE", axis, name + ":hi", upper, tick});
+            walls.push_back(ConstraintRow{Comparison::greater_equal, axis, name + ":lo", lower, tick});
+            walls.push_back(ConstraintRow{Comparison::less_equal, axis, name + ":hi", upper, tick});
         }
     }
     for (const auto& [tick, index] : exit_checks) {
@@ -362,7 +362,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         }
         int k = axis == "X" ? 0 : 2;
         Num edge = direction > 0 ? source[k + 1] : source[k];
-        walls.push_back(ConstraintRow{direction > 0 ? "GE" : "LE", axis, "walk_off:" + std::to_string(index),
+        walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, "walk_off:" + std::to_string(index),
                                       add(edge, mul(whole(direction), clearance)), tick});
     }
     for (const PlanEvent& event : events) {
@@ -377,22 +377,22 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         Num edge = direction > 0 ? target[k + 1] : target[k];
         std::string outside = "contact_outside:" + std::to_string(leg);
         for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
-            walls.push_back(ConstraintRow{direction > 0 ? "GE" : "LE", axis, outside,
+            walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, outside,
                                           add(edge, mul(whole(direction), clearance)), fire + offset});
         std::int64_t tick = fire + entry.enter;
         supports_at.emplace_back(tick, leg + 1, "contact");
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
             const char* name = a == 0 ? "X" : "Z";
-            walls.push_back(ConstraintRow{"GE", name, enter, add(target[2 * a], clearance), tick});
-            walls.push_back(ConstraintRow{"LE", name, enter, sub(target[2 * a + 1], clearance), tick});
+            walls.push_back(ConstraintRow{Comparison::greater_equal, name, enter, add(target[2 * a], clearance), tick});
+            walls.push_back(ConstraintRow{Comparison::less_equal, name, enter, sub(target[2 * a + 1], clearance), tick});
         }
     }
     for (const ConstraintRow& row : route.constraints) {
         std::int64_t leg = *row.leg;
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
         const PlanEvent& event = events[leg];
-        bool run = row.phase == "run";
+        bool run = row.phase == RouteRowPhase::run;
         std::int64_t offset = *row.offset;
         if (run) {
             if (offset >= event.run_ticks) continue;

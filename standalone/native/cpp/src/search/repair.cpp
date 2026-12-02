@@ -1613,7 +1613,7 @@ std::string branch_key(const std::vector<ConstraintRow>& rows) {
     std::vector<Value> row_tuples;
     for (const ConstraintRow& row : rows)
         row_tuples.push_back(array({integer_value(row.leg.value()), integer_value(row.offset.value()), text(row.mode),
-                                    text(row.cmp), value(row.rhs)}));
+                                    codec::encode(row.cmp), value(row.rhs)}));
     return dumps(sorted_set(std::move(row_tuples)), true, false);
 }
 

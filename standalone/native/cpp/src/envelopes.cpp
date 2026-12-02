@@ -77,10 +77,10 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
         if ((mode != "X" && mode != "Z") || row.t2) continue;
         auto& range =
             bounds.try_emplace({row.t1.value(), mode == "X" ? 0 : 1}, Interval{flt(-kInf), flt(kInf)}).first->second;
-        const std::string& cmp = row.cmp;
+        const Comparison cmp = row.cmp;
         const Num& rhs = row.rhs;
-        if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
-        if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal) range[1] = num_min(range[1], add(rhs, flt(1e-7)));
     }
     std::array<Num, 2> p_lo = model.position, p_hi = p_lo;
     std::array<Num, 2> v_lo = model.velocity, v_hi = v_lo;
@@ -274,15 +274,16 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         if (row.t2) {
             if (!in_states(row.t2)) continue;
             const auto& [a, b] = axis_of(states[*row.t2], axis);
-            if (row.op == "MINUS") {
+            if (row.op == RowOperation::minus) {
                 std::tie(lo, hi) = std::make_pair(sub(lo, b), sub(hi, a));
             } else {
                 std::tie(lo, hi) = std::make_pair(add(lo, a), add(hi, b));
             }
         }
         const Num& rhs = row.rhs;
-        const std::string& cmp = row.cmp;
-        const bool lower = cmp == "GE" || cmp == "EQ", upper = cmp == "LE" || cmp == "EQ";
+        const Comparison cmp = row.cmp;
+        const bool lower = cmp == Comparison::greater_equal || cmp == Comparison::equal,
+                   upper = cmp == Comparison::less_equal || cmp == Comparison::equal;
         if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7)) {
             ReachVerdict out = ruled_out("interaction_row_unreachable");
             out.tick = t;

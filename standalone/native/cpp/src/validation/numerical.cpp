@@ -159,7 +159,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         const std::string& mode = wall.mode;
         const std::int64_t t1 = *wall.t1;
         const std::optional<std::int64_t>& t2 = wall.t2;
-        auto sign = [&] { return whole(wall.op == "PLUS" ? 1 : -1); };
+        auto sign = [&] { return whole(wall.op == RowOperation::plus ? 1 : -1); };
         Num lhs;
         if (mode == "X" || mode == "Z") {
             const int axis = mode == "X" ? 0 : 1;
@@ -176,8 +176,9 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         Num residual = sub(lhs, wall.rhs);
         if (mode == "F") residual = flt(wrap(residual.value));
         finite(residual, "constraint residual");
-        const std::string& cmp = wall.cmp;
-        const Num violation = cmp == "EQ" ? num_abs(residual) : num_max(flt(0.0), cmp == "LE" ? residual : neg(residual));
+        const Comparison cmp = wall.cmp;
+        const Num violation = cmp == Comparison::equal ? num_abs(residual)
+            : num_max(flt(0.0), cmp == Comparison::less_equal ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
             worst_name.value = wall.name.value_or(mode + "@" + std::to_string(t1));

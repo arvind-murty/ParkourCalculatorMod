@@ -289,6 +289,9 @@ request boundary and encoded when sending candidates and phase diagnostics; phas
 Scene objectives, numerical objectives, disk objectives and candidate ranking share the `ObjectiveSense` enum;
 its I/O names remain `MAX` and `MIN`. Numerical and disk objectives also share `NumericalObjectiveKind` for
 `POSITION` and `MOTION`.
+Constraint rows and disk rows share `Comparison` and `RowOperation`, encoded as `EQ`/`GE`/`LE` and `MINUS`/`PLUS`.
+Their enum order preserves the lexical ordering used by sorted row keys; route rows use `RouteRowPhase` for
+`departure`/`run`.
 
 `--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a
 Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision,

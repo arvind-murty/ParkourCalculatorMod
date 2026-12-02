@@ -10,7 +10,7 @@ namespace pkc {
 
 ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
     using Key = std::tuple<std::string, std::optional<std::int64_t>, std::optional<std::int64_t>,
-                           std::optional<std::string>, std::string, std::optional<double>>;
+                           std::optional<RowOperation>, Comparison, std::optional<double>>;
     struct Group {
         Key key;
         std::size_t representative;
@@ -19,14 +19,15 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
     std::vector<Group> groups;
     for (std::size_t index = 0; index < walls.size(); ++index) {
         const ConstraintRow& wall = walls[index];
-        const std::string& cmp = wall.cmp;
-        const bool simple = (wall.mode == "X" || wall.mode == "Z") && !wall.t2 && (cmp == "GE" || cmp == "LE");
+        const Comparison cmp = wall.cmp;
+        const bool simple = (wall.mode == "X" || wall.mode == "Z") && !wall.t2 &&
+                            (cmp == Comparison::greater_equal || cmp == Comparison::less_equal);
         // Facing residuals wrap, so different facing bounds are not ordered like
         // scalar X/Z bounds. Relative and cross-axis rows only deduplicate exact
         // expressions; no coordinate rounding or algebraic relaxation occurs.
         const bool relative = wall.t2 && wall.mode != "DXZ" && wall.mode != "DZX";
         Key key{wall.mode, wall.t1, wall.t2,
-                relative ? std::optional<std::string>(wall.op.value_or("PLUS")) : std::nullopt, cmp,
+                relative ? std::optional<RowOperation>(wall.op.value_or(RowOperation::plus)) : std::nullopt, cmp,
                 simple ? std::nullopt : std::optional<double>(wall.rhs.value)};
         Group* group = nullptr;
         for (auto& candidate : groups)
@@ -35,7 +36,7 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
         group->sources.push_back(static_cast<std::int64_t>(index));
         if (simple) {
             const double old = walls[group->representative].rhs.value;
-            if (cmp == "GE" ? wall.rhs.value > old : wall.rhs.value < old) group->representative = index;
+            if (cmp == Comparison::greater_equal ? wall.rhs.value > old : wall.rhs.value < old) group->representative = index;
         }
     }
     ReducedWalls out;

@@ -68,18 +68,24 @@ struct ScalarState {  // program initial state, boundary_state()
     Num velocity;
 };
 
+// Ordered by their wire names so sorted row keys retain their existing order.
+enum class Comparison { equal, greater_equal, less_equal };
+enum class RowOperation { minus, plus };
+enum class RouteRowPhase { departure, run };
+
 // One constraint row: `mode` (a coordinate X, Y or Z, the facing F, or DXZ/DZX, the |dX| - |dZ| difference between
 // two states and its reverse) compared by `cmp` (GE, LE or EQ) with `rhs`. A scheduled row is addressed by state t1,
 // or by t1 op t2 (op PLUS or MINUS) for a relative row; a route row by leg and input offset, with the phase (departure
 // or run) it binds in.
 struct ConstraintRow {
-    std::string cmp, mode;
+    Comparison cmp = Comparison::equal;
+    std::string mode;
     std::optional<std::string> name;
     Num rhs;
     std::optional<std::int64_t> t1{}, t2{};
-    std::optional<std::string> op{};
+    std::optional<RowOperation> op{};
     std::optional<std::int64_t> leg{}, offset{};
-    std::optional<std::string> phase{};
+    std::optional<RouteRowPhase> phase{};
 };
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts

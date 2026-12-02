@@ -160,7 +160,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
         std::vector<std::pair<std::size_t, double>> entries{{pos(axis, t), 1.}};
         Num offset = position[axis];
         if (t2.value) {
-            const double sign = op == "MINUS" ? -1. : 1.;
+            const double sign = op == RowOperation::minus ? -1. : 1.;
             const std::size_t column = pos(axis, *t2.value);
             auto same = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == column; });
             if (same != entries.end()) {
@@ -170,9 +170,9 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
             }
             offset = add(offset, flt(sign * position[axis].value));
         }
-        if (cmp == "EQ") {
+        if (cmp == Comparison::equal) {
             equalities.row(entries, sub(rhs, offset).value);
-        } else if (cmp == "LE") {
+        } else if (cmp == Comparison::less_equal) {
             inequalities.row(entries, sub(rhs, offset).value);
         } else {
             for (auto& entry : entries) entry.second = -entry.second;
@@ -321,14 +321,14 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
     auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
     // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one (1 == 1.0) is
     // dropped.
-    using Key = std::tuple<std::string, std::int64_t, std::optional<std::int64_t>, std::string, std::string, double>;
+    using Key = std::tuple<std::string, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
     std::map<Key, Num> rows;
     auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
         for (const ConstraintRow& r : source) {
             const std::optional<std::int64_t> t = r.t1 ? r.t1 : r.offset;
             if (r.mode == "X" || r.mode == "Z") {
                 if (in_range(t) && (!r.t2 || in_range(r.t2))) {
-                    rows.try_emplace({r.mode, *t, r.t2, r.op.value_or("PLUS"), r.cmp, r.rhs.value}, r.rhs);
+                    rows.try_emplace({r.mode, *t, r.t2, r.op.value_or(RowOperation::plus), r.cmp, r.rhs.value}, r.rhs);
                     continue;
                 }
             }

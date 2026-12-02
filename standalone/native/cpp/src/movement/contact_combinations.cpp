@@ -97,7 +97,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         for (const auto* rows : {&event.avoid_before, &event.avoid_after}) {
             if (!*rows) continue;
             for (const ConstraintRow& row : **rows) {
-                if ((row.mode != "X" && row.mode != "Z") || (row.cmp != "GE" && row.cmp != "LE" && row.cmp != "EQ"))
+                if (row.mode != "X" && row.mode != "Z")
                     fail("Contact avoidance requires positional rows");
                 if (!row.t1) fail("avoidance state is out of range");
                 in_range(*row.t1, "avoidance state", 0, duration);
@@ -135,8 +135,8 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, const Con
     for (int k = 0; k < 2; ++k) {
         int a = kTangentAxes[axis][k];
         if (a == 1) continue;
-        for (const char* cmp : {"GE", "LE"}) {
-            bool le = std::string(cmp) == "LE";
+        for (Comparison cmp : {Comparison::greater_equal, Comparison::less_equal}) {
+            bool le = cmp == Comparison::less_equal;
             ConstraintRow row = at;
             row.cmp = cmp;
             row.mode = std::string(1, "XYZ"[a]);
@@ -193,7 +193,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         const std::int64_t region_offset = event.offset + (event.axis == "Z" || (event.axis == "Y" && step));
         for (auto& row : finite_rows(axis, bounding_region(*event.regions), jump + region_offset))
             out.rows.push_back(std::move(row));
-        const char* away = direction > 0 ? "LE" : "GE";
+        const Comparison away = direction > 0 ? Comparison::less_equal : Comparison::greater_equal;
         if (axis != 1)
             for (std::int64_t avoid : event.avoid_offsets.value_or(std::vector<std::int64_t>{}))
                 out.rows.push_back(ConstraintRow{away, event.axis, "contact:avoid", plane, jump + avoid});

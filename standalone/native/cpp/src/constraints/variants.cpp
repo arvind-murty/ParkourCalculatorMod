@@ -256,7 +256,7 @@ Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, c
 
 ConstraintRow ConstraintVariants::face_row(const SideBound& face, std::int64_t t) const {
     const Num margin = face_clearance(inputs_.route, 0, t, face);
-    return ConstraintRow{face.direction > 0 ? "GE" : "LE", face.axis, "avoidance",
+    return ConstraintRow{face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, face.axis, "avoidance",
                          add(face.plane, mul(whole(face.direction), margin)), t, {}, {}, 0, t};
 }
 
@@ -268,8 +268,9 @@ std::string ConstraintVariants::effective_key(const std::vector<ConstraintRow>& 
         const std::int64_t t = *row.t1;
         const Interval& range = row.mode == "X" ? states.at(t).x : states.at(t).z;
         const double lo = range[0].value, hi = range[1].value, rhs = row.rhs.value;
-        if ((row.cmp == "GE" && lo >= rhs) || (row.cmp == "LE" && hi <= rhs)) continue;
-        bounds.push_back(array({integer_value(t), text(row.mode), text(row.cmp), value(row.rhs)}));
+        if ((row.cmp == Comparison::greater_equal && lo >= rhs) ||
+            (row.cmp == Comparison::less_equal && hi <= rhs)) continue;
+        bounds.push_back(array({integer_value(t), text(row.mode), codec::encode(row.cmp), value(row.rhs)}));
     }
     return digest(array(std::move(bounds)));
 }

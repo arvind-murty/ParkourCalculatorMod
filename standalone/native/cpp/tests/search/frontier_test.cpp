@@ -333,7 +333,7 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
                 Program held = p;
                 held.notes.needs_node_solve.reset();
                 // A held alternative differs from the winner in its retained rows.
-                held.profile.position_constraints.push_back(ConstraintRow{"GE", "X", "held", Num{-1e6, false}, 1});
+                held.profile.position_constraints.push_back(ConstraintRow{Comparison::greater_equal, "X", "held", Num{-1e6, false}, 1});
                 if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
                 held.notes.decision_node = Nullable<std::string>{"held:0"};
                 held.notes.alternative_of = *p.notes.decision_node->value;
@@ -486,7 +486,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.surface = Nullable<std::string>{};
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
-    parts.constraints = {ConstraintRow{"GE", "X", std::string("future-owned"), Num{100., false}, 13}};
+    parts.constraints = {ConstraintRow{Comparison::greater_equal, "X", std::string("future-owned"), Num{100., false}, 13}};
     std::optional<MovementChoice> choice =
         event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
                      13, true, parts);
@@ -520,7 +520,7 @@ std::optional<std::string> side(const Program& p) {
     for (const ConstraintRow& r : p.profile.position_constraints)
         if (r.name == std::string("case:outside")) last = &r;
     if (!last) return std::nullopt;
-    return last->mode + (last->cmp == "LE" ? "-" : "+");
+    return last->mode + (last->cmp == Comparison::less_equal ? "-" : "+");
 }
 
 // SideVariantFrontierTests.held: the sides of the held side alternatives not yet restored, sorted.

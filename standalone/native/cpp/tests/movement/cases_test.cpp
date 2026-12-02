@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "gate_internal.hpp"
+#include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -153,7 +154,7 @@ std::int64_t hit_of(const Program& p, const std::string& kind) {
 bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp) {
     std::map<std::string, std::string> rows;
     for (const ConstraintRow& r : p.profile.position_constraints)
-        if (r.name == std::string("case:outside")) rows[r.mode] = r.cmp;
+        if (r.name == std::string("case:outside")) rows[r.mode] = as_text(codec::encode(r.cmp));
     return rows == std::map<std::string, std::string>{{"X", x_cmp}, {"Z", z_cmp}};
 }
 
@@ -459,8 +460,8 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
             EXPECT_EQ(std::optional<std::int64_t>(4), rows[0].t1);
             EXPECT_EQ("Z", rows[1].mode);
             EXPECT_EQ(std::optional<std::int64_t>(5), rows[1].t1);
-            EXPECT_EQ(direction > 0 ? "LE" : "GE", rows[0].cmp);
-            EXPECT_EQ(escape > 0 ? "GE" : "LE", rows[1].cmp);
+            EXPECT_EQ(direction > 0 ? "LE" : "GE", as_text(codec::encode(rows[0].cmp)));
+            EXPECT_EQ(escape > 0 ? "GE" : "LE", as_text(codec::encode(rows[1].cmp)));
         }
 }
 
@@ -858,7 +859,8 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
     auto tangent = [](const std::vector<ConstraintRow>& rows) {
         std::vector<std::pair<std::string, double>> found;
         for (const ConstraintRow& r : rows) {
-            if (r.name == std::string("case:finite") && r.mode == "Z") found.emplace_back(r.cmp, round6(r.rhs.value));
+            if (r.name == std::string("case:finite") && r.mode == "Z")
+                found.emplace_back(as_text(codec::encode(r.cmp)), round6(r.rhs.value));
         }
         std::sort(found.begin(), found.end());
         Array out;
@@ -921,7 +923,7 @@ std::string side_of(const MovementChoice& choice) {
     for (const ConstraintRow& r : choice.profile.position_constraints)
         if (r.name == std::string("case:outside")) rows.push_back(&r);
     if (rows.size() != 1) throw std::invalid_argument("expected one case:outside row");
-    return rows[0]->mode + (rows[0]->cmp == "LE" ? "-" : "+");
+    return rows[0]->mode + (rows[0]->cmp == Comparison::less_equal ? "-" : "+");
 }
 
 const std::string& last_case(const MovementChoice& choice) {

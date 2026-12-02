@@ -30,7 +30,7 @@ Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& c
     Problem problem;
     static_cast<Model&>(problem) = plan_model(route, plan, coefficients, start);
     for (ConstraintRow& wall : problem.walls)
-        if (!wall.op) wall.op = "PLUS";
+        if (!wall.op) wall.op = RowOperation::plus;
     const Objective& objective = route.guide_objective.value_or(route.objective);
     problem.objective.axis = objective.axis;
     problem.objective.sense = objective.sense;

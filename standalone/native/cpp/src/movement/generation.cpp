@@ -210,7 +210,7 @@ struct Found {
 
 bool satisfies(const ConstraintRow& row, const std::vector<Num>& point) {  // _satisfies
     const double value = point.at(row.mode == "X" ? 0 : 1).value;
-    return row.cmp == "LE" ? value <= row.rhs.value : value >= row.rhs.value;
+    return row.cmp == Comparison::less_equal ? value <= row.rhs.value : value >= row.rhs.value;
 }
 
 // side_variants: tag each side of a normal step or slab boost move entered from several sides. A side whose row
@@ -230,7 +230,7 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
                 f.choice.side_variant = SideVariant{sha256_hex(*f.key).substr(0, 16), satisfies(row, point), row,
-                                                    *f.move_case, face, row.mode + (row.cmp == "LE" ? "-" : "+")};
+                                                    *f.move_case, face, row.mode + (row.cmp == Comparison::less_equal ? "-" : "+")};
             }
         }
         out.push_back(std::move(f.choice));

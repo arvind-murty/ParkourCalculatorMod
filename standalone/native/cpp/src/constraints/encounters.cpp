@@ -215,7 +215,7 @@ std::int64_t settled_through(const VariantProfile& profile, std::int64_t through
 }
 
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {
-    using Key = std::tuple<std::int64_t, std::int64_t, std::string, std::string>;
+    using Key = std::tuple<std::int64_t, std::int64_t, std::string, Comparison>;
     std::vector<std::pair<Key, ConstraintRow>> bounds;
     for (const ConstraintRow& row : rows) {
         const std::int64_t t = row.t1 ? *row.t1 : row.offset.value();
@@ -223,7 +223,7 @@ std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows
         auto found = std::find_if(bounds.begin(), bounds.end(), [&](const auto& b) { return b.first == key; });
         const double rhs = row.rhs.value;
         if (found == bounds.end() ||
-            (row.cmp == "GE" ? rhs > found->second.rhs.value : rhs < found->second.rhs.value)) {
+            (row.cmp == Comparison::greater_equal ? rhs > found->second.rhs.value : rhs < found->second.rhs.value)) {
             ConstraintRow entry = row;
             entry.leg = std::get<0>(key);
             entry.offset = entry.t1 = t;
@@ -253,13 +253,14 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
     auto tick = [](const ConstraintRow& row) { return row.t1 ? *row.t1 : row.offset.value(); };
     for (const ConstraintRow& row : selected) {
         auto& [lo, hi] = lookup(tick(row), row.mode);
-        if (row.cmp == "GE") lo = std::max(lo, row.rhs.value);
-        if (row.cmp == "LE") hi = std::min(hi, row.rhs.value);
+        if (row.cmp == Comparison::greater_equal) lo = std::max(lo, row.rhs.value);
+        if (row.cmp == Comparison::less_equal) hi = std::min(hi, row.rhs.value);
     }
     for (const ConstraintRow& row : required) {
         const auto [lo, hi] = lookup(tick(row), row.mode);
         const double rhs = row.rhs.value;
-        if ((row.cmp == "GE" && lo < rhs) || (row.cmp == "LE" && hi > rhs)) return false;
+        if ((row.cmp == Comparison::greater_equal && lo < rhs) ||
+            (row.cmp == Comparison::less_equal && hi > rhs)) return false;
     }
     return true;
 }
@@ -387,7 +388,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 phase_options.options.items.emplace_back(std::to_string(i), rows);
                 std::vector<double> terms;
                 for (const ConstraintRow& row : rows) {
-                    const double sign = row.cmp == "GE" ? 1 : -1;
+                    const double sign = row.cmp == Comparison::greater_equal ? 1 : -1;
                     const double gap = sign * (row.rhs.value - owner.coordinate(row.mode, *row.t1, envelopes).value);
                     const double positive = std::max(0., gap);
                     terms.push_back(positive * positive);

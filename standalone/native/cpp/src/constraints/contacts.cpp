@@ -53,7 +53,8 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
     const std::tuple<const char*, double, double, double> axes[] = {{"X", x, region[0].value, region[2].value},
                                                                     {"Z", z, region[1].value, region[3].value}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
-        for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}}) {
+        for (const auto& [cmp, edge] : {std::pair{Comparison::less_equal, lo - clearance},
+                                       {Comparison::greater_equal, hi + clearance}}) {
             ConstraintRow row{cmp, axis, reason + ":" + block_id, flt(edge)};
             row.leg = leg;
             row.offset = offset;
@@ -231,7 +232,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0].value + state.x[1].value) / 2,
                            (0. + state.z[0].value + state.z[1].value) / 2);
     std::map<std::pair<std::string, int>, ConstraintRow> face;
-    for (const auto& row : rows) face[{row.mode, row.cmp == "GE" ? 1 : -1}] = row;
+    for (const auto& row : rows) face[{row.mode, row.cmp == Comparison::greater_equal ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
     for (auto i : members) {
         const Box& box = solids.at(i);
@@ -258,7 +259,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     if (beyond[0] == 0 && beyond[1] == 0) {
         std::vector<Face> all;
         for (const auto& row : rows) {  // in the face's row order
-            Face f{row.mode, row.cmp == "GE" ? 1 : -1};
+            Face f{row.mode, row.cmp == Comparison::greater_equal ? 1 : -1};
             if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
         }
         sets = {all};

@@ -259,7 +259,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         const std::int64_t t1 = *wall.t1;
         const bool relative = wall.t2.has_value();
         const std::int64_t t2 = wall.t2.value_or(0);
-        const double sign = relative && wall.op == "PLUS" ? 1 : -1;
+        const double sign = relative && wall.op == RowOperation::plus ? 1 : -1;
         const double rhs = wall.rhs.value;
         SX value;
         if (mode == "DXZ" || mode == "DZX") {
@@ -276,14 +276,16 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
             fail("Unsupported constraint mode: " + mode);
         }
         SX residual = value - rhs;
-        const std::string& cmp = wall.cmp;
+        const Comparison cmp = wall.cmp;
         if (mode == "F") {
             double seed = yaw[t1] - rhs;
             if (relative) seed += sign * yaw[t2];
             residual = residual - SX(360 * std::floor((seed + 180) / 360));
-            row(residual, cmp == "GE" || cmp == "EQ" ? 0 : -180, cmp == "LE" || cmp == "EQ" ? 0 : 180);
+            row(residual, cmp == Comparison::greater_equal || cmp == Comparison::equal ? 0 : -180,
+                cmp == Comparison::less_equal || cmp == Comparison::equal ? 0 : 180);
         } else {
-            row(residual, cmp == "GE" || cmp == "EQ" ? 0 : -kInf, cmp == "LE" || cmp == "EQ" ? 0 : kInf);
+            row(residual, cmp == Comparison::greater_equal || cmp == Comparison::equal ? 0 : -kInf,
+                cmp == Comparison::less_equal || cmp == Comparison::equal ? 0 : kInf);
         }
     }
 

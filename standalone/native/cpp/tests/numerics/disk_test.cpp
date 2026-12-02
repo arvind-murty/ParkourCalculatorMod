@@ -639,7 +639,7 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
 TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     REQUIRE_WORKER();
     Problem p = analytic("true-gap");
-    p.walls[1].cmp = "GE";
+    p.walls[1].cmp = Comparison::greater_equal;
     p.objective.sense = ObjectiveSense::minimize;
     p.yaw = {flt(0.)};
     Confirming c;

@@ -239,7 +239,7 @@ std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWa
 }
 
 ConstraintRow face_outside_row(const LadderFace& face, std::int64_t state, const std::string& name) {
-    return {face.direction > 0 ? "GE" : "LE", face.axis, name,
+    return {face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, face.axis, name,
             add(face.plane, mul(whole(face.direction), flt(kSolverMargin))), state};
 }
 
@@ -252,7 +252,7 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
     const std::vector<bool>& ladder = schedule.ladder_ticks;
     const std::int64_t first_state = schedule.constraint_start.value_or(0);
     const std::int64_t end_state = schedule.constraint_end.value_or(static_cast<std::int64_t>(ys.size()));
-    auto row = [&](const std::string& mode, std::int64_t t1, const char* cmp, const Num& rhs, const char* name) {
+    auto row = [&](const std::string& mode, std::int64_t t1, Comparison cmp, const Num& rhs, const char* name) {
         out.rows.push_back({cmp, mode, name, rhs, t1});
     };
     auto touches = [](const WallPart& part, double y) {
@@ -279,8 +279,8 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
                 rects[chosen(schedule.corridor_choices, state, rects.size(), "Invalid exact ladder corridor choice")];
             for (const auto& [axis, lo, hi] : {std::tuple<std::string, Num, Num>{"X", b[0], b[1]},
                                                std::tuple<std::string, Num, Num>{"Z", b[2], b[3]}}) {
-                row(axis, at_state, "GE", add(lo, margin), "ladder:inside");
-                row(axis, at_state, "LE", sub(hi, margin), "ladder:inside");
+                row(axis, at_state, Comparison::greater_equal, add(lo, margin), "ladder:inside");
+                row(axis, at_state, Comparison::less_equal, sub(hi, margin), "ladder:inside");
             }
         } else if (s < schedule.entry_state) {
             out.rows.push_back(face_outside_row(entry_face, at_state, "ladder:before_entry"));
@@ -289,7 +289,8 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
             out.rows.push_back(face_outside_row(*exit_face, at_state, "ladder:after_exit"));
         }
         if (std::any_of(wall.parts.begin(), wall.parts.end(), [&](const WallPart& p) { return touches(p, y.value); }))
-            row(wall.axis, at_state, wall.direction > 0 ? "LE" : "GE", wall.plane, "ladder:wall_avoid");
+            row(wall.axis, at_state, wall.direction > 0 ? Comparison::less_equal : Comparison::greater_equal,
+                wall.plane, "ladder:wall_avoid");
     }
     const std::vector<bool>& hits = schedule.hit;
     for (std::size_t tick = 0; tick < hits.size(); ++tick) {
@@ -329,8 +330,8 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
         scene.plane = wall.plane;
         scene.direction = wall.direction;
         scene.boxes = corridor.boxes;
-        row(tangent, start + stage, "GE", add(corridor.lo, margin), "ladder:finite_face");
-        row(tangent, start + stage, "LE", sub(corridor.hi, margin), "ladder:finite_face");
+        row(tangent, start + stage, Comparison::greater_equal, add(corridor.lo, margin), "ladder:finite_face");
+        row(tangent, start + stage, Comparison::less_equal, sub(corridor.hi, margin), "ladder:finite_face");
     }
     return out;
 }

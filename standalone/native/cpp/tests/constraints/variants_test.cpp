@@ -43,7 +43,7 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const ConstraintRow row{"GE", "Z", {}, flt(-0.0), {}, {}, {}, {}, 1};
+    const ConstraintRow row{Comparison::greater_equal, "Z", {}, flt(-0.0), {}, {}, {}, {}, 1};
     ConstraintRow positive = row;
     positive.rhs = flt(0.);
     EXPECT_NE(owner->effective_key({row}), owner->effective_key({positive}));
@@ -281,7 +281,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
     const Box far{flt(1.), flt(50.), flt(0.), flt(2.), flt(51.), flt(1.)};
     const std::vector<Interaction> queries{
         {{}, {{0, "X", far, false}}, {}},
-        {{ConstraintRow{"GE", "X", std::nullopt, flt(100.), 0}}, {}, {}},
+        {{ConstraintRow{Comparison::greater_equal, "X", std::nullopt, flt(100.), 0}}, {}, {}},
         {}};
     const Value before = to_value(envelope);
     auto singly = [&](const Envelopes& e) {

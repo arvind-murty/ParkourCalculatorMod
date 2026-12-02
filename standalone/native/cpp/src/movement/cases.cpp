@@ -35,8 +35,8 @@ double height(const GenerationContext& context, const Support& block, double y) 
 
 std::vector<ConstraintRow> tangent_rows(const Box& box, const std::string& axis, std::int64_t state) {
     const std::size_t a = axis == "X" ? 0 : 2;
-    return {ConstraintRow{"GE", axis, "case:finite", add(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin)), state},
-            ConstraintRow{"LE", axis, "case:finite", sub(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin)), state}};
+    return {ConstraintRow{Comparison::greater_equal, axis, "case:finite", add(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin)), state},
+            ConstraintRow{Comparison::less_equal, axis, "case:finite", sub(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin)), state}};
 }
 
 Box side_run(const Box& box, const std::vector<Box>& boxes, const std::string& axis, std::int64_t sign,
@@ -73,7 +73,7 @@ ConstraintRow outside_row(const Box& box, const std::string& axis, std::int64_t 
     const std::size_t a = axis == "X" ? 0 : 2;
     const Num rhs = sign > 0 ? add(add(box[a + 3], flt(kHalfWidth)), flt(kSolverMargin))
                              : sub(sub(box[a], flt(kHalfWidth)), flt(kSolverMargin));
-    return ConstraintRow{sign > 0 ? "GE" : "LE", axis, name, rhs, state};
+    return ConstraintRow{sign > 0 ? Comparison::greater_equal : Comparison::less_equal, axis, name, rhs, state};
 }
 
 bool exposed_side(const GenerationContext& context, const Support& block, const std::string& axis, std::int64_t sign,
@@ -110,7 +110,7 @@ std::vector<ConstraintRow> corner_rows(const Box& box, std::int64_t first, std::
                                       outside_row(box, "Z", z_escape, second)};
     for (auto& r : tangent_rows(side_run(box, boxes, "X", -x_direction, "Z"), "Z", first)) result.push_back(r);
     ConstraintRow cross = outside_row(box, "X", -x_direction, second);
-    cross.cmp = x_direction > 0 ? "GE" : "LE";
+    cross.cmp = x_direction > 0 ? Comparison::greater_equal : Comparison::less_equal;
     // Flipped from the outside side (face - margin) to the margin past the face.
     cross.rhs = add(cross.rhs, flt(x_direction * 2 * kSolverMargin));
     cross.name = "case:cross_x";
@@ -194,8 +194,8 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
     std::optional<double> z;
     for (const ConstraintRow& r : corner_rows(box, 0, 1, x_direction, z_escape, boxes)) {
         if (*r.t1 != 1) continue;
-        if (r.mode == "X" && r.cmp == "GE") lo = std::max(lo, r.rhs.value);
-        if (r.mode == "X" && r.cmp == "LE") hi = std::min(hi, r.rhs.value);
+        if (r.mode == "X" && r.cmp == Comparison::greater_equal) lo = std::max(lo, r.rhs.value);
+        if (r.mode == "X" && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs.value);
         if (r.mode == "Z" && !z) z = r.rhs.value;
     }
     std::set<double> planes;
