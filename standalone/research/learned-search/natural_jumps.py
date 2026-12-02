@@ -9,8 +9,8 @@ reason and, for a jump, its natural jump toward the frame's anchor guide point.
 
 `summarize` reads the states of the arrivals on each run's route (`labels.used_records`). Offered jumps are the jump
 moves the search's screen passes. Where the arrival jumps, it ranks the taken jump among the offered ones by each
-score (fits, then miss, distance, turn and airtime, lower being better for the last four), counting ties as the
-taken jump's own rank. Where the arrival runs a tick, it counts the states where some offered jump already fits.
+score among the jumps that fit exactly when it does (fit higher being better; miss, distance and airtime lower),
+counting ties as the taken jump's own rank. Where the arrival runs a tick, it counts the states where some offered jump already fits.
 """
 import collections
 import gzip
@@ -23,7 +23,7 @@ from labels import used_records
 
 STANDALONE = Path(__file__).resolve().parents[2]
 FRAME_FACTS = STANDALONE / 'build/learned-search/frame_facts'
-SCORES = ('miss', 'distance', 'turn', 'airtime')
+SCORES = ('fit', 'miss', 'distance', 'airtime')
 
 
 def collect(label_dir, out_dir):
@@ -42,7 +42,10 @@ def collect(label_dir, out_dir):
 
 
 def score(move, name):
-    return move['airtime'] if name == 'airtime' else move['natural'][name]
+    """The score, lower being better (fit is higher-better, so negated)."""
+    if name == 'airtime':
+        return move['airtime']
+    return -move['natural']['fit'] if name == 'fit' else move['natural'][name]
 
 
 def summarize(label_dir, out_dir):

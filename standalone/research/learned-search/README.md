@@ -172,11 +172,12 @@ walls) into distinct guide points in tick order: each region's point nearest the
 a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
 
 `pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
-acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), the allowed heading whose
-landing lies nearest the next guide point. A held heading lands on a circle around the coast point, and each of the
-jump's own rows (landing region, obstacle side, ceiling region) allows an arc of headings. When no heading meets
-them all, it reports the unconstrained heading and how far it misses. Its positions equal the core's replay of the
-heading exactly.
+acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), aimed from the coast point at the
+next guide point. The jump's own rows (landing region, ceiling region) never turn it: the guide point decides which
+side of each region is tight. Fit is how far the aimed jump gets before carrying past it: along the line from the
+start to each constrained state, the share before the line leaves that tick's region (1 when every row is met, 0
+when the line never reaches the region); miss is the worst row violation. Its positions equal the core's replay of
+the heading exactly.
 
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
 MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`) and solves it once with

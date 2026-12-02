@@ -61,27 +61,26 @@ TEST(NaturalJumpTests, AnUnconstrainedJumpHeadsFromTheCoastPointAtTheTarget) {
     const double reach = std::hypot(number(landing[0]) - cx, number(landing[1]) - cz);
     EXPECT_NEAR(number(key(jump, "distance")), std::fabs(std::hypot(4.0 - cx, 2.5 - cz) - reach), 1e-12);
     EXPECT_EQ(0., number(key(jump, "miss")));
-    EXPECT_EQ(0., number(key(jump, "turn")));
+    EXPECT_EQ(1., number(key(jump, "fit")));
 }
 
-TEST(NaturalJumpTests, ARowItCrossesHoldsTheHeadingAtTheRowsBound) {
-    // The free heading lands above z = 2.35; the row allows only headings landing at or below it.
+TEST(NaturalJumpTests, RowsNeverTurnTheHeading) {
     const Value free = frame::natural_jump(start(), coefficients(), json("[4.0, 2.5]"), json("[]"));
-    ASSERT_GT(number(items(items(key(free, "positions")).back())[1]), 2.35);
     const Value held = frame::natural_jump(start(), coefficients(), json("[4.0, 2.5]"),
                                            json(R"([{"mode": "Z", "t1": 6, "cmp": "LE", "rhs": 2.35}])"));
-    EXPECT_TRUE(is_truthy(key(held, "fits")));
-    EXPECT_NEAR(number(items(items(key(held, "positions")).back())[1]), 2.35, 1e-12);
-    EXPECT_LT(number(key(held, "miss")), 1e-12);
-    EXPECT_GT(number(key(held, "distance")), number(key(free, "distance")));
-    EXPECT_NEAR(number(key(held, "turn")), std::fabs(number(key(held, "heading")) - number(key(free, "heading"))), 1e-15);
-    // Turning further from the target only lands farther from it.
-    for (const double away : {1e-3, 1e-2}) {
-        const double heading = number(key(held, "heading")) - away;
-        const Value turned = replay(heading);
-        const Array& landing = items(items(key(turned, "positions")).back());
-        EXPECT_GT(std::hypot(number(landing[0]) - 4.0, number(landing[1]) - 2.5), number(key(held, "distance")));
-    }
+    EXPECT_EQ(number(key(free, "heading")), number(key(held, "heading")));
+    EXPECT_TRUE(json_equal(key(free, "positions"), key(held, "positions")));
+}
+
+TEST(NaturalJumpTests, ALandingPastTheRegionsFarEdgeFitsTheShareOfTheLineBeforeIt) {
+    // The region ends at x = 2.5, between the start (x = 1.5) and the landing.
+    const Value jump = frame::natural_jump(start(), coefficients(), json("[4.0, 2.5]"),
+                                           json(R"([{"mode": "X", "t1": 6, "cmp": "LE", "rhs": 2.5}])"));
+    const double landed = number(items(items(key(jump, "positions")).back())[0]);
+    ASSERT_GT(landed, 2.5);
+    EXPECT_FALSE(is_truthy(key(jump, "fits")));
+    EXPECT_EQ(landed - 2.5, number(key(jump, "miss")));
+    EXPECT_EQ((2.5 - 1.5) / (landed - 1.5), number(key(jump, "fit")));
 }
 
 TEST(NaturalJumpTests, ARegionOutOfReachDoesNotFitAndMeasuresTheMiss) {
@@ -90,6 +89,7 @@ TEST(NaturalJumpTests, ARegionOutOfReachDoesNotFitAndMeasuresTheMiss) {
     EXPECT_FALSE(is_truthy(key(jump, "fits")));
     const double landed = number(items(items(key(jump, "positions")).back())[0]);
     EXPECT_EQ(8.0 - landed, number(key(jump, "miss")));
+    EXPECT_EQ(0., number(key(jump, "fit")));
 }
 
 }  // namespace
