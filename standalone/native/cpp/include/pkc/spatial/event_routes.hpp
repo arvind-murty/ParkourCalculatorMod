@@ -38,13 +38,11 @@ struct DomainFeature {
 
 struct RouteGeometry {
     std::string context;
-    Value flight_proposals;
     std::vector<std::string> goals;
     std::vector<GeometryRegion> regions;
     std::int64_t schema = 1;
     std::vector<std::string> starts;
     std::vector<SupportComponent> supports;
-    Value transfers;
     std::vector<GeometryTransition> transitions;
 };
 

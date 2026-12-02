@@ -106,8 +106,7 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
     const std::vector<SupportComponent> supports = support_components(d);
     const GeometryGraph graph = build_geometry_graph(scene, d, supports, task);
     RouteDomain domain;
-    domain.geometry = {graph.context, object({}), graph.goals,       graph.regions,     1,
-                       graph.starts,  supports,   object({}),        graph.transitions};
+    domain.geometry = {graph.context, graph.goals, graph.regions, 1, graph.starts, supports, graph.transitions};
     // Each solid's six expanded faces, owned by the last block on the solid.
     std::map<std::int64_t, std::string> owners;
     for (const Support& b : scene.blocks) owners[b.solid_index.value()] = owner_of(b);

@@ -49,13 +49,11 @@ void describe(R& f, V& v, DomainFeature*) {
 template <class R, class V>
 void describe(R& g, V& v, RouteGeometry*) {
     v.req("context", g.context);
-    v.req("flight_proposals", g.flight_proposals);
     v.req("goals", g.goals);
     v.req("regions", g.regions);
     v.req("schema", g.schema);
     v.req("starts", g.starts);
     v.req("supports", g.supports);
-    v.req("transfers", g.transfers);
     v.req("transitions", g.transitions);
 }
 
