@@ -66,6 +66,13 @@ SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata,
     dfs_path_ = is_null(outer_) ? Array{text("searchState")} : Array{text("searchState"), text("dfs")};
 }
 
+SearchSaverFactory search_saver_factory(std::shared_ptr<CheckpointStore> store, Value metadata) {
+    return [store = std::move(store), metadata = std::move(metadata)](EventSearchSnapshot outer,
+                                                                    std::vector<std::string> windows) {
+        return std::make_shared<SearchSaver>(store, metadata, std::move(outer), std::move(windows));
+    };
+}
+
 void SearchSaver::store_windows(const Value& dfs) {
     // Audit windows are immutable: each is stored once, and the saves name it.
     const Array& windows = items(at(fields(dfs), "windows"));

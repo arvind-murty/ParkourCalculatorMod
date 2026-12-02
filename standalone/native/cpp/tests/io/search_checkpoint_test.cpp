@@ -222,8 +222,8 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
     std::vector<std::string> hooks;
     SolveCaseOptions options;
     options.worker = worker();
-    options.store = std::make_shared<CheckpointStore>(path.string());
-    options.metadata = json("{}");
+    const Value metadata = json(R"({"fixture": {"name": "checkpoint-publications"}, "bridge": {"bridge": "native"}})");
+    options.make_saver = search_saver_factory(std::make_shared<CheckpointStore>(path.string()), metadata);
     options.save_progress = true;
     options.observe_publication = [&](const std::string& hook, const EventSearchSnapshot& outer,
                                       const DfsSnapshot& snapshot) {
@@ -234,6 +234,8 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
         if (hook == "repair_progress") ++checked;
     };
     const Value run = solve_case(fixture, options);
+    EXPECT_TRUE(json_eq(key(metadata, "fixture"), key(read_report(path.string()), "fixture")));
+    EXPECT_TRUE(json_eq(key(metadata, "bridge"), key(read_report(path.string()), "bridge")));
     EXPECT_TRUE(json_eq(key(run, "result"), key(read_report(path.string()), "result")));
     EXPECT_GT(checked, 0);
     EXPECT_NE(owners.end(), std::find(owners.begin(), owners.end(), true)) << "No internal-node checkpoint was exercised";

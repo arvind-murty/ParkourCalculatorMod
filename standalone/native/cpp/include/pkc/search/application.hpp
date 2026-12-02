@@ -12,7 +12,6 @@
 #include <string>
 #include <vector>
 
-#include "pkc/io/store.hpp"
 #include "pkc/io/search_checkpoint.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/result.hpp"
@@ -55,11 +54,8 @@ struct SolveCaseOptions {
     std::optional<std::int64_t> max_solver_calls;   // settings.max_solver_calls override
     std::string worker;                             // the pkc_numerics_worker executable
     std::function<bool()> cancelled;                // the cancel event; empty never cancels
-    // The checkpoint store the run saves into, as the solve CLI's SearchCheckpoint does: with `save_progress` every
-    // transition and repair progress, then always the final report {metadata, windows, result, validation}. Null
-    // saves nothing.
-    std::shared_ptr<CheckpointStore> store;
-    Value metadata;
+    // The I/O boundary owns report metadata and creates savers for each frozen session. Empty writes no report.
+    SearchSaverFactory make_saver;
     bool save_progress = false;
     // Decodes a fresh owning state on each call: copying mutable DFS graphs would share them between runs.
     // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.

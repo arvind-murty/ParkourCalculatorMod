@@ -83,4 +83,9 @@ private:
     std::vector<std::vector<Array>> extra_;
 };
 
+using SearchSaverFactory =
+    std::function<std::shared_ptr<SearchSaver>(EventSearchSnapshot, std::vector<std::string>)>;
+// Keep the report's wire metadata with its output store, outside the solver's options.
+SearchSaverFactory search_saver_factory(std::shared_ptr<CheckpointStore> store, Value metadata);
+
 }  // namespace pkc

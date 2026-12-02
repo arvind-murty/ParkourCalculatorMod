@@ -57,6 +57,11 @@ and freezes each published DFS state before the live search continues. The same 
 event-search snapshot with a null DFS field, without changing or copying the live DFS graph. The saver accepts
 these frozen snapshots for full saves and repair patches.
 
+`SolveCaseOptions::make_saver` creates each session's saver from its frozen outer snapshot and stored window keys.
+The CLI binds the output store and report metadata through `search_saver_factory`; the search carries neither
+raw fixture metadata nor the store separately. An empty factory writes no report, while `save_progress` controls
+transition and repair publications. The final report is saved whenever the factory is present.
+
 | File | Responsibility |
 | --- | --- |
 | [store.hpp](../native/cpp/include/pkc/io/store.hpp) | The store: the manifest and its SQLite companion database, objects keyed by the SHA-256 of their uncompressed encoding and compressed with zlib, transactional commits before the manifest is replaced, patch roots, final compaction, and `read_report`, which reads manifests and plain JSON reports. |

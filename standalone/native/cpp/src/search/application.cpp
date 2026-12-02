@@ -555,9 +555,9 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     DfsHooks h;
     h.monotonic = [] { return seconds_now(); };
     h.cancelled = [&run] { return run.cancelled(); };
-    h.progress = run.options.save_progress && run.options.store;
+    h.progress = run.options.save_progress && run.options.make_saver;
     if (h.progress) {
-        run.saver = std::make_shared<SearchSaver>(run.options.store, run.options.metadata, outer_state, run.windows);
+        run.saver = run.options.make_saver(outer_state, run.windows);
         if (const auto& observe = run.options.observe_publication) {
             const std::shared_ptr<SearchSaver> saver = run.saver;
             const auto saved = [saver, observe, outer_state](const char* hook, bool progress) {
@@ -715,9 +715,9 @@ std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
 // One between-search save of the event state: a full save with no repair.
 void save_state(Run& run, const EventSearchState& state) {
     if (!state.dfs.value) throw std::logic_error("a between-search save follows a search");
-    SearchSaver saver(run.options.store, run.options.metadata, encode_event_search_snapshot(state), run.windows);
-    saver.save(*encode_search_snapshot(*state.dfs.value, RepairTargets{}));
-    run.windows = saver.windows();
+    const auto saver = run.options.make_saver(encode_event_search_snapshot(state), run.windows);
+    saver->save(*encode_search_snapshot(*state.dfs.value, RepairTargets{}));
+    run.windows = saver->windows();
 }
 
 // The event search's totals over its sessions.
@@ -894,7 +894,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     s.minimum_run_pruning = settings.minimum_run_pruning;
     s.numerical_backend = settings.post_alarm == "ipopt" ? "relaxed" : "relaxed_pipeline";
 
-    const bool progress = run.options.save_progress && run.options.store;
+    const bool progress = run.options.save_progress && run.options.make_saver;
     const std::int64_t max_prefixes = cfg.max_prefixes;
     EventTotals totals;
     std::optional<SessionSummary> last;
@@ -1149,9 +1149,9 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
     const Value validation_value = array(std::move(validation));
-    if (options.store) {
-        SearchSaver saver(options.store, options.metadata, EventSearchSnapshot{}, run.windows);
-        saver.finish(result, validation_value);
+    if (options.make_saver) {
+        const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
+        saver->finish(result, validation_value);
     }
     return object({{"result", result}, {"validation", validation_value}});
 }
