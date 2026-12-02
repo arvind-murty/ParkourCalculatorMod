@@ -531,7 +531,8 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
         EXPECT_FALSE(is_truthy(
-            key(check_geometry(to_value(scene.collision_scene.value()), missing, fields(candidate), vertical, compiler, 3), "feasible")));
+            key(test::geometry_check(to_value(scene.collision_scene.value()), missing, fields(candidate), vertical,
+                                     compiler, 3), "feasible")));
         const std::string kind = as_text(key(data, "case"));
         if (kind == "grind" || kind == "corner_jump_cancel") {
             bool collided = false;
@@ -575,7 +576,8 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
         put(geometry, "solids", array(solids));
         put(geometry, "bounds", swap_box(at(geometry, "bounds")));
-        EXPECT_FALSE(is_truthy(key(check_geometry(object(geometry), plan, candidate, vertical_of(best), compiler, 3), "feasible")));
+        EXPECT_FALSE(is_truthy(key(test::geometry_check(object(geometry), plan, candidate, vertical_of(best),
+                                                        compiler, 3), "feasible")));
     }
 }
 

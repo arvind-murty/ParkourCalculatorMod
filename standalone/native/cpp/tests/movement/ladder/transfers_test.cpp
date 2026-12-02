@@ -102,7 +102,8 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_EQ(1, count_true(key(key(e, "plan"), "jump")));
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
-        EXPECT_TRUE(is_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")),
+        EXPECT_TRUE(is_truthy(key(test::geometry_check(key(e, "geometry"), test::evidence_plan(key(e, "plan")),
+                                                       fields(key(e, "candidate")),
                                                  vertical, compiler(), 5),
                                   "feasible")));
     }

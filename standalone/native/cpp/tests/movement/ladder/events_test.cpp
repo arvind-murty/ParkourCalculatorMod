@@ -90,7 +90,8 @@ Value check(const Value& evidence) {
     const Value problem = to_value(prepared);
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
-    return check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate), vertical, compiler(), 5);
+    return test::geometry_check(key(evidence, "geometry"), test::evidence_plan(key(evidence, "plan")),
+                                fields(candidate), vertical, compiler(), 5);
 }
 
 TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneContracts) {

@@ -164,7 +164,8 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     const Object vertical = vertical_of(checked, request);
     const Value geometry = key(key(result, "scene"), "collisionScene");
     const Value candidate = published(checked, prepared);
-    EXPECT_TRUE(is_truthy(key(check_geometry(geometry, fields(plan), fields(candidate), vertical, route_compiler(), 3),
+    EXPECT_TRUE(is_truthy(key(test::geometry_check(geometry, fields(plan), fields(candidate), vertical,
+                                                   route_compiler(), 3),
                               "feasible")));
 }
 
@@ -227,7 +228,8 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         const Object vertical = vertical_of(checked, request);
         const Value candidate = published(checked, prepared);
         const Value scene_geometry = key(key(result, "scene"), "collisionScene");
-        const Value geometry = check_geometry(scene_geometry, fields(plan), fields(candidate), vertical, compiler, 3);
+        const Value geometry = test::geometry_check(scene_geometry, fields(plan), fields(candidate), vertical,
+                                                    compiler, 3);
         EXPECT_TRUE(is_truthy(key(geometry, "feasible"))) << canonical_json(geometry);
     }
 }

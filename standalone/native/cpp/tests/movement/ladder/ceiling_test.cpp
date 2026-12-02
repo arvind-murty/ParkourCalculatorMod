@@ -548,7 +548,8 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
             EXPECT_TRUE(json_eq(key(checked, field), key(candidate, field))) << field;
         const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(checked, "y")},
                               {"vy", key(checked, "vy")}, {"onGround", key(checked, "onGround")}};
-        EXPECT_TRUE(is_truthy(key(check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate),
+        EXPECT_TRUE(is_truthy(key(test::geometry_check(key(evidence, "geometry"), test::evidence_plan(key(evidence,
+                                                       "plan")), fields(candidate),
                                                  vertical, compiler(), 5),
                                   "feasible")));
         EXPECT_TRUE(json_eq(integer_value(is_truthy(key(evidence, "endStop")) ? 10 : 12), key(key(evidence, "plan"), "ticks")));

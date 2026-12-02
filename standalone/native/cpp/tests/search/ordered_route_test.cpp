@@ -250,25 +250,6 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     EXPECT_TRUE(json_eq(json(R"("not_run")"), key(result, "gameReplay")));
 }
 
-// The compiler with check_scene taking the scene contract, as check_geometry calls it.
-SolveHooks geometry_compiler() {
-    SolveHooks hooks = route_compiler();
-    hooks.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                           double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        const auto deadline = deadline_after(seconds);
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        const Value result = check_scene(object(message), seconds);
-        check_budget(deadline);
-        return result;
-    };
-    return hooks;
-}
 
 // The checkpoint route of the named movement fixture (empty anchor search, 60 s, the IPOPT worker) with ceiling hits
 // and intentional wall hits off.
@@ -324,7 +305,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "initial", object(initial));
         return object(request);
     };
-    const SolveHooks compiler = geometry_compiler();
+    const SolveHooks compiler = route_compiler();
     const std::vector<std::pair<std::string, std::function<Value(const Value&)>>> cases = {
         {"obstacle-cross-neo.json", nullptr}, {"obstacle-wide-neo.json", wide_goal}};
     for (const auto& [fixture, change] : cases) {
@@ -357,7 +338,8 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         EXPECT_TRUE(is_truthy(key(to_value(validate(problem, nums(key(candidate, "yaw")))), "feasible")));
         const Value vertical = to_value(validate_vertical_schedule(
             route_from_value(key(best, "route")), test::leg_profiles(key(best, "profiles")), plan_from_value(plan)));
-        EXPECT_TRUE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(plan), fields(candidate),
+        EXPECT_TRUE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), fields(plan),
+                                                       fields(candidate),
                                                  fields(vertical), compiler, 3),
                                   "feasible")));
         bool f_wall = false;

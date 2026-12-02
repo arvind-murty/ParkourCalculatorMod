@@ -62,7 +62,7 @@ struct WitnessReplay {
     bool passed = false;
     std::optional<std::string> reason;
     std::optional<bool> scalar_feasible, supports;
-    std::optional<Value> geometry;  // the scene geometry check
+    std::optional<SceneCheck> geometry;  // the scene geometry check
     std::optional<bool> exact_horizontal_replay;
     std::optional<std::int64_t> ticks;
     std::optional<Num> threshold, objective;

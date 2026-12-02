@@ -206,7 +206,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_FALSE(is_truthy(key(check_geometry(to_value(scene.collision_scene.value()), fields(missing), fields(candidate), vertical,
+    EXPECT_FALSE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), fields(missing),
+                                                    fields(candidate), vertical,
                                               compiler, 5),
                                "feasible")));
 }

@@ -18,9 +18,10 @@
 
 namespace pkc {
 
-// The candidate's geometry check on the scene, with the compiler's check_scene from `hooks`.
-Value check_geometry(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
-                     const SolveHooks& hooks, double seconds);
+// The candidate's full replay on the scene with the compiler's check_scene from `hooks`; a failed check names its first
+// clip's solid (an index into `geometry`'s solids) and axis.
+SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, const Candidate& candidate,
+                          const VerticalCheck& vertical, const SolveHooks& hooks, double seconds);
 
 struct RepairOptions {
     double seconds = 0, candidate_seconds = 0;

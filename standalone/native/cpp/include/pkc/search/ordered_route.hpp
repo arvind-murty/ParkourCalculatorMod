@@ -12,6 +12,7 @@
 
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/passage.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -35,8 +36,7 @@ struct SolveHooks {
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
     std::function<Value(const Value& route, double seconds)> derive_footprints, derive_standing_footprints;
     // the compiler's scene check of the replayed positions, movement and ground
-    std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                        double seconds, const Value& contacts, const Object& contract)>
+    std::function<SceneCheck(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds)>
         check_scene;
     NumericalSolve solve;  // the numerical solve (numerics/solver.hpp)
     std::function<void()> work_check, work_accepted;  // work_accepted counts an accepted witness
@@ -92,7 +92,7 @@ struct RouteBest {
     Plan plan;
     std::optional<std::int64_t> ground_run_ticks;
     std::optional<Value> route;
-    std::optional<Value> geometry_check;
+    std::optional<SceneCheck> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
     std::optional<Value> alternative_branch_choices, alternative_branch_key;
     std::optional<std::vector<LegProfile>> profiles;
@@ -174,7 +174,7 @@ struct ContactAttempt {
     std::vector<ContactConflictLog> conflicts;
     std::string termination;
     std::optional<FilterVerdict> candidate_filter;
-    std::optional<Value> geometry_check;
+    std::optional<SceneCheck> geometry_check;
 };
 
 // Whether a repair loop resumed the saved state it was given, and how much of it.

@@ -24,6 +24,13 @@ Coefficients compile(const Route& route, const Plan& plan, double seconds);  // 
 // The scene check of replayed positions, within `seconds`.
 Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
                   const Value& contacts = kNull);
+// check_geometry on a test's JSON: the scene, plan, candidate and vertical check (feasible unless it says), its
+// verdict as JSON.
+Value geometry_check(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
+                     const SolveHooks& hooks, double seconds);
+// A saved evidence plan for geometry_check, which reads no movement units: the evidence predates plans carrying the
+// current ones.
+Object evidence_plan(const Value& plan);
 // find_route's services, each reply within its budget, with the solve on the IPOPT worker.
 SolveHooks route_compiler();
 // The same services with check_scene as check_geometry calls it.

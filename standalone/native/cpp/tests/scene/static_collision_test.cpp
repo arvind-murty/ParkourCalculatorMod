@@ -37,7 +37,7 @@ Value point(const Value& x, const Value& y, const Value& z) { return array({x, y
 
 Value contact(std::int64_t state, std::int64_t axis, double plane, const Value& box) {
     return object({{"state", integer_value(state)}, {"axis", integer_value(axis)}, {"plane", real(plane)},
-                   {"direction", integer_value(1)}, {"box", box}});
+                   {"direction", integer_value(1)}, {"boxes", array({box})}});
 }
 
 Value box_scene(const Value& solids) {

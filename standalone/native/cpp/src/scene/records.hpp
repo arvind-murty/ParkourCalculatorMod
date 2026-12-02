@@ -5,6 +5,7 @@
 #include "../program_records.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/scene/static_collision.hpp"
 
 namespace pkc::codec {
 
@@ -141,6 +142,8 @@ PKC_RECORD(VerticalSetup);
 PKC_RECORD(PlanEvent);
 PKC_RECORD(HorizontalContact);
 PKC_RECORD(SceneContact);
+PKC_RECORD(SceneClip);
+PKC_RECORD(SceneCheck);
 
 template <class R, class V>
 void describe(R& c, V& v, HorizontalContact*) {
@@ -148,6 +151,29 @@ void describe(R& c, V& v, HorizontalContact*) {
     v.req("axis", c.axis);
     v.req("plane", c.plane);
     v.req("direction", c.direction);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, SceneClip*) {
+    v.req("box", c.box);
+    v.req("axis", c.axis);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, SceneCheck*) {
+    v.req("feasible", c.feasible);
+    v.opt("tick", c.tick);
+    v.opt("ticks", c.ticks);
+    v.opt("reason", c.reason);
+    v.opt("message", c.message);
+    v.opt("positionError", c.position_error);
+    v.opt("contactMismatch", c.contact_mismatch);
+    v.opt("occupancyMismatch", c.occupancy_mismatch);
+    v.opt("velocityError", c.velocity_error);
+    v.opt("actualPosition", c.actual_position);
+    v.opt("clips", c.clips);
+    v.opt("solidIndex", c.solid_index);
+    v.opt("axis", c.axis);
 }
 
 template <class R, class V>

@@ -227,7 +227,8 @@ TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysics
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), field), key(candidate, field))) << field;
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")}, {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_TRUE(is_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical,
+    EXPECT_TRUE(is_truthy(key(test::geometry_check(key(e, "geometry"), test::evidence_plan(key(e, "plan")),
+                                                   fields(key(e, "candidate")), vertical,
                                              compiler(), 5),
                               "feasible")));
 }

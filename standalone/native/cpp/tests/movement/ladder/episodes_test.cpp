@@ -185,7 +185,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
         const Value checked =
-            check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical, compiler(), 5);
+            test::geometry_check(key(e, "geometry"), test::evidence_plan(key(e, "plan")), fields(key(e,
+                                 "candidate")), vertical, compiler(), 5);
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         if (name == "airborne-transfer" || name == "automatic-airborne-transfer") {
             EXPECT_EQ(2u, items(key(key(e, "route"), "ladderEvents")).size());

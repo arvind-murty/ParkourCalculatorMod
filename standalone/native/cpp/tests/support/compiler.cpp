@@ -7,7 +7,11 @@
 #include "pkc/numerics/solver.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/search/repair.hpp"
+#include "scene/records.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
+#include "validation/candidate_records.hpp"
 
 namespace pkc::test {
 
@@ -38,6 +42,17 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
     return result;
 }
 
+Value geometry_check(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
+                     const SolveHooks& hooks, double seconds) {
+    const VerticalCheck check =
+        codec::from_value<VerticalCheck>(merged(object({{"feasible", boolean(true)}}), object(vertical)), "vertical");
+    return to_value(check_geometry(codec::from_value<CollisionScene>(geometry, "geometry"),
+                                   plan_from_value(object(plan)),
+                                   candidate_from_value(object(candidate)), check, hooks, seconds));
+}
+
+Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }
+
 SolveHooks route_compiler() {
     const auto within = [](double seconds, const std::function<Value()>& call) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -59,16 +74,11 @@ SolveHooks route_compiler() {
     h.derive_standing_footprints = [within](const Value& route, double seconds) {
         return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
     };
-    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                             double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return within(seconds, [&] { return check_scene(object(message), seconds); });
+    h.check_scene = [](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const SceneCheck result = check_scene(geometry, request, seconds);
+        check_budget(deadline);
+        return result;
     };
     h.solve = [](const Problem& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Candidate&)>& on_incumbent) {
@@ -79,16 +89,8 @@ SolveHooks route_compiler() {
 
 SolveHooks compiler() {
     SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_null(contacts) ? array({}) : contacts}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
+    h.check_scene = [](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
+        return check_scene(geometry, request, seconds);
     };
     h.compile = [](const CoefficientRequest& request, double seconds) {
         const auto deadline = deadline_after(seconds);

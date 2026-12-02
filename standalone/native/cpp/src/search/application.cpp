@@ -1122,9 +1122,6 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
         return out;
     }
     scheduled.vertical = check.vertical;
-    const Value vertical_value = to_value(check);
-    const Value plan_value = to_value(scheduled);
-    const Object& plan = fields(plan_value);
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.
     const double seconds = work_only() ? INFINITY : 5;
     const Candidate& witness = best.candidate;
@@ -1143,13 +1140,11 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
         support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0].value, at_tick[1].value, kind);
         if (!support) break;
     }
-    Object candidate = fields(to_value(replayed));
-    put(candidate, "friction", numbers(problem.friction));
-    out.geometry = check_geometry(to_value(scene.collision_scene.value()), plan, candidate, fields(vertical_value),
-                                  hooks, seconds);
+    replayed.friction = problem.friction;
+    out.geometry = check_geometry(scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds);
     const bool same =
         same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
-    out.passed = replayed.feasible && support && is_truthy(at(fields(*out.geometry), "feasible")) && same;
+    out.passed = replayed.feasible && support && out.geometry->feasible && same;
     out.scalar_feasible = replayed.feasible;
     out.supports = support;
     out.exact_horizontal_replay = same;

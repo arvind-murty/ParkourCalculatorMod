@@ -23,6 +23,7 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/search/identity.hpp"
+#include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
@@ -300,61 +301,57 @@ std::vector<BlockageUsage> blockage_usage(const std::vector<Passage>& passages) 
     return usage;
 }
 
-// The vertical clamp.
-Value clamp(const Value& v) { return pkc::value(num_max(flt(-kCap), num_min(flt(kCap), any_num(v)))); }
-
 }  // namespace
 
 // The candidate's geometry check on the scene.
-Value check_geometry(const Value& geometry_value, const Object& plan, const Object& candidate, const Object& vertical,
-                     const SolveHooks& hooks, double seconds) {
-    const Object& geometry = fields(geometry_value);
-    const std::int64_t ticks = as_int(at(plan, "ticks"));
-    const Array &xz = items(at(candidate, "positions")), &y = items(at(vertical, "y")), &vy = items(at(vertical, "vy"));
-    Array positions;
+SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, const Candidate& candidate,
+                          const VerticalCheck& vertical, const SolveHooks& hooks, double seconds) {
+    const std::int64_t ticks = plan.ticks;
+    const std::vector<std::array<Num, 2>>& xz = candidate.positions;
+    const std::vector<Num>&y = vertical.y, &vy = vertical.vy;
+    SceneCheckRequest request;
     for (std::size_t t = 0; t < std::min(xz.size(), y.size()); ++t)
-        positions.push_back(array({items(xz[t])[0], y[t], items(xz[t])[1]}));
-    const Array ladder = get(plan, "ladderTicks") ? items(at(plan, "ladderTicks")) : Array(ticks + 1, boolean(false));
-    const Value* raw = get(candidate, "rawMovement");
-    const Object& config = fields(at(vertical, "vertical"));
-    Array movement;
+        request.positions.push_back({xz[t][0].value, y[t].value, xz[t][1].value});
+    const std::vector<bool> ladder = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
+    const VerticalSetup& config = vertical.vertical;
+    const auto clamp = [](const Num& v) { return num_max(flt(-kCap), num_min(flt(kCap), v)); };
     for (std::int64_t t = 0; t < ticks; ++t) {
-        Value x, z;
-        if (raw && !is_null(*raw)) {
-            x = items(items(*raw)[t])[0];
-            z = items(items(*raw)[t])[1];
+        const auto i = static_cast<std::size_t>(t);
+        Num x, z;
+        if (candidate.raw_movement) {
+            x = candidate.raw_movement->at(i)[0];
+            z = candidate.raw_movement->at(i)[1];
         } else {
-            x = value(sub(any_num(items(positions[t + 1])[0]), any_num(items(positions[t])[0])));
-            z = value(sub(any_num(items(positions[t + 1])[2]), any_num(items(positions[t])[2])));
+            x = sub(xz.at(i + 1)[0], xz.at(i)[0]);
+            z = sub(xz.at(i + 1)[1], xz.at(i)[1]);
         }
-        const bool on_ladder = is_truthy(ladder.at(t));
-        movement.push_back(array({on_ladder ? clamp(x) : x, vertical_move(config, t, vy.at(t), on_ladder),
-                                  on_ladder ? clamp(z) : z}));
+        const bool on_ladder = ladder.at(i);
+        const Num move_y = vertical_move(config.threshold, config.jump_velocity.at(i), config.sneak.at(i), vy.at(i),
+                                         on_ladder);
+        request.movement.push_back({(on_ladder ? clamp(x) : x).value, move_y.value, (on_ladder ? clamp(z) : z).value});
     }
-    const Value positions_value = array(positions), movement_value = array(movement);
+    request.expected_ground = vertical.on_ground;
+    request.contacts = plan.scene_contacts;
     // The full replay: the plan's movement with its velocities, friction, sneak and ladder ticks.
-    const Array& velocity = items(at(candidate, "velocity"));
-    Array velocities;
-    for (std::size_t t = 0; t < std::min(velocity.size(), vy.size()); ++t)
-        velocities.push_back(array({items(velocity[t])[0], vy[t], items(velocity[t])[1]}));
-    const Value* sneak = get(plan, "sneak");
-    const Object contract{{"sneak", sneak ? *sneak : array(Array(ticks, boolean(false)))},
-                          {"ladderTicks", array(ladder)},
-                          {"velocities", array(std::move(velocities))},
-                          {"friction", at(candidate, "friction")}};
-    const Value checked_value = hooks.check_scene(geometry_value, positions_value, movement_value,
-                                                  at(vertical, "onGround"), seconds,
-                                                  array(listed(plan, "sceneContacts")), contract);
-    Object checked = fields(checked_value);
-    if (!is_truthy(get_or_null(checked, "feasible")) && is_truthy(get_or_null(checked, "clips"))) {
-        const Object& clip = fields(items(at(checked, "clips"))[0]);
-        const Array& solids = items(at(geometry, "solids"));
-        const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return json_equal(s, at(clip, "box")); });
+    request.sneak = plan.sneak.value_or(std::vector<bool>(ticks, false));
+    request.ladder_ticks = ladder;
+    request.velocities.emplace();
+    for (std::size_t t = 0; t < std::min(candidate.velocity.size(), vy.size()); ++t)
+        request.velocities->push_back({candidate.velocity[t][0].value, vy[t].value, candidate.velocity[t][1].value});
+    if (!candidate.friction) fail("A geometry check needs the candidate's friction");
+    request.friction.emplace();
+    for (const Num& f : *candidate.friction) request.friction->push_back(f.value);
+    SceneCheck checked = hooks.check_scene(geometry, request, seconds);
+    if (!checked.feasible && checked.clips && !checked.clips->empty()) {
+        const SceneClip& clip = checked.clips->front();
+        const std::vector<Box>& solids = geometry.solids;
+        const auto found =
+            std::find_if(solids.begin(), solids.end(), [&](const Box& s) { return same_box(s, clip.box); });
         if (found == solids.end()) fail("The clip box is not in the scene");
-        put(checked, "solidIndex", integer_value(found - solids.begin()));
-        put(checked, "axis", at(clip, "axis"));
+        checked.solid_index = found - solids.begin();
+        checked.axis = clip.axis;
     }
-    return object(std::move(checked));
+    return checked;
 }
 
 namespace {
@@ -482,7 +479,7 @@ struct PointAudit {
     std::optional<VerticalCheck> vertical;
     std::optional<std::string> reason;  // why a point without conflicts failed
     std::optional<FilterVerdict> verdict;
-    std::optional<Value> geometry_check;
+    std::optional<SceneCheck> geometry_check;
     bool reported_acceptance = false;  // the work counted it as accepted
 };
 
@@ -521,12 +518,12 @@ private:
     PointAudit audit_point(const RouteBest& best, const Route& branch, const Array& passages);
     RouteBest enrich_point(const RouteBest& best, const PointAudit& checked, const Route& branch,
                            const RepairBranch& b);
-    Value scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
-                      double seconds) const;
+    SceneCheck scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
+                           double seconds) const;
     std::vector<std::size_t> walk_order() const;
     std::optional<Nullable<RouteBest>> examine(std::size_t index);
     void walk();
-    void grow(const Object& collision);
+    void grow(const SceneCheck& collision);
     SolveResult best_result_fields() const;  // best_result with its aliased attempt lists materialized
     // The best result with its termination (and an error), its attempts and contact attempts, finished.
     SolveResult finish_best(const std::string& termination, const std::optional<std::string>& error = std::nullopt);
@@ -885,21 +882,17 @@ Route RepairLoop::build_branch(const RepairBranch& b, const Yaw& warm_yaw) const
 }
 
 // The scene check of a point: on the whole scene, or on the validation scope's solids through its tick.
-Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
-                              double seconds) const {
-    if (!o_.validation_scope)
-        return check_geometry(to_value(*o_.geometry), fields(to_value(plan)), fields(to_value(candidate)),
-                              fields(to_value(vertical)), hooks_, seconds);
+SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
+                                   double seconds) const {
+    if (!o_.validation_scope) return check_geometry(*o_.geometry, plan, candidate, vertical, hooks_, seconds);
     const std::vector<std::int64_t>& indices = o_.validation_scope->solid_indices;
     CollisionScene selected = *o_.geometry;
     selected.solids.clear();
     for (std::int64_t i : indices) selected.solids.push_back(o_.geometry->solids.at(static_cast<std::size_t>(i)));
     const auto [p, c, v] = validation_prefix(plan, candidate, vertical, o_.validation_scope->through);
-    Object g = fields(check_geometry(to_value(selected), fields(to_value(p)), fields(to_value(c)),
-                                     fields(to_value(v)), hooks_, seconds));
-    if (const Value* index = get(g, "solidIndex"))
-        put(g, "solidIndex", integer_value(indices.at(static_cast<std::size_t>(as_int(*index)))));
-    return object(std::move(g));
+    SceneCheck g = check_geometry(selected, p, c, v, hooks_, seconds);
+    if (g.solid_index) g.solid_index = indices.at(static_cast<std::size_t>(*g.solid_index));
+    return g;
 }
 
 PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, const Array& passages) {
@@ -927,9 +920,8 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, c
     }
     const double remaining = deadline_ - monotonic();
     if (remaining <= 0) throw Timeout("Geometry validation exceeded the contact budget");
-    const Value& geometry_check = checked.geometry_check.emplace(scene_check(best.plan, best.candidate, vertical,
-                                                                             remaining));
-    checked.accepted = is_truthy(at(fields(geometry_check), "feasible"));
+    checked.accepted =
+        checked.geometry_check.emplace(scene_check(best.plan, best.candidate, vertical, remaining)).feasible;
     return checked;
 }
 
@@ -1089,13 +1081,13 @@ void RepairLoop::walk() {
     best_aliased_ = false;
 }
 
-void RepairLoop::grow(const Object& collision) {
+void RepairLoop::grow(const SceneCheck& collision) {
     // Conflict-driven avoidance: a solve hit an obstacle, which the generator enumerates from now on. It restarts
     // over the larger obstacle set; the old generator's unsolved branches lack the new obstacle's rows and are
     // dropped (the new one emits them refined); accepted points stay. A hit on a settled stretch is repaired the same
     // way, keeping the stretch's settled rows. A hit on an enumerated obstacle has no repair.
     ConstraintVariants* generator = source();
-    const auto key = generator->obstacle_key(as_int(at(collision, "solidIndex")), as_int(at(collision, "tick")));
+    const auto key = generator->obstacle_key(collision.solid_index.value(), collision.tick.value());
     auto set_termination = [&](const char* termination) {
         attempts_.back().termination = termination;
     };
@@ -1281,8 +1273,7 @@ SolveResult RepairLoop::run() {
         if (accepted && o_.candidate_filter)
             accepted = o_.candidate_filter(saved_best.plan, saved_best.candidate, valid).accepted;
         if (accepted && o_.geometry)
-            accepted = is_truthy(at(fields(scene_check(saved_best.plan, saved_best.candidate, valid, o_.seconds)),
-                                    "feasible"));
+            accepted = scene_check(saved_best.plan, saved_best.candidate, valid, o_.seconds).feasible;
         if (!accepted) {
             best_result_.reset();
             best_branch_.reset();
@@ -1612,12 +1603,12 @@ SolveResult RepairLoop::run() {
             }
             RouteBest best = *result.best.value;
             if (o_.geometry) {
-                const Object geometry_check = fields(checked->geometry_check.value());
-                attempts_.back().geometry_check = object(geometry_check);
-                if (!is_truthy(at(geometry_check, "feasible"))) {
+                const SceneCheck& geometry_check = checked->geometry_check.value();
+                attempts_.back().geometry_check = geometry_check;
+                if (!geometry_check.feasible) {
                     attempts_.back().status = "unknown";
-                    if (!get(geometry_check, "solidIndex")) {
-                        attempts_.back().termination = as_text(at(geometry_check, "reason"));
+                    if (!geometry_check.solid_index) {
+                        attempts_.back().termination = geometry_check.reason.value();
                         continue;
                     }
                     if (source() && source()->conflict_driven()) {
@@ -1631,7 +1622,7 @@ SolveResult RepairLoop::run() {
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }
-                best.geometry_check = object(geometry_check);
+                best.geometry_check = geometry_check;
             }
             const RouteBest enriched = enrich_point(best, *checked, branch, popped);
             result.best.value = enriched;

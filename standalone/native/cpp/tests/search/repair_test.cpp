@@ -169,11 +169,20 @@ struct Sourced {
     std::optional<CollisionScene> geometry;
     Value resume_state;
     VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
-    std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                        double seconds, const Value& contacts, const Object& contract)>
+    std::function<SceneCheck(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds)>
         check_scene;  // the patched check_geometry's answer
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
 };
+
+// A scene check's answer naming the solid hit at tick 0, as a failed check reports it.
+SceneCheck scene_hit(bool feasible, std::int64_t solid, const char* reason) {
+    SceneCheck check;
+    check.feasible = feasible;
+    check.solid_index = solid;
+    check.tick = 0;
+    check.reason = reason;
+    return check;
+}
 
 // find(request, confirmation): the patched find_route, told whether it is the confirmation walk's call.
 using Answer = std::function<Value(const Value& request, bool confirmation)>;
@@ -409,9 +418,8 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     Sourced o;
     o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
-    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
-        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
-                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
+    o.check_scene = [&](const CollisionScene&, const SceneCheckRequest&, double) {
+        return scene_hit(!items(requests.back()).empty(), 0, "unselected_collision");
     };
     o.compile = [](const CoefficientRequest&, double) { return walking(2); };
     const Value first = invoke_source(o, nullptr, solve);
@@ -464,11 +472,10 @@ TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
     o.vertical.y = std::vector<Num>(5, whole(1));
     o.vertical.vy = std::vector<Num>(5, whole(0));
     o.vertical.on_ground = std::vector<bool>(5, true);
-    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
+    o.check_scene = [&](const CollisionScene&, const SceneCheckRequest&, double) {
         bool around = false;
         for (const Value& row : items(requests.back())) around = around || test::is(key(row, "mode"), "Z");
-        return object({{"feasible", boolean(around)}, {"solidIndex", integer_value(0)},
-                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
+        return scene_hit(around, 0, "unselected_collision");
     };
     o.compile = [](const CoefficientRequest&, double) { return walking(4); };
     o.seconds = 30;
@@ -507,10 +514,8 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
     o.geometry = solids_scene("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]");
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
-    o.check_scene = [&requests, repeat_hit](const Value&, const Value&, const Value&, const Value&, double, const Value&,
-                                            const Object&) {
-        return object({{"feasible", boolean(requests.size() > 1 && !repeat_hit)}, {"solidIndex", integer_value(1)},
-                       {"tick", integer_value(0)}, {"reason", text("scene_collision")}});
+    o.check_scene = [&requests, repeat_hit](const CollisionScene&, const SceneCheckRequest&, double) {
+        return scene_hit(requests.size() > 1 && !repeat_hit, 1, "scene_collision");
     };
     out.result = invoke_source(o, out.owner.get(), [&requests](const Value& request, bool) {
         requests.push_back(key(request, "constraints"));
