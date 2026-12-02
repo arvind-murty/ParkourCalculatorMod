@@ -27,9 +27,10 @@ using DiskRow = std::tuple<std::string, std::int64_t, Nullable<std::int64_t>, st
 // value's missing fields are null.
 struct DiskObjective {
     std::int64_t tick = 0;
-    Nullable<std::string> axis, sense;
+    Nullable<std::string> axis;
+    Nullable<ObjectiveSense> sense;
     Nullable<Num> custom_yaw;
-    Nullable<std::string> type;
+    Nullable<NumericalObjectiveKind> type;
 };
 
 inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model version

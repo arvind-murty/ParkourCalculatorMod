@@ -45,8 +45,11 @@ struct InputPolicy {
     bool sprint = true, incoming_sprint = false, force45 = true;
 };
 
+enum class ObjectiveSense { maximize, minimize };
+
 struct Objective {
-    std::string axis, sense;     // X or Z; MAX or MIN
+    std::string axis;  // X or Z
+    ObjectiveSense sense = ObjectiveSense::maximize;
     std::optional<Num> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
 };
 

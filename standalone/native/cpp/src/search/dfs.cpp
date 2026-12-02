@@ -156,7 +156,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     } else {
         Route route = prepared->route;
         if (solve.objective) {
-            route.objective = {"X", "MAX"};
+            route.objective = {"X", ObjectiveSense::maximize};
             route.guide_objective = solve.objective;
         }
         EvaluateHooks evaluate = solve.hooks;
@@ -258,7 +258,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         // Other branch choices and close switch timings wait, best first, until this branch dies.
         record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
-        const std::string& sense = best->route.value().objective.sense;
+        const ObjectiveSense sense = best->route.value().objective.sense;
         for (const AcceptedVariant& variant :
              node_alternatives(repair.accepted_variants, repair.incumbent.value, sense)) {
             Program held = branch_program(variant.best);

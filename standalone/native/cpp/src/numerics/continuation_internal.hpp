@@ -25,7 +25,7 @@ public:
             return false;
         }
         if (!candidate.feasible) return false;
-        const double direction = problem_.objective.sense == "MAX" ? 1 : -1;
+        const double direction = problem_.objective.sense == ObjectiveSense::maximize ? 1 : -1;
         if (!best || direction * candidate.objective.value > direction * best->objective.value) {
             best = candidate;
             emit_(candidate.yaw);

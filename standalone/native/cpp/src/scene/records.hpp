@@ -9,6 +9,12 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ObjectiveSense> {
+    inline static constexpr std::array<std::pair<ObjectiveSense, std::string_view>, 2> values{{
+        {ObjectiveSense::maximize, "MAX"}, {ObjectiveSense::minimize, "MIN"}}};
+};
+
 PKC_RECORD(Support);
 PKC_RECORD(CollisionScene);
 PKC_RECORD(SceneInitial);

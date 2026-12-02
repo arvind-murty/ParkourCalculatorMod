@@ -749,7 +749,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
     if (args.guide_objective) {
-        route.objective = {"X", "MAX"};
+        route.objective = {"X", ObjectiveSense::maximize};
         route.guide_objective = args.guide_objective;
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
@@ -1410,7 +1410,7 @@ CandidateRank DfsSearch::witness_rank(const Record& record) const {
 
 bool DfsSearch::improves(const Record& record) const {
     // A finish ranked no better than the incumbent cannot become it: its relaxed value bounds its answer.
-    const std::string& sense = options_.scene.objective.sense;
+    const ObjectiveSense sense = options_.scene.objective.sense;
     return !state_.best.value ||
            rank_less(candidate_rank(*record.witness, sense), candidate_rank(state_.best.value->witness, sense));
 }
@@ -1427,7 +1427,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
     const Incumbent candidate{*chosen.child, {options_.scene.start_block, options_.scene.goal_block},
                               *chosen.witness};
-    const std::string& sense = options_.scene.objective.sense;
+    const ObjectiveSense sense = options_.scene.objective.sense;
     if (!state_.best.value ||
         rank_less(candidate_rank(candidate.witness, sense), candidate_rank(state_.best.value->witness, sense))) {
         state_.best.value = candidate;

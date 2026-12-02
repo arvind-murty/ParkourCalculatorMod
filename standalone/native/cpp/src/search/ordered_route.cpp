@@ -46,7 +46,7 @@ std::vector<Num> objective_seed(const Problem& problem) {
     double target = objective.custom_yaw ? radians(objective.custom_yaw->value) + M_PI / 2
                     : objective.axis == "X" ? 0
                                             : M_PI / 2;
-    if (objective.sense == "MIN") target += M_PI;
+    if (objective.sense == ObjectiveSense::minimize) target += M_PI;
     const std::vector<Num> &yaws = problem.yaw, &bases = problem.base;
     std::vector<Num> seed;
     for (std::size_t t = 0; t < std::min(yaws.size(), bases.size()); ++t) {
@@ -94,7 +94,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     for (const auto& bounds : route.run_bounds) minima.push_back(bounds[0]);
     const std::int64_t max_total = route.max_total_run_ticks;
     const auto legs = route.airtimes.size();
-    const std::string sense = route.objective.sense;
+    const ObjectiveSense sense = route.objective.sense;
 
     auto interrupted = [&] {
         if (hooks.is_cancelled()) {
@@ -164,7 +164,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 if (index + 1 == legs) {
                     const bool better_objective =
                         rank_equal_cost && best && cost == best->cost &&
-                        (sense == "MAX" ? 1 : -1) *
+                        (sense == ObjectiveSense::maximize ? 1 : -1) *
                                 (result.candidate->objective.value - best->candidate.objective.value) > 0;
                     if (!best || cost < best->cost || better_objective)
                         best = RouteBest{allocation, cost, *result.candidate,
@@ -216,9 +216,9 @@ Value to_value(const SolveResult& result) { return codec::encode(result); }
 RouteBest route_best_from_value(const Value& value) { return codec::from_value<RouteBest>(value, "best"); }
 SolveResult solve_result_from_value(const Value& value) { return codec::from_value<SolveResult>(value, "result"); }
 
-CandidateRank candidate_rank(const RouteBest& best, const std::string& sense) {
+CandidateRank candidate_rank(const RouteBest& best, ObjectiveSense sense) {
     const Num& v = best.candidate.objective;
-    return {best.plan.ticks, sense == "MAX" ? Num{-v.value, v.integral} : v};
+    return {best.plan.ticks, sense == ObjectiveSense::maximize ? Num{-v.value, v.integral} : v};
 }
 
 bool rank_less(const CandidateRank& a, const CandidateRank& b) {

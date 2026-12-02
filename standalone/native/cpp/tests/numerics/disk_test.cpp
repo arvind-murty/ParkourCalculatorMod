@@ -43,7 +43,7 @@ using test::read;
 using test::number;
 bool has(const Value& object_value, std::string_view name) { return get(fields(object_value), name) != nullptr; }
 using test::with_field;
-double sense(const Problem& p) { return p.objective.sense == "MAX" ? 1 : -1; }
+double sense(const Problem& p) { return p.objective.sense == ObjectiveSense::maximize ? 1 : -1; }
 
 Value full_controls(const Problem& p, const Value& yaw) {
     Array out;
@@ -386,15 +386,15 @@ TEST(StartAndStatusTests, CutAndLevelRows) {
     EXPECT_NEAR(number(items(items(key(cut, "controls"))[0])[0]), -.05, 1e-7);
     const DiskSpec stripped = without_objective(content);
     const double objective = number(key(free, "objective"));
-    for (const auto& [s, v, outcome] : {std::tuple{"MAX", objective + .01, "infeasible"},
-                                        std::tuple{"MAX", objective - .01, "feasible"},
-                                        std::tuple{"MIN", objective - .3, "infeasible"},
-                                        std::tuple{"MIN", objective - .1, "feasible"}}) {
+    for (const auto& [s, v, outcome] : {std::tuple{ObjectiveSense::maximize, objective + .01, "infeasible"},
+                                        std::tuple{ObjectiveSense::maximize, objective - .01, "feasible"},
+                                        std::tuple{ObjectiveSense::minimize, objective - .3, "infeasible"},
+                                        std::tuple{ObjectiveSense::minimize, objective - .1, "feasible"}}) {
         DiskObjective objective_row = content.objective.value();
         objective_row.sense = {s};
         const DiskLevel level{objective_row, v};
         const Value result = attempt(stripped, {}, level);
-        EXPECT_EQ(outcome, as_text(key(result, "outcome"))) << s << " " << v;
+        EXPECT_EQ(outcome, as_text(key(result, "outcome"))) << as_text(codec::encode(s)) << " " << v;
     }
 }
 
@@ -640,7 +640,7 @@ TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     REQUIRE_WORKER();
     Problem p = analytic("true-gap");
     p.walls[1].cmp = "GE";
-    p.objective.sense = "MIN";
+    p.objective.sense = ObjectiveSense::minimize;
     p.yaw = {flt(0.)};
     Confirming c;
     const Value result = c.confirmed(p);

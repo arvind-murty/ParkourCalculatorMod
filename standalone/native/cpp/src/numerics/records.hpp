@@ -10,6 +10,12 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<NumericalObjectiveKind> {
+    inline static constexpr std::array<std::pair<NumericalObjectiveKind, std::string_view>, 2> values{{
+        {NumericalObjectiveKind::position, "POSITION"}, {NumericalObjectiveKind::motion, "MOTION"}}};
+};
+
+template <>
 struct EnumNames<WorkerPhaseKind> {
     inline static constexpr std::array<std::pair<WorkerPhaseKind, std::string_view>, 4> values{{
         {WorkerPhaseKind::carry, "carry"}, {WorkerPhaseKind::zero_events, "zero_events"},

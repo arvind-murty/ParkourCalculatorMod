@@ -527,7 +527,7 @@ TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
     problem.yaw = {whole(0)};
     problem.base = {whole(0)};
     problem.objective.axis = "X";
-    problem.objective.sense = "MAX";
+    problem.objective.sense = ObjectiveSense::maximize;
     problem.objective.custom_yaw = whole(0);
     EXPECT_TRUE(json_eq(json("[10.0]"), numbers(objective_seed(problem))));
     problem.objective.custom_yaw = whole(-180);

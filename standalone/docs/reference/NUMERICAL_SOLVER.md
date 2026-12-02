@@ -286,6 +286,9 @@ The parent validates the initial facings before launching the worker and retains
 
 Continuation and phase callbacks pass typed facings, branch patterns and candidates. JSON is parsed at the worker
 request boundary and encoded when sending candidates and phase diagnostics; phase and seed choices are enums.
+Scene objectives, numerical objectives, disk objectives and candidate ranking share the `ObjectiveSense` enum;
+its I/O names remain `MAX` and `MIN`. Numerical and disk objectives also share `NumericalObjectiveKind` for
+`POSITION` and `MOTION`.
 
 `--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a
 Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision,

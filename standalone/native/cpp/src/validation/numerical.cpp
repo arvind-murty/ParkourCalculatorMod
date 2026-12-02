@@ -191,7 +191,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
     } else {
         const double angle = radians(objective.custom_yaw->value);
         Pair point = positions[tick];
-        if (objective.type == "MOTION" && tick > 0)
+        if (objective.type == NumericalObjectiveKind::motion && tick > 0)
             point = {sub(point[0], positions[tick - 1][0]), sub(point[1], positions[tick - 1][1])};
         score = flt(-std::sin(angle) * point[0].value + std::cos(angle) * point[1].value);
     }

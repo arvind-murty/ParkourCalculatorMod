@@ -537,7 +537,7 @@ private:
             if (k == name) return f.get();
         return nullptr;
     }
-    const std::string& sense() const { return route_.objective.sense; }
+    ObjectiveSense sense() const { return route_.objective.sense; }
     static void metrics_add(std::vector<std::pair<std::string, std::int64_t>>& into, const std::string& k,
                             std::int64_t v) {
         auto found = std::find_if(into.begin(), into.end(), [&](const auto& e) { return e.first == k; });
@@ -1626,7 +1626,7 @@ SolveResult solve_contact_branches(const Route& route, const std::vector<LegProf
 }
 
 std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
-                                               const std::optional<RepairBranch>& incumbent, const std::string& sense) {
+                                               const std::optional<RepairBranch>& incumbent, ObjectiveSense sense) {
     std::optional<std::string> chosen;
     if (incumbent) chosen = branch_key(incumbent->rows);
     using Entry = std::pair<CandidateRank, AcceptedVariant>;

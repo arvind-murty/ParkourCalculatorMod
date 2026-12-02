@@ -294,12 +294,12 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
     if (objective.custom_yaw) {
         const double angle = radians(objective.custom_yaw->value);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
-        if (objective.type == "MOTION" && tick > 0) point = p[tick] - p[tick - 1];
+        if (objective.type == NumericalObjectiveKind::motion && tick > 0) point = p[tick] - p[tick - 1];
         cost = dot(direction, point);
     } else {
         cost = point(objective.axis == "X" ? 0 : 1);
     }
-    cost = cost * SX(objective.sense == "MAX" ? -1. : 1.);
+    cost = cost * SX(objective.sense == ObjectiveSense::maximize ? -1. : 1.);
     if (problem.request.objective_mode == "constant_zero") cost = SX(0.);
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});

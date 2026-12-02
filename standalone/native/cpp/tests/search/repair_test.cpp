@@ -892,7 +892,7 @@ TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) 
         variant("a2", "a", real(9.8)),                         variant("a3", "a", real(9.75)),
         variant("b0", "b", real(9.95)),                        variant("b1", "b", real(9.0)),
         variant("b2", "b", real(9.9)),                         variant("c0", "c", real(5.))};
-    const std::string sense = as_text(key(key(route(), "objective"), "sense"));
+    const ObjectiveSense sense = route_from_value(route()).objective.sense;
     const std::vector<AcceptedVariant> held = node_alternatives(accepted, RepairBranch{}, sense);
     // Choice a: the incumbent's two close timings; b: its best plus its one timing within 0.3; c: its best.
     Array branches;

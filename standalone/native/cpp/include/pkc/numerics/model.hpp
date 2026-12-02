@@ -14,11 +14,14 @@
 
 namespace pkc {
 
+enum class NumericalObjectiveKind { position, motion };
+
 struct NumericalObjective {
-    std::string axis, sense;  // X or Z; MAX or MIN
+    std::string axis;  // X or Z
+    ObjectiveSense sense = ObjectiveSense::maximize;
     std::optional<Num> custom_yaw;  // scores the position along this facing instead of the axis
     std::int64_t tick = 0;
-    std::string type = "POSITION";  // or MOTION: the custom-yaw score of the last tick's displacement
+    NumericalObjectiveKind type = NumericalObjectiveKind::position;
     Num smooth_lambda;
 };
 

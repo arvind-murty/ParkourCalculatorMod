@@ -158,7 +158,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     if (stop_on_feasible) problem.stop_on_feasible = *stop_on_feasible;
     if (problem.seconds.value && problem.seconds.value->value <= 0) fail("seconds must be positive");
     const bool stop = problem.stop_on_feasible;
-    const bool maximize = problem.objective.sense == "MAX";
+    const bool maximize = problem.objective.sense == ObjectiveSense::maximize;
     const double started = seconds_now();
     const double deadline = started + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
     auto is_cancelled = [&] { return cancelled_hook && cancelled_hook(); };

@@ -78,7 +78,7 @@ public:
     Pipeline(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed, double seconds,
              const RelaxedServices& services)
         : started(seconds_now()),
-          sense(problem.objective.sense == "MAX" ? 1 : -1),
+          sense(problem.objective.sense == ObjectiveSense::maximize ? 1 : -1),
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
           deadline_(started + seconds), content_(content_of(problem)) {
         exact_ = content_;

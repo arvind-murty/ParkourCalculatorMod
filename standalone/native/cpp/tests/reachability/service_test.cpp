@@ -204,7 +204,7 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
     const Scene scene = test::flat_scene();
     Value p = test::flight(scene, 2);
-    const Objective objective{"X", "MAX", flt(30.)};
+    const Objective objective{"X", ObjectiveSense::maximize, flt(30.)};
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);

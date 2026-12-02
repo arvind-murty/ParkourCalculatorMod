@@ -145,7 +145,7 @@ TEST(PipelineTests, ADecayingPushAnswersWhatIpoptAnswered) {
 
 TEST(PipelineTests, AMinimizedObjectiveNeverBeatsItsBound) {
     Problem p = alarmed("probe");
-    p.objective.sense = "MIN";
+    p.objective.sense = ObjectiveSense::minimize;
     const Value result = confirm(p).first;
     EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
     const double gap = number(key(key(result, "confirmation"), "gap"));

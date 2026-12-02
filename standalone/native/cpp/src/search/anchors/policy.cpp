@@ -395,7 +395,7 @@ LegClass leg_class(double dx, double dz) {
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
-    return {"X", "MAX", flt(degrees(std::atan2(-x, z)))};
+    return {"X", ObjectiveSense::maximize, flt(degrees(std::atan2(-x, z)))};
 }
 
 namespace {
@@ -506,7 +506,7 @@ GuidePoint terminal_point(const RouteDomain& data) {
     const Support& b = block_named(scene, data.task.value->block);
     const Box& box = solid_of(scene, b);
     const std::size_t axis = scene.objective.axis == "X" ? 0 : 2, other = 2 - axis;
-    const bool high = scene.objective.sense == "MAX";
+    const bool high = scene.objective.sense == ObjectiveSense::maximize;
     GuidePoint point{flt(0.), b.top, flt(0.)};
     point[axis] = box[high ? axis + 3 : axis];
     point[other] = flt((box[other].value + box[other + 3].value) / 2);

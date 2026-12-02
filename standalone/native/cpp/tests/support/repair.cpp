@@ -145,7 +145,7 @@ Value route() {
     Route r;
     r.initial.position = {flt(.5), whole(1), flt(.5)};
     r.initial.velocity = {whole(0), whole(0), whole(0)};
-    r.objective = {"X", "MAX"};
+    r.objective = {"X", ObjectiveSense::maximize};
     return to_value(r);
 }
 

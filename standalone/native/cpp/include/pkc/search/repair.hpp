@@ -215,6 +215,6 @@ Value to_value(const RepairState& state);
 
 // A decision check's held alternatives, best first.
 std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
-                                               const std::optional<RepairBranch>& incumbent, const std::string& sense);
+                                               const std::optional<RepairBranch>& incumbent, ObjectiveSense sense);
 
 }  // namespace pkc

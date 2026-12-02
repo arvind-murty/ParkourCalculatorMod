@@ -90,11 +90,11 @@ Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns
     if (!objective) return out;
     const std::int64_t tick = objective->tick;
     if (tick < 0 || tick > n) return out;
-    out.sign = objective->sense.value.value() == "MAX" ? -1. : 1.;
+    out.sign = objective->sense.value.value() == ObjectiveSense::maximize ? -1. : 1.;
     if (objective->custom_yaw.value) {
         const double angle = radians(objective->custom_yaw.value->value);
         const double weights[2] = {-std::sin(angle), std::cos(angle)};
-        const bool motion = objective->type.value == "MOTION" && tick > 0;
+        const bool motion = objective->type.value == NumericalObjectiveKind::motion && tick > 0;
         out.offset = motion ? 0. : weights[0] * position[0].value + weights[1] * position[1].value;
         for (int axis = 0; axis < 2; ++axis) {
             out.cost[pos(axis, tick)] += out.sign * weights[axis];
@@ -184,7 +184,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
     const std::size_t columns = 2 * width;
     if (level) {
         const Cost weights = cost_of(&level->objective, n, columns, pos, position);
-        const bool maximized = level->objective.sense.value.value() == "MAX";
+        const bool maximized = level->objective.sense.value.value() == ObjectiveSense::maximize;
         std::vector<std::pair<std::size_t, double>> entries;
         for (std::size_t i = 0; i < columns; ++i)
             if (weights.cost[i] != 0.) entries.emplace_back(i, maximized ? -weights.sign * weights.cost[i]
@@ -584,7 +584,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
                               relaxed_candidate.objective};
     if (feasible(result)) {
         const Num& ipopt_objective = result.candidate.value->objective;
-        const double sense = problem.objective.sense == "MAX" ? 1 : -1;
+        const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
         const double gap = sense * (relaxed_candidate.objective.value - ipopt_objective.value);
         confirmation.ipopt_objective.value = ipopt_objective;
         confirmation.gap.value = flt(gap);
@@ -634,7 +634,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
     NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
     record.ipopt_calls = ipopt.worker_launched;
     if (feasible(ipopt)) record.ipopt_objective.value = ipopt.candidate.value->objective;
-    const double sense = problem.objective.sense == "MAX" ? 1 : -1;
+    const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
     if (!answer || ipopt.status == "cancelled" ||
         (feasible(ipopt) && sense * ipopt.candidate.value->objective.value > sense * answer->objective.value)) {
         ipopt.backend = "ipopt";

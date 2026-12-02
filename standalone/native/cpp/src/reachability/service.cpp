@@ -398,7 +398,7 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
                                                       const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
-    route.objective = {"X", "MAX"};
+    route.objective = {"X", ObjectiveSense::maximize};
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
