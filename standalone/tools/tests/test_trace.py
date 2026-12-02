@@ -35,10 +35,10 @@ class TraceTests(unittest.TestCase):
         certificate = dict(reason='disk_control_relaxation_infeasible')
         repair = dict(attemptLog=[dict(problemHash='p', status='blocked', certificate=certificate),
                                   dict(problemHash='i', status='unknown'), dict(problemHash='r', status='unknown')],
-                      completed=[dict(branch='[[], [], []]', status='unknown', proven=True, certificates=[certificate],
+                      completed=[dict(branch='[]', status='unknown', proven=True, certificates=[certificate],
                                       problemHashes=['p']),
-                                 dict(branch='[[], [], []]', status='unknown', oracleRejected=True, problemHashes=['i']),
-                                 dict(branch='[[], [], []]', status='unknown', problemHashes=['r'])])
+                                 dict(branch='[]', status='unknown', oracleRejected=True, problemHashes=['i']),
+                                 dict(branch='[]', status='unknown', problemHashes=['r'])])
         requests = dict(i=dict(index=8, workerStatus='Infeasible_Problem_Detected', seconds=.37),
                         r=dict(index=9, workerStatus='Maximum_CpuTime_Exceeded'))
         proven, local, kept = repair_trace(repair)['alternatives']
@@ -85,8 +85,8 @@ class TraceTests(unittest.TestCase):
                             contactEvents=[dict(offset=3, axis='Y', direction=-1, boxes=[[0, 0, 0, 1, 1, 1]], role='landing')]),
                             guideSeedYaw=[1.],
                                                       repairState=repair or {}))
-        branch = json.dumps([[[0, 2, 'Z', 'LE', -2.]], [], []])
-        later = json.dumps([[[0, 3, 'Z', 'LE', -2.]], [], []])
+        branch = json.dumps([[0, 2, 'Z', 'LE', -2.]])
+        later = json.dumps([[0, 3, 'Z', 'LE', -2.]])
         point = dict(status='settled', held=[], pending=0)
         repair = dict(completed=[dict(branch=branch, status='feasible', validationStatus='passed', problemHashes=['h1']),
                                  dict(branch=later, status='feasible', validationStatus='accepted', problemHashes=[])],
@@ -96,7 +96,7 @@ class TraceTests(unittest.TestCase):
                           '[4]': dict(point, switches=[4], status='held', rank=None, objective=None, held=[{}], keys=['k4'])})),
                       interactionChoices={branch: [dict(blockId='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       fallbackVariants=[dict(branch=later, best={})],
-                      incumbent=dict(rows=[dict(leg=0, offset=2, mode='Z', cmp='LE', rhs=-2.)], passages=[], hits=[]),
+                      incumbent=dict(rows=[dict(leg=0, offset=2, mode='Z', cmp='LE', rhs=-2.)]),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
                       constraintGeneration=dict(items=[dict(owner='b6', clusterId=0, members=[0], names=['b6'], begin=0, end=2),
                                                        dict(contactCheck={})],
@@ -135,7 +135,7 @@ class TraceTests(unittest.TestCase):
         self.assertIn('Disk-relaxation pre-checks: 5 solved (4 more from cache), 1 proved infeasible.', markdown)
         self.assertIn('- Frame 0 → B2: 2 routes (2 feasible)\n  - Frame 1 → B3: 1 route (1 feasible), from route 0.1 (lands B2 t3)', markdown)
         self.assertIn('#### Movement: jumps at t0; lands B2 t3; no ceiling hit', markdown)
-        self.assertIn('| 0.2 | feasible | 4 | -2.000 | no obstacle in reach | Z ≤ -2.000 at t2 |', markdown)
+        self.assertIn('| 0.2 | feasible | 4 | -2.000 | Z ≤ -2.000 at t2 |', markdown)
         self.assertIn('| 1 | B6 sides t0-2 | Z ≤ -2.000 at t2 | interval reachability | empty Z interval at state 2 |', markdown)
         self.assertIn('| 1 | Z ≤ -2.000 at t2 | feasible | passed | request 1 feasible, IPOPT Solve_Succeeded, 0.25 s |', markdown)
         self.assertIn('Solver time for this movement: 0.25 s over 1 request.', markdown)
@@ -156,7 +156,7 @@ class TraceTests(unittest.TestCase):
                            positionConstraints=list(rows))
             return dict(status=status, parent=parent, depth=1, program=dict(movementUnits=[dict(end=end)], profile=profile),
                         **(dict(repairState=repair) if repair else {}))
-        repair = dict(completed=[dict(branch='[[], [], []]', status='feasible', validationStatus='accepted', problemHashes=['h1'])],
+        repair = dict(completed=[dict(branch='[]', status='feasible', validationStatus='accepted', problemHashes=['h1'])],
                       attemptLog=[dict(status='feasible', problemHash='h1')])
         grind = (dict(case='grind', input=7, boxes=[lid]),)
         outside = (dict(mode='X', t1=7, cmp='LE', rhs=-.3, name='grind:outside'),)
@@ -215,8 +215,8 @@ class TraceTests(unittest.TestCase):
         lid = [0, 3, 0, 1, 4, 1]
         under = dict(axis='Y', direction=-1, plane=1.2, owners=[], bounds=[])
         beside = dict(axis='X', direction=-1, plane=-.3, owners=[0], bounds=[])
-        repair = dict(incumbent=dict(rows=[], passages=[], hits=[]),
-                      interactionChoices={branch_key([], [], []): [dict(blockId='b3', segment=[0, 4], faces=[under, beside])]},
+        repair = dict(incumbent=dict(rows=[]),
+                      interactionChoices={branch_key([]): [dict(blockId='b3', segment=[0, 4], faces=[under, beside])]},
                       constraintGeneration=dict(encounterLog=[dict(owner='b3', members=[0], names=['b3'], segment=[0, 4],
                           possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[], uncertain=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
@@ -262,7 +262,7 @@ class TraceTests(unittest.TestCase):
         trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
         self.assertEqual(trace['contactRegions'], [dict(ticks=[6], owner='b7', surface='surface:b7', options=options)])
         from tools.profiling.trace import branch_key
-        family = dict(order=[0], points=[dict(keys=[branch_key(options[1], [], [])])])
+        family = dict(order=[0], points=[dict(keys=[branch_key(options[1])])])
         self.assertEqual(family_sides({}, family, [item]), 'B7: X [729.700, 730.300] × Z [-1093.700, -1092.700]')
 
 
