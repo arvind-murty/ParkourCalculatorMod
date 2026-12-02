@@ -44,7 +44,7 @@ Problem numerical_problem(const Route& route, const Plan& plan, const Coefficien
     Problem problem = plan_problem(route, plan, coefficients, route.initial);
     problem.vertical = plan.vertical;
     problem.ladder_ticks = plan.ladder_ticks;
-    problem.yaw = nums(initial_guess(route, plan, parent));
+    problem.yaw = initial_guess(route, plan, parent);
     if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
         // The parent answer's facings, kept apart from `yaw`.
         const std::vector<Num>& yaw = *route.warm_yaw;

@@ -281,7 +281,7 @@ SolveResult find_route(const Value& request, const SolveHooks& hooks, const Rout
             const bool polish = search.optimize_goal && stage == "jump" && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const std::vector<Num> fallback =
-                polish ? objective_seed(problem) : nums(initial_guess(route, scheduled, nullptr));
+                polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
             if (!json_equal(numbers(fallback), numbers(problem.yaw))) problem.fallback_yaw = fallback;
 
             const std::vector<RouteBlock>& blocks = route.blocks;

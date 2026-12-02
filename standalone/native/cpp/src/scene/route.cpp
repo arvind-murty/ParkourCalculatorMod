@@ -498,21 +498,20 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
     return plan;
 }
 
-Value initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
+std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
     const std::vector<RouteBlock>& blocks = route.blocks;
-    Value yaw = value(route.initial.yaw);
+    Num yaw = route.initial.yaw;
     const std::int64_t ticks = plan.ticks;
-    Array result(ticks, yaw);
+    std::vector<Num> result(static_cast<std::size_t>(ticks), yaw);
     const std::vector<Num>* prior = parent ? &parent->yaw : nullptr;
-    if (prior)
-        for (std::size_t t = 0; t < std::min(prior->size(), result.size()); ++t) result[t] = value((*prior)[t]);
+    if (prior) std::copy_n(prior->begin(), std::min(prior->size(), result.size()), result.begin());
     for (const PlanEvent& event : plan.events) {
         std::int64_t leg = event.leg;
         auto target = center_bounds(blocks.at(leg + 1));
         auto source = center_bounds(blocks.at(leg));
         double dx = sub(sub(add(target[0], target[1]), source[0]), source[1]).value / 2;
         double dz = sub(sub(add(target[2], target[3]), source[2]), source[3]).value / 2;
-        Value facing = dx != 0 || dz != 0 ? real(kRadToDeg * std::atan2(-dx, dz)) : yaw;
+        Num facing = dx != 0 || dz != 0 ? Num{kRadToDeg * std::atan2(-dx, dz), false} : yaw;
         std::int64_t start = event.landed;
         std::int64_t end = event.landing.value.value_or(event.jump);
         if (prior) start = std::max<std::int64_t>(start, prior->size());
@@ -521,12 +520,12 @@ Value initial_guess(const Route& route, const Plan& plan, const Candidate* paren
     }
     if (route.inputs.force45) {
         for (std::size_t t = 0; t < result.size(); ++t)
-            if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = value(add(num(result[t]), whole(45)));
+            if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = add(result[t], whole(45));
     }
     if (!parent)
         if (const auto& warm = route.warm_yaw)
-            for (std::size_t t = 0; t < std::min(warm->size(), result.size()); ++t) result[t] = value((*warm)[t]);
-    return array(std::move(result));
+            std::copy_n(warm->begin(), std::min(warm->size(), result.size()), result.begin());
+    return result;
 }
 
 }  // namespace pkc

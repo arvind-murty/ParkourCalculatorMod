@@ -207,7 +207,9 @@ TEST(RunOffTests, AuthoredRegionsAreNotExpandedTwice) {
 TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
     const Route r = runoff_route();
     const Value p = to_value(schedule(r, {1}));
-    EXPECT_TRUE(json_eq(json("[-45, -45, -45, -45, -45]"), initial_guess(r, plan_from_value(p), nullptr)));
+    std::vector<double> guess;
+    for (const Num& yaw : initial_guess(r, plan_from_value(p), nullptr)) guess.push_back(yaw.value);
+    EXPECT_EQ(std::vector<double>(5, -45.), guess);
     bool facing = false;
     for (const Value& w : items(key(p, "walls"))) facing = facing || as_text(key(w, "mode")) == "F";
     EXPECT_FALSE(facing);
