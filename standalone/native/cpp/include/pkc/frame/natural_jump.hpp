@@ -14,9 +14,10 @@ namespace pkc::frame {
 //   after its first tick), such as the landing region or a ceiling region.
 // Held heading u = (cos heading, sin heading) puts state t at p + alpha_t v + beta_t u. The rows never turn the
 // heading: the guide point decides which side of each region is tight, and fit measures how far the aimed jump
-// carries past it. Per tick with rows, the straight line from the start to that tick's state is followed until it
-// leaves the region the rows bound: fit is the shortest share of the line before it leaves (1 when every state meets
-// its rows, 0 when a line never enters its region). Returns {fits (every row met), fit, heading (radians, the
+// carries past it. Fit is a weighting, not a cut-off: per tick with rows, 1 less the state's distance from the region
+// the rows bound over its distance from the start, the lowest over those ticks, floored at 0 (1 when every state
+// meets its rows); it falls off with the miss whether the jump overshoots, falls short or passes beside the region.
+// Returns {fits (every row met), fit, heading (radians, the
 // acceleration's angle from +X toward +Z), positions [[x, z]] for every state, distance (landing to target), miss (the
 // worst row violation: 0 when it fits)}.
 Value natural_jump(const Value& start, const Value& coefficients, const Value& target, const Value& rows);

@@ -8,9 +8,10 @@ python research/learned-search/natural_jumps.py summarize LABEL_DIR OUT_DIR
 reason and, for a jump, its natural jump toward the frame's anchor guide point.
 
 `summarize` reads the states of the arrivals on each run's route (`labels.used_records`). Offered jumps are the jump
-moves the search's screen passes. Where the arrival jumps, it ranks the taken jump among the offered ones by each
-score among the jumps that fit exactly when it does (fit higher being better; miss, distance and airtime lower),
-counting ties as the taken jump's own rank. Where the arrival runs a tick, it counts the states where some offered jump already fits.
+moves the search's screen passes. Where the arrival jumps, it ranks the taken jump against every other offered jump
+by each score on its own (fit higher being better; distance and airtime lower), counting ties as the taken jump's own
+rank; the scores are weightings a model combines, so none is a gate for the others. Where the arrival runs a tick,
+it compares the best fit offered there with the fit of the jump the route takes next.
 """
 import collections
 import gzip
@@ -23,7 +24,7 @@ from labels import used_records
 
 STANDALONE = Path(__file__).resolve().parents[2]
 FRAME_FACTS = STANDALONE / 'build/learned-search/frame_facts'
-SCORES = ('fit', 'miss', 'distance', 'airtime')
+SCORES = ('fit', 'distance', 'airtime')
 
 
 def collect(label_dir, out_dir):
@@ -59,37 +60,42 @@ def summarize(label_dir, out_dir):
         _, _, route = used_records(run)
         route_ids = {record for records in route.values() for record in records}
         totals['runs'] += 1
+        by_record = collections.defaultdict(list)
         for line in facts.read_text().splitlines():
             state = json.loads(line)
-            if state['record'] not in route_ids or not state['taken']:
-                continue
-            totals['states'] += 1
-            moves = state['moves']
-            taken = moves[state['taken'][0]]
-            offered = [m for m in moves if m['natural'] is not None and m['screen'] is None]
-            if taken['natural'] is None:
-                totals['run states'] += 1
-                totals['run states where an offered jump fits'] += any(m['natural']['fits'] for m in offered)
-                continue
-            totals['jump states'] += 1
-            totals['taken jump fits'] += taken['natural']['fits']
-            others = [m for m in offered if m is not taken]
-            if not others:
-                totals['jump states with no other offered jump'] += 1
-                continue
-            totals['jump states with alternatives'] += 1
-            totals['others offered'] += len(others)
-            totals['others that fit'] += sum(m['natural']['fits'] for m in others)
-            fitting = [m for m in others if m['natural']['fits']]
-            if taken['natural']['fits']:
-                totals['taken fits; fitting others'] += len(fitting)
-            for name in SCORES:
-                # Ranked against the others that fit as well as it does (fit first).
-                peers = [m for m in others if m['natural']['fits'] == taken['natural']['fits']]
-                better = sum(score(m, name) < score(taken, name) for m in peers)
-                totals[f'{name}: taken best among equally fitting'] += better == 0
-                totals[f'{name}: peers beating taken'] += better
-                totals[f'{name}: peers'] += len(peers)
+            if state['record'] in route_ids and state['taken']:
+                by_record[state['record']].append(state)
+        for states in by_record.values():
+            states.sort(key=lambda state: state['tick'])
+            for i, state in enumerate(states):
+                totals['states'] += 1
+                moves = state['moves']
+                taken = moves[state['taken'][0]]
+                offered = [m for m in moves if m['natural'] is not None and m['screen'] is None]
+                if taken['natural'] is None:
+                    totals['run states'] += 1
+                    later = next((s['moves'][s['taken'][0]] for s in states[i + 1:]
+                                  if s['moves'][s['taken'][0]]['natural'] is not None), None)
+                    if offered and later is not None:
+                        totals['run states with an offered jump and a later route jump'] += 1
+                        totals['  ...the later route jump fits at least as well as every jump offered now'] += (
+                            later['natural']['fit'] >= max(m['natural']['fit'] for m in offered))
+                    continue
+                totals['jump states'] += 1
+                fit = taken['natural']['fit']
+                totals['taken fit: 1' if fit == 1 else 'taken fit: 0.9 to 1' if fit >= .9 else
+                       'taken fit: 0.7 to 0.9' if fit >= .7 else 'taken fit: 0.4 to 0.7' if fit >= .4 else
+                       'taken fit: below 0.4'] += 1
+                others = [m for m in offered if m is not taken]
+                if not others:
+                    totals['jump states with no other offered jump'] += 1
+                    continue
+                totals['jump states with alternatives'] += 1
+                for name in SCORES:
+                    better = sum(score(m, name) < score(taken, name) for m in others)
+                    totals[f'{name}: taken best'] += better == 0
+                    totals[f'{name}: others beating taken'] += better
+                totals['others offered'] += len(others)
     for key in sorted(totals):
         print(f'{key}: {totals[key]}')
 

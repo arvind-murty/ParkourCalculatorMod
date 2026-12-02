@@ -72,18 +72,32 @@ TEST(NaturalJumpTests, RowsNeverTurnTheHeading) {
     EXPECT_TRUE(json_equal(key(free, "positions"), key(held, "positions")));
 }
 
-TEST(NaturalJumpTests, ALandingPastTheRegionsFarEdgeFitsTheShareOfTheLineBeforeIt) {
-    // The region ends at x = 2.5, between the start (x = 1.5) and the landing.
+// Fit falls off with the miss over the jump's length, whichever side of the region the landing misses on.
+TEST(NaturalJumpTests, ALandingPastTheRegionsFarEdgeLosesFitWithTheOvershoot) {
+    // The region ends at x = 2.5, between the start (1.5, 2.5) and the landing.
     const Value jump = frame::natural_jump(start(), coefficients(), json("[4.0, 2.5]"),
                                            json(R"([{"mode": "X", "t1": 6, "cmp": "LE", "rhs": 2.5}])"));
-    const double landed = number(items(items(key(jump, "positions")).back())[0]);
-    ASSERT_GT(landed, 2.5);
+    const Array& landing = items(items(key(jump, "positions")).back());
+    const double x = number(landing[0]), z = number(landing[1]);
+    ASSERT_GT(x, 2.5);
     EXPECT_FALSE(is_truthy(key(jump, "fits")));
-    EXPECT_EQ(landed - 2.5, number(key(jump, "miss")));
-    EXPECT_EQ((2.5 - 1.5) / (landed - 1.5), number(key(jump, "fit")));
+    EXPECT_EQ(x - 2.5, number(key(jump, "miss")));
+    EXPECT_EQ(1. - (x - 2.5) / std::hypot(x - 1.5, z - 2.5), number(key(jump, "fit")));
 }
 
-TEST(NaturalJumpTests, ARegionOutOfReachDoesNotFitAndMeasuresTheMiss) {
+TEST(NaturalJumpTests, ALandingShortOfTheRegionLosesFitWithTheShortfall) {
+    const Value jump = frame::natural_jump(start(), coefficients(), json("[9.0, 2.5]"),
+                                           json(R"([{"mode": "X", "t1": 6, "cmp": "GE", "rhs": 5.0}])"));
+    const Array& landing = items(items(key(jump, "positions")).back());
+    const double x = number(landing[0]), z = number(landing[1]);
+    ASSERT_LT(x, 5.0);
+    EXPECT_FALSE(is_truthy(key(jump, "fits")));
+    EXPECT_EQ(5.0 - x, number(key(jump, "miss")));
+    EXPECT_EQ(1. - (5.0 - x) / std::hypot(x - 1.5, z - 2.5), number(key(jump, "fit")));
+    EXPECT_GT(number(key(jump, "fit")), 0.);
+}
+
+TEST(NaturalJumpTests, AMissLongerThanTheJumpFloorsFitAtZero) {
     const Value jump = frame::natural_jump(start(), coefficients(), json("[9.0, 2.5]"),
                                            json(R"([{"mode": "X", "t1": 6, "cmp": "GE", "rhs": 8.0}])"));
     EXPECT_FALSE(is_truthy(key(jump, "fits")));

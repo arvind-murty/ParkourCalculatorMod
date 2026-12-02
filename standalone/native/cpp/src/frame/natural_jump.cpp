@@ -85,26 +85,17 @@ Value natural_jump(const Value& start_value, const Value& coefficients_value, co
         if (row.cmp != "LE") bounds[0] = std::max(bounds[0], row.rhs);
         if (row.cmp != "GE") bounds[1] = std::min(bounds[1], row.rhs);
     }
-    // Fit: along the line from the start to each constrained state, the share before it leaves that tick's region.
+    // Fit: per constrained state, 1 less its distance from that tick's region over its distance from the start, so it
+    // falls off with the miss whether the jump carries past, falls short of or passes beside the region.
     double fit = 1.;
     for (const auto& [tick, region] : regions) {
         const Array& state = items(positions[static_cast<std::size_t>(tick)]);
         const std::array<double, 2> q{d(state[0]), d(state[1])};
-        double enter = 0., leave = 1.;
-        bool inside = true;
-        for (int axis = 0; axis < 2; ++axis) {
-            const auto [lo, hi] = region[axis];
-            inside = inside && q[axis] >= lo && q[axis] <= hi;
-            const double step = q[axis] - p0[axis];
-            if (step == 0.) {
-                if (p0[axis] < lo || p0[axis] > hi) leave = -1.;
-                continue;
-            }
-            const double a = (lo - p0[axis]) / step, b = (hi - p0[axis]) / step;
-            enter = std::max(enter, std::min(a, b));
-            leave = std::min(leave, std::max(a, b));
-        }
-        if (!inside) fit = std::min(fit, enter <= leave ? leave : 0.);
+        std::array<double, 2> off{};
+        for (int axis = 0; axis < 2; ++axis)
+            off[axis] = std::max({region[axis][0] - q[axis], 0., q[axis] - region[axis][1]});
+        const double away = std::hypot(off[0], off[1]), travel = std::hypot(q[0] - p0[0], q[1] - p0[1]);
+        if (away > 0.) fit = std::min(fit, travel > 0. ? std::max(0., 1. - away / travel) : 0.);
     }
     return object({{"fits", boolean(miss == 0.)},
                    {"fit", real(fit)},

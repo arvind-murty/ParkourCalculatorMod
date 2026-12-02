@@ -174,9 +174,9 @@ a point past the sequence, so a landing's point is the edge of its region toward
 `pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
 acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), aimed from the coast point at the
 next guide point. The jump's own rows (landing region, ceiling region) never turn it: the guide point decides which
-side of each region is tight. Fit is how far the aimed jump gets before carrying past it: along the line from the
-start to each constrained state, the share before the line leaves that tick's region (1 when every row is met, 0
-when the line never reaches the region); miss is the worst row violation. Its positions equal the core's replay of
+side of each region is tight. Fit is a weighting that falls off with how far the aimed jump misses: per constrained
+state, 1 less its distance from that tick's region over its distance from the start (1 when every row is met, floored
+at 0), whether it overshoots, falls short or passes beside the region; miss is the worst row violation. Its positions equal the core's replay of
 the heading exactly.
 
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
