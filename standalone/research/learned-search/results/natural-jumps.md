@@ -90,11 +90,11 @@ of the full-speed reach beyond the no-input drift (|L - c| / B).
 - The search's own turnaround flag does not mark these: in p2a seed10 every observed decision has `isTurnaround`
   false, since its guide has no turn boundaries.
 
-### Aim where only a hop fits, and how the search took the braking jumps
+### Why the route keeps running when a hop would land, and how the search took the braking jumps
 
 `hop_aim.txt`, `braking_events.py`, `runup_check.py` (`runup_check.txt`) in the same directory.
 
-- **Aim at the 1,505 run ticks where only a hop on the current block fits:** at 1,451 the route later jumps onto
+- **Ticks where the route keeps running although a hop back onto the same block would land (1,505):** at 1,451 the route later jumps onto
   another block in the same arrival, and at 1,436 of those (99%) that jump lands nearer the anchor guide point than
   the hop available now (by 1.68 to 6.29 blocks, deciles). At the other 15 the route next jumps onto a block farther
   from a guide point 8 to 13 blocks away. 54 have no later route jump in the arrival.
