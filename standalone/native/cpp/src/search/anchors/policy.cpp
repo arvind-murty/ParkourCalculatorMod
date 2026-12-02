@@ -669,6 +669,14 @@ Value semantic_settings(const AnchorPolicy& policy) {
     return object(std::move(out));
 }
 
+Value decision_policy_key(const std::optional<DecisionPolicy>& policy) {
+    if (!policy) return Value{nullptr};
+    return object({{"anchor", semantic_settings(policy->anchor)},
+                   {"span", integer_value(policy->span)},
+                   {"guide", text(policy->guide)},
+                   {"score", text(policy->score)}});
+}
+
 std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
                                              InteractionGate& gate, const AnchorScene& anchors) {
     std::map<std::string, std::int64_t> solid;

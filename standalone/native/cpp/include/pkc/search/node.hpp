@@ -53,7 +53,7 @@ struct NodeFrame {
     SearchCaps caps;
     std::int64_t max_inputs = 0;
     std::vector<std::string> types;
-    Value policy_context;
+    std::optional<DecisionPolicy> policy_context;
     mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
 };
 

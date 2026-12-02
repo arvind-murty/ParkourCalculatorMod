@@ -294,7 +294,7 @@ struct AnchorFrontier {
         run.caps.max_total_run_ticks = whole(2);
         run.latched = latched;
         run.eligible = [this](Program& p) { return run.node_eligible(p); };
-        run.policy_context = json(R"({"version": 1, "span": 0})");
+        run.policy_context = DecisionPolicy{};
         run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
         MovementSettings cfg = movement_settings(run.scene);
@@ -678,7 +678,7 @@ SideRun side_frontier(const SideOptions& o) {
     const double x = number(position.at(0)), y = number(position.at(1)), z = number(position.at(2));
     run.guide_points = {GuidePoint{flt(x), flt(y), flt(z)},
                         GuidePoint{flt(x + number(leg.at(0))), flt(y), flt(z + number(leg.at(1)))}};
-    run.policy_context = json(R"({"version": 1, "span": 0})");
+    run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     MovementSettings cfg = movement_settings(s);
     cfg.max_prefixes = o.max_prefixes;

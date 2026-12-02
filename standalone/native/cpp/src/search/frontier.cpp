@@ -123,7 +123,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
         put(context_value, "stopSupports", array(std::move(supports)));
     }
     put(context_value, "version", integer_value(4));
-    put(context_value, "decisionPolicy", options_.policy_context);
+    put(context_value, "decisionPolicy", decision_policy_key(options_.policy_context));
     const std::string context = digest(object(std::move(context_value)));
     if (generation.report && generation.report->continuation.context != context)
         throw std::invalid_argument("Incompatible movement generation checkpoint");

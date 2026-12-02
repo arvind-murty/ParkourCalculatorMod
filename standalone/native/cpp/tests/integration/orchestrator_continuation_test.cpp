@@ -286,7 +286,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.settings = settings;
     options.initial_programs =
         initial ? *initial : std::vector<Program>{program_from_value(empty_program(to_value(scene.initial), 0.))};
-    options.policy_context = kNull;
+    options.policy_context.reset();
     options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
@@ -311,7 +311,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         f.guide_plan.anchors = {"start", "goal"};
         f.max_inputs = settings.domain.max_inputs;
         f.types = settings.domain.types;
-        f.policy_context = kNull;
+        f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
         search.choices_fn = choices;

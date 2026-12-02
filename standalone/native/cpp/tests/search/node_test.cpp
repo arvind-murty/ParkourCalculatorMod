@@ -154,7 +154,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
         return NodeEvaluation{"feasible", p, {}, std::nullopt, true};
     };
-    run.policy_context = json(R"({"version": 1, "span": 0})");
+    run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     run.guide_points = o.guide;
     run.gate.answer_query = o.answer_query;

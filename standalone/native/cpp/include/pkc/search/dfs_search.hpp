@@ -193,7 +193,8 @@ private:
     void confirm_at_budget_end();
     void succeed(Frame& f, const Program& program);
     bool restore_alternatives(Frame& f);
-    NodeSearch node_search(Frame& f, std::string* context_id, const Value& policy_context = Value{nullptr});
+    NodeSearch node_search(Frame& f, std::string* context_id,
+                           const std::optional<DecisionPolicy>& policy_context = std::nullopt);
     NodeEvaluation evaluate_node(Program& program, OrderedMap<NodeEntry>& nodes, Frame& f);
     QueryService node_service(const Program& program, std::int64_t span, Frame& f);
     void replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,

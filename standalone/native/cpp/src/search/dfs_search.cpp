@@ -409,7 +409,8 @@ TransferStructure DfsSearch::pair_transfer(const Program& program, Frame& f, std
 
 // The frame and state a native screen reads; `context_id` gets the frame's comparisonContextId, or the one
 // tick_label would set.
-NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id, const Value& policy_context) {
+NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
+                                  const std::optional<DecisionPolicy>& policy_context) {
     const Stage& view = stage(f);
     const auto [span, start] = span_info(f);
     NodeSearch search;
@@ -607,10 +608,8 @@ void DfsSearch::generate(Frame& f) {
         notes.decision_turnaround =
             classify(options_.guide_plan, span, *notes.decision_point).is_turnaround;
     }
-    const Value policy_context = object({{"anchor", semantic_settings(options_.anchor_policy)},
-                                         {"span", integer_value(span)},
-                                         {"guide", text(options_.guide_plan.id)},
-                                         {"score", text(stage(f).score_context)}});
+    const std::optional<DecisionPolicy> policy_context =
+        DecisionPolicy{options_.anchor_policy, span, options_.guide_plan.id, stage(f).score_context};
     FrontierOptions frontier_options;
     frontier_options.scene = target_scene;
     frontier_options.settings = settings;

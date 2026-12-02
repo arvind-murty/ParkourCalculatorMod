@@ -198,6 +198,16 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy);
 AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
 // The anchor policy's settings that affect search semantics.
 Value semantic_settings(const AnchorPolicy& policy);  // as an identity key
+
+// The decision policy a node's identity and its frontier's generation context hash: the anchor policy, and the
+// stage's span, guide plan and score context.
+struct DecisionPolicy {
+    AnchorPolicy anchor;
+    std::int64_t span = 0;
+    std::string guide, score;
+};
+// The decision policy as the JSON its identities hash; null without one.
+Value decision_policy_key(const std::optional<DecisionPolicy>& policy);
 // The request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
 SearchCaps search_caps(const Object& request);
 // Why a program breaks the caps: "accepted_program" (the jump or run caps) or "initial_jump_inputs", else none.

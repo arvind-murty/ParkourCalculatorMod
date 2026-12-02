@@ -572,9 +572,9 @@ TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDo
     const Program p = history(scene(), {"mid"});
     Program q = p;
     q.repair_state = test::repair_state(json(R"({"seen": ["cursor"]})"));
-    EXPECT_EQ(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
+    EXPECT_EQ(node_identity(p, DecisionPolicy{}), node_identity(q, DecisionPolicy{}));
     q.solve_scope = ScopeRequest{"preliminary", std::nullopt, std::nullopt};
-    EXPECT_NE(node_identity(p, text("ctx")), node_identity(q, text("ctx")));
+    EXPECT_NE(node_identity(p, DecisionPolicy{}), node_identity(q, DecisionPolicy{}));
 }
 
 TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRejection) {

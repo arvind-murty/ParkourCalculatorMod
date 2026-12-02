@@ -64,7 +64,7 @@ Counts local_counts(const Program& program) {
 
 Counts local_counts(const Value& program) { return local_counts(program_from_value(program)); }
 
-FrontierRun::FrontierRun(const Scene& s) : scene(s), gate(s), anchors(s), policy_context(json(R"({"version": 1})")) {}
+FrontierRun::FrontierRun(const Scene& s) : scene(s), gate(s), anchors(s) {}
 
 NodeSearch FrontierRun::node_search() {
     NodeSearch search;

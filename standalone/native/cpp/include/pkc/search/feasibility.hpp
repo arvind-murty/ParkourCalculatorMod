@@ -4,13 +4,14 @@
 #include <cstdint>
 #include <string>
 
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/program.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-std::string node_identity(const Program& program, const Value& context);  // without its repairState
+std::string node_identity(const Program& program, const std::optional<DecisionPolicy>& context);  // no repairState
 bool meaningful_choice(const MovementChoice& choice);
 NodeFeasibility outcome(const SolveResult& result, const std::string& model, const SolvePolicy& policy);
 // The solve policy a partial policy `value` names over the defaults (null: the defaults). An invalid policy throws
