@@ -495,7 +495,7 @@ EventCorridor search_corridor(const RouteDomain& data) {
 
 // The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
 GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Nullable<DfsState>& resume,
-                        const Value& outer_state) {
+                        const EventSearchSnapshot& outer_state) {
     Program seed = empty_program(s.scene.initial, 0.);
     seed.terminal_support.value = s.scene.start_block;
     const std::vector<Program> roots = resume.value ? resume.value->initial_roots : std::vector<Program>{seed};
@@ -563,9 +563,9 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
             const auto saved = [saver, observe, outer_state](const char* hook, bool progress) {
                 return [saver, observe, outer_state, hook, progress](const Snapshot& state) {
                     if (progress)
-                        saver->progress(state->state, state->repair);
+                        saver->progress(*state);
                     else
-                        saver->save(state->state, state->repair);
+                        saver->save(*state);
                     observe(hook, outer_state, *state);
                 };
             };
@@ -712,20 +712,11 @@ std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
     return out;
 }
 
-// The event state as the saver keeps it: the saver writes its DFS state on its own.
-Value without_dfs(EventSearchState& state) {
-    Nullable<DfsState> dfs;
-    std::swap(dfs, state.dfs);
-    Value out = codec::encode(state);
-    std::swap(dfs, state.dfs);
-    return out;
-}
-
 // One between-search save of the event state: a full save with no repair.
-void save_state(Run& run, EventSearchState& state) {
+void save_state(Run& run, const EventSearchState& state) {
     if (!state.dfs.value) throw std::logic_error("a between-search save follows a search");
-    SearchSaver saver(run.options.store, run.options.metadata, without_dfs(state), run.windows);
-    saver.save(to_value(*state.dfs.value), RepairTargets{});
+    SearchSaver saver(run.options.store, run.options.metadata, encode_event_search_snapshot(state), run.windows);
+    saver.save(*encode_search_snapshot(*state.dfs.value, RepairTargets{}));
     run.windows = saver.windows();
 }
 
@@ -917,7 +908,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         const std::int64_t before_frames = state.dfs.value ? state.dfs.value->next_frame : 0;
         s.cfg = cfg;
         s.cfg.max_prefixes = max_prefixes - totals.expanded;
-        const Value outer_state = without_dfs(state);
+        const EventSearchSnapshot outer_state = encode_event_search_snapshot(state);
         GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
         if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
         state.dfs.value = std::move(session.state);
@@ -1159,7 +1150,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     }
     const Value validation_value = array(std::move(validation));
     if (options.store) {
-        SearchSaver saver(options.store, options.metadata, kNull, run.windows);
+        SearchSaver saver(options.store, options.metadata, EventSearchSnapshot{}, run.windows);
         saver.finish(result, validation_value);
     }
     return object({{"result", result}, {"validation", validation_value}});

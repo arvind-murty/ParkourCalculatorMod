@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "pkc/io/store.hpp"
+#include "pkc/io/search_checkpoint.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/search/dfs_search.hpp"
@@ -80,7 +81,7 @@ struct SolveCaseOptions {
     std::optional<double> alarm_fraction;
     // Tests only, unset in production: sees each snapshot the search's saver published, after it, with its DfsHooks
     // name ('publish', 'begin_repair', 'repair_progress') and the event search state the saver fills (dfs null).
-    std::function<void(const std::string& hook, const Value& outer, const DfsSnapshot& snapshot)> observe_publication;
+    SearchPublicationObserver observe_publication;
 };
 
 // Solves the task `fixture` describes: {result, validation}. An invalid task throws std::invalid_argument.

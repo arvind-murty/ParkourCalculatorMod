@@ -175,7 +175,7 @@ void DfsSearch::publish() {
     if (!hooks_.progress) return;
     const Snapshot state = snapshot(active_targets());
     if (hooks_.saver)
-        hooks_.saver->save(state->state, state->repair);
+        hooks_.saver->save(*state);
     else
         hooks_.publish(state);
 }
@@ -190,14 +190,14 @@ void DfsSearch::begin_repair(RepairTargets targets, const SharedProgram& program
     repair_node_ = !program;
     const Snapshot state = snapshot(std::move(targets));
     if (hooks_.saver)
-        hooks_.saver->save(state->state, state->repair);
+        hooks_.saver->save(*state);
     else
         hooks_.begin_repair(state);
 }
 
 void DfsSearch::report_repair(const Snapshot& state) {
     if (hooks_.saver)
-        hooks_.saver->progress(state->state, state->repair);
+        hooks_.saver->progress(*state);
     else
         hooks_.repair_progress(state);
 }

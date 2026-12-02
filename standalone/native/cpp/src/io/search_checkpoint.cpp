@@ -7,6 +7,7 @@
 
 #include "../value_ops.hpp"
 #include "../codec.hpp"
+#include "../search/application_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/dfs_state.hpp"
 
@@ -47,11 +48,20 @@ Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair) {
     return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state), std::move(repair)});
 }
 
-SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer,
+EventSearchSnapshot encode_event_search_snapshot(const EventSearchState& state) {
+    const Nullable<DfsState> omitted;
+    codec::FieldCount count;
+    codec::describe_event_search_state(state, count, omitted);
+    codec::Writer writer(count.count);
+    codec::describe_event_search_state(state, writer, omitted);
+    return {writer.done()};
+}
+
+SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, EventSearchSnapshot outer,
                          std::vector<std::string> windows)
     : store_(std::move(store)),
       metadata_(std::move(metadata)),
-      outer_(std::move(outer)),
+      outer_(std::move(outer.state)),
       windows_(std::move(windows)) {
     dfs_path_ = is_null(outer_) ? Array{text("searchState")} : Array{text("searchState"), text("dfs")};
 }
@@ -92,7 +102,9 @@ std::string SearchSaver::document(CheckpointEncoder& e,
     return e.entries(saved);
 }
 
-void SearchSaver::save(const Value& state, const RepairTargets& repair) {
+void SearchSaver::save(const DfsSnapshot& snapshot) {
+    const Value& state = snapshot.state;
+    const RepairTargets& repair = snapshot.repair;
     Timer timer{seconds, max_seconds};
     ++saves;
     store_windows(state);
@@ -139,9 +151,11 @@ void SearchSaver::finish(const Value& result, const Value& validation) {
     store_->compact();
 }
 
-void SearchSaver::progress(const Value& state, const RepairTargets& repair) {
+void SearchSaver::progress(const DfsSnapshot& snapshot) {
+    const Value& state = snapshot.state;
+    const RepairTargets& repair = snapshot.repair;
     if (!base_ || !repair.patch || repair.token != token_) {
-        save(state, repair);
+        save(snapshot);
         return;
     }
     Timer timer{seconds, max_seconds};

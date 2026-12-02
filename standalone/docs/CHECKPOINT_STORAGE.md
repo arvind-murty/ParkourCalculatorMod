@@ -53,7 +53,9 @@ The export expands shared copies again. Scripts that read `gzip`/`json` directly
 ## Code and callback contract
 
 DFS constructs checkpoint paths from typed string keys and integer indices. The I/O owner encodes those paths
-and freezes each published DFS state before the live search continues.
+and freezes each published DFS state before the live search continues. The same I/O owner encodes the outer
+event-search snapshot with a null DFS field, without changing or copying the live DFS graph. The saver accepts
+these frozen snapshots for full saves and repair patches.
 
 | File | Responsibility |
 | --- | --- |

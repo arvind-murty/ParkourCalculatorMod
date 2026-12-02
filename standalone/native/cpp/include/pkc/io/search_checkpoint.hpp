@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,13 @@ struct RepairTargets {
 };
 
 struct DfsState;
+struct EventSearchState;
+
+// The saver supplies DFS separately, so the frozen outer publication encodes it as null.
+struct EventSearchSnapshot {
+    Value state{nullptr};
+};
+EventSearchSnapshot encode_event_search_snapshot(const EventSearchState& state);
 
 // The encoded checkpoint publication stays frozen while the live search continues.
 struct DfsSnapshot {
@@ -38,15 +46,18 @@ struct DfsSnapshot {
 };
 using Snapshot = std::shared_ptr<const DfsSnapshot>;
 Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair);
+using SearchPublicationObserver =
+    std::function<void(const std::string&, const EventSearchSnapshot&, const DfsSnapshot&)>;
 
 class SearchSaver {
 public:
     // `outer` is the event search's state, whose dfs entry the saver fills in place (null when the search state is
     // saved alone); `windows` the windows already stored, in order.
-    SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer, std::vector<std::string> windows);
+    SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, EventSearchSnapshot outer,
+                std::vector<std::string> windows);
 
-    void save(const Value& state, const RepairTargets& repair);      // a full save
-    void progress(const Value& state, const RepairTargets& repair);  // a repair's progress: a patch when it can
+    void save(const DfsSnapshot& snapshot);      // a full save
+    void progress(const DfsSnapshot& snapshot);  // a repair's progress: a patch when it can
     // The final report (metadata, windows, the result with its windows and search state, validation), saved, then the
     // store compacted.
     void finish(const Value& result, const Value& validation);

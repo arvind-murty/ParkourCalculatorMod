@@ -95,14 +95,14 @@ void describe(R& w, V& v, WitnessReplay*) {
     v.opt("model", w.model);
 }
 
-template <class R, class V>
-void describe(R& s, V& v, EventSearchState*) {
+template <class R, class V, class D>
+void describe_event_search_state(R& s, V& v, D& dfs) {
     v.req("schema", s.schema);
     v.req("kind", s.kind);
     v.req("context", s.context);
     v.req("domain", s.domain);
     v.req("graph", s.graph);
-    v.req("dfs", s.dfs);
+    v.req("dfs", dfs);
     v.req("initialRoots", s.initial_roots);
     v.req("effectiveRequest", s.effective_request);
     v.req("best", s.best);
@@ -111,6 +111,11 @@ void describe(R& s, V& v, EventSearchState*) {
     v.opt("motion", s.motion);
     v.opt("anchorPolicy", s.anchor_policy);
     v.opt("guidePlan", s.guide_plan);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, EventSearchState*) {
+    describe_event_search_state(s, v, s.dfs);
 }
 
 }  // namespace codec
