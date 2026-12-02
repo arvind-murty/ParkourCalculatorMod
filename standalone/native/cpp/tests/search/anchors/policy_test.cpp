@@ -86,6 +86,14 @@ Value solid_value(const Value& s, const std::string& name) {
 }
 Box solid(const Value& s, const std::string& name) { return box_of(solid_value(s, name)); }
 
+// The name of the top face holding block `name` in scene `s`.
+std::string top_face(const Value& s, const std::string& name) {
+    const SceneGeometry geometry = scene_geometry(s);
+    for (const Value& b : items(key(s, "blocks")))
+        if (as_text(key(b, "id")) == name) return geometry.faces_of(as_int(key(b, "solidIndex")), 1, 1).at(0)->name;
+    throw std::invalid_argument("no block " + name);
+}
+
 // A program from the scene's initial state (threshold 0) with one grounded jump tick per named block, each with a
 // landing contact on that block.
 Program history(const Value& s, const std::vector<std::string>& names) {
@@ -116,6 +124,7 @@ Program history(const Value& s, const std::vector<std::string>& names) {
         e.axis = "Y";
         e.direction = -1;
         e.boxes = std::vector<Box>{solid(s, names[i])};
+        e.face = top_face(s, names[i]);
         f.contact_events.push_back(e);
     }
     p.terminal_support.value = n ? names.back() : as_text(key(s, "startBlock"));
@@ -123,12 +132,13 @@ Program history(const Value& s, const std::vector<std::string>& names) {
 }
 
 CaseEvent case_event(std::int64_t input, const std::string& type, const std::string& movement_case,
-                     std::vector<Box> boxes = {}) {
+                     std::vector<Box> boxes = {}, std::optional<std::string> face = std::nullopt) {
     CaseEvent e;
     e.input = input;
     e.type = type;
     e.movement_case = movement_case;
     e.boxes = std::move(boxes);
+    e.face = std::move(face);
     return e;
 }
 
@@ -168,6 +178,7 @@ std::vector<std::string> strings(const Value& list) {
 }
 
 using test::current_events;
+using test::with_event_faces;
 
 // ---- EncounterGroupTests
 
@@ -580,7 +591,7 @@ TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportV
     p.terminal_support.value.reset();
     p.profile.contact_events.clear();
     // An untyped case event: the empty type.
-    p.profile.case_events = {case_event(0, "", "corner_jump_cancel", {solid(s, "mid")})};
+    p.profile.case_events = {case_event(0, "", "corner_jump_cancel", {solid(s, "mid")}, top_face(s, "mid"))};
     p.profile.grounded.back() = false;
     const VisitState state = AnchorScene(s).visit_state(p);
     EXPECT_EQ(std::optional<std::string>("start"), state.current);
@@ -593,11 +604,11 @@ TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
     const AnchorScene a(s);
     Program p = history(s, {"start", "mid"});
     p.profile.position[2] = flt(2.);
-    p.profile.case_events = {case_event(1, "stepping", "blip_up", {solid(s, "start")})};
+    p.profile.case_events = {case_event(1, "stepping", "blip_up", {solid(s, "start")}, top_face(s, "start"))};
     EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(p, {"mid"}).reason);
-    p.profile.case_events = {case_event(0, "stepping", "blip_up", {solid(s, "start")})};
+    p.profile.case_events = {case_event(0, "stepping", "blip_up", {solid(s, "start")}, top_face(s, "start"))};
     EXPECT_FALSE(a.audit(p, {"mid"}).reason.has_value());
-    p.profile.case_events = {case_event(1, "ceiling", "ceiling_hit", {solid(s, "start")})};
+    p.profile.case_events = {case_event(1, "ceiling", "ceiling_hit", {solid(s, "start")}, top_face(s, "start"))};
     const VisitState state = a.visit_state(p);
     EXPECT_TRUE(state.valid);
     EXPECT_EQ(std::optional<std::string>("mid"), state.current);
@@ -611,8 +622,9 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
     Program p = history(s, {"start", "start"});
     p.profile.contact_events.resize(1);
     p.profile.position[2] = flt(2.);
-    CaseEvent e = case_event(1, "stepping", "blip", {solid(s, "mid")});
+    CaseEvent e = case_event(1, "stepping", "blip", {solid(s, "mid")}, top_face(s, "mid"));
     e.lower_boxes = std::vector<Box>{solid(s, "optional")};
+    e.lower_face = top_face(s, "optional");
     p.profile.case_events = {e};
     p.terminal_support.value = "mid";
     std::vector<Visit> at_two;
@@ -700,7 +712,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     child.profile.contact_events.pop_back();
     child.profile.grounded.back() = false;
     child.terminal_support.value.reset();
-    child.profile.case_events = {case_event(1, "", "slab_boost", {solid(s, "Q")})};
+    child.profile.case_events = {case_event(1, "", "slab_boost", {solid(s, "Q")}, top_face(s, "Q"))};
     using Target = std::pair<std::string, std::optional<std::string>>;
     EXPECT_EQ((std::set<Target>{{"slab_boost", "P+Q"}}), a.advantageous_targets(base, child, "goal"));
 }
@@ -756,9 +768,9 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling({"optional"}, 0))));
     for (const char* c : {"grind", "slab_boost", "corner_jump_cancel"})
         EXPECT_EQ((Targets{{c, "optional"}}),
-                  targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")})})));
+                  targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")}, top_face(s, "optional"))})));
     for (const char* c : {"normal_step", "blip", "blip_up", "corner_blip", "corner_blip_up"})
-        EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")})})));
+        EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")}, top_face(s, "optional"))})));
 }
 
 TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
@@ -960,7 +972,7 @@ TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
     const Value fixture = read_json(std::string(PKC_TEST_FIXTURES) + "/anchor-feasibility/real11-anchors.json");
     const Value s = prepare_scene(key(fixture, "request"));
     const Value saved = current_events(read_json(std::string(PKC_TEST_FIXTURES) + "/virtual-finish/initial0-cold.json.gz"));
-    const Program program = program_from_value(key(key(key(saved, "result"), "best"), "movementProgram"));
+    const Program program = program_from_value(with_event_faces(key(key(key(saved, "result"), "best"), "movementProgram"), s));
     const Program setup = truncate_program(program, 12);
     EXPECT_TRUE(valid(transfer(s, setup, 0, "b1", "b2")));
     const Program landing = truncate_program(program, 21);

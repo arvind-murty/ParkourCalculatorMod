@@ -110,7 +110,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         auto event_of = [&](const std::string& c, const Value& plane) {
             return Object{{"case", text(c)}, {"input", integer_value(landing)}, {"plane", plane},
                           {"lowerHeight", lower.face.plane}, {"higherHeight", higher.plane}, {"boxes", array(boxes)},
-                          {"lowerBoxes", array(lower_boxes)},
+                          {"lowerBoxes", array(lower_boxes)}, {"face", text(name)}, {"lowerFace", text(lower.name)},
                           {"anchors", object({{"landing", integer_value(landing)}, {"hit", integer_value(landing + 1)}})}};
         };
         const Array bounding = items(bounding_region(higher.regions));
@@ -266,7 +266,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     if (!fresh(made, {text(c), array(rows)})) continue;
                                     const Object event{
                                         {"case", text(c)}, {"input", integer_value(0)}, {"plane", face.plane},
-                                        {"boxes", array(face.boxes)},
+                                        {"boxes", array(face.boxes)}, {"face", text(name)},
                                         {"anchors", object({{jumping ? "beforeJump" : "beforeStep", integer_value(0)},
                                                             {jumping ? "jump" : "hit", integer_value(1)}})}};
                                     if (auto choice = named(context, "stepping", event, jumping, rows, {},
@@ -295,7 +295,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 if (!fresh(made, {text("corner_jump_cancel"), array(rows)})) continue;
                                 const Object event{{"case", text("corner_jump_cancel")}, {"input", integer_value(0)},
                                                    {"plane", value(context.state.position)}, {"higherHeight", face.plane},
-                                                   {"boxes", array(face.boxes)},
+                                                   {"boxes", array(face.boxes)}, {"face", text(name)},
                                                    {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
                                 if (auto choice = named(context, "stepping", event, true, rows, {}, std::nullopt, {}))
                                     found.push_back({std::move(*choice), std::nullopt, std::nullopt, kNull});
@@ -427,6 +427,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                     if (!sides.insert({axis, sign, n(at(fields(row), "rhs"))}).second) continue;
                     const Object event{{"case", text("grind")}, {"input", integer_value(0)}, {"plane", value(feet)},
                                        {"clearance", value(clearance)}, {"boxes", array(option->boxes)},
+                                       {"face", text(option->name)},
                                        {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
                     if (auto choice = named(context, "ceiling", event, true, concat({row}, under), {}, std::nullopt, regions))
                         out.push_back(std::move(*choice));

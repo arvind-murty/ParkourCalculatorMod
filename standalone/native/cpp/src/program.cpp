@@ -98,6 +98,7 @@ void describe(R& e, V& v, ContactEvent*) {
     v.opt("ownerRegion", e.owner_region);
     v.opt("ownerType", e.owner_type);
     v.opt("successorType", e.successor_type);
+    v.opt("face", e.face);
 }
 
 template <class R, class V>
@@ -109,6 +110,8 @@ void describe(R& e, V& v, CaseEvent*) {
     v.req("anchors", e.anchors);
     v.req("boxes", e.boxes);
     v.opt("lowerBoxes", e.lower_boxes);
+    v.opt("face", e.face);
+    v.opt("lowerFace", e.lower_face);
     v.opt("clearance", e.clearance);
     v.opt("lowerHeight", e.lower_height);
     v.opt("higherHeight", e.higher_height);

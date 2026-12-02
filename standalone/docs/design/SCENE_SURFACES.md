@@ -46,7 +46,8 @@ side.
 
 ## Members, not a merged box
 
-Movement events and full-scene checks carry the member `boxes` of a contact; a merged face is never passed as a
+Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`) and,
+with full-scene checks, carry the member `boxes` of a contact for exact collision; a merged face is never passed as a
 fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve coverage, so combination keys
 include the surface and regions. A point-player physical face and its player-expanded contact domain are not
 interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids can clip the

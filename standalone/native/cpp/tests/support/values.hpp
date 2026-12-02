@@ -37,6 +37,9 @@ testing::AssertionResult identical(const Value& expected, const Value& actual);
 // Archived contact and case events get `boxes` (and contacts
 // `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
 Value current_events(const Value& node);
+// Archived events from before events named their faces get `face` (and a case's lower landing `lowerFace`): the face
+// of `scene`'s face table holding the event's boxes, facing the motion (a case's top, a grind's underside).
+Value with_event_faces(const Value& node, const Value& scene);
 using Named = std::vector<std::pair<std::string, Value>>;  // named blocks in order
 // A box-scene request from `initial` with `velocity` and `yaw` over the named blocks.
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);

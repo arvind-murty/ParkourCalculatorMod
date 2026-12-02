@@ -235,6 +235,7 @@ Value contact_event(const Face& option, const std::string& axis, std::int64_t di
     Object event{{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"axis", text(axis)},
                  {"direction", integer_value(direction)}, {"plane", option.plane}, {"boxes", array(option.boxes)},
                  {"surface", text(option.id)}, {"regions", array(option.regions)}, {"role", text(role)}};
+    if (!option.name.empty()) event.emplace_back("face", text(option.name));  // ladder geometry has no face table
     for (auto& f : extra) event.push_back(std::move(f));
     return object(std::move(event));
 }

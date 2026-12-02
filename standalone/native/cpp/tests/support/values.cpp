@@ -14,6 +14,7 @@
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/route.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "schema.hpp"
 
 namespace pkc::test {
@@ -146,6 +147,52 @@ Value boxes_request(const Value& initial, const Value& velocity, std::int64_t ya
     put(request, "initial", object({{"position", initial}, {"velocity", velocity}, {"yaw", integer_value(yaw)}}));
     put(request, "blocks", array(list));
     return object(request);
+}
+
+namespace {
+
+// The face of `geometry` on (axis, sign) whose members hold every solid of `boxes`.
+std::string face_of_boxes(const SceneGeometry& geometry, const Value& scene, const Value& boxes, int axis,
+                          std::int64_t sign) {
+    const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
+    std::vector<std::int64_t> found;
+    for (const Value& box : items(boxes))
+        for (std::size_t i = 0; i < solids.size(); ++i)
+            if (json_equal(solids[i], box)) found.push_back(static_cast<std::int64_t>(i));
+    std::sort(found.begin(), found.end());
+    std::vector<std::string> names;
+    for (const Face& f : geometry.faces(axis, sign))
+        if (!found.empty() && std::includes(f.members.begin(), f.members.end(), found.begin(), found.end()))
+            names.push_back(f.name);
+    if (names.size() != 1) throw std::invalid_argument("archived event boxes are on " + std::to_string(names.size()) + " faces");
+    return names.front();
+}
+
+Value named_events(const Value& node, const SceneGeometry& geometry, const Value& scene) {
+    if (is_list(node)) {
+        Array out;
+        for (const Value& item : items(node)) out.push_back(named_events(item, geometry, scene));
+        return array(out);
+    }
+    if (!is_object(node)) return node;
+    Object o = fields(node);
+    for (auto& [name, v] : o) v = named_events(v, geometry, scene);
+    if (get(o, "face") || !get(o, "boxes") || items(at(o, "boxes")).empty()) return object(o);
+    if (const Value* c = get(o, "case")) {
+        const bool grind = as_text(*c) == "grind";
+        put(o, "face", text(face_of_boxes(geometry, scene, at(o, "boxes"), 1, grind ? -1 : 1)));
+        if (const Value* lower = get(o, "lowerBoxes")) put(o, "lowerFace", text(face_of_boxes(geometry, scene, *lower, 1, 1)));
+    } else if (get(o, "axis") && get(o, "direction") && get(o, "offset")) {
+        const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
+        put(o, "face", text(face_of_boxes(geometry, scene, at(o, "boxes"), axis, -as_int(at(o, "direction")))));
+    }
+    return object(o);
+}
+
+}  // namespace
+
+Value with_event_faces(const Value& node, const Value& scene) {
+    return named_events(node, scene_geometry(scene), scene);
 }
 
 Value current_events(const Value& node) {

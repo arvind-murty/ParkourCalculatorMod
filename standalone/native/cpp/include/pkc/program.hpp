@@ -71,6 +71,7 @@ struct ContactEvent {  // profile.contactEvents
     std::optional<std::vector<Region>> regions;
     std::optional<Nullable<std::string>> surface;
     std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
+    std::optional<std::string> face;  // the face table's name of the contacted face (none on a ladder event)
 };
 
 struct CaseEvent {  // profile.caseEvents
@@ -81,6 +82,7 @@ struct CaseEvent {  // profile.caseEvents
     std::vector<Box> boxes;
     std::optional<std::vector<Box>> lower_boxes;  // the lower face's boxes
     std::optional<Num> clearance, lower_height, higher_height;
+    std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
 // movementUnits / generatedUnits entries. Ladder units add region and state

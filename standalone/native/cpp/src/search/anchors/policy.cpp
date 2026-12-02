@@ -26,16 +26,6 @@ std::vector<double> key_of(const Value& box) {
     return out;
 }
 
-Value boxes_value(const std::vector<Box>& boxes) {
-    Array out;
-    for (const auto& box : boxes) {
-        Array b;
-        for (const Num& n : box) b.push_back(value(n));
-        out.push_back(array(std::move(b)));
-    }
-    return array(std::move(out));
-}
-
 std::string joined(const std::set<std::string>& names) {
     std::string out;
     for (const auto& n : names) out += (out.empty() ? "" : "+") + n;
@@ -92,28 +82,24 @@ std::string AnchorScene::support_face(const std::string& support) const {
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
-    std::vector<std::tuple<std::int64_t, int, std::string, const std::vector<Box>*>> events;
-    static const std::vector<Box> kEmpty;
+    std::vector<std::tuple<std::int64_t, int, std::string, std::string>> events;  // (tick, kind, tie-break, face)
     for (const auto& e : profile.contact_events)
-        if (e.axis == "Y" && e.direction == -1)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kEmpty);
+        if (e.axis == "Y" && e.direction == -1 && e.face) events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
-        if (e.lower_boxes)
-            events.emplace_back(e.input, 1, digest(object({{"boxes", boxes_value(*e.lower_boxes)}})), &*e.lower_boxes);
-        if (!e.boxes.empty() && profile.grounded.at(t)) {
-            double top = -INFINITY;
-            for (const auto& b : e.boxes) top = std::max(top, b[4].value);
-            if (std::fabs(profile.position.at(t).value - top) <= 1e-7) events.emplace_back(e.input, 2, digest(to_value(e)), &e.boxes);
-        }
+        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face);
+        if (!e.face || !profile.grounded.at(t)) continue;
+        // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
+        const Face& f = geometry_.face(*e.face);
+        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t).value - num(f.plane).value) <= 1e-7)
+            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face);
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
     std::vector<Visit> result{{0, support_face(as_text(at(fields(scene_), "startBlock")))}};
-    for (const auto& [tick, _, __, boxes] : events)
-        if (auto found = face(*boxes)) result.emplace_back(tick + 1, *found);
+    for (const auto& [tick, _, __, name] : events) result.emplace_back(tick + 1, name);
     if (program.terminal_support.value) result.emplace_back(profile.duration, support_face(*program.terminal_support.value));
     return result;
 }
@@ -134,9 +120,8 @@ std::vector<Visit> AnchorScene::feet_touches(const Program& program) const {
     std::vector<Visit> result;
     for (const auto& e : program.profile.case_events) {
         if (!kFeetCases.count(e.movement_case)) continue;
-        if (auto found = face(e.boxes)) result.emplace_back(e.input + 1, *found);
-        if (e.lower_boxes)
-            if (auto found = face(*e.lower_boxes)) result.emplace_back(e.input + 1, *found);
+        if (e.face) result.emplace_back(e.input + 1, *e.face);
+        if (e.lower_face) result.emplace_back(e.input + 1, *e.lower_face);
     }
     std::sort(result.begin(), result.end());
     return result;
@@ -217,7 +202,7 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
         if (e.role == "ceiling" && e.offset >= start) keys.emplace("ceiling", owners(e.boxes.value()));
     for (const auto& e : p.case_events)
         if (kAdvantageCases.count(e.movement_case) && e.input >= start)
-            keys.emplace(e.movement_case, e.movement_case == "grind" ? std::optional<std::string>(owners(e.boxes)) : face(e.boxes));
+            keys.emplace(e.movement_case, e.movement_case == "grind" ? std::optional<std::string>(owners(e.boxes)) : e.face);
     return keys;
 }
 
