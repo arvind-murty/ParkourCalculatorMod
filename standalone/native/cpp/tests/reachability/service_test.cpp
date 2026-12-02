@@ -303,7 +303,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
     plan.walls.push_back(ConstraintRow{"LE", "X", std::nullopt, Num{10000., false}, 1});
-    const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, kNull);
+    const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
     EXPECT_NE(first->key, other->key);
     EXPECT_EQ(1, *compiler.calls);

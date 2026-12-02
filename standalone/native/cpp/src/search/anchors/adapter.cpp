@@ -188,7 +188,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     const bool terminal = request.terminal;
     return [this, episodes, observed, states, surface, terminal](const Plan&, const pkc::Candidate& candidate,
                                                                  const VerticalCheck&, const SolveScope& scope) {
-        if (scope.purpose == "preliminary") {
+        if (scope.purpose == SolvePurpose::preliminary) {
             FilterVerdict verdict = events_verdict(false, false, "preliminary_required_event_omitted");
             verdict.guide_classification = "unknown";
             return verdict;

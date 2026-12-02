@@ -231,7 +231,8 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
 }
 
 std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
-                                                                   const VerticalCheck& vertical, const Value& scope) {
+                                                                   const VerticalCheck& vertical,
+                                                                   const SolveScope* scope) {
     const Preparation prepared{"", route, {}, plan, vertical};
     const CoefficientRequest request = coefficient_request(route, plan);
     auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",

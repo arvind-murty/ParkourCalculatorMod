@@ -49,16 +49,6 @@ struct SolveHooks {
     bool is_cancelled() const { return cancelled && cancelled(); }
 };
 
-// The scope a solve models (search/identity.hpp solve_scope): its purpose, its prefix of ticks and the scene's solids
-// and blocks it models.
-struct SolveScope {
-    std::int64_t version = 1;
-    std::string purpose;
-    std::int64_t through = 0;
-    std::vector<std::int64_t> solid_indices;
-    std::vector<std::string> modeled_blocks;
-};
-
 // The anchor visits a candidate check audited: the anchor the route is at and those it left.
 struct VerdictVisits {
     std::int64_t version = 1;

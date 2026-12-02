@@ -29,9 +29,7 @@ const double kBodyHeight = f32(1.8);     // the player's height
 SolveScope solve_scope(const Scene& scene, const Program& program) {
     const ScopeRequest request = program.solve_scope.value_or(ScopeRequest{});
     SolveScope scope;
-    scope.purpose = request.purpose.value_or("complete");
-    if (scope.purpose != "preliminary" && scope.purpose != "complete")
-        fail("Solve purpose must be preliminary or complete");
+    scope.purpose = request.purpose.value_or(SolvePurpose::complete);
     const std::int64_t n = program.profile.duration;
     scope.through = request.through.value_or(n);
     if (!(0 < scope.through && scope.through <= n)) fail("Solve scope must cover a nonempty prefix of the program");
@@ -51,7 +49,8 @@ SolveScope solve_scope(const Scene& scene, const Program& program) {
     for (const Support& block : scene.blocks)
         if (modeled(block.id) || modeled(block.source_block.value()))
             scope.solid_indices.push_back(block.solid_index.value());
-    if (scope.purpose == "complete" && (scope.through != n || scope.solid_indices.size() != solids.size()))
+    if (scope.purpose == SolvePurpose::complete &&
+        (scope.through != n || scope.solid_indices.size() != solids.size()))
         fail("Complete solves must model the full declared scene and horizon");
     for (const ContactEvent& event : program.profile.contact_events) {
         if (event.offset >= scope.through) continue;

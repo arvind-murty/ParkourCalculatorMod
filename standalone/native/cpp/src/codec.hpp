@@ -58,6 +58,8 @@ const T& as(const Value& value, const Path& path, const char* expected) {
 
 template <class T>
 struct IsRecord : std::false_type {};
+template <class T>
+struct EnumNames;
 #define PKC_RECORD(T) \
     template <>       \
     struct IsRecord<T> : std::true_type {}
@@ -72,6 +74,8 @@ struct IsMemoized : std::false_type {};
 // Declared up front because records and containers nest in each other.
 template <class T>
 std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Path& path);
+template <class T>
+std::enable_if_t<std::is_enum_v<T>> decode(const Value& value, T& out, const Path& path);
 template <class T>
 void decode(const Value& value, Nullable<T>& out, const Path& path);
 template <class T>
@@ -90,6 +94,8 @@ template <class T>
 void decode(const Value& value, OrderedMap<T>& out, const Path& path);
 template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record);
+template <class T>
+std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value);
 template <class T>
 Value encode(const Nullable<T>& value);
 template <class T>
@@ -122,6 +128,17 @@ inline void decode(const Value& value, Num& out, const Path& path) {
 
 inline void decode(const Value& value, std::string& out, const Path& path) {
     out = as<std::string>(value, path, "string");
+}
+
+template <class T>
+std::enable_if_t<std::is_enum_v<T>> decode(const Value& value, T& out, const Path& path) {
+    const std::string& name = as<std::string>(value, path, "string");
+    for (const auto& [entry, label] : EnumNames<T>::values)
+        if (name == label) {
+            out = entry;
+            return;
+        }
+    fail(path, "unknown enum name " + name);
 }
 
 inline void decode(const Value& value, Value& out, const Path&) { out = value; }
@@ -283,6 +300,13 @@ inline Value encode(const Num& value) {
 inline Value encode(const std::string& value) { return {value}; }
 inline Value encode(const Value& value) { return value; }
 
+template <class T>
+std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value) {
+    for (const auto& [entry, name] : EnumNames<T>::values)
+        if (value == entry) return {std::string(name)};
+    throw std::invalid_argument("unknown enum value");
+}
+
 inline Value encode(const Anchors& anchors) {
     auto object = std::make_shared<Object>();
     for (const auto& [key, value] : anchors) object->emplace_back(key, Value{value});
@@ -429,6 +453,10 @@ public:
 
     void add(bool value) { word(10 + value); }
     void add(std::int64_t value) { word(static_cast<std::uint64_t>(value)); }
+    template <class T>
+    std::enable_if_t<std::is_enum_v<T>> add(T value) {
+        word(static_cast<std::uint64_t>(value));
+    }
     void add(const Num& value) {
         word(value.integral);
         std::uint64_t bits;

@@ -66,17 +66,8 @@ PKC_RECORD(RepairRouteContext);
 PKC_RECORD(RepairContextPolicy);
 PKC_RECORD(RepairContextScope);
 PKC_RECORD(RepairContext);
-PKC_RECORD(SolveScope);
 PKC_RECORD(SolvePolicy);
 
-template <class R, class V>
-void describe(R& s, V& v, SolveScope*) {
-    v.req("version", s.version);
-    v.req("purpose", s.purpose);
-    v.req("through", s.through);
-    v.req("solidIndices", s.solid_indices);
-    v.req("modeledBlocks", s.modeled_blocks);
-}
 PKC_RECORD(NodeFeasibility);
 
 template <class R, class V>

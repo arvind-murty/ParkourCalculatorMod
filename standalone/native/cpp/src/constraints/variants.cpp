@@ -15,6 +15,7 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
 #include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -73,8 +74,9 @@ std::string context_key(const Value& context) {
 
 std::string interaction_context_key(const Envelopes& envelopes) { return context_key(to_value(envelopes)); }
 
-std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const Value& scope) {
-    return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)}, {"scope", scope}}));
+std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const SolveScope* scope) {
+    return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)},
+                               {"scope", scope ? codec::encode(*scope) : kNull}}));
 }
 
 std::unique_ptr<ConstraintVariants::State> variant_state_from_value(const Value& state) {

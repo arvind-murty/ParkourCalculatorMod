@@ -157,7 +157,7 @@ std::int64_t settled_through(const VariantProfile& profile, std::int64_t through
 
 // The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
 std::string interaction_context_key(const Envelopes& envelopes);
-// The key of a gate analysis of `model` with the vertical positions `y` on `scope`.
-std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const Value& scope);
+// The key of a gate analysis of `model` with the vertical positions `y`; nullptr scope is unscoped.
+std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const SolveScope* scope);
 
 }  // namespace pkc

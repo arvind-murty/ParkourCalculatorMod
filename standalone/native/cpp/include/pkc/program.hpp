@@ -21,12 +21,23 @@ namespace pkc {
 struct RepairState;  // search/repair.hpp
 struct ComparisonDecision;  // search/comparison.hpp
 
+enum class SolvePurpose { preliminary, complete };
+
 // The scope a program asks its solves to model: their purpose (preliminary or complete), the blocks and the prefix of
 // ticks; a field left out takes the full program's.
 struct ScopeRequest {
-    std::optional<std::string> purpose;
+    std::optional<SolvePurpose> purpose;
     std::optional<std::vector<std::string>> modeled_blocks;
     std::optional<std::int64_t> through;
+};
+
+// The checked scope of a numerical model, shared by search, constraints and reachability.
+struct SolveScope {
+    std::int64_t version = 1;
+    SolvePurpose purpose = SolvePurpose::complete;
+    std::int64_t through = 0;
+    std::vector<std::int64_t> solid_indices;
+    std::vector<std::string> modeled_blocks;
 };
 
 // A JSON number that remembers whether it is an integer or a real, because

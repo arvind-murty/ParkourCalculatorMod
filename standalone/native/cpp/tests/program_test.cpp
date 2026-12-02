@@ -17,6 +17,7 @@
 #include "program_internal.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
 
 namespace pkc {
 namespace {
@@ -106,6 +107,39 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
             ADD_FAILURE() << "accepted";
         } catch (const std::invalid_argument& error) {
             EXPECT_TRUE(std::regex_search(error.what(), std::regex(c.message))) << error.what();
+        }
+    }
+}
+
+TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
+    const Value base = key(expected("programs"), "rejectBase");
+    for (const auto& [purpose, name] : {std::pair{SolvePurpose::preliminary, "preliminary"},
+                                      std::pair{SolvePurpose::complete, "complete"}}) {
+        const Value scope = object({{"purpose", text(name)}});
+        const Program parsed = program_from_value(object(with(fields(base), "solveScope", scope)));
+        ASSERT_TRUE(parsed.solve_scope.has_value());
+        ASSERT_TRUE(parsed.solve_scope->purpose.has_value());
+        EXPECT_EQ(purpose, parsed.solve_scope->purpose.value());
+        EXPECT_TRUE(identical(scope, key(to_value(parsed), "solveScope")));
+    }
+    {
+        codec::EncodeMemo memo;
+        codec::UseMemo use(memo);
+        Program parsed = program_from_value(
+            object(with(fields(base), "solveScope", json(R"({"purpose": "preliminary"})"))));
+        const Value before = to_value(parsed);
+        parsed.solve_scope->purpose = SolvePurpose::complete;
+        const Value after = to_value(parsed);
+        EXPECT_TRUE(identical(text("preliminary"), key(key(before, "solveScope"), "purpose")));
+        EXPECT_TRUE(identical(text("complete"), key(key(after, "solveScope"), "purpose")));
+    }
+    for (const Value& bad : {text("unknown"), integer_value(1), kNull}) {
+        const Value request = object(with(fields(base), "solveScope", object({{"purpose", bad}})));
+        try {
+            program_from_value(request);
+            ADD_FAILURE() << "accepted invalid solve purpose";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string::npos, std::string(error.what()).find("program.solveScope.purpose"));
         }
     }
 }

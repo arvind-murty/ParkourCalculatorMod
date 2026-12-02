@@ -8,6 +8,13 @@ namespace pkc::codec {
 
 PKC_RECORD(SideVariant);
 PKC_RECORD(ScopeRequest);
+PKC_RECORD(SolveScope);
+
+template <>
+struct EnumNames<SolvePurpose> {
+    inline static constexpr std::array<std::pair<SolvePurpose, std::string_view>, 2> values{{
+        {SolvePurpose::preliminary, "preliminary"}, {SolvePurpose::complete, "complete"}}};
+};
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);
@@ -109,6 +116,15 @@ void describe(R& s, V& v, ScopeRequest*) {
     v.opt("purpose", s.purpose);
     v.opt("modeledBlocks", s.modeled_blocks);
     v.opt("through", s.through);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, SolveScope*) {
+    v.req("version", s.version);
+    v.req("purpose", s.purpose);
+    v.req("through", s.through);
+    v.req("solidIndices", s.solid_indices);
+    v.req("modeledBlocks", s.modeled_blocks);
 }
 
 template <class R, class V>

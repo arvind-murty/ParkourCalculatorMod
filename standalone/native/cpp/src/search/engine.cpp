@@ -209,7 +209,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     timings["conditionalAnalysisSeconds"] = generation.analysis;
     result.timings = std::move(timings);
     const bool has_best = result.best.value.has_value();
-    const bool complete = scope.purpose == "complete";
+    const bool complete = scope.purpose == SolvePurpose::complete;
     if (has_best && complete) hooks.accepted();
     result.work = hooks.work_summary();
     NodeFeasibility feasibility = outcome(result, identity, policy);

@@ -849,7 +849,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
         if (!prepared) continue;
         const VariantProfile profile = variant_profile(prepared->profiles.at(0).profile);
         const Plan& plan = prepared->plan;
-        const auto analysis = core->analyze_model(prepared->route, plan, prepared->vertical, kNull);
+        const auto analysis = core->analyze_model(prepared->route, plan, prepared->vertical, nullptr);
         const Envelopes& envelopes = analysis->envelopes;
         const std::int64_t through = plan.ticks;
         const auto reachable = segment_solids(scene, program_from_value(node_value), profile, through, reachable_faces);

@@ -475,7 +475,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     std::shared_ptr<InteractionGate> core = gate.core;
     h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical,
                              const SolveScope& scope) {
-        return core->analyze_model(route, plan, vertical, codec::encode(scope));
+        return core->analyze_model(route, plan, vertical, &scope);
     };
     h.reachable_faces = [core](const std::string& face) -> const FaceTable& { return core->reachable_faces(face); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline

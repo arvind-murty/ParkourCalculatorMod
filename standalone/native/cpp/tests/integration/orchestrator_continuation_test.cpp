@@ -243,9 +243,9 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     Program p = found[0];
-    p.solve_scope = ScopeRequest{"complete", std::vector<std::string>{scene.start_block}, std::nullopt};
+    p.solve_scope = ScopeRequest{SolvePurpose::complete, std::vector<std::string>{scene.start_block}, std::nullopt};
     EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
-    p.solve_scope->purpose = "preliminary";
+    p.solve_scope->purpose = SolvePurpose::preliminary;
     EXPECT_EQ(std::vector<std::int64_t>{0}, solve_scope(scene, p).solid_indices);
 }
 
@@ -254,7 +254,7 @@ TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());
     Program p = found[0];
-    p.solve_scope = ScopeRequest{"preliminary", std::vector<std::string>{scene.start_block}, std::nullopt};
+    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{scene.start_block}, std::nullopt};
     ContactEvent contact;
     contact.boxes = std::vector<Box>{scene.collision_scene->solids.at(0)};
     for (Num& coordinate : contact.boxes->at(0)) coordinate.integral = false;
