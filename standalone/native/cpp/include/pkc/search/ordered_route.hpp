@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
+#include "pkc/constraints/variants.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/event_routes.hpp"
@@ -88,20 +89,22 @@ struct RouteBest {
     std::vector<std::int64_t> allocation;
     std::int64_t cost = 0;
     Candidate candidate;
-    Value problem_hash;  // the solved problem's hash, or null
+    Nullable<std::string> problem_hash;  // the solved problem's hash
     Plan plan;
     std::optional<std::int64_t> ground_run_ticks;
-    std::optional<Value> route;
+    std::optional<Route> route;
     std::optional<SceneCheck> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
-    std::optional<Value> alternative_branch_choices, alternative_branch_key;
+    std::optional<std::vector<BranchChoice>> alternative_branch_choices;
+    std::optional<std::string> alternative_branch_key;
     std::optional<std::vector<LegProfile>> profiles;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
-    std::optional<Array> hit_events, ceiling_events;
+    std::optional<Array> hit_events;
+    std::optional<std::vector<CeilingEvent>> ceiling_events;
     std::optional<std::vector<GateEvent>> blockage_timeline;
     std::optional<std::vector<BlockageUsage>> blockage_usage;
-    std::optional<Value> vertical;
+    std::optional<VerticalSetup> vertical;
     std::optional<std::vector<Passage>> selected_interactions;
     std::optional<std::vector<std::vector<Passage>>> selected_interaction_alternatives;
     std::optional<FilterVerdict> corridor_check;

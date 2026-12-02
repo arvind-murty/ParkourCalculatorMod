@@ -191,9 +191,9 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::vector<Repair> repairs;
     SolveCaseOptions options;
     options.worker = worker();
-    options.observe_repair = [&repairs](const Value& route, bool variants, const SolvePolicy& policy,
-                                        const Value& best) {
-        repairs.push_back({route, variants, policy, best});
+    options.observe_repair = [&repairs](const Route& route, bool variants, const SolvePolicy& policy,
+                                        const std::optional<RouteBest>& best) {
+        repairs.push_back({to_value(route), variants, policy, best ? to_value(*best) : kNull});
     };
     // Without the alarm every witness stays relaxed until its frame-end re-solve.
     options.alarm_fraction = 1.0;

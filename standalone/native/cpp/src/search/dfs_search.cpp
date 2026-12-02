@@ -1400,9 +1400,8 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
 
 CandidateRank DfsSearch::witness_rank(const Record& record) const {
     // Ticks, then the objective the frame's witnesses optimize: a guide objective at an anchor.
-    const Object& route = fields(record.witness->route.value());
-    const Value* guide = get(route, "guideObjective");
-    return candidate_rank(*record.witness, as_text(at(fields(guide ? *guide : at(route, "objective")), "sense")));
+    const Route& route = record.witness->route.value();
+    return candidate_rank(*record.witness, route.guide_objective.value_or(route.objective).sense);
 }
 
 bool DfsSearch::improves(const Record& record) const {

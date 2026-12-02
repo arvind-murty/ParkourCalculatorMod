@@ -47,7 +47,7 @@ struct LegArgs {
     double seconds = 0;
     std::optional<double> candidate_seconds;
     bool progress = false, own_work = false;
-    Value final_route;
+    std::optional<Route> final_route;
 };
 
 struct DfsHooks {

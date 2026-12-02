@@ -172,8 +172,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                                 (result.candidate->objective.value - best->candidate.objective.value) > 0;
                     if (!best || cost < best->cost || better_objective)
                         best = RouteBest{allocation, cost, *result.candidate,
-                                         result.attempt.problem_hash ? text(*result.attempt.problem_hash) : kNull,
-                                         *result.plan};
+                                         Nullable<std::string>{result.attempt.problem_hash}, *result.plan};
                     if (!rank_equal_cost && (!improve || cost == sum(minima))) {
                         stopped = improve ? "lower_bound_reached" : "first_feasible";
                         return;
@@ -243,7 +242,6 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
-    const Value route_value = to_value(route);
     const auto legs = route.airtimes.size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
@@ -314,8 +312,8 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
                 search.on_candidate(RouteBest{allocation, sum(allocation), std::move(*checked),
-                                              text(fingerprint(problem)), scheduled,
-                                              sum(allocation) + step_kinds(route), route_value});
+                                              Nullable<std::string>{fingerprint(problem)}, scheduled,
+                                              sum(allocation) + step_kinds(route), route});
             };
             std::vector<NumericalDiagnostic> diagnostics;
             auto logged = [&](std::string status, std::optional<Candidate> candidate = std::nullopt,
@@ -392,7 +390,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     result.mandatory_ground_ticks = mandatory;
     if (result.best.value) {
         result.best.value->ground_run_ticks = result.best.value->cost + mandatory;
-        result.best.value->route = route_value;
+        result.best.value->route = route;
     }
     return result;
 }

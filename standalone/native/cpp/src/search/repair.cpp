@@ -465,7 +465,7 @@ std::vector<std::int64_t> alarmed(const SolveResult& result) {
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
         if (a->diagnostics)
             for (const NumericalDiagnostic& diagnostic : *a->diagnostics)
-                if (json_equal(text(diagnostic.problem_hash), best.problem_hash) && diagnostic.status == "feasible")
+                if (diagnostic.problem_hash == best.problem_hash.value && diagnostic.status == "feasible")
                     return diagnostic.disk && diagnostic.disk->alarm_ticks ? *diagnostic.disk->alarm_ticks
                                                                            : std::vector<std::int64_t>{};
     return {};
@@ -937,19 +937,19 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
         if (k == key) described = v;
     best.alternative_rows = b.rows;
     if (b.meta) {
-        best.alternative_branch_choices = codec::encode(b.meta->branch_choices);
-        best.alternative_branch_key = text(b.meta->branch_key);
+        best.alternative_branch_choices = b.meta->branch_choices;
+        best.alternative_branch_key = b.meta->branch_key;
     }
-    if (!best.route) best.route = to_value(branch);
+    if (!best.route) best.route = branch;
     best.profiles = profiles_;
     best.contact_checks = checks_;
     best.passages = described;
     best.hit_events = hits;
-    best.ceiling_events = items(codec::encode(branch.ceiling_events));
+    best.ceiling_events = branch.ceiling_events;
     best.blockage_timeline = gate_timeline(described, best.plan.events);
     best.blockage_usage = blockage_usage(described);
     const VerticalCheck& vertical = checked.vertical.value();
-    best.vertical = to_value(vertical.vertical);
+    best.vertical = vertical.vertical;
     best.selected_interactions = described;
     best.selected_interaction_alternatives = std::vector<std::vector<Passage>>{described};
     for (const auto& [k, v] : choice_alternatives_)
@@ -1713,10 +1713,11 @@ std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant
     std::optional<std::string> chosen;
     if (incumbent) chosen = branch_key(incumbent->rows, incumbent->passages, incumbent->hits);
     using Entry = std::pair<CandidateRank, AcceptedVariant>;
-    std::vector<std::pair<Value, std::vector<Entry>>> classes;  // keyed by alternativeBranchKey, first seen first
+    // Keyed by alternativeBranchKey, first seen first.
+    std::vector<std::pair<std::optional<std::string>, std::vector<Entry>>> classes;
     for (const AcceptedVariant& variant : usable(accepted)) {
-        const Value key = variant.best.alternative_branch_key.value_or(Value{nullptr});
-        auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return json_equal(c.first, key); });
+        const std::optional<std::string>& key = variant.best.alternative_branch_key;
+        auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.first == key; });
         if (found == classes.end()) found = classes.insert(classes.end(), {key, {}});
         found->second.emplace_back(candidate_rank(variant.best, sense), variant);
     }

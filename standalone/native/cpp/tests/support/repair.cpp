@@ -62,9 +62,14 @@ RouteBest route_best(const Value& stub) {
     Array events;
     for (const Value& e : items(at(plan, "events"))) events.push_back(merged(kEvent, e));
     put(plan, "events", array(std::move(events)));
+    const Value* stub_route = get(best, "route");
+    const std::optional<Route> route =
+        stub_route && !is_null(*stub_route) ? std::optional<Route>(repair_route(*stub_route)) : std::nullopt;
+    erase(best, "route");
     RouteBest out = route_best_from_value(merged(to_value(RouteBest{}), object(with(with(best, "plan", object({})),
                                                                                          "candidate", object({})))));
     out.plan = plan_from_value(object(std::move(plan)));
+    out.route = route;
     const Value* stub_candidate = get(best, "candidate");
     out.candidate = candidate(stub_candidate ? *stub_candidate : object({}));
     return out;

@@ -39,14 +39,15 @@ struct EvaluateHooks {
     // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
     // Tests only, unset in production: sees each repair call's route, generator use, solve policy and result's best.
-    std::function<void(const Value& route, bool initial_variants, const SolvePolicy& solve_policy, const Value& best)>
+    std::function<void(const Route& route, bool initial_variants, const SolvePolicy& solve_policy,
+                       const std::optional<RouteBest>& best)>
         observe_repair;
 };
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
     std::optional<std::string> required_landing;  // the block a leg solve must land on
-    Value final_route;                            // the witness's route a frame-end re-solve repairs, or null
+    std::optional<Route> final_route;             // the witness's route a frame-end re-solve repairs
     SolvePolicy policy;      // the validated policy (policy_spec)
     std::optional<EventCorridor> adapter_identity;  // the adapter's corridor
     bool node_query = false, climb_families = false;

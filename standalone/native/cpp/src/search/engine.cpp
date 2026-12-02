@@ -150,7 +150,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
     const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
     const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy_value);
-    const Route repair_route = is_null(options.final_route) ? route : route_from_value(options.final_route);
+    const Route& repair_route = options.final_route ? *options.final_route : route;
 
     VariantInputs inputs;
     inputs.route = route;
@@ -208,12 +208,11 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         return verdict;
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
-    ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
+    ConstraintVariants* initial_variants = options.final_route ? nullptr : &variants;
     SolveResult result =
         solve_contact_branches(repair_route, profiles, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
-        hooks.observe_repair(to_value(repair_route), initial_variants != nullptr, policy,
-                             result.best.value ? to_value(*result.best.value) : kNull);
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best.value);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;
     const std::vector<RouteAttempt> no_attempts;

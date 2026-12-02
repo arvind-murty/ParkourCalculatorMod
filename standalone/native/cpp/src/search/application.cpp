@@ -1111,7 +1111,7 @@ bool same_points(const std::vector<std::array<Num, 2>>& a, const std::vector<std
 // The best candidate's witness replayed on the scene.
 WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
-    const Route route = prepare_route(best.route.value());
+    const Route& route = best.route.value();
     if (!json_equal(to_value(route.initial), to_value(scene.initial)))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route, {0});

@@ -417,7 +417,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
                                              {"guideObjective", args->guide_objective
                                                                     ? to_value(*args->guide_objective)
                                                                     : kNull},
-                                             {"finalRoute", args->final_route}})
+                                             {"finalRoute", args->final_route ? to_value(*args->final_route)
+                                                                              : kNull}})
                                    : kNull;
         return test::solve_result(stub(frame, program, options, node));
     };
@@ -1682,8 +1683,8 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_TRUE(json_eq(json(R"({"version": 1, "purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
-    EXPECT_TRUE(json_eq(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})"),
-                      key(r.frame_ends[1].options, "finalRoute")));
+    const Value witness_route = json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}})");
+    EXPECT_TRUE(json_eq(to_value(test::repair_route(witness_route)), key(r.frame_ends[1].options, "finalRoute")));
     const Value kinds = frame_end_kinds(r);
     ASSERT_EQ(items(kinds).size(), r.frame_ends.size());
     for (std::size_t i = 0; i < r.frame_ends.size(); ++i) {
