@@ -495,10 +495,10 @@ struct Settling {
 
 class RepairLoop {
 public:
-    RepairLoop(const Value& route_value, const std::vector<LegProfile>& profiles,
+    RepairLoop(const Route& route, const std::vector<LegProfile>& profiles,
                const std::vector<ContactCheck>& checks,
                const SolveHooks& hooks, const RepairOptions& options, ConstraintVariants* initial)
-        : route_(fields(route_value)), profiles_(profiles), checks_(checks), hooks_(hooks), o_(options),
+        : route_(route), profiles_(profiles), checks_(checks), hooks_(hooks), o_(options),
           source_(initial) {}
 
     SolveResult run();
@@ -517,9 +517,9 @@ private:
     std::shared_ptr<const RepairState> snapshot();
     void publish(const std::shared_ptr<const RepairState>* state = nullptr);
     SolveResult finish(SolveResult result);
-    Value build_branch(const RepairBranch& branch, const Yaw& warm_yaw) const;
-    PointAudit audit_point(const RouteBest& best, const Value& branch, const Array& passages);
-    RouteBest enrich_point(const RouteBest& best, const PointAudit& checked, const Value& branch,
+    Route build_branch(const RepairBranch& branch, const Yaw& warm_yaw) const;
+    PointAudit audit_point(const RouteBest& best, const Route& branch, const Array& passages);
+    RouteBest enrich_point(const RouteBest& best, const PointAudit& checked, const Route& branch,
                            const RepairBranch& b);
     Value scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                       double seconds) const;
@@ -535,15 +535,15 @@ private:
                                     const std::optional<std::string>& error = std::nullopt);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
-    SolveResult route_search(const Value& branch, const RouteSearch& search, bool confirmation) const {
+    SolveResult route_search(const Route& branch, const RouteSearch& search, bool confirmation) const {
         return o_.route_search ? o_.route_search(branch, hooks_, search, confirmation) : find_route(branch, hooks_, search);
     }
-    VerticalCheck vertical_check(const Value& route, const Plan& plan) const {
+    VerticalCheck vertical_check(const Route& route, const Plan& plan) const {
         return o_.vertical_check ? o_.vertical_check(route, profiles_, plan)
-                                 : validate_vertical_schedule(route_from_value(route), profiles_, plan);
+                                 : validate_vertical_schedule(route, profiles_, plan);
     }
 
-    Object route_;
+    Route route_;
     std::vector<LegProfile> profiles_;
     std::vector<ContactCheck> checks_;
     const SolveHooks& hooks_;
@@ -589,7 +589,7 @@ private:
             if (k == name) return f.get();
         return nullptr;
     }
-    const std::string& sense() const { return as_text(at(fields(at(route_, "objective")), "sense")); }
+    const std::string& sense() const { return route_.objective.sense; }
     static void metrics_add(std::vector<std::pair<std::string, std::int64_t>>& into, const std::string& k,
                             std::int64_t v) {
         auto found = std::find_if(into.begin(), into.end(), [&](const auto& e) { return e.first == k; });
@@ -879,15 +879,13 @@ SolveResult RepairLoop::finish(SolveResult result) {
     return result;
 }
 
-Value RepairLoop::build_branch(const RepairBranch& b, const Yaw& warm_yaw) const {
-    Object branch = route_;
-    Array constraints = items(at(branch, "constraints"));
-    for (const ConstraintRow& row : b.rows) constraints.push_back(to_value(row));
-    put(branch, "constraints", array(std::move(constraints)));
-    put(branch, "passages", array(b.passages));
-    put(branch, "hitEvents", array(b.hits));
-    if (warm_yaw.value) put(branch, "warmYaw", codec::encode(*warm_yaw.value));
-    return object(std::move(branch));
+Route RepairLoop::build_branch(const RepairBranch& b, const Yaw& warm_yaw) const {
+    Route branch = route_;
+    branch.constraints.insert(branch.constraints.end(), b.rows.begin(), b.rows.end());
+    branch.passages = b.passages;
+    branch.hit_events = b.hits;
+    if (warm_yaw.value) branch.warm_yaw = *warm_yaw.value;
+    return branch;
 }
 
 // The scene check of a point: on the whole scene, or on the validation scope's solids through its tick.
@@ -908,7 +906,7 @@ Value RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, cons
     return object(std::move(g));
 }
 
-PointAudit RepairLoop::audit_point(const RouteBest& best, const Value& branch, const Array& passages) {
+PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch, const Array& passages) {
     PointAudit checked;
     checked.conflicts = contact_conflicts(checks_, best.plan, best.candidate);
     if (!checked.conflicts.empty()) return checked;
@@ -939,7 +937,7 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Value& branch, c
     return checked;
 }
 
-RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& checked, const Value& branch,
+RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& checked, const Route& branch,
                                    const RepairBranch& b) {
     RouteBest best = best_in;
     const Array& passages = b.passages;
@@ -954,12 +952,12 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
         best.alternative_branch_choices = codec::encode(b.meta->branch_choices);
         best.alternative_branch_key = text(b.meta->branch_key);
     }
-    if (!best.route) best.route = branch;
+    if (!best.route) best.route = to_value(branch);
     best.profiles = profiles_;
     best.contact_checks = checks_;
     best.passages = described;
     best.hit_events = hits;
-    best.ceiling_events = listed(fields(branch), "ceilingEvents");
+    best.ceiling_events = items(codec::encode(branch.ceiling_events));
     best.blockage_timeline = gate_timeline(described, best.plan.events);
     best.blockage_usage = blockage_usage(described);
     const VerticalCheck& vertical = checked.vertical.value();
@@ -1015,7 +1013,7 @@ std::optional<Nullable<RouteBest>> RepairLoop::examine(std::size_t index) {
             return std::nullopt;
         }
     }
-    const Value branch = build_branch(saved, saved.warm_yaw);
+    const Route branch = build_branch(saved, saved.warm_yaw);
     RouteSearch search;
     search.seconds = deadline_ - monotonic();
     search.candidate_seconds = o_.candidate_seconds;
@@ -1203,7 +1201,8 @@ SolveResult RepairLoop::run() {
                                  {"optimizeGoal", boolean(o_.optimize_goal)},
                                  {"rankEqualCost", boolean(o_.rank_equal_cost)},
                                  {"oracleRejection", boolean(o_.oracle_rejection)}});
-    current_context_ = repair_context(route_, codec::encode(profiles_), o_.geometry ? to_value(*o_.geometry) : kNull,
+    current_context_ = repair_context(fields(to_value(route_)), codec::encode(profiles_),
+                                      o_.geometry ? to_value(*o_.geometry) : kNull,
                                       object({{"scope", o_.repair_scope}, {"solvePolicy", policy},
                                               {"avoidancePolicy", integer_value(14)}}));
     const RepairState* resume = o_.resume_state.get();
@@ -1270,9 +1269,8 @@ SolveResult RepairLoop::run() {
         m = first ? flt(0.) : num_min(m, flt(0.));
         return sub(m, whole(1));
     };
-    const Array route_passages = listed(route_, "passages"), route_hits = listed(route_, "hitEvents");
-    const Value& route_yaw_value = get_or_null(route_, "warmYaw");
-    const Yaw route_yaw = is_null(route_yaw_value) ? Yaw{} : Yaw{nums(route_yaw_value)};
+    const Array route_passages = route_.passages, route_hits = route_.hit_events;
+    const Yaw route_yaw{route_.warm_yaw};
     if (!exact_resume_ && !source_)
         offer(RepairBranch{min_score_less_one(), {}, route_passages, route_hits, route_yaw}, nullptr);
 
@@ -1284,7 +1282,7 @@ SolveResult RepairLoop::run() {
     }
     if (best_result_) {
         const RouteBest& saved_best = *best_result_->best.value;
-        const VerticalCheck valid = vertical_check(object(route_), saved_best.plan);
+        const VerticalCheck valid = vertical_check(route_, saved_best.plan);
         bool accepted = valid.feasible;
         if (accepted && o_.candidate_filter)
             accepted = o_.candidate_filter(saved_best.plan, saved_best.candidate, valid).accepted;
@@ -1435,11 +1433,9 @@ SolveResult RepairLoop::run() {
         if (point(meta)) settling_ = Settling{meta, {}, {}};
         publish();
         const std::string key = branch_key(rows, passages, hits);
-        Object branch_fields = fields(build_branch(popped, reference_yaw_.value ? reference_yaw_ : proposal_yaw));
+        Route branch = build_branch(popped, reference_yaw_.value ? reference_yaw_ : proposal_yaw);
         if (best_result_)
-            put(branch_fields, "maxTotalRunTicks",
-                integer_value(std::min(as_int(at(branch_fields, "maxTotalRunTicks")), best_result_->best.value->cost)));
-        const Value branch = object(std::move(branch_fields));
+            branch.max_total_run_ticks = std::min(branch.max_total_run_ticks, best_result_->best.value->cost);
         std::vector<std::pair<std::string, std::shared_ptr<PointAudit>>> audit_cache;
         std::vector<std::string> audit_errors;
         auto audit = [&](const RouteBest& best) -> std::shared_ptr<PointAudit> {
@@ -1636,7 +1632,7 @@ SolveResult RepairLoop::run() {
                     }
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
-                    RepairSource record{branch, to_value(best.plan), to_value(checked->vertical.value()),
+                    RepairSource record{to_value(branch), to_value(best.plan), to_value(checked->vertical.value()),
                                         to_value(best.candidate), score, rows, passages, hits, {meta}};
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
@@ -1719,7 +1715,7 @@ std::string branch_key(const std::vector<ConstraintRow>& rows, const Array& pass
                  true, false);
 }
 
-SolveResult solve_contact_branches(const Value& route, const std::vector<LegProfile>& profiles,
+SolveResult solve_contact_branches(const Route& route, const std::vector<LegProfile>& profiles,
                                    const std::vector<ContactCheck>& checks,
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants) {

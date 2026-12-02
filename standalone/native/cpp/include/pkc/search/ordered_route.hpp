@@ -254,8 +254,8 @@ struct RouteSearch {
     std::function<void(const RouteBest& best)> on_candidate;  // may be empty
 };
 
-// find_route(request, compiler, ...).
-SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search);
+// The best run-tick allocation of a prepared route: each allocation's schedule solved within the search budget.
+SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search);
 
 // A best candidate's rank: [ticks, objective], a maximized objective negated so that smaller ranks first.
 using CandidateRank = std::tuple<std::int64_t, Num>;

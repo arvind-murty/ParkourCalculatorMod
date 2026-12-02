@@ -40,16 +40,17 @@ struct RepairOptions {
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
     // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
-    std::function<SolveResult(const Value& request, const SolveHooks& hooks, const RouteSearch& search,
+    std::function<SolveResult(const Route& route, const SolveHooks& hooks, const RouteSearch& search,
                              bool confirmation)>
         route_search;
-    std::function<VerticalCheck(const Value& route, const std::vector<LegProfile>& profiles, const Plan& plan)>
+    std::function<VerticalCheck(const Route& route, const std::vector<LegProfile>& profiles, const Plan& plan)>
         vertical_check;
 };
 
-// solve_contact_branches(route, profiles, checks, compiler, ...). `initial_variants` (may be null) is the caller's
-// generator; the loop may replace it with conflict-driven successors, which it owns.
-SolveResult solve_contact_branches(const Value& route, const std::vector<LegProfile>& profiles,
+// The contact-branch repair of a prepared route: each branch adds rows and is solved by find_route, its points
+// audited. `initial_variants` (may be null) is the caller's generator; the loop may replace it with conflict-driven
+// successors, which it owns.
+SolveResult solve_contact_branches(const Route& route, const std::vector<LegProfile>& profiles,
                                    const std::vector<ContactCheck>& checks,
                                    const SolveHooks& hooks, const RepairOptions& options,
                                    ConstraintVariants* initial_variants);

@@ -49,6 +49,8 @@ const Value kEvent = json(R"({"leg": 0, "landed": 0, "jump": 0, "landing": null,
 
 }  // namespace
 
+Route repair_route(const Value& stub) { return route_from_value(merged(to_value(Route{}), stub)); }
+
 Candidate candidate(const Value& stub) { return candidate_from_value(merged(to_value(Candidate{}), stub)); }
 
 RouteBest route_best(const Value& stub) {
@@ -143,12 +145,13 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         o.on_progress = [&extra](const std::shared_ptr<const RepairState>& state) {
             extra.on_progress(to_value(*state));
         };
-    o.route_search = [&](const Value& r, const SolveHooks&, const RouteSearch& search, bool) {
+    o.route_search = [&](const Route& r_route, const SolveHooks&, const RouteSearch& search, bool) {
+        const Value r = to_value(r_route);
         work->before_solve();
         return solve_result(find(r, search));
     };
-    o.vertical_check = [](const Value&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };
-    return to_value(solve_contact_branches(request, {}, {}, hooks, o, nullptr));
+    o.vertical_check = [](const Route&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };
+    return to_value(solve_contact_branches(repair_route(request), {}, {}, hooks, o, nullptr));
 }
 
 }  // namespace pkc::test::repair_resume

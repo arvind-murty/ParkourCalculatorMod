@@ -126,7 +126,8 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         o.retries = 0;
         o.resume_state = test::repair_state(state);
         o.oracle_rejection = true;
-        o.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool) {
+        o.route_search = [&](const Route& request_route, const SolveHooks&, const RouteSearch&, bool) {
+            const Value request = to_value(request_route);
             work->before_solve();
             requests.push_back(dumps(key(request, "constraints"), true, false));
             return test::solve_result(json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{
@@ -135,7 +136,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         };
         const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return to_value(solve_contact_branches(route, {}, {}, hooks, o, variants));
+        return to_value(solve_contact_branches(test::repair_route(route), {}, {}, hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());

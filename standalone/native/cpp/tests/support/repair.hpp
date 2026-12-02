@@ -17,6 +17,8 @@ namespace pkc::test {
 // candidate), the fields it leaves out at their defaults.
 SolveResult solve_result(const Value& stub);
 RouteBest route_best(const Value& stub);
+// A Route from a test's partial route JSON, the fields it leaves out at their defaults.
+Route repair_route(const Value& stub);
 Candidate candidate(const Value& stub);
 // A saved repair state from a test's partial repairState JSON (the fields it leaves out at their defaults), or null
 // for null.

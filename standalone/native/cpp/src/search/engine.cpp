@@ -95,7 +95,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         marked = now;
     };
     const Value program_value = to_value(program);
-    const Value route_value = to_value(route);
     const SolvePolicy& policy = options.policy;
     const Value policy_value = codec::encode(policy);  // for the identity and context keys
     const SolveScope scope = solve_scope(scene, program);
@@ -151,7 +150,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const Value& saved_scope = get_or_null(fields(saved_context), "scope");
     const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
     const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy_value);
-    const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
+    const Route repair_route = is_null(options.final_route) ? route : route_from_value(options.final_route);
 
     VariantInputs inputs;
     inputs.route = route;
@@ -212,7 +211,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     SolveResult result =
         solve_contact_branches(repair_route, profiles, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
-        hooks.observe_repair(repair_route, initial_variants != nullptr, policy,
+        hooks.observe_repair(to_value(repair_route), initial_variants != nullptr, policy,
                              result.best.value ? to_value(*result.best.value) : kNull);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;

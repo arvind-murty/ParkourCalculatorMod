@@ -236,9 +236,8 @@ bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap)
     return std::get<0>(rank) == std::get<0>(top) && std::get<1>(rank).value - std::get<1>(top).value <= gap;
 }
 
-SolveResult find_route(const Value& request, const SolveHooks& hooks, const RouteSearch& search) {
+SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search) {
     const double started = monotonic();
-    Route route = prepare_route(request);
     if (search.seconds <= 0) fail("Search seconds must be positive");
     if (search.candidate_seconds <= 0) fail("Candidate seconds must be positive");
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");

@@ -481,7 +481,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       profiles, nullptr);
     return to_value(
-        solve_contact_branches(key(compiled, "route"), profiles, checks, compiler, options, nullptr));
+        solve_contact_branches(prepare_route(key(compiled, "route")), profiles, checks, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.

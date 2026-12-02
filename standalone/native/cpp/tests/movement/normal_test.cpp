@@ -495,7 +495,8 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
                                       profiles, nullptr);
     const Value result = to_value(
-        solve_contact_branches(key(compiled, "route"), profiles, checks, route_compiler(), options, nullptr));
+        solve_contact_branches(prepare_route(key(compiled, "route")), profiles, checks, route_compiler(), options,
+                               nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");
