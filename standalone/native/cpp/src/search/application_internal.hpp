@@ -9,7 +9,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -38,13 +37,6 @@
 namespace pkc {
 
 inline constexpr std::size_t kGateCacheSize = 512;  // the interaction gate's own cache bound
-
-// The object without `key`.
-inline Value without_key(const Value& value, std::string_view key) {
-    Object out = fields(value);
-    erase(out, key);
-    return object(std::move(out));
-}
 
 inline Value every_other(const Value& vector3) {  // [x, z] of [x, y, z]
     const Array& v = items(vector3);
@@ -295,8 +287,6 @@ struct SpanTurns {
 using TurnsSummary = OrderedMap<SpanTurns>;  // by span
 // The summary of the state's decision observations.
 TurnsSummary turns_summary(const Observations& observations);
-// The checks on a saved route domain.
-void check_route_domain(const Value& domain);
 // The scene's movement settings with only the generators the event route search runs.
 MovementSettings event_movement_settings(const Scene& scene);
 // What a checkpointed search's context hashes from the fixture: the initial-jump domain and the solve horizon.

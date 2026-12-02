@@ -16,7 +16,6 @@
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
-#include "search/application_internal.hpp"
 #include "spatial/event_route_records.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
@@ -92,7 +91,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
     const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{"landing", "1"}});
     const Value saved = loads(dumps(domain, false, false));
-    check_route_domain(saved);
+    check_route_domain(codec::from_value<RouteDomain>(saved, "domain"));
     EXPECT_TRUE(test::identical(domain, saved));
     // Values are immutable: the edit builds a changed copy, so the domain is unchanged by construction.
     Object saved_scene = fields(key(saved, "scene"));
@@ -104,7 +103,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Value changed = object(with(fields(saved), "scene", object(saved_scene)));
     EXPECT_TRUE(json_eq(json("0.5"), items(key(key(key(domain, "scene"), "initial"), "position")).at(0)));
     try {
-        check_route_domain(changed);
+        check_route_domain(codec::from_value<RouteDomain>(changed, "domain"));
         ADD_FAILURE() << "check_route_domain accepted a changed domain";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("domainId")) << error.what();

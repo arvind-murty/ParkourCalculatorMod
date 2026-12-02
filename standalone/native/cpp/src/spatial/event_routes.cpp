@@ -19,6 +19,12 @@
 namespace pkc {
 namespace {
 
+std::string route_domain_key(const RouteDomain& domain) {
+    Object key = fields(to_value(domain));
+    erase(key, "domainId");
+    return geometry_key(object(std::move(key)));
+}
+
 std::vector<double> key_of(const Box& box) {
     std::vector<double> out;
     for (const Num& n : box) out.push_back(n.value);
@@ -100,6 +106,12 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
     return result;
 }
 
+void check_route_domain(const RouteDomain& domain) {
+    if (domain.schema != 1) throw std::invalid_argument("Incompatible event domain schema");
+    if (domain.domain_id != route_domain_key(domain))
+        throw std::invalid_argument("Event domain content does not match domainId");
+}
+
 RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
                                std::int64_t max_cells, const std::vector<MovementType>& registered) {
     const Decomposition d = decompose(scene, max_cells, seconds, true);
@@ -136,7 +148,7 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
     domain.mechanics = input_domain.types;
     domain.surfaces = surface_groups(supports);
     domain.coverage = {d.bounds, "unknown", "complete", "unresolved"};
-    domain.domain_id = geometry_key(to_value(domain));
+    domain.domain_id = route_domain_key(domain);
     return domain;
 }
 

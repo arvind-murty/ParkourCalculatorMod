@@ -5,10 +5,12 @@
 // maxWallHits=0 and runs without ladders).
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/io/store.hpp"
 #include "pkc/numerics/model.hpp"
@@ -19,6 +21,33 @@
 namespace pkc {
 
 class ConstraintVariants;
+
+enum class EventSearchKind { event_route_search };
+
+// One session's allocation of work, including whether its DFS advanced.
+struct RouteAllocation {
+    std::int64_t calls = 0, expanded = 0;
+    std::string termination;
+    std::int64_t before_depth = -1, after_depth = -1;  // deepest frame index, -1 with none
+    bool advanced = false;
+};
+
+struct EventSearchState {
+    std::int64_t schema = 2;
+    EventSearchKind kind = EventSearchKind::event_route_search;
+    std::string context;
+    RouteDomain domain;
+    EventGraph graph;
+    Nullable<DfsState> dfs;
+    Nullable<std::vector<Program>> initial_roots;
+    Value effective_request;  // the authored request, solved again when resuming
+    Nullable<Incumbent> best;
+    std::int64_t sessions = 0;
+    std::vector<RouteAllocation> allocations;
+    std::optional<MotionBound> motion;
+    std::optional<AnchorPolicy> anchor_policy;
+    std::optional<GuidePlan> guide_plan;
+};
 
 struct SolveCaseOptions {
     std::optional<double> seconds;                  // settings.seconds override
@@ -31,7 +60,9 @@ struct SolveCaseOptions {
     std::shared_ptr<CheckpointStore> store;
     Value metadata;
     bool save_progress = false;
-    Value resume_state;  // a saved event search state (report result.searchState) to continue; null starts fresh
+    // Decodes a fresh owning state on each call: copying mutable DFS graphs would share them between runs.
+    // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.
+    std::function<EventSearchState()> load_resume_state;
     std::shared_ptr<SearchRecords> records;  // the run's search records (io/search_records.hpp); null writes none
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.

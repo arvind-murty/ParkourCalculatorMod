@@ -26,6 +26,11 @@ Supported added constraints and extensions of the same vertical profile can reus
 requires an unchanged context. Checkpoints encode the same fields the compatibility check reads.
 New stable route fields must also enter the repair context so resume cannot ignore them.
 
+The solve entry loads an owning `EventSearchState` through `SolveCaseOptions::load_resume_state`. The CLI decodes
+the checkpoint at that boundary for each invocation; the search takes the loaded state by move. Reusing a loader
+therefore does not share mutable DFS frames between runs. The spatial domain owner checks its typed schema and
+recomputes its content digest with the original number kinds.
+
 Archived windows are stored once; repeated programs, long seen-key strings, witnesses and diagnostics share stored
 content. The runtime still keeps audit history in memory: the store removes repeated stored content and serialization
 work, not in-memory copies. It does not hash or alter the search's seen-key semantics or canonicalize solver rows.

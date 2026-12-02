@@ -45,6 +45,7 @@
 #include "pkc/work.hpp"
 #include "movement/settings_records.hpp"
 #include "search/application_internal.hpp"
+#include "search/application_records.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "search/result_records.hpp"
 #include "support/repair.hpp"
@@ -912,7 +913,9 @@ Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, 
     SolveCaseOptions options;
     options.worker = worker();
     options.seconds = seconds;
-    options.resume_state = resume_state;
+    if (!is_null(resume_state)) options.load_resume_state = [resume_state] {
+        return codec::from_value<EventSearchState>(resume_state, "state");
+    };
     return key(solve_case(fixture, options), "result");
 }
 

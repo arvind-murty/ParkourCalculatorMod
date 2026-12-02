@@ -143,6 +143,9 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
 RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
                                std::int64_t max_cells, const std::vector<MovementType>& registered);
 
+// Checks the saved schema and content digest, preserving the domain's number kinds.
+void check_route_domain(const RouteDomain& domain);
+
 EventGraph build_event_graph(const RouteDomain& data);
 
 // The profile's landings and named contacts as episodes.

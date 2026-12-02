@@ -22,6 +22,7 @@
 #include "schema.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "search/dfs_state_records.hpp"
+#include "search/application_records.hpp"
 #include "search/result_records.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
@@ -68,7 +69,9 @@ using VariantObserver = std::function<void(const ConstraintVariants& variants)>;
 Value run_case(const Value& fixture, const Value& resume_state = kNull, const VariantObserver& observe_variants = {}) {
     SolveCaseOptions options;
     options.worker = worker();
-    options.resume_state = resume_state;
+    if (!is_null(resume_state)) options.load_resume_state = [resume_state] {
+        return codec::from_value<EventSearchState>(resume_state, "state");
+    };
     options.observe_variants = observe_variants;
     return solve_case(fixture, options);
 }
@@ -148,6 +151,31 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
     // The answer to alarms is part of the run's identity: a run never resumes under the other one.
     EXPECT_THROW(search({{"post_alarm", text("ipopt")}}, key(result, "searchState")), std::invalid_argument);
     EXPECT_THROW(search({{"post_alarm", text("race")}}), std::invalid_argument);
+}
+
+TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
+    REQUIRE_WORKER();
+    const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});
+    const Value saved = key(partial, "searchState");
+    const Value fixture = search_fixture({{"work_only", boolean(true)}});
+    std::vector<std::shared_ptr<Frame>> loaded_frames;
+    std::int64_t loads = 0;
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.load_resume_state = [&] {
+        ++loads;
+        EventSearchState state = codec::from_value<EventSearchState>(saved, "state");
+        if (!state.dfs.value || state.dfs.value->stack.empty())
+            throw std::runtime_error("test requires an interrupted DFS frame");
+        loaded_frames.push_back(state.dfs.value->stack.front());
+        return state;
+    };
+    const Value first = solve_case(fixture, options);
+    const Value second = solve_case(fixture, options);
+    ASSERT_EQ(2, loads);
+    ASSERT_EQ(2u, loaded_frames.size());
+    EXPECT_NE(loaded_frames[0], loaded_frames[1]);
+    EXPECT_TRUE(test::identical(test::timeless(first), test::timeless(second)));
 }
 
 // A past deadline replaces the 1000-s clock jump: work-only settings make both limits unbounded (task_settings), so the
@@ -424,7 +452,9 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
         if (interrupt) cancel_next.push_back(cancel);
         SolveCaseOptions options;
         options.worker = worker();
-        options.resume_state = is_null(saved) ? kNull : json(dumps(saved, false, false));
+        if (!is_null(saved)) options.load_resume_state = [encoded = json(dumps(saved, false, false))] {
+            return codec::from_value<EventSearchState>(encoded, "state");
+        };
         options.cancelled = [cancel] { return *cancel; };
         options.request_observer = observed;
         return solve_case(fixture, options);

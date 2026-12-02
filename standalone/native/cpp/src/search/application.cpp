@@ -408,26 +408,6 @@ MovementSettings event_movement_settings(const Scene& scene) {
 
 namespace {
 
-// Whether the saved object's `key` holds exactly `expected`.
-template <class T>
-bool holds(const Object& saved, const char* key, const T& expected) {
-    const Value* value = get(saved, key);
-    const T* held = value ? std::get_if<T>(&value->data) : nullptr;
-    return held && *held == expected;
-}
-
-}  // namespace
-
-// A saved route domain's schema and its content digest, checked on the saved content itself.
-void check_route_domain(const Value& domain) {
-    const Object& d = fields(domain);
-    if (!holds(d, "schema", std::int64_t{1})) throw std::invalid_argument("Incompatible event domain schema");
-    if (!holds(d, "domainId", geometry_key(without_key(domain, "domainId"))))
-        throw std::invalid_argument("Event domain content does not match domainId");
-}
-
-namespace {
-
 // A node solve's services: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
 NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, const std::string& numerical,
                          double seconds) {
@@ -885,18 +865,17 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
                                                {"domain", codec::encode(cfg.domain)},
                                                {"postAlarm", text(settings.post_alarm)}}));
-    const Value& saved = run.options.resume_state;
-    if (!is_null(saved)) {
-        const Object& s = fields(saved);
-        if (!holds(s, "schema", std::int64_t{2}) || !holds(s, "kind", std::string("event_route_search")) ||
-            !holds(s, "context", context))
+    std::optional<EventSearchState> saved;
+    if (run.options.load_resume_state) saved = run.options.load_resume_state();
+    if (saved) {
+        if (saved->schema != 2 || saved->context != context)
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
     EventSearchState state;
-    if (!is_null(saved)) {
-        check_route_domain(at(fields(saved), "domain"));
-        state = codec::from_value<EventSearchState>(saved, "state");
+    if (saved) {
+        check_route_domain(saved->domain);
+        state = std::move(*saved);
         request_value = state.effective_request;
         scene = prepare_scene(request_value);
         scene.movement_search = resolved;
@@ -908,7 +887,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
         state.effective_request = request_value;
     }
     ++state.sessions;
-    if (!is_null(saved)) {
+    if (saved) {
         const Nullable<Incumbent> saved_best =
             state.dfs.value && state.dfs.value->best.value ? state.dfs.value->best : state.best;
         if (saved_best.value) {
@@ -1003,7 +982,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
     if (seconds_now() >= deadline) totals.termination = "deadline";
     else if (totals.calls >= settings.max_solver_calls) totals.termination = "numerical_call_limit";
     else if (totals.expanded >= max_prefixes) totals.termination = "prefix_limit";
-    const Value report = event_report(run, s, state, last, totals, task, settings.max_solver_calls, !is_null(saved));
+    const Value report = event_report(run, s, state, last, totals, task, settings.max_solver_calls, saved.has_value());
     if (progress) save_state(run, state);
     return report;
 }
@@ -1186,7 +1165,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const CheckpointIdentity identity{{inputs}, max_inputs};
     const Settings settings = task_settings(fixture_value, options);
     if (options.records)
-        options.records->write(is_null(options.resume_state)
+        options.records->write(!options.load_resume_state
                                    ? object({{"event", text("header")}, {"version", integer_value(1)},
                                              {"implementation", text("native")}, {"case", text(digest(fixture_value))},
                                              {"workOnly", boolean(settings.work_only)}})

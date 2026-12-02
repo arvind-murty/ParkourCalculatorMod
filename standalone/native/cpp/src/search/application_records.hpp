@@ -1,4 +1,4 @@
-// The event route search's saved state between sessions, and its codec descriptions.
+// Codec descriptions of event-route sessions and their saved state.
 #pragma once
 
 #include <cstdint>
@@ -18,33 +18,13 @@
 
 namespace pkc {
 
-// One session's DFS run as the event search's route attempts record it.
-struct RouteAllocation {
-    std::int64_t calls = 0, expanded = 0;
-    std::string termination;
-    std::int64_t before_depth = -1, after_depth = -1;  // the deepest stack frame's index, -1 with none
-    bool advanced = false;
-};
-
-// The event route search's state: the domain and event graph it searches, the request it solves, the last session's
-// DFS state (absent before the first) and the sessions' allocations.
-struct EventSearchState {
-    std::int64_t schema = 2;
-    std::string kind = "event_route_search", context;
-    RouteDomain domain;
-    EventGraph graph;
-    Nullable<DfsState> dfs;
-    Nullable<std::vector<Program>> initial_roots;
-    Value effective_request;  // the request as given, which a resumed run solves again
-    Nullable<Incumbent> best;
-    std::int64_t sessions = 0;
-    std::vector<RouteAllocation> allocations;
-    std::optional<MotionBound> motion;
-    std::optional<AnchorPolicy> anchor_policy;
-    std::optional<GuidePlan> guide_plan;
-};
-
 namespace codec {
+
+template <>
+struct EnumNames<EventSearchKind> {
+    inline static constexpr std::array<std::pair<EventSearchKind, std::string_view>, 1> values{{
+        {EventSearchKind::event_route_search, "event_route_search"}}};
+};
 
 PKC_RECORD(CheckpointIdentity);
 PKC_RECORD(CompilerSummary);
