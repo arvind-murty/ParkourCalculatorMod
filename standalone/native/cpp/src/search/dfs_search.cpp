@@ -56,12 +56,6 @@ Value node_of(const Program& program) {
     return node && node->value ? text(*node->value) : Value{nullptr};
 }
 
-// The JSON of each program, for the units (the anchor adapter) that read programs as JSON.
-
-Value frame_parent(const Nullable<FrameParent>& parent) {
-    if (!parent.value) return Value{nullptr};
-    return object({{"frame", integer_value(parent.value->frame)}, {"candidate", text(parent.value->candidate)}});
-}
 
 // The sum of the timings, an integer while every term is one.
 Num sum_values(const OrderedMap<Num>& timings) {
@@ -334,7 +328,7 @@ void DfsSearch::expand_discovery(Discovery& discovery) {
             // Current-support hops/runs remain in the movement source for every next goal. They do not need an
             // extra comparison frame.
             if (!state_.local_setup_aliases) state_.local_setup_aliases.emplace();
-            state_.local_setup_aliases->push_back(LocalSetupAlias{discovery.owner, text(request.id)});
+            state_.local_setup_aliases->push_back(LocalSetupAlias{discovery.owner, request.id});
             continue;
         }
         FramePtr f = make_frame(discovery.index, discovery.parents, discovery.parent, request.goal, request,
@@ -849,7 +843,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (best) record->value.value = best->candidate.objective;
     record->work = work;
     record->goal = f.goal;
-    record->goal_key = text(goal_key(options_.scene, f.goal, codec::encode(active.corridor)));
+    record->goal_key.value = goal_key(options_.scene, f.goal, active.corridor);
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
@@ -1169,7 +1163,7 @@ void DfsSearch::close_frame(const FramePtr& f) {
     if (std::any_of(f->records.begin(), f->records.end(), [&](const RecordPtr& r) { return numerical_pending(*r); }))
         state_.suspended.push_back(f);
     Transition backtracked;
-    backtracked.parent = frame_parent(f->parent);
+    backtracked.parent = f->parent;
     transition("backtrack", *f, std::move(backtracked));
 }
 
@@ -1422,8 +1416,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     chose.key = record_priority(chosen, f);
     transition("choose", f, std::move(chose));
     for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
-    const Incumbent candidate{*chosen.child,
-                              array({text(options_.scene.start_block), text(options_.scene.goal_block)}),
+    const Incumbent candidate{*chosen.child, {options_.scene.start_block, options_.scene.goal_block},
                               *chosen.witness};
     const std::string& sense = options_.scene.objective.sense;
     if (!state_.best.value ||

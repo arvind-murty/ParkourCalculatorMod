@@ -6,6 +6,7 @@
 
 #include "../schema.hpp"
 #include "../spatial/event_route_records.hpp"
+#include "anchors/adapter_records.hpp"
 #include "pkc/canonical.hpp"
 
 namespace pkc {
@@ -43,9 +44,9 @@ GoalSpec goal_spec(const Scene& scene, const Value& spec_value) {
     return codec::from_value<GoalSpec>(spec, "goal");
 }
 
-std::string goal_key(const Scene& scene, const GoalSpec& spec, const Value& corridor) {
-    const Value key =
-        object({{"goal", codec::encode(spec)}, {"route", corridor}, {"initial", to_value(scene.initial)}});
+std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorridor& corridor) {
+    const Value key = object(
+        {{"goal", codec::encode(spec)}, {"route", codec::encode(corridor)}, {"initial", to_value(scene.initial)}});
     return dumps(key, true, false);
 }
 

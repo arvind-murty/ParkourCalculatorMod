@@ -60,7 +60,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     Nullable<Num> value;
     Nullable<WorkSummary> work;
     GoalSpec goal;
-    Value goal_key;
+    Nullable<std::string> goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
     Nullable<SolveScope> solve_scope;
@@ -120,7 +120,7 @@ struct Transition {
     std::optional<bool> exhausted, refinement, cached_witness;
     std::optional<GoalSpec> goal;
     std::optional<ExclusionProof> proof;
-    std::optional<Value> parent;
+    std::optional<Nullable<FrameParent>> parent;
     std::optional<PriorityKey> key;
     std::optional<Recovery> recovery;
 };
@@ -225,13 +225,12 @@ struct ComparisonWork {
 };
 
 struct LocalSetupAlias {
-    std::string owner;
-    Value request;
+    std::string owner, request;
 };
 
 struct Incumbent {  // a final record's witness, flat beside the record's child as its movement program
     SharedProgram movement_program;
-    Value block_ids;
+    std::vector<std::string> block_ids;  // the scene's start and goal blocks
     RouteBest witness;
 };
 

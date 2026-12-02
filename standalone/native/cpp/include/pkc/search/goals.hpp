@@ -12,6 +12,8 @@
 
 namespace pkc {
 
+struct EventCorridor;  // search/anchors/adapter.hpp
+
 struct LandingPrefix {
     Program program;
     bool reused = false;  // the full program itself, not a truncated copy (reuse_full)
@@ -20,8 +22,8 @@ struct LandingPrefix {
 // The landing task (null spec: the scene's goal block); an invalid spec throws std::invalid_argument.
 GoalSpec goal_spec(const Scene& scene, const Value& spec);
 
-// The goal's key; `corridor` is the corridor's JSON, or null without one.
-std::string goal_key(const Scene& scene, const GoalSpec& spec, const Value& corridor);
+// The goal's key on the stage's corridor.
+std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorridor& corridor);
 
 // Whether the vertical schedule ends on the ground at the top of block `block_id`.
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical);
