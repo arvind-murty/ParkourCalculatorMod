@@ -392,6 +392,7 @@ LegClass leg_class(double dx, double dz) {
     return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
 }
 
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
     return {"X", "MAX", flt(degrees(std::atan2(-x, z)))};
 }
@@ -408,6 +409,7 @@ Objective toward(double dx, double dz, const Objective& fallback) {
 
 }  // namespace
 
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
                              const Objective& fallback) {
     const double px = point[0].value, pz = point[2].value;

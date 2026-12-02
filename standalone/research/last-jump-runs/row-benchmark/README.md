@@ -198,7 +198,7 @@ PKC_IPOPT_PYTHON="$PWD/.venv-guidance/bin/python" PYTHONPATH="$PWD" \
 
 ## IPOPT optimizations implemented (2026-11-03)
 
-Both row reduction and bound extraction now ship in production, superseding the earlier pending recommendation. [Implementation/validation contract](../../../../docs/IPOPT_CONSTRAINT_REDUCTION.md), [current controlled probe](production_bounds_probe.py), [all results and code hashes](production-bounds-results.json). The earlier extraction-probe failure is historical; reproduce it at its recorded source, since the production monitor now recomputes unextracted g(x) on callbacks and final output.
+Both row reduction and bound extraction now ship in production, superseding the earlier pending recommendation. [Implementation/validation contract](../../../docs/reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction), [current controlled probe](production_bounds_probe.py), [all results and code hashes](production-bounds-results.json). The earlier extraction-probe failure is historical; reproduce it at its recorded source, since the production monitor now recomputes unextracted g(x) on callbacks and final output.
 
 Equivalent numerical rows are chosen in the worker; original orchestrator requests/constraints/owners/hashes and every-row parent validation remain intact. Phase `wallReduction` maps numerical rows back to all original indices. Distinct angular/relative/equality restrictions remain; no RHS rounding or motion/tolerance change.
 
@@ -244,7 +244,7 @@ PKC_IPOPT_PYTHON="$PWD/.venv-guidance/bin/python" PYTHONPATH="$PWD" \
 
 ## Pure feasibility for intermediate solves (2026-11-04)
 
-The user's new policy is implemented: intermediate frames use constant-zero numerical cost and first independently validated feasibility; final frames optimize. [Contracts, mode labels and checkpoint compatibility](../../../../docs/IPOPT_FEASIBILITY_MODE.md). The existing API `stop_on_feasible=True` and CLI `--feasibility-only` now select this behavior; previously they kept a directional objective while stopping early.
+The user's new policy is implemented: intermediate frames use constant-zero numerical cost and first independently validated feasibility; final frames optimize. [Contracts, mode labels and checkpoint compatibility](../../../docs/OBJECTIVE_MODES.md). The existing API `stop_on_feasible=True` and CLI `--feasibility-only` now select this behavior; previously they kept a directional objective while stopping early.
 
 [Probe source](feasibility_probe.py), [all measurements](feasibility-results.json). Four archived requests, three rotated repetitions for directional early stop / constant-objective early stop / optimization, plus eight fresh worker runs.36 first-phase records retain unknowns rather than hiding unsuccessful solves.
 

@@ -1,3 +1,5 @@
+> Dated record, moved from `docs/design/` on 2026-12-01: it describes code or a search as it was, not the current solver.
+
 # Fixed-decision continuous-solve contract
 
 User ruling, 2026-11-01: the continuous solver interface and model remain as before. The orchestrator selects movement inputs and geometric constraints within a spatial route before calling IPOPT. IPOPT optimizes continuous facings for that selected branch. Cell membership, portal timing, movement modes and obstacle interactions do not become new decision variables inside IPOPT.

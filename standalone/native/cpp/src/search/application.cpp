@@ -919,6 +919,7 @@ Value search_event_routes(Run& run, const Value& fixture_request, const Value& t
                                     std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
     const RouteDomain& data = state.domain;
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
     GuidePlan guide_plan = build_guides(data, anchor_policy);
     {
         const Scene& domain_scene = data.scene;

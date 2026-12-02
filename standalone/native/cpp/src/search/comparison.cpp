@@ -22,6 +22,7 @@ bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
     return a->purpose == b->purpose && a->modeled_blocks == b->modeled_blocks && a->through == b->through;
 }
 
+// Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 std::vector<std::string> count_protections(const ComparisonLabel& candidate, const ComparisonLabel& peer) {
     std::vector<std::string> reasons;
     if (*candidate.J.value > *peer.J.value) reasons.push_back("more_jump_inputs");
@@ -58,6 +59,7 @@ ComparisonLabel comparison_label(const Program& program, std::int64_t start, std
     return label;
 }
 
+// Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 PriorityKey priority_key(const ComparisonLabel& label) {
     return {label.T, -label.J.value.value_or(0), label.tick_cost.value.value_or(0), label.id};
 }

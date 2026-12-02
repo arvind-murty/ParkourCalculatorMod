@@ -1,13 +1,13 @@
 # Writing code and fixes
 
-Before changing candidate behavior, read the [combination/pruning/IPOPT execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md). Reuse `search.comparison` for intermediate predicates and `InteractionGate` for exact-model preparation/reachability. Do not add another local count rule, queue-wide bound scan, constant-zero default, future-count comparison for open prefixes, or source-hop ban. The hard-transfer no-stepping assumption and its ceiling-only conditional duration bounds are explicit domain policy, not a general theorem.
+Before changing candidate behavior, read the [execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md). Reuse `search/comparison` for intermediate predicates and `InteractionGate` for exact-model preparation/reachability. Do not add another local count rule, queue-wide bound scan, constant-zero default, future-count comparison for open prefixes, or source-hop ban. The hard-transfer no-stepping assumption and its ceiling-only conditional duration bounds are explicit domain policy, not a general theorem.
 
-Read [AGENTS](../AGENTS.md), [current state](CURRENT_STATE.md), [architecture](ARCHITECTURE.md) and the affected module in [code map](CODE_MAP.md). Work in your workstream's worktree and preserve unrelated edits. Only commit after a feature implementation, bundling its related documentation, tests and fixtures; investigation/planning/documentation-only turns do not require a commit. No agent delegation or external communication is required.
+Read [AGENTS](../AGENTS.md), [current state](CURRENT_STATE.md), [architecture](ARCHITECTURE.md) and the affected module in [code map](CODE_MAP.md). Work in your workstream's worktree and preserve unrelated edits. Only commit after a feature implementation, bundling its related documentation, tests and fixtures; investigation/planning/documentation-only turns do not require a commit.
 
 ## Where new behavior belongs
 
 - Shared movement/contact/constraint rules: extend the existing builders under `native/cpp`. Movement coefficients come from the Java input model through generated tables; a change there belongs in the shared Java code, followed by table regeneration. The finite-scene and footprint checks are held to the Java compiler's replies (the movement-compiler fixture); a change to either side updates the fixture. Avoid a second derivation of stepping, signed blockage faces or player footprint geometry.
-- Generic reachability: `envelopes.hpp` and callers, using actual model/scope context. Eligibility must occur before generation/derived rows/checks across all families. the disk relaxation's screen (`numerics/disk.hpp`) is a numerical relaxation screen, not a change to IPOPT physics.
+- Generic reachability: `envelopes.hpp` and callers, using actual model/scope context. Eligibility must occur before generation/derived rows/checks across all families. The disk relaxation's screen (`numerics/disk.hpp`) is a numerical relaxation screen, not a change to the full model's physics.
 - Discrete branch traversal, comparison, persistence: `search/dfs_search`, `search/frontier`, `search/comparison`, `search/engine`, `search/goals` and the existing repair and state helpers. Do not embed fixture IDs in these modules.
 - Fixed continuous equations, scalar replay, worker process lifecycle: `numerics/`. Do not place new discrete decision ownership inside the worker.
 - One-off reproduction/measurement: a clearly named script in an experiment directory, with settings, source/provenance and a result note. Extract shared logic into production modules when genuinely reused.
@@ -30,14 +30,13 @@ the implementation, with the tests and documentation for that feature.
    Pass differing policy or context explicitly. Investigate existing differences
    before merging similar-looking code: matching shapes do not establish matching
    semantics. Tests should check behavior, rather than copy the rule under test.
-3. **Keep responsibilities and dependencies clear.** Parsing belongs in `scene`
-   or `schema`, numerical work in `numerics`, traversal in `search`, and physical
-   acceptance in `validation`. CLI modules handle arguments and IO and delegate
-   behavior to application/library services. Split a module when it mixes
+3. **Keep responsibilities and dependencies clear.** Scene parsing belongs in
+   `scene`, numerical work in `numerics`, traversal in `search`, and physical
+   acceptance in `validation`. Executables (`src/tools/`) handle arguments and IO
+   and delegate behavior to the library. Split a module when it mixes
    responsibilities or requires unrelated dependencies; line count alone is not
-   a reason to split. Production cannot import research, tools, tests or fixtures;
-   schema/physics/scene primitives cannot depend on search. Optional numerical
-   and plotting dependencies must stay optional at ordinary API import time.
+   a reason to split. Production code cannot include research, tools, tests or
+   fixtures; physics and scene primitives cannot depend on search.
 4. **Put experiments and data in their own homes.** Follow [layout](LAYOUT.md):
    reusable developer commands go in `tools`, scientific probes in a named
    `research` topic, local outputs in ignored `runs`, reusable test builders in
@@ -66,18 +65,13 @@ Before completing a feature, run the suite in the three build trees and, from `s
 python -m tools.validate_layout
 ```
 
-The layout validator checks production imports, relocation targets and protected
-evidence hashes. Package tests additionally check primitive/search dependency
-direction, shared test builders, runtime provenance, light imports and installed
-API/worker behavior outside the checkout cwd. Set the native environment from the
-[runbook](RUNBOOK.md) when verifying the real worker; otherwise that test skips.
-These checks catch specific structural regressions, not duplicated algorithms or
-every possible dynamic import. Ownership and semantic duplication still require
-review.
+The layout validator checks that relocated evidence is present and that protected
+evidence keeps its recorded hashes. No check enforces dependency direction or
+catches duplicated algorithms; ownership and semantic duplication require review.
 
 Also run focused tests for the changed behavior and affected consumers of shared
-helpers. Use the selected native gate for changes spanning solver orchestration,
-worker, replay or persistence boundaries; report its scope and skips. Do not run
+helpers. Changes spanning solver orchestration, worker, replay or persistence
+boundaries run the whole suite in all three build trees ([testing](TESTING.md)). Do not run
 long cold experiments for every small edit. When modules/functions/files move or
 public APIs change, refresh the affected navigation and commands; the index
 generator rewrites generated files, so inspect/reconcile local edits first.
@@ -102,7 +96,7 @@ There is no formatter configuration. Follow the surrounding C++ style (four-spac
 
 Prefer pure serializable search state, stable keys and deterministic ordering. Canonicalization must include physics, contact ownership, scope and remaining resource/cap capabilities when relevant. Equal trajectories or equal jump/run counts alone do not establish equivalence. Do not use floating-point string rounding to merge distinct physical models. When saving evidence write canonical JSON without non-finite numbers and deterministic gzip, preserve exact doubles, atomic progress/output writes and stable source hashes.
 
-Markdown uses descriptive relative links and small comparable tables. Put blank lines before lists. Long inventories and source-era narrative stay in supporting docs, not AGENTS. New public files need a purpose in the code/file map, new modules/functions need navigable pointers, and commands must be verified against actual argparse/API signatures. Generated indexes are snapshots; refresh them when files/functions move.
+Markdown uses descriptive relative links and small comparable tables. Put blank lines before lists. Long inventories stay in supporting docs, not AGENTS; history stays in `research/`. New source files start with a one-line `//` purpose comment (the code map reads it), and commands must be verified against the executable's usage text or the tool's `--help`. Generated indexes are snapshots; refresh them when files/functions move.
 
 ## Boundaries on claims
 

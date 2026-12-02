@@ -1,6 +1,16 @@
 # Stepping terminology and cases
 
-User definitions, updated 2026-10-30. These are the orchestration vocabulary and case descriptions. They supersede the earlier broad blip/grinding labels and the proposal to enumerate Minecraft's internal step branches as the primary movement types.
+## Contract
+
+- The stepping type generates normal step, slab/stair boost, blip, blip-up, corner jump cancel, corner blip and corner
+  blip-up; the ceiling type generates ceiling hits and grind. No other step branch is a movement type.
+- Case geometry follows the exposed scene surfaces: sides only where exposed at the feet height, corners only at
+  convex corners, regions on merged top faces.
+- A normal step, slab boost or corner jump cancel takes off outside every ceiling leaving less than 1.8 of room over
+  the higher top.
+- No stepping case touches a merged top face the route has already left; grinds and ceiling hits may.
+
+The user's definitions of the stepping vocabulary and cases. The named cases are the movement types; Minecraft's internal step branches are not enumerated as separate types.
 
 ## Tick terminology
 
@@ -16,9 +26,9 @@ Terminology conflicts to resolve in adapters/docs:
 - Internal `JumpPhysicsInputs.jumpTick` names an impulse-applying input, not the user's resulting jump position tick. Preserve its API meaning and translate explicitly.
 - Internal route event `landing` commonly denotes the resolved contact/end state H; the standard pre-landing support check is on L. Use explicit L/H names in the new case layer.
 - Existing `hit`/`hitInputs` masks generally mean horizontal wall collisions, especially on ladders. Do not confuse them with the user's landing-related hit tick.
-- The previous glossary's broad `Blip` included airborne/unsupported outcomes. The user distinguishes blip from blip-up by the landing/higher-height relation and hit result.
-- **Grind** means the specified ceiling jump-cancel variant. One occurrence is sufficient. The old glossary wording was broader; the code does not require repetition.
-- Jump cancel remains an umbrella description, not a synonym for only slab boost or only grind. The mirrored external reference retains its historical broad wording; the project definitions here are authoritative for this work.
+- Blip and blip-up differ by the landing/higher-height relation and hit result.
+- **Grind** means the specified ceiling jump-cancel variant. One occurrence is sufficient; the code does not require repetition.
+- Jump cancel remains an umbrella description, not a synonym for only slab boost or only grind. The mirrored external reference uses broader wording; the definitions here are authoritative.
 
 ## Accepted cases
 
@@ -32,11 +42,11 @@ Grounded movement rises by at most 0.6. All inputs in this movement are run inpu
 
 The position before the jump tick is on the lower level. The jump tick is on the higher level, with the specified rise approximately 0.42 through 0.6. The jump impulse and usual jump horizontal movement apply, while stepping changes the Y outcome. One air input follows the jump, producing the ordinary two-input airtime/cycle before subsequent movement.
 
-**Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit (user, 2026-11-22). The take-off of these cases must be outside every such ceiling: one outside row per exposed side of each one it can reach (`ceiling_clear:<ceiling>`), as grind's outside rows. Grind already enters from outside its ceiling.
+**Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit. The take-off of these cases must be outside every such ceiling: one outside row per exposed side of each one it can reach (`ceiling_clear:<ceiling>`), as grind's outside rows. Grind already enters from outside its ceiling.
 
 ### Blip
 
-The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, and stays deferred with intentional wall hits (user, 2026-11-22).
+The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, and stays deferred with intentional wall hits.
 
 The ordinary air schedule lands on the lower level, and the resulting hit tick steps to the higher level. Require 0 <= b-yL <= 0.6. The landing tick satisfies the lower landing constraint; the hit tick additionally satisfies the higher block's X/Z condition and yH=b. The movement producing H is still air movement. Normal grounded movement/jumping follows from the higher level.
 
@@ -54,36 +64,34 @@ This differs from an ordinary ceiling hit: a ceiling hit can leave a positive ri
 
 ### Corner jump cancel
 
-This is an X-facing corner avoidance case. The obstacle is about 0.42-0.6 above the lower level. The position before J is in front of the obstacle's X face; J clears its Z edge. Upward velocity is cancelled as in a grind, with the usual subsequent gravity/carry. It is generated only with a ledge in the cancel's direction: a top face flush with or below the take-off under J's position just past the Z edge (`cases.corner_ledges`; user, 2026-11-22). On a flush ledge the following input lands, the same two-input airtime as a grind or stair boost; on a lower one it is a jump whose airtime adds the fall onto it. Use the successive-state timing of a Z-facing blockage: outside the first face before J and outside the Z edge on J, rather than requiring both clearances at the same state.
+This is an X-facing corner avoidance case. The obstacle is about 0.42-0.6 above the lower level. The position before J is in front of the obstacle's X face; J clears its Z edge. Upward velocity is cancelled as in a grind, with the usual subsequent gravity/carry. It is generated only with a ledge in the cancel's direction: a top face flush with or below the take-off under J's position just past the Z edge (`cases.corner_ledges`). On a flush ledge the following input lands, the same two-input airtime as a grind or stair boost; on a lower one it is a jump whose airtime adds the fall onto it. Use the successive-state timing of a Z-facing blockage: outside the first face before J and outside the Z edge on J, rather than requiring both clearances at the same state.
 
 It is an avoidance case, not a planned retained X wall hit. Preserve ordinary jump horizontal movement unless another actual contact says otherwise. X-facing describes the geometry, not a camera-facing pin. The Z-facing counterpart is an ordinary jump.
 
-The supported movement family cannot pass straight through the minimum two-pixel obstruction in one input: that would require about 0.725 displacement including the player's width. Generate diagonal corner clearance instead of the earlier unconstrained straight-through proposal.
+The supported movement family cannot pass straight through the minimum two-pixel obstruction in one input: that would require about 0.725 displacement including the player's width. Generate diagonal corner clearance instead.
 
 ### Corner blip and corner blip-up
 
-These are the landing analogues of corner jump cancel: a blip and a blip-up at a convex corner of the higher block (user, 2026-11-22). They are X-facing and use the same Z-blockage-style successive-state conditions, anchored on L and H rather than before-J and J. Keep the ordinary lower landing condition on L. H crosses the obstacle's X face plane and clears its Z edge.
+These are the landing analogues of corner jump cancel: a blip and a blip-up at a convex corner of the higher block. They are X-facing and use the same Z-blockage-style successive-state conditions, anchored on L and H rather than before-J and J. Keep the ordinary lower landing condition on L. H crosses the obstacle's X face plane and clears its Z edge.
 
 - **Corner blip:** 0 <= b-yL <= 0.6, as for a blip.
 - **Corner blip-up:** yL>b and yFreeH<a, as for a blip-up.
 
 Both retain yH=yL and become grounded, because H is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
 
-## Supported family and rejected proposal
+## Supported family
 
-The catalogue now contains normal stepping, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
+The catalogue contains normal stepping, slab/stair boost, blip, blip-up, corner jump cancel, corner blip, corner blip-up and grind, plus ordinary ceiling-hit cases handled by ceiling logic.
 
-The earlier partial-rise jump-cancel proposal (1 -> 1.25) is excluded from the supported family. Its synthetic collision probe did not establish a realizable route with the game's block geometry and this movement policy. For the ordinary lower obstacle case, the nominal jump clears an obstacle below its jump rise. Do not add a partial-rise type based on that probe.
+A partial-rise jump cancel (1 -> 1.25) is not supported: a synthetic collision probe did not establish a realizable route with the game's block geometry and this movement policy. For the ordinary lower obstacle case, the nominal jump clears an obstacle below its jump rise. Do not add a partial-rise type.
 
-The active probe labels are updated to `corner_jump_cancel` and `corner_blip_up`; the probe predates the corner blip/blip-up split. Probe boxes/displacements are low-level collision inputs, not evidence for an arbitrary block shape, a straight-through route or a new supported type. The example with lower floor 1, obstacle top 1.5 and yL=1.2 is the corner blip, not ordinary blip-up.
+Probe boxes/displacements are low-level collision inputs, not evidence for an arbitrary block shape, a straight-through route or a new supported type. The example with lower floor 1, obstacle top 1.5 and yL=1.2 is the corner blip, not ordinary blip-up.
 
 ## Ceiling classification
 
-Approved organisation, 2026-10-30: the normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
+The normal-air `ceiling` type generates ordinary ceiling hits and grind. The stepping type generates normal step, slab/stair boost, blip, blip-up and the three corner cases. Grind and corner jump cancel share cancelled-jump Y/control primitives while retaining different geometry.
 
 Inside a ladder, `ladder_ceiling` is local handling within ladder climbing, with the shared primitive helpers. Do not turn a ladder-owned input into a normal ceiling unit. Normal air before, between and after ladders can use the ceiling type. Keep the actual pre/post occupancy masks at entry/exit boundaries and preserve inherited ladder-local contact combinations.
-
-See MOVEMENT_TYPE_REFACTOR_PLAN.md for the concrete module extraction, common-program contract, migration commits and validation gates.
 
 Repeated steps, axis directions, multiple boxes and compatible contact combinations are variations/compositions. Exact resolver branches and equality bookkeeping are not extra named movement types. Reuse the common continuous model, event constraints and existing acceptance helpers rather than reproduce the Minecraft step algorithm in orchestration.
 

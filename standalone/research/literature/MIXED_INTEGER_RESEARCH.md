@@ -1,3 +1,5 @@
+> Dated research write-up, moved from `docs/research/` on 2026-12-01; it is evidence and background, not the current solver contract.
+
 # Generic mixed-integer methods for the standalone solver
 
 2026-10-31. Research prompted by the user's observation that discrete obstacle/contact/schedule choices activate continuous constraints. This note evaluates alternatives; no production backend or pruning policy was changed. Existing spatial-route research can coexist with a generic mixed-integer local solver or relaxation.

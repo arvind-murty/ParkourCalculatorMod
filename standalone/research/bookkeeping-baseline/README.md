@@ -8,8 +8,8 @@ branch-scheduling changes. These support the
   [source/configuration provenance](../initial-domain-selection/evidence/2026-11-15/provenance.json),
   [summary](../initial-domain-selection/evidence/2026-11-15/summary.json).
 - [Initial0-only90s profile](evidence/2026-11-15/initial0-90-profile.json),
-  [provenance](../../docs/validation/layout-final/real11-provenance.json),
-  [summary](../../docs/validation/layout-final/real11-summary.json).
+  [provenance](../layout-validation/layout-final/real11-provenance.json),
+  [summary](../layout-validation/layout-final/real11-summary.json).
 - [Timing index with raw-file hashes](evidence/2026-11-15/timing-index.json).
 - [First chosen anchor paths](evidence/2026-11-15/chosen-anchor-paths.json), extracted from the unrestricted report for the scheduling investigation; these are witness clocks, not arrival optima.
 
@@ -26,7 +26,7 @@ tracked full [combined report](../hard-jump-comparisons/2026-11-11/updated-combi
 and its companion are also available for read-only controls at their recorded
 source/domain. The compact refactor witness is not a complete resumable checkpoint.
 
-[Branch scheduling investigation](../../docs/design/BRANCH_SCHEDULING_INVESTIGATION.md)
+[Branch scheduling investigation](../design-plans/BRANCH_SCHEDULING_INVESTIGATION.md)
 is separate: this agent must preserve current traversal/policies while measuring
 and improving bookkeeping. No new run or timing claim is introduced by copying
 these profiles into a durable handoff bundle.

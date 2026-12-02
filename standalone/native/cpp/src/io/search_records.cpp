@@ -1,3 +1,5 @@
+// The search records writer: one canonical JSON line per event of the opt-in record stream.
+// Contract: docs/design/SEARCH_RECORDS.md#contract
 #include "pkc/io/search_records.hpp"
 
 #include <stdexcept>

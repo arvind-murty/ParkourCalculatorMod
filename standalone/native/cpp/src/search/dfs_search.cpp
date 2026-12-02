@@ -598,6 +598,7 @@ void DfsSearch::generate(Frame& f) {
     const SceneInitial& initial = options_.scene.initial;
     for (Program& root : f.parents) {
         SearchNotes& notes = root.notes;
+        // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         if (!notes.decision_point) notes.decision_point = std::vector<Num>{initial.position[0], initial.position[2]};
         if (!notes.decision_velocity)
             notes.decision_velocity = std::vector<Num>{initial.velocity[0], initial.velocity[2]};
@@ -870,6 +871,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         child.settled_through = child.profile.duration;
         child.notes.search_parent = identity;
         const Candidate& candidate = best->candidate;
+        // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
         child.notes.decision_point = std::vector<Num>{candidate.positions.back()[0], candidate.positions.back()[1]};
         child.notes.decision_velocity = std::vector<Num>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
         child.notes.decision_point_tick = program->profile.duration;
@@ -981,6 +983,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     child.settled_through = at_tick;
     const Candidate& candidate = best.candidate;
     const auto tick = static_cast<std::size_t>(at_tick);
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     child.notes.decision_point = std::vector<Num>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
     child.notes.decision_velocity = std::vector<Num>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
     child.notes.decision_point_tick = at_tick;
@@ -1373,6 +1376,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     const Candidate& candidate = best->candidate;
     const auto at_tick = static_cast<std::size_t>(tick);
     const std::array<Num, 2>&point = candidate.positions.at(at_tick), &velocity = candidate.velocity.at(at_tick);
+    // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
     child.notes.decision_point = std::vector<Num>{point[0], point[1]};
     child.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
     chosen.witness = *best;

@@ -1,8 +1,10 @@
+> Dated plan record, moved from `docs/design/` on 2026-12-01. Implemented parts are described by the current docs; deferred parts are indexed in the [deferred-work register](../../docs/DEFERRED_WORK.md). Do not start work from this file.
+
 # Generation follow-ups: implementation plan
 
 Goal: fewer avoidance alternatives and IPOPT solves without losing routes. Written
 so an agent with no other context can implement it step by step. Status per item is
-in the [deferred-work register](../DEFERRED_WORK.md) (P1-P7).
+in the [deferred-work register](../../docs/DEFERRED_WORK.md) (P1-P7).
 
 ## Baseline (Real11 cold run, `runs/solve-report-check`, source `ed5e9c95`)
 
@@ -98,7 +100,7 @@ python -m tools.docs_index && python -m tools.validate_layout
 | 1 | §3 obstacle footprints builder, plus `MIN_FREE_WIDTH`/`thin` | done, `b2977e0f` |
 | 2 | §4 avoidance on obstacle clusters | done, `df1da7a6`: 21 → 7 alternatives in frames 4 and 8 |
 | 3 | §2 minimum width in the landing-cover path | done, `350064f6`: one B5 landing option |
-| 4 | §7 choose by optimizing, switch-tick climb, fallbacks | done: frame 4 solves 4 alternatives (3 IPOPT requests), frame 8 solves 3; 18 requests instead of 25 ([evidence](../../research/switch-climb/README.md)) |
+| 4 | §7 choose by optimizing, switch-tick climb, fallbacks | done: frame 4 solves 4 alternatives (3 IPOPT requests), frame 8 solves 3; 18 requests instead of 25 ([evidence](../switch-climb/README.md)) |
 | later | §1, §3 stages B-C, §4b, §5, §6, §7b | deferred |
 
 ## 0. Per-request solve seconds
@@ -109,7 +111,7 @@ python -m tools.docs_index && python -m tools.validate_layout
   Solve_Succeeded, 0.18 s") and a per-movement total line after the table.
 - Test: extend `test_route_trace_links_alternatives_solves_and_inherited_rows`
   (`tools/tests/test_trace.py`) with a `seconds` field and its rendering.
-- Docs: [solve reports](../RESULTS_AND_DEBUGGING.md#solve-reports).
+- Docs: [solve reports](../../docs/RESULTS_AND_DEBUGGING.md#solve-reports).
 
 ## 1. Encounter prescreen (deferred)
 
@@ -122,8 +124,8 @@ route). Real11's B7 runs build 140, and clusters (step 2) reduce that.
   bound; prove that first with a property test over Real11 envelopes and random row
   subsets.
 - 1b: implemented by the block table: a segment's encounters cover only clusters one
-  flight from its launch block can touch ([avoidance passages](AVOIDANCE_PASSAGES.md),
-  [evidence](../../research/block-table/README.md)). Items stay at 10 per run from 7 to
+  flight from its launch block can touch ([avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md),
+  [evidence](../block-table/README.md)). Items stay at 10 per run from 7 to
   1,000 far solids on the synthetic route.
 
 ## 2. Minimum free width in the landing-cover path
@@ -156,13 +158,13 @@ and the line costs a decision and a screen rejection in every B5 frame.
 - Identities: covers enter route, guide and anchor identities through content
   digests (`geometry_key`); there is no version constant to bump. Check a saved run
   directory resumes by rebuilding, not by reusing the old covers.
-- Docs: strata wording in [obstacle relevance](OBSTACLE_RELEVANCE.md),
-  [layout](../LAYOUT.md) and `docs/REAL11_EXTENDED_GEOMETRY.md`.
+- Docs: strata wording in [obstacle relevance](../../docs/design/OBSTACLE_RELEVANCE.md),
+  [layout](../../docs/LAYOUT.md) and `docs/REAL11_EXTENDED_GEOMETRY.md`.
 
 ## 3. Obstacle footprints: one player-space representation
 
 The stages below are history: `spatial/surfaces` now replaces the footprints
-for every consumer ([contract](SCENE_SURFACES.md)).
+for every consumer ([contract](../../docs/design/SCENE_SURFACES.md)).
 
 ### What exists
 
@@ -226,8 +228,8 @@ nested(a, b) -> bool                                    # one side's region cont
   physically (two clusters); random box sets checked by sampling points: every point
   outside the cross-section lies in some side, no side point lies inside a member's
   open box, every side is maximal.
-- Docs: add the module to [architecture](../ARCHITECTURE.md),
-  [code map](../CODE_MAP.md) and the [layout](../LAYOUT.md) package table; regenerate
+- Docs: add the module to [architecture](../../docs/ARCHITECTURE.md),
+  [code map](../../docs/CODE_MAP.md) and the [layout](../../docs/LAYOUT.md) package table; regenerate
   indexes.
 
 ### Stage B (later): contacts from footprint boundaries
@@ -241,7 +243,7 @@ consumer's current input and replacement, before starting.
 ### Stage C (later)
 
 Rebuild `decompose`'s free volume from height bands (the height-sweep construction
-in [spatial route research](../research/SPATIAL_ROUTE_RESEARCH.md)).
+in [spatial route research](../literature/SPATIAL_ROUTE_RESEARCH.md)).
 
 ## 4. Avoidance on obstacle clusters
 
@@ -325,7 +327,7 @@ accepts a bound dict.
   'XZ'`), the max (first side) or min (second side) of `phase_states` over X and Z,
   and drops `solidIndex` from its records; `blockage_counts` is unchanged (`axis !=
   'Y'`); `block_key` uses `blockId`. Authored route passages are refused by
-  `validate_passages` ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
+  `validate_passages` ([route event evaluation](../../docs/design/ROUTE_EVENT_EVALUATION.md)).
 - `search/repair` (`enrich`, `blockage_usage`, `gate_timeline`, `phaseReferences`)
   needs no other change; run its tests.
 - `spatial/event_routes` `observed_route`: match features per bound of each side
@@ -349,8 +351,8 @@ accepts a bound dict.
   of the lower box while rising over it and falling back is covered; update the
   existing tests that read `item['faces']` and `solidIndex`.
 - `tools/tests/test_trace.py`: fixtures with cluster passages.
-- Docs: [avoidance passages](AVOIDANCE_PASSAGES.md) (encounters are clusters; sides
-  are maximal free rectangles; walk rule), [results and debugging](../RESULTS_AND_DEBUGGING.md#solve-reports).
+- Docs: [avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md) (encounters are clusters; sides
+  are maximal free rectangles; walk rule), [results and debugging](../../docs/RESULTS_AND_DEBUGGING.md#solve-reports).
 - Expected on Real11 (not measured): frame 4 keeps south then west with the switch
   at t61-66 (6 alternatives); frame 8 keeps those plus south, west, north (7).
 
@@ -602,15 +604,15 @@ today.
 
 ### 7.9 Docs
 
-- [Decisions](../DECISIONS_AND_PLANS.md): rewrite "Intermediate solves" (legs
+- [Decisions](../../docs/DECISIONS_AND_PLANS.md): rewrite "Intermediate solves" (legs
   optimize every alternative; decision checks stop at the first feasible point and
   only prune) and "Switch ticks"; add "Feasibility never chooses".
-- [Execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md) ("Guided
+- [Execution reference](../../docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md) ("Guided
   intermediate feasibility" row and the leg description), [feasibility
-  mode](../IPOPT_FEASIBILITY_MODE.md) table, [avoidance passages](AVOIDANCE_PASSAGES.md)
-  (families, climb), [results and debugging](../RESULTS_AND_DEBUGGING.md#solve-reports)
-  (families table, fallbacks), [performance](../PERFORMANCE.md) (new control row and
-  the line on feasibility-only solves), [current state](../CURRENT_STATE.md),
+  mode](../../docs/OBJECTIVE_MODES.md) table, [avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md)
+  (families, climb), [results and debugging](../../docs/RESULTS_AND_DEBUGGING.md#solve-reports)
+  (families table, fallbacks), [performance](../../docs/PERFORMANCE.md) (new control row and
+  the line on feasibility-only solves), [current state](../../docs/CURRENT_STATE.md),
   register P7.
 
 ### 7.10 Verify
@@ -635,5 +637,5 @@ Keep up to two similarly performing families (one if far ahead) and two or three
 switch ticks per cluster unresolved into later frames. Deferred: the guide path
 usually makes the intermediate objective accurate enough.
 
-Related: [obstacle relevance](OBSTACLE_RELEVANCE.md), [avoidance passages](AVOIDANCE_PASSAGES.md),
-[scene surfaces](SCENE_SURFACES.md).
+Related: [obstacle relevance](../../docs/design/OBSTACLE_RELEVANCE.md), [avoidance passages](../../docs/design/AVOIDANCE_PASSAGES.md),
+[scene surfaces](../../docs/design/SCENE_SURFACES.md).

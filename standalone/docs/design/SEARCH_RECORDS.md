@@ -1,5 +1,19 @@
 # Search records
 
+## Contract
+
+- Records are opt-in (`--records`) and never change the search: a work-only run's report is identical with them on
+  and off, apart from wall-time fields.
+- Every proposal the search checks gets one `candidate` event; later changes are `fate` events keyed by the candidate
+  id (`candidate_key`); a candidate's final fate is its last event.
+- Record values are the search's own, taken where it computed them; nothing is screened or solved for a record.
+  Research reads quantities from records and reports instead of recomputing them.
+- Only some fates are physics verdicts; the rest are the search's pruning ([physics and policy
+  fates](#physics-and-policy-fates)).
+- `tools.profiling.records` checks a run's records against its report ([checker](#checker)).
+
+## Overview
+
 An opt-in stream of what the anchor search did with every candidate it checked: `pkc_solve --records PATH` (or
 `tools.profiling.run --records`, which writes `records.jsonl` in the run directory). It exists so the learned search
 can label each generated move by its real fate; the saved state keeps programs only for kept nodes and arrivals.

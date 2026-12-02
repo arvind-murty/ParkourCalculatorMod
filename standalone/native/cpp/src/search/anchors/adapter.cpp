@@ -104,6 +104,7 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
     return batch;
 }
 
+// Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#guide-recursion-and-objective
 StageFacts AnchorAdapter::stage(const GoalRequest& request, const EventCursor& cursor) const {
     const std::int64_t span = cursor.anchor_index.value(), end = cursor.group_end.value();
     const std::vector<GuidePoint>& points = guide_plan_.points;

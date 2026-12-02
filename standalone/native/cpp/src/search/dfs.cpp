@@ -245,6 +245,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             kept.notes.last_solved_depth = depth;
             const std::array<Num, 2>& point = chosen.candidate.positions.back();
             const std::array<Num, 2>& velocity = chosen.candidate.velocity.back();
+            // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<Num>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
             kept.notes.decision_point_tick = duration;

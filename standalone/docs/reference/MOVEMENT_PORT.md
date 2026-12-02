@@ -1,6 +1,6 @@
 # Movement port status and limitations
 
-Current scope, 2026-10-26: Minecraft 1.8.9 parkour on static inert collision shapes and ladders. The local replay has collision discovery for this scope. It is not a complete replica of every Minecraft movement mechanic or version.
+Scope: Minecraft 1.8.9 parkour on static inert collision shapes and ladders. The local replay has collision discovery for this scope. It is not a complete replica of every Minecraft movement mechanic or version.
 
 ## Implementation sources
 

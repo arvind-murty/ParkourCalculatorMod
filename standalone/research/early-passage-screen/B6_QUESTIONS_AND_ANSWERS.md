@@ -1362,7 +1362,7 @@ superseded runtime code left afterward; asks to flesh out the current avoidance
 plan's open items and present the remaining questions.
 
 **Deferred item written:**
-[Automatic close-decision grouping and commitment](../../docs/design/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-close-decision-grouping-and-commitment-2026-11-16).
+[Automatic close-decision grouping and commitment](../design-plans/PRUNING_IMPROVEMENTS_BACKLOG.md#automatic-close-decision-grouping-and-commitment-2026-11-16).
 It requires inferred groups rather than authored opportunity inputs, a unified
 check/retention/commit policy, and migration/removal of superseded runtime paths.
 Frozen evidence is preserved. This consolidation is not a prerequisite or runtime

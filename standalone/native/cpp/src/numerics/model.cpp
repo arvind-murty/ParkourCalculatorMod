@@ -189,6 +189,7 @@ Problem prepare_problem(const Value& request) {
     if (!is_one_of(get_or_null(objective, "axis"), {"X", "Z"}) ||
         !is_one_of(get_or_null(objective, "sense"), {"MAX", "MIN"}))
         fail("Invalid objective axis or sense");
+    // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
     get_or_insert(objective, "type", text("POSITION"));
     get_or_insert(objective, "smoothLambda", real(0.0));
     if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION"}) ||
