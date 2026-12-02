@@ -678,11 +678,6 @@ Object session_report(const Session& s, const SessionSummary& last, const DfsSta
                            {"certifiedDominance", boolean(false)}})}};
 }
 
-// The event search's discovery work limits.
-struct DiscoveryLimits {
-    std::int64_t max_graph_expansions = 5000, max_guide_materializations = 50;
-};
-
 // The request's discoverySettings: version 1 and positive limits.
 DiscoveryLimits discovery_settings(const Value& settings) {
     DiscoveryLimits limits;
@@ -800,17 +795,15 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
 }
 
 // The event route search over the request's sessions.
-Value search_event_routes(Run& run, const SearchTask& input, const Value& discovery,
-                          const Value& anchor_search, const Settings& settings,
+Value search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
                           const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
-    const DiscoveryLimits limits = discovery_settings(discovery);
+    const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
     const GoalSpec& task = input.goal;
     if (task.kind != "landing")
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
-    const AnchorPolicy anchor_policy =
-        anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
+    const AnchorPolicy& anchor_policy = settings.anchor_policy;
     const MovementSettings cfg = event_movement_settings(scene);
     // The resolved settings replace the declared ones, so every later reader sees them whole.
     const MovementSearch resolved = movement_search(cfg);
@@ -826,7 +819,7 @@ Value search_event_routes(Run& run, const SearchTask& input, const Value& discov
                                                {"filter", codec::encode(checkpoint_identity)},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
                                                {"domain", codec::encode(cfg.domain)},
-                                               {"postAlarm", text(settings.post_alarm)}}));
+                                               {"postAlarm", codec::encode(settings.post_alarm)}}));
     std::optional<EventSearchState> saved;
     if (run.options.load_resume_state) saved = run.options.load_resume_state();
     if (saved) {
@@ -887,7 +880,7 @@ Value search_event_routes(Run& run, const SearchTask& input, const Value& discov
     s.score_seconds = settings.seconds;
     s.batch_size = settings.max_candidates;
     s.minimum_run_pruning = settings.minimum_run_pruning;
-    s.numerical_backend = settings.post_alarm == "ipopt" ? "relaxed" : "relaxed_pipeline";
+    s.numerical_backend = settings.post_alarm == PostAlarm::ipopt ? "relaxed" : "relaxed_pipeline";
 
     const bool progress = run.options.save_progress && run.options.make_saver;
     const std::int64_t max_prefixes = cfg.max_prefixes;
@@ -968,9 +961,7 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
             if (!flag) throw std::invalid_argument("minimum_run_pruning must be boolean");
             out.minimum_run_pruning = *flag;
         } else if (key == "post_alarm") {
-            out.post_alarm = as_text(value);
-            if (out.post_alarm != "ipopt" && out.post_alarm != "pipeline")
-                throw std::invalid_argument("post_alarm must be ipopt or pipeline");
+            out.post_alarm = codec::from_value<PostAlarm>(value, "post_alarm");
         } else if (key == "work_only") {
             const auto* flag = std::get_if<bool>(&value.data);
             if (!flag) throw std::invalid_argument("work_only must be boolean");
@@ -1017,8 +1008,17 @@ SearchTask prepare_search_task(const Value& fixture_value) {
     return {std::move(scene), std::move(goal), std::move(caps)};
 }
 
+Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOptions& options, const SearchTask& task) {
+    Settings out = task_settings(fixture_value, options);
+    const Object& fixture = fields(fixture_value);
+    out.discovery = discovery_settings(get_or_null(fixture, "discoverySettings"));
+    const Value& anchors = get_or_null(fixture, "anchorSearch");
+    out.anchor_policy = anchor_settings(is_truthy(anchors) ? anchors : object({}), task.scene);
+    return out;
+}
+
 // The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const SearchTask& task, const Value& fixture, const Settings& settings,
+Value find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
                             const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
@@ -1039,11 +1039,9 @@ Value find_checkpoint_route(Run& run, const SearchTask& task, const Value& fixtu
                        {"minimumTicksProven", boolean(false)}});
     };
     if (run.cancelled()) return unfinished("cancelled");
-    const Object& f = fields(fixture);
     const WorkOnlyMode mode(settings.work_only);
     try {
-        return search_event_routes(run, task, get_or_null(f, "discoverySettings"), get_or_null(f, "anchorSearch"),
-                                   settings, checkpoint_identity);
+        return search_event_routes(run, task, settings, checkpoint_identity);
     } catch (const Timeout& error) {
         return unfinished(error.what());
     }
@@ -1128,7 +1126,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const SearchTask task = prepare_search_task(fixture_value);
     const std::int64_t max_inputs = movement_settings(task.scene).domain.max_inputs;
     const CheckpointIdentity identity{{task.caps.initial_jump_inputs}, max_inputs};
-    const Settings settings = task_settings(fixture_value, options);
+    const Settings settings = prepare_search_settings(fixture_value, options, task);
     if (options.records)
         options.records->write(!options.load_resume_state
                                    ? object({{"event", text("header")}, {"version", integer_value(1)},
@@ -1136,7 +1134,7 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const Value result = find_checkpoint_route(run, task, fixture_value, settings, {identity});
+    const Value result = find_checkpoint_route(run, task, settings, {identity});
     Array validation;
     const Object& r = fields(result);
     if (!is_null(at(r, "best"))) {

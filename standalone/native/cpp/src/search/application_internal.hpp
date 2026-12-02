@@ -254,14 +254,24 @@ struct Run {
     }
 };
 
+enum class PostAlarm { ipopt, pipeline };
+
+struct DiscoveryLimits {
+    std::int64_t max_graph_expansions = 5000, max_guide_materializations = 50;
+};
+
 // The checkpoint route search's settings.
 struct Settings {
     double seconds = 30, candidate_seconds = 1;
     std::int64_t max_solver_calls = 128, max_candidates = 24;
     bool minimum_run_pruning = true;
-    std::string post_alarm = "pipeline";
+    PostAlarm post_alarm = PostAlarm::pipeline;
     bool work_only = false;  // seconds and candidate_seconds are checked, then unlimited (pkc/work.hpp)
+    DiscoveryLimits discovery;
+    AnchorPolicy anchor_policy;
 };
+
+Settings prepare_search_settings(const Value& fixture, const SolveCaseOptions& options, const SearchTask& task);
 
 // The empty program at a scene's vector initial state.
 Program empty_program(const SceneInitial& initial, double threshold);
@@ -295,7 +305,7 @@ struct CheckpointIdentity {
     std::int64_t search_horizon = 0;
 };
 // The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const SearchTask& task, const Value& fixture, const Settings& settings,
+Value find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
                             const Nullable<CheckpointIdentity>& checkpoint_identity);
 
 }  // namespace pkc

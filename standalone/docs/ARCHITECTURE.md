@@ -50,6 +50,10 @@ budget, compiler, gate, node solves, transfer-time bounds, final replay), and ru
    witness at full strength before committing to it
    ([frame-end re-solves](ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)).
 
+The input boundary also resolves execution budgets, discovery limits and the scene's anchor policy into typed
+settings. The session loop receives these records; it does not parse fixture settings. Post-alarm selection uses
+the `PostAlarm` enum, encoded by its name only at input/output and identity boundaries.
+
 The report and checkpoints are written by the checkpoint store (`io/store`); `--records` adds the
 [search records](design/SEARCH_RECORDS.md) (`io/search_records`).
 

@@ -263,10 +263,9 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     SolveCaseOptions options;
     options.worker = worker();
     Run run{options};
-    Settings settings;
-    settings.seconds = 60;
-    return find_checkpoint_route(run, prepare_search_task(object({{"request", changed}})),
-                                 json(R"({"anchorSearch": {}})"), settings, {});
+    const Value fixture = object({{"request", changed}, {"settings", json(R"({"seconds": 60})")}});
+    const SearchTask task = prepare_search_task(fixture);
+    return find_checkpoint_route(run, task, prepare_search_settings(fixture, options, task), {});
 }
 
 TEST(OrderedRouteIntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {

@@ -548,11 +548,9 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     SolveCaseOptions options;
     options.worker = worker();
     pkc::Run run{options};
-    Settings settings;
-    settings.seconds = 60;
-    const Value result =
-        find_checkpoint_route(run, prepare_search_task(object({{"request", request}})),
-                              json(R"({"anchorSearch": {}})"), settings, {});
+    const Value fixture = object({{"request", request}, {"settings", json(R"({"seconds": 60})")}});
+    const SearchTask task = prepare_search_task(fixture);
+    const Value result = find_checkpoint_route(run, task, prepare_search_settings(fixture, options, task), {});
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...

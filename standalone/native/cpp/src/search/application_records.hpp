@@ -21,6 +21,12 @@ namespace pkc {
 namespace codec {
 
 template <>
+struct EnumNames<PostAlarm> {
+    inline static constexpr std::array<std::pair<PostAlarm, std::string_view>, 2> values{{
+        {PostAlarm::ipopt, "ipopt"}, {PostAlarm::pipeline, "pipeline"}}};
+};
+
+template <>
 struct EnumNames<EventSearchKind> {
     inline static constexpr std::array<std::pair<EventSearchKind, std::string_view>, 1> values{{
         {EventSearchKind::event_route_search, "event_route_search"}}};
