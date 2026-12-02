@@ -156,6 +156,13 @@ faces of the route block a route-level row indexes (`landing:1:X:lo`). `tightPoi
 movement cases stay unmapped. `tight_points.py collect` and `summarize` run it over the unpacked runs
 ([results/tight-points.md](results/tight-points.md)).
 
+`pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
+acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), the allowed heading whose
+landing lies nearest the next guide point. A held heading lands on a circle around the coast point, and each of the
+jump's own rows (landing region, obstacle side, ceiling region) allows an arc of headings. When no heading meets
+them all, it reports the unconstrained heading and how far it misses. Its positions equal the core's replay of the
+heading exactly.
+
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
 MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`) and solves it once with
 `solve_program`, writing the status, the witness's guide points and the obstacle sides the solve tried. Several
