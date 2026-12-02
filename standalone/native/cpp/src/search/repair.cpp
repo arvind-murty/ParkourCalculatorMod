@@ -602,10 +602,6 @@ private:
                         const OrderedMap<std::int64_t>& metrics) const {
         for (const auto& [k, v] : metrics.items) metrics_add(into, k, v);
     }
-    void metrics_update(std::vector<std::pair<std::string, std::int64_t>>& into, const Value& metrics) const {
-        if (!is_object(metrics)) return;
-        for (const auto& [k, v] : fields(metrics)) metrics_add(into, k, as_int(v));
-    }
 };
 
 Member* RepairLoop::point(const std::optional<BranchMeta>& meta) {
@@ -817,7 +813,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     out.context = current_context_;
     for (const auto& s : repair_sources_) {
         RepairSource& record = out.repair_sources.emplace_back(s.record);
-        if (s.instance) record.state = codec::encode(s.instance->state());
+        if (s.instance) record.state = std::make_shared<const ConstraintVariants::State>(s.instance->state());
     }
     for (const auto& [k, v] : completed_source_metrics_) out.sources_completed_metrics.items.emplace_back(k, v);
     std::vector<const Entry*> ordered;
@@ -839,7 +835,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     out.reference_warm_yaw = reference_yaw_;
     for (const auto& [k, v] : choices_) out.interaction_choices.items.emplace_back(k, v);
     for (const auto& [k, v] : choice_alternatives_) out.interaction_alternatives.items.emplace_back(k, v);
-    out.constraint_generation = generator ? codec::encode(generator->state()) : Value{nullptr};
+    if (generator) out.constraint_generation = std::make_shared<const ConstraintVariants::State>(generator->state());
     if (generator && generator->conflict_driven()) out.generated_branches.emplace(generated_.begin(), generated_.end());
     out.attempt_log = joined(resume_attempt_log_, inner_attempts_);
     out.contact_log = joined(resume_contact_log_, attempts_);
@@ -862,8 +858,8 @@ SolveResult RepairLoop::finish(SolveResult result) {
     for (const auto& s : repair_sources_) {
         if (s.instance) {
             metrics_update(metrics, s.instance->state().metrics);
-        } else if (s.record.state && is_object(*s.record.state)) {
-            metrics_update(metrics, get_or_null(fields(*s.record.state), "metrics"));
+        } else if (s.record.state) {
+            metrics_update(metrics, s.record.state->metrics);
         }
     }
     std::int64_t held = 0;
@@ -1130,15 +1126,13 @@ void RepairLoop::grow(const Object& collision) {
 std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& record, double seconds) {
     // ConstraintVariants.for_plan: the same builder for a fixed-allocation collision repair, its inputs rebuilt from
     // the record (completed numerical requests and the generation cursor are not).
-    const Value& route_value = record.route;
-    const Object& plan = fields(record.plan);
-    const Object& vertical = fields(record.vertical);
-    const Route typed_route = route_from_value(route_value);
-    const Plan typed_plan = plan_from_value(record.plan);
+    const Route& typed_route = record.route;
+    const Plan& typed_plan = record.plan;
+    const VerticalCheck& vertical = record.vertical;
     const std::int64_t ticks = typed_plan.ticks;
     const Coefficients coefficients = hooks_.compile(coefficient_request(typed_route, typed_plan), seconds);
     Model analysed = plan_model(typed_route, typed_plan, coefficients, typed_route.initial);
-    analysed.vertical = codec::from_value<VerticalSetup>(at(vertical, "vertical"), "vertical");
+    analysed.vertical = vertical.vertical;
     analysed.ladder_ticks = typed_plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     // The plan's scene contacts as contact events of one leg, with a named axis.
     std::vector<ContactEvent> contacts;
@@ -1155,20 +1149,20 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     }
     VariantInputs inputs;
     VariantProfile& profile = inputs.profile;
-    const Array& events = items(at(plan, "events"));
+    const std::vector<PlanEvent>& events = typed_plan.events;
     for (std::size_t i = 0; i < std::min(profiles_.size(), events.size()); ++i)
         for (CaseEvent e : profiles_[i].profile.case_events) {
-            e.input += as_int(at(fields(events[i]), "jump"));
+            e.input += events[i].jump;
             profile.case_events.push_back(std::move(e));
         }
-    profile.grounded = codec::from_value<std::vector<bool>>(at(vertical, "onGround"), "vertical.onGround");
+    profile.grounded = vertical.on_ground;
     inputs.route = typed_route;
     inputs.route.contact_events = contacts;
     profile.contact_events = std::move(contacts);
     inputs.route.hit_events.clear();
     inputs.route.ladder_events.clear();
     inputs.solids = o_.geometry.value().solids;
-    inputs.envelopes = reachable_envelopes(analysed, nums(at(vertical, "y")), std::nullopt);
+    inputs.envelopes = reachable_envelopes(analysed, vertical.y, std::nullopt);
     inputs.envelopes.model = analysed;
     if (o_.validation_scope) {
         inputs.through = o_.validation_scope->through;
@@ -1178,8 +1172,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         for (std::size_t i = 0; i < inputs.solids.size(); ++i)
             inputs.solid_indices.push_back(static_cast<std::int64_t>(i));
     }
-    inputs.reference = {codec::from_value<std::vector<std::array<Num, 2>>>(at(fields(record.candidate), "positions"),
-                                                                           "candidate.positions")};
+    inputs.reference = {record.candidate.positions};
     inputs.owners = o_.solid_blocks;
     inputs.objective = inputs.route.guide_objective.value_or(inputs.route.objective);
     const double deadline = deadline_;
@@ -1189,8 +1182,9 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         if (hooks.work_check) hooks.work_check();
         if (monotonic() >= deadline) throw Timeout("constraint_generation_deadline");
     };
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt,
-                                                variant_state_from_value(record.state.value_or(Value{nullptr})));
+    std::unique_ptr<ConstraintVariants::State> saved;
+    if (record.state) saved = std::make_unique<ConstraintVariants::State>(*record.state);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, std::move(saved));
 }
 
 SolveResult RepairLoop::run() {
@@ -1329,19 +1323,19 @@ SolveResult RepairLoop::run() {
             try {
                 if (!record.instance) record.instance = for_plan(record.record, remaining);
                 variant = record.instance->next();
-                record.record.state = codec::encode(record.instance->state());
+                record.record.state = std::make_shared<const ConstraintVariants::State>(record.instance->state());
             } catch (const Timeout& error) {
-                if (record.instance) record.record.state = codec::encode(record.instance->state());
+                if (record.instance)
+                    record.record.state = std::make_shared<const ConstraintVariants::State>(record.instance->state());
                 termination = error.what();
                 break;
             }
             if (!variant) {
-                const Value state = record.record.state.value_or(Value{nullptr});
-                if (is_object(state)) metrics_update(completed_source_metrics_, get_or_null(fields(state), "metrics"));
-                if (is_object(state) && is_truthy(get_or_null(fields(state), "uncertainInteractions"))) {
+                const std::shared_ptr<const ConstraintVariants::State>& state = record.record.state;
+                if (state) metrics_update(completed_source_metrics_, state->metrics);
+                if (state && !state->uncertain_interactions.empty()) {
                     const RepairSource& r = record.record;
-                    RepairBranch unknown{r.score, r.rows, r.passages, r.hits,
-                                         Yaw{nums(at(fields(r.candidate), "yaw"))}, r.meta.value,
+                    RepairBranch unknown{r.score, r.rows, r.passages, r.hits, Yaw{r.candidate.yaw}, r.meta.value,
                                          "uncertain_interactions"};
                     const std::string key = branch_key(unknown.rows, unknown.passages, unknown.hits);
                     if (std::none_of(unresolved_.begin(), unresolved_.end(), [&](const RepairBranch& b) {
@@ -1354,11 +1348,11 @@ SolveResult RepairLoop::run() {
                 continue;
             }
             const Variant& v = *variant;
-            const Array& events = items(at(fields(record.record.plan), "events"));
+            const std::vector<PlanEvent>& events = record.record.plan.events;
             auto leg_of = [&](std::int64_t tick) {
                 std::int64_t leg = -1;
                 for (std::size_t i = 0; i < events.size(); ++i)
-                    if (as_int(at(fields(events[i]), "landed")) <= tick) leg = static_cast<std::int64_t>(i);
+                    if (events[i].landed <= tick) leg = static_cast<std::int64_t>(i);
                 if (leg < 0) fail("No event has landed by tick " + std::to_string(tick));
                 return leg;
             };
@@ -1367,14 +1361,14 @@ SolveResult RepairLoop::run() {
                 const std::int64_t tick = row.offset.value();
                 const std::int64_t leg = leg_of(tick);
                 row.leg = leg;
-                row.offset = tick - as_int(at(fields(events[leg]), "jump"));
+                row.offset = tick - events[leg].jump;
             }
             std::vector<Passage> selected = v.selected_passages;
             for (Passage& passage : selected) {
                 std::vector<PhaseReference>& references = passage.phase_references.emplace();
                 for (const std::int64_t at_phase : passage.switch_phases) {
                     const std::int64_t leg = leg_of(at_phase / 3);
-                    const std::int64_t jump = as_int(at(fields(events[leg]), "jump"));
+                    const std::int64_t jump = events[leg].jump;
                     references.push_back({leg, at_phase / 3 - jump, at_phase % 3});
                 }
             }
@@ -1383,7 +1377,7 @@ SolveResult RepairLoop::run() {
             const BranchMeta meta = variant_meta(v, digest(array({text(source_key), text(v.family)})));
             const Num score = add(r.score, mul(whole(v.score), flt(1e-9)));
             arrive(RepairBranch{score, joined_rows(r.rows, converted), r.passages, r.hits,
-                                Yaw{nums(at(fields(r.candidate), "yaw"))}, meta},
+                                Yaw{r.candidate.yaw}, meta},
                    selected, Nullable<std::string>{source_key});
             continue;
         }
@@ -1632,8 +1626,8 @@ SolveResult RepairLoop::run() {
                     }
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
-                    RepairSource record{to_value(branch), to_value(best.plan), to_value(checked->vertical.value()),
-                                        to_value(best.candidate), score, rows, passages, hits, {meta}};
+                    RepairSource record{branch, best.plan, checked->vertical.value(), best.candidate, score, rows,
+                                        passages, hits, {meta}};
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }

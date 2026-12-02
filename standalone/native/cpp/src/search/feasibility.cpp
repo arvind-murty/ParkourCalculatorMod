@@ -56,13 +56,13 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     const RepairState empty;
     const RepairState& repair = result.repair_state ? *result.repair_state : empty;
     const std::vector<CompletedBranch>& complete = repair.completed;
-    const Value& generation = repair.constraint_generation;
+    const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
     // An unresolved branch is infeasible: logged in repairState, never retried (user, 2026-11-23).
     std::set<std::string> unresolved;
     for (const RepairBranch& branch : repair.unresolved)
         unresolved.insert(branch_key(branch.rows, branch.passages, branch.hits));
     const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight.value;
-    const bool generated = is_null(generation) || is_truthy(get_or_null(fields(generation), "exhausted"));
+    const bool generated = !generation || generation->exhausted;
     auto rejected = [](const CompletedBranch& c) {
         return c.oracle_rejected.value_or(false) || c.proven.value_or(false);
     };
@@ -77,7 +77,7 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
                })) {
         status = "oracle_rejected";
     } else if ((!complete.empty() || !unresolved.empty() ||
-                (!is_null(generation) && is_truthy(get_or_null(fields(generation), "exhausted")))) &&
+                (generation && generation->exhausted)) &&
                settled && generated) {
         // Exhausting repair/physical alternatives is a backtrack, not a numerical infeasibility label for this node or
         // its ancestors. A fully screened-out generator can exhaust before emitting any solve.

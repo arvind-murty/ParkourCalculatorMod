@@ -1,10 +1,13 @@
-// The codec description of a replayed candidate, shared by the replay and the numerical results.
+// The codec descriptions of a replayed candidate, shared by the replay and the numerical results, and of a
+// vertical schedule check.
 #pragma once
 
 #include "pkc/validation/numerical.hpp"
+#include "pkc/validation/vertical.hpp"
 #include "../codec.hpp"
 #include "../coefficient_records.hpp"
 #include "../program_records.hpp"
+#include "../scene/records.hpp"
 
 namespace pkc::codec {
 
@@ -15,6 +18,7 @@ PKC_RECORD(PatternMismatch);
 PKC_RECORD(CapMismatch);
 PKC_RECORD(MovementMismatch);
 PKC_RECORD(Candidate);
+PKC_RECORD(VerticalCheck);
 
 template <class R, class V>
 void describe(R& r, V& v, ReplayResume*) {
@@ -58,6 +62,15 @@ template <class R, class V>
 void describe(R& m, V& v, MovementMismatch*) {
     v.req("state", m.state);
     v.req("reason", m.reason);
+}
+
+template <class R, class V>
+void describe(R& c, V& v, VerticalCheck*) {
+    v.req("feasible", c.feasible);
+    v.req("vertical", c.vertical);
+    v.req("y", c.y);
+    v.req("vy", c.vy);
+    v.req("onGround", c.on_ground);
 }
 
 template <class R, class V>

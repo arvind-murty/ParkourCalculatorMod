@@ -585,8 +585,8 @@ bool DfsSearch::numerical_pending(const Record& r) const {
     if (!r.program->repair_state) return false;
     const RepairState& repair = *r.program->repair_state;
     if (!repair.pending.empty() || repair.in_flight.value) return true;
-    const Value& generation = repair.constraint_generation;
-    return is_truthy(generation) && !is_truthy(get_or_null(fields(generation), "exhausted"));
+    const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
+    return generation && !generation->exhausted;
 }
 
 // ---- generation

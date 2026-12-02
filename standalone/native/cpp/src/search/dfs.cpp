@@ -183,11 +183,10 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
                                                     : NodeFeasibility{{}, best ? "feasible" : "suspended", identity};
     const RepairState no_repair;
     const RepairState& repair = result_repair ? *result_repair : no_repair;
-    const Value& generation = repair.constraint_generation;
-    const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
+    const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
     if (query.status == "feasible" &&
         (!repair.pending.empty() || repair.in_flight.value || !repair.repair_sources.empty() ||
-         (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
+         (generation && !generation->exhausted)))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         query.status = "suspended";
     const std::string status = query.status;

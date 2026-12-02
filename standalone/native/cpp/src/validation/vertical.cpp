@@ -5,7 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
-#include "../scene/records.hpp"
+#include "candidate_records.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
@@ -97,13 +97,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     return VerticalCheck{feasible, std::move(vertical), std::move(y), std::move(vy), std::move(on_ground)};
 }
 
-Value to_value(const VerticalCheck& check) {
-    return object({{"feasible", boolean(check.feasible)},
-                   {"vertical", to_value(check.vertical)},
-                   {"y", numbers(check.y)},
-                   {"vy", numbers(check.vy)},
-                   {"onGround", booleans(check.on_ground)}});
-}
+Value to_value(const VerticalCheck& check) { return codec::encode(check); }
 
 VerticalSetup with_reference(const VerticalCheck& check) {
     VerticalSetup setup = check.vertical;

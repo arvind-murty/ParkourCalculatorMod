@@ -168,9 +168,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.segment_solids = segment_solids(scene, program, inputs.profile, through, hooks.reachable_faces);
     inputs.check = hooks.check_generation;
     // Conflict-driven: obstacles join the generator only once a solve hits them.
-    const Value saved_generation =
-        same_policy && program.repair_state ? program.repair_state->constraint_generation : kNull;
-    ConstraintVariants variants(std::move(inputs), Obstacles{}, variant_state_from_value(saved_generation));
+    std::unique_ptr<ConstraintVariants::State> saved_generation;
+    if (same_policy && program.repair_state && program.repair_state->constraint_generation)
+        saved_generation = std::make_unique<ConstraintVariants::State>(*program.repair_state->constraint_generation);
+    ConstraintVariants variants(std::move(inputs), Obstacles{}, std::move(saved_generation));
     if (hooks.observe_variants) hooks.observe_variants(variants);
     mark("eligibilityAndVariantConstruction");
 

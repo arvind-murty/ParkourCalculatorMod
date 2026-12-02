@@ -123,12 +123,15 @@ struct RepairFamily {
 
 // A fixed-allocation collision repair: the branch's solve inputs and its generator's saved state.
 struct RepairSource {
-    Value route, plan, vertical, candidate;
+    Route route;
+    Plan plan;
+    VerticalCheck vertical;
+    Candidate candidate;
     Num score;
     std::vector<ConstraintRow> rows;
     Array passages, hits;
     Nullable<BranchMeta> meta;
-    std::optional<Value> state;
+    std::shared_ptr<const ConstraintVariants::State> state;  // the generator's saved state once it started
 };
 
 // A branch whose route search finished: its status, its validation, and for one without a candidate whether the
@@ -158,7 +161,7 @@ struct RepairState {
     Nullable<std::vector<Num>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
     OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
-    Value constraint_generation;  // the generator's saved state, or null without one
+    std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the generator's saved state
     std::optional<std::vector<std::string>> generated_branches;  // with a conflict-driven generator
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;

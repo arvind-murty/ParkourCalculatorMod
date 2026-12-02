@@ -7,6 +7,7 @@
 #include "../constraints/contact_records.hpp"
 #include "../spatial/passage_records.hpp"
 #include "../constraints/variant_records.hpp"
+#include "../constraints/variant_state.hpp"
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"
@@ -334,7 +335,7 @@ void describe(R& s, V& v, RepairState*) {
     v.req("referenceWarmYaw", s.reference_warm_yaw);
     v.req("interactionChoices", s.interaction_choices);
     v.req("interactionAlternatives", s.interaction_alternatives);
-    v.req("constraintGeneration", s.constraint_generation);
+    v.opt("constraintGeneration", s.constraint_generation);
     v.opt("generatedBranches", s.generated_branches);
     v.req("attemptLog", s.attempt_log);
     v.req("contactLog", s.contact_log);

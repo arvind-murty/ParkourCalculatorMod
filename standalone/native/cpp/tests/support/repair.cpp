@@ -30,7 +30,7 @@ Value attempt(const Value& stub) {
     return object(std::move(out));
 }
 
-// A repair state stub over a default state, its branches and completed branches over theirs.
+// A repair state stub over a default state, its branches, completed branches and generator state over theirs.
 Value repair_state_stub(const Value& stub) {
     Object out = fields(merged(to_value(RepairState{}), stub));
     const Value branch = codec::encode(RepairBranch{}), completed = codec::encode(CompletedBranch{});
@@ -42,6 +42,8 @@ Value repair_state_stub(const Value& stub) {
     }
     for (const char* name : {"inFlight", "incumbent"})
         if (!is_null(at(out, name))) put(out, name, merged(branch, at(out, name)));
+    if (const Value* generation = get(out, "constraintGeneration"))
+        put(out, "constraintGeneration", merged(codec::encode(ConstraintVariants::State{}), *generation));
     return object(std::move(out));
 }
 
