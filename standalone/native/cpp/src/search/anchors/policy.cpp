@@ -256,7 +256,8 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
     const auto transfer = filtered(launches, [&](std::int64_t t) { return t >= boundary && (!arrival || t < *arrival); });
     std::vector<std::int64_t> stepping;
     for (const auto& e : p.case_events)
-        if ((e.type == "stepping" || kFeetCases.count(e.movement_case)) && boundary <= e.input && (!arrival || e.input < *arrival))
+        if ((e.type == MovementType::stepping || kFeetCases.count(e.movement_case)) && boundary <= e.input &&
+            (!arrival || e.input < *arrival))
             stepping.push_back(e.input);
     std::optional<std::string> reason;
     if (std::any_of(contacts.begin(), contacts.end(), [&](const Visit& v) { return v.second != source && v.second != target; })) {

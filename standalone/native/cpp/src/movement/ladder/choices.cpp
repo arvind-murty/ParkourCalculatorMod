@@ -47,7 +47,7 @@ std::vector<ContactEvent> without_state(std::vector<ContactEvent> events) {
 
 }  // namespace
 
-std::optional<MovementChoice> ladder_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> ladder_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                             std::vector<ContactEvent> contacts, std::vector<MovementUnit> units,
                                             std::vector<LadderEvent> ladder_events) {
     if (trace.status == "invalid") return std::nullopt;
@@ -62,7 +62,7 @@ std::optional<MovementChoice> ladder_choice(const std::string& kind, const Scala
     choice.units = generated;
     choice.initial = initial;
     choice.ladder_events = std::move(ladder_events);
-    choice.interaction = kind != "normal";
+    choice.interaction = kind != MovementType::normal;
     return choice;
 }
 
@@ -222,11 +222,12 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
     }
     s.contact_events = std::move(kept);
     s.ladder_ceiling_events = std::move(ceilings);
-    const std::string kind = true_count(trace.climb_refreshed) ? "ladder_climb" : "ladder_fall";
+    const MovementType kind =
+        true_count(trace.climb_refreshed) ? MovementType::ladder_climb : MovementType::ladder_fall;
     return ladder_choice(kind, initial, trace, std::move(owned_contacts), std::move(owned_units), {std::move(local)});
 }
 
-std::vector<MovementChoice> ladder_choices(const LadderContext& context, const std::string& kind, LadderPools& pools,
+std::vector<MovementChoice> ladder_choices(const LadderContext& context, MovementType kind, LadderPools& pools,
                                            std::vector<LadderPoolRecord>& records) {
     const Scene& scene = *context.scene;
     const CollisionScene& collision = scene.collision_scene.value();
@@ -239,7 +240,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
     const std::int64_t horizon =
         std::min(context.max_inputs.value_or(200), scene.ladder_search ? limits.max_inputs : 200);
     if (horizon < 1) return {};
-    if (kind == "ladder_fall" && limits.min_climb_inputs) return {};
+    if (kind == MovementType::ladder_fall && limits.min_climb_inputs) return {};
     const auto goal = std::find_if(scene.blocks.begin(), scene.blocks.end(),
                                    [&](const Support& b) { return b.id == scene.goal_block; });
     if (goal == scene.blocks.end()) fail("No goal block");
@@ -329,7 +330,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, const s
                     for (const LadderSchedule* s : schedules) {
                         if (true_count(s->hit) < limits.min_climb_inputs) continue;
                         const bool climbing = true_count(s->trace.climb_refreshed) > 0;
-                        if ((climbing ? "ladder_climb" : "ladder_fall") != kind) continue;
+                        if ((climbing ? MovementType::ladder_climb : MovementType::ladder_fall) != kind) continue;
                         const auto channel = channels.find(s->entry_channel);
                         if (channel == channels.end()) continue;
                         try {

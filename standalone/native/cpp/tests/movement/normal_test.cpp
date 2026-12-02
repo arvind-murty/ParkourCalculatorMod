@@ -134,7 +134,7 @@ TEST(GenericCompositionTests, RepeatedSupportedUnitsDoNotStopReplayAtFirstLandin
     Program program = empty_program(scalar_value(initial()));
     for (std::int64_t t = 0; t < 7; ++t) {
         const GenerationContext context = state_context(program);
-        const auto choice = event_choice(context, "normal", context.state, 1, false, supported("floor"));
+        const auto choice = event_choice(context, MovementType::normal, context.state, 1, false, supported("floor"));
         ASSERT_TRUE(choice.has_value());
         auto child = append_choice(program, *choice);
         ASSERT_TRUE(child.has_value());
@@ -157,7 +157,8 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         event.plane = add(y, flt(.5));
         event.boxes = {{whole(0), y, whole(0), whole(1), add(y, flt(.5)), whole(1)}};
         event.anchors = {{"hit", 1}};
-        const auto choice = named_choice(context, "stepping", context.state, event, false, {}, {}, std::to_string(index), {});
+        const auto choice = named_choice(context, MovementType::stepping, context.state, event, false, {}, {},
+                                         std::to_string(index), {});
         ASSERT_TRUE(choice.has_value());
         auto child = append_choice(program, *choice);
         ASSERT_TRUE(child.has_value());
@@ -187,7 +188,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     grind.clearance = flt(.1);
     grind.boxes = {{whole(1), flt(2.9), whole(0), whole(2), whole(4), whole(1)}};
     grind.anchors = {{"jump", 1}};
-    auto choice = named_choice(context, "ceiling", context.state, grind, true, {}, {}, std::nullopt, {});
+    auto choice = named_choice(context, MovementType::ceiling, context.state, grind, true, {}, {}, std::nullopt, {});
     ASSERT_TRUE(choice.has_value());
     auto child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
@@ -195,13 +196,13 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     EXPECT_FALSE(boundary_state(program).on_ground);
     EXPECT_FALSE(program.terminal_support.value.has_value());
     context = state_context(program);
-    choice = event_choice(context, "normal", context.state, 1, false, supported("floor"));
+    choice = event_choice(context, MovementType::normal, context.state, 1, false, supported("floor"));
     ASSERT_TRUE(choice.has_value());
     child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
     program = *child;
     context = state_context(program);
-    choice = event_choice(context, "normal", context.state, 1, true, ChoiceParts{});
+    choice = event_choice(context, MovementType::normal, context.state, 1, true, ChoiceParts{});
     ASSERT_TRUE(choice.has_value());
     child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
@@ -218,7 +219,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     const Value saved = to_value(program);
     GenerationContext context;
     context.state = initial();
-    const auto choice = event_choice(context, "normal", initial(), 1, true, ChoiceParts{});
+    const auto choice = event_choice(context, MovementType::normal, initial(), 1, true, ChoiceParts{});
     ASSERT_TRUE(choice.has_value());
     MovementChoice bad = *choice;
     bad.initial.velocity = whole(1);
@@ -248,7 +249,8 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         context.cases = std::set<std::string>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
         std::optional<MovementChoice> choice;
-        for (const MovementChoice& c : generate_choices(name == "grind" ? "ceiling" : "stepping", context)) {
+        for (const MovementChoice& c :
+             generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
             const bool matches = std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
                                              [&](const CaseEvent& e) { return e.movement_case == kind_case; });
             if (matches) {
@@ -279,7 +281,7 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     ChoiceParts parts;
     parts.finite = contact_events_from_value(json(R"([{"leg": 0, "offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
                                                        "box": [1, 0, 0, 2, 3, 1], "role": "contact"}])"));
-    const auto choice = event_choice(GenerationContext{}, "normal", initial(), 1, true, parts);
+    const auto choice = event_choice(GenerationContext{}, MovementType::normal, initial(), 1, true, parts);
     ASSERT_TRUE(choice.has_value());
     const std::optional<Program> program = append_choice(empty, *choice);
     ASSERT_TRUE(program.has_value());
@@ -300,7 +302,8 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     put(schedule, "trace", trace);
     put(event, "schedule", object(schedule));
     const Array units = items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])"));
-    const Value child = test::movement_choice_value("ladder_fall", state, trace, {}, units, {object(event)});
+    const Value child =
+        test::movement_choice_value(MovementType::ladder_fall, state, trace, {}, units, {object(event)});
     ASSERT_FALSE(is_null(child));
     const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
     ASSERT_TRUE(combined.has_value());
@@ -340,7 +343,7 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 // The Frontier over `scene` with no gate, node evaluator, screen, filter or run policy, and a budget from cancellation
 // and the deadline (as DfsSearch builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the
 // generators.
-using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
+using Choices = std::function<std::vector<MovementChoice>(MovementType kind, const GenerationContext& context)>;
 Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
                              InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
@@ -378,7 +381,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
         f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
-        search.choices_fn = [generation_scene, choices](const std::string& kind, const GenerationContext& context) {
+        search.choices_fn = [generation_scene, choices](MovementType kind, const GenerationContext& context) {
             if (choices) return choices(kind, context);
             GenerationContext ungated = context;
             ungated.gate = nullptr;
@@ -400,7 +403,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     const std::string goal = scene.goal_block;
-    const Choices generator = [goal](const std::string& kind, const GenerationContext& context) {
+    const Choices generator = [goal](MovementType kind, const GenerationContext& context) {
         std::vector<MovementChoice> out;
         for (std::int64_t duration : {2, 1}) {
             std::vector<VerticalContact> contacts;
@@ -416,7 +419,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
     };
     Scene limited = scene;
     limited.movement_search = MovementSearch{};
-    limited.movement_search->types = std::vector<std::string>{"normal"};
+    limited.movement_search->types = std::vector<MovementType>{MovementType::normal};
     limited.movement_search->max_inputs = 3;
     const MovementSettings settings = movement_settings(limited);
     Generation report;
@@ -466,7 +469,7 @@ using test::route_compiler;
 
 // The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
 // choice's JSON.
-Program select(const Program& program, const Scene& scene, const std::string& kind,
+Program select(const Program& program, const Scene& scene, MovementType kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
@@ -522,12 +525,12 @@ Value case_events(const Value& choice) { return key(key(choice, "profile"), "cas
 TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
-    Program program = select(default_program(scene), scene, "ceiling", [](const Value& c) {
+    Program program = select(default_program(scene), scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(case_events(c)))
             if (json_equal(key(e, "case"), text("grind"))) return true;
         return false;
     });
-    program = select(program, scene, "stepping", [&](const Value& c) {
+    program = select(program, scene, MovementType::stepping, [&](const Value& c) {
         return json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block)) &&
                json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
@@ -571,31 +574,31 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
-    program = select(program, scene, "ceiling", [](const Value& c) {
+    program = select(program, scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(case_events(c))) {
             const Value boxes = key(e, "boxes");
             if (json_equal(key(e, "case"), text("grind")) && json_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
         }
         return false;
     });
-    program = select(program, scene, "stepping", [](const Value& c) {
+    program = select(program, scene, MovementType::stepping, [](const Value& c) {
         return json_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
                json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     for (int i = 0; i < 3; ++i)
-        program = select(program, scene, "normal", [](const Value& c) {
+        program = select(program, scene, MovementType::normal, [](const Value& c) {
             const Value profile = key(c, "profile");
             return json_equal(key(profile, "duration"), integer_value(1)) && !is_truthy(items(key(profile, "jump")).at(0)) &&
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
-    program = select(program, scene, "ceiling", [](const Value& c) {
+    program = select(program, scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(key(key(c, "profile"), "contactEvents"))) {
             const Value boxes = key(e, "boxes");
             if (json_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
         }
         return false;
     });
-    program = select(program, scene, "normal", [&](const Value& c) {
+    program = select(program, scene, MovementType::normal, [&](const Value& c) {
         return !is_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
                json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
     });

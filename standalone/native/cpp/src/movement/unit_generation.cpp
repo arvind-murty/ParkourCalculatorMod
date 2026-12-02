@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../schema.hpp"
+#include "../program_records.hpp"
 #include "pkc/movement/units.hpp"
 
 namespace pkc {
@@ -18,7 +19,7 @@ std::vector<std::int64_t> range_values(std::int64_t start, std::int64_t end) {
 }
 
 // _unit(kind, context, start, end): a ladder unit adds its region, occupied states and (no) sneak inputs.
-MovementUnit unit_of(const std::string& kind, const UnitContext& context, std::int64_t start, std::int64_t end) {
+MovementUnit unit_of(MovementType kind, const UnitContext& context, std::int64_t start, std::int64_t end) {
     MovementUnit unit = movement_unit(kind, start, end);
     if (is_ladder_type(kind)) {
         unit.region = context.region_id;
@@ -45,7 +46,7 @@ void normal_generate(const UnitContext& context, const UnitOptions& options, std
     const std::vector<std::int64_t> ends =
         options.ends ? *options.ends : context.ends.value_or(std::vector<std::int64_t>{});
     for (std::int64_t end : ends)
-        if (end > start) out.push_back(plain_choice(unit_of("normal", context, start, end)));
+        if (end > start) out.push_back(plain_choice(unit_of(MovementType::normal, context, start, end)));
 }
 
 void fall_generate(const UnitContext& context, const UnitOptions& options, std::vector<UnitChoice>& out) {
@@ -55,7 +56,7 @@ void fall_generate(const UnitContext& context, const UnitOptions& options, std::
     for (std::int64_t end : ends) {
         if (end <= start) continue;
         if (std::any_of(forced.begin(), forced.end(), [&](std::int64_t t) { return start <= t && t < end; })) continue;
-        out.push_back(plain_choice(unit_of("ladder_fall", context, start, end)));
+        out.push_back(plain_choice(unit_of(MovementType::ladder_fall, context, start, end)));
     }
 }
 
@@ -81,7 +82,7 @@ std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::ve
         if (t != first && t != end - 1) return std::nullopt;
     const std::int64_t unit_end = end == leave - 1 ? leave : end;
     if (context.exit_kind == "top" && unit_end != leave) return std::nullopt;
-    MovementUnit unit = unit_of("ladder_climb", context, first, unit_end);
+    MovementUnit unit = unit_of(MovementType::ladder_climb, context, first, unit_end);
     unit.hit_window = std::vector<std::int64_t>{first, end};
     unit.stop_inputs = std::move(stops);
     unit.hit_inputs = actual;
@@ -167,18 +168,18 @@ std::vector<MovementUnit> joined(std::initializer_list<const std::vector<Movemen
 
 }  // namespace
 
-std::vector<UnitChoice> generate_unit_choices(const std::string& kind, const UnitContext& context,
+std::vector<UnitChoice> generate_unit_choices(MovementType kind, const UnitContext& context,
                                               const UnitOptions& options) {
     std::vector<UnitChoice> out;
-    if (kind == "normal") {
+    if (kind == MovementType::normal) {
         normal_generate(context, options, out);
-    } else if (kind == "ladder_fall") {
+    } else if (kind == MovementType::ladder_fall) {
         fall_generate(context, options, out);
-    } else if (kind == "ladder_climb") {
+    } else if (kind == MovementType::ladder_climb) {
         ClimbStream stream(context, options);
         while (std::optional<UnitChoice> choice = stream.next()) out.push_back(std::move(*choice));
     } else {
-        fail("Unsupported movement generator: " + kind);
+        fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
     }
     return out;
 }
@@ -212,10 +213,12 @@ struct UnitPrograms::State {
     std::optional<ClimbStream> climbs;
 
     std::vector<MovementUnit> normal(std::int64_t start, std::int64_t end) const {
-        return units_of(generate_unit_choices("normal", context, {start, std::vector<std::int64_t>{end}, false}));
+        return units_of(generate_unit_choices(MovementType::normal, context,
+                                              {start, std::vector<std::int64_t>{end}, false}));
     }
     std::vector<MovementUnit> fall_units(std::int64_t start, std::int64_t end) const {
-        return units_of(generate_unit_choices("ladder_fall", context, {start, std::vector<std::int64_t>{end}, false}));
+        return units_of(generate_unit_choices(MovementType::ladder_fall, context,
+                                              {start, std::vector<std::int64_t>{end}, false}));
     }
 };
 
@@ -236,7 +239,7 @@ std::optional<UnitVariant> UnitPrograms::next() {
         s.before = s.normal(0, s.first);
         s.after = s.normal(s.leave, s.n);
         if (s.context.exit_kind != "top")
-            s.falls = generate_unit_choices("ladder_fall", s.context,
+            s.falls = generate_unit_choices(MovementType::ladder_fall, s.context,
                                             {s.first, std::vector<std::int64_t>{s.leave}, false});
         else
             s.phase = 1;
@@ -310,13 +313,13 @@ std::vector<std::int64_t> sneak_domain(const std::vector<MovementUnit>& units, c
     std::set<std::int64_t> selected;
     const std::set<std::int64_t> hits(primary.begin(), primary.end());
     for (const MovementUnit& unit : units) {
-        if (unit.type == "normal" || unit.type == "ladder_fall") {
+        if (unit.type == MovementType::normal || unit.type == MovementType::ladder_fall) {
             for (std::int64_t t = unit.start; t < unit.end; ++t) selected.insert(t);
-        } else if (unit.type == "ladder_climb") {
+        } else if (unit.type == MovementType::ladder_climb) {
             for (std::int64_t t = unit.start; t < unit.end; ++t)
                 if (!hits.count(t) || t == context.entry_state) selected.insert(t);
-        } else if (unit.type != "ceiling" && unit.type != "stepping") {
-            fail("Unknown movement type '" + unit.type + "'");
+        } else if (unit.type != MovementType::ceiling && unit.type != MovementType::stepping) {
+            fail("Unknown movement type '" + std::string(codec::enum_name(unit.type)) + "'");
         }
     }
     return {selected.begin(), selected.end()};

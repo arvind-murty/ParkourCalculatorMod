@@ -67,7 +67,7 @@ std::vector<Approach> choice_approaches(const GenerationContext& context) {
     return out;
 }
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts) {
     Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
@@ -77,7 +77,7 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, con
                            std::move(parts.region_choices));
 }
 
-std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,

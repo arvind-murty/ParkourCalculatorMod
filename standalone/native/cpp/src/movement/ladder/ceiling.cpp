@@ -31,7 +31,7 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         if (!unit.effects) continue;
         auto& effects = *unit.effects;
         effects.erase(std::remove_if(effects.begin(), effects.end(),
-                                     [](const MovementUnit& e) { return e.type == "ladder_ceiling"; }),
+                                     [](const MovementUnit& e) { return e.type == MovementType::ladder_ceiling; }),
                       effects.end());
         if (effects.empty()) unit.effects.reset();
     }
@@ -39,30 +39,30 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         if (!is_ceiling(contact)) continue;
         const std::int64_t tick = contact.offset;
         const std::optional<std::size_t> owner = unit_at(units, tick), following = unit_at(units, tick + 1);
-        if (!owner || units[*owner].type != "ladder_climb") {
+        if (!owner || units[*owner].type != MovementType::ladder_climb) {
             if (contact.effect == "ladder_ceiling") fail("Ladder ceiling requires a climbing owner");
             continue;
         }
-        if (!following || units[*following].type != "ladder_climb")
+        if (!following || units[*following].type != MovementType::ladder_climb)
             fail("Ladder ceiling must be followed by ladder_climb");
         MovementUnit& unit = units[*owner];
         if (unit.effects)
             unit.effects->erase(std::remove_if(unit.effects->begin(), unit.effects->end(),
                                                [&](const MovementUnit& e) {
-                                                   return e.type == "ceiling" && e.start == tick;
+                                                   return e.type == MovementType::ceiling && e.start == tick;
                                                }),
                                 unit.effects->end());
         contact.effect = "ladder_ceiling";
-        contact.owner_type = "ladder_climb";
-        contact.successor_type = "ladder_climb";
+        contact.owner_type = MovementType::ladder_climb;
+        contact.successor_type = MovementType::ladder_climb;
         const std::optional<std::string> region = unit.region ? unit.region->value : std::nullopt;
         contact.owner_region = region;
         MovementUnit effect;
-        effect.type = "ladder_ceiling";
+        effect.type = MovementType::ladder_ceiling;
         effect.movement_case = "ceiling_hit";
         effect.start = tick;
         effect.end = tick + 1;
-        effect.successor_type = "ladder_climb";
+        effect.successor_type = MovementType::ladder_climb;
         effect.anchors = Anchors{{"hit", tick + 1}, {"nextClimb", tick + 1}};
         effect.plane = required(contact.plane, "plane");
         effect.boxes = required(contact.boxes, "boxes");
@@ -99,8 +99,8 @@ std::vector<std::vector<ContactEvent>> predict_ceiling_sequences(std::int64_t ti
         const std::int64_t tick = contact.offset;
         if (tick >= last) continue;
         const std::optional<std::size_t> owner = unit_at(phases, tick), following = unit_at(phases, tick + 1);
-        if (owner && phases[*owner].type == "ladder_climb" &&
-            (!following || phases[*following].type != "ladder_climb"))
+        if (owner && phases[*owner].type == MovementType::ladder_climb &&
+            (!following || phases[*following].type != MovementType::ladder_climb))
             continue;
         selected.push_back(contact);
     }

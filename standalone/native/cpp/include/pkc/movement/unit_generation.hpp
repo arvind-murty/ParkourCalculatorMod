@@ -60,7 +60,7 @@ struct UnitVariant {
 };
 
 // The choices of generator `kind` outside open mode.
-std::vector<UnitChoice> generate_unit_choices(const std::string& kind, const UnitContext& context,
+std::vector<UnitChoice> generate_unit_choices(MovementType kind, const UnitContext& context,
                                               const UnitOptions& options);
 std::vector<ClimbVariant> climb_variants(std::int64_t first, std::int64_t end, std::int64_t ticks);
 // Every unit program variant of `context`, in generation order.

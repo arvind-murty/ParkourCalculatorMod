@@ -236,7 +236,7 @@ Value with_contacts(const Value& schedule, const Array& extra, const Value& colu
                                             codec::from_value<ClimbWall>(wall, "wall"), top_of(target_top),
                                             max_inputs));
 }
-Value movement_choice_value(const std::string& kind, const Value& initial, const Value& trace, const Array& contacts,
+Value movement_choice_value(MovementType kind, const Value& initial, const Value& trace, const Array& contacts,
                             const Array& units, const Array& ladder_events) {
     std::vector<LadderEvent> events;
     for (const Value& e : ladder_events) events.push_back(event_of(e));

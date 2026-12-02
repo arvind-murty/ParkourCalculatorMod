@@ -212,8 +212,9 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
                     std::vector<std::int64_t> patch_ids) {
         const std::string key =
             "transition:" + geometry_key(array({text(source), text(target), text(kind), boxes_value(cover)}));
-        std::vector<std::string> families;
-        if (kind != "open_portal") families = {"normal", "stepping", "ceiling"};
+        std::vector<MovementType> families;
+        if (kind != "open_portal")
+            families = {MovementType::normal, MovementType::stepping, MovementType::ceiling};
         graph.transitions.push_back({key, source, target, kind, std::move(cover), std::move(portal_ids),
                                      std::move(patch_ids), std::move(families)});
     };

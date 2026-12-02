@@ -13,8 +13,10 @@
 #include <gtest/gtest.h>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "program_internal.hpp"
+#include "program_records.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
@@ -111,6 +113,33 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
     }
 }
 
+TEST(ProgramModelTests, MovementTypesRejectInvalidNamesAndKeepEffectsOutOfTheRegistry) {
+    for (const auto& [type, name] : codec::EnumNames<MovementType>::values) {
+        const Value unit = object({{"type", text(std::string(name))},
+                                   {"start", integer_value(0)}, {"end", integer_value(1)}});
+        const MovementUnit parsed = codec::from_value<MovementUnit>(unit, "unit");
+        EXPECT_EQ(type, parsed.type);
+        EXPECT_TRUE(identical(unit, codec::encode(parsed)));
+        if (type == MovementType::ladder_ceiling) {
+            EXPECT_THROW(movement_unit(type, 0, 1), std::invalid_argument);
+            EXPECT_THROW(is_ladder_type(type), std::invalid_argument);
+        } else {
+            EXPECT_EQ(type, movement_unit(type, 0, 1).type);
+            EXPECT_EQ(type == MovementType::ladder_climb || type == MovementType::ladder_fall,
+                      is_ladder_type(type));
+        }
+    }
+    for (const Value& bad : {text("unknown"), text(""), integer_value(1), kNull}) {
+        const Value unit = object({{"type", bad}, {"start", integer_value(0)}, {"end", integer_value(1)}});
+        try {
+            codec::from_value<MovementUnit>(unit, "unit");
+            ADD_FAILURE() << "accepted invalid movement type";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string::npos, std::string(error.what()).find("unit.type"));
+        }
+    }
+}
+
 TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
     const Value base = key(expected("programs"), "rejectBase");
     for (const auto& [purpose, name] : {std::pair{SolvePurpose::preliminary, "preliminary"},
@@ -167,8 +196,8 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.max_inputs = 30;
         context.threshold = Num{0., false};
         context.scene = generation_scene;
-        const std::vector<MovementChoice> normal = generate_choices("normal", context);
-        const std::vector<MovementChoice> stepping = generate_choices("stepping", context);
+        const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
+        const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
         std::vector<MovementChoice> out;
         for (std::size_t i = 0; i < normal.size(); i += 7) out.push_back(normal[i]);
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
@@ -230,7 +259,7 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
-    for (const MovementChoice& choice : generate_choices("stepping", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
         const std::optional<Program> child = append_choice(start, choice);
         if (!child) continue;
         const std::string key = move_key(start, *child);

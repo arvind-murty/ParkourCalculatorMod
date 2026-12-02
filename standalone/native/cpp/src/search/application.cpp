@@ -274,8 +274,8 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                 break;
             }
     }
-    const std::vector<std::string> types = movement_settings(scene).domain.types;
-    const bool ceilings = std::find(types.begin(), types.end(), "ceiling") != types.end();
+    const std::vector<MovementType> types = movement_settings(scene).domain.types;
+    const bool ceilings = std::find(types.begin(), types.end(), MovementType::ceiling) != types.end();
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
         record.ceiling_domain = "disabled";
@@ -306,7 +306,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         context.max_inputs = duration;
         context.threshold = flt(0.);
         const std::optional<MovementChoice> choice =
-            event_choice(context, "normal", context.state, duration, true, ChoiceParts{});
+            event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
         if (!choice) return with_reason("unknown_scalar_approach");
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
@@ -396,9 +396,12 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
 
 MovementSettings event_movement_settings(const Scene& scene) {
     MovementSettings cfg = movement_settings(scene);
-    std::vector<std::string>& types = cfg.domain.types;
+    std::vector<MovementType>& types = cfg.domain.types;
     types.erase(std::remove_if(types.begin(), types.end(),
-                               [](const std::string& t) { return t != "normal" && t != "ceiling" && t != "stepping"; }),
+                               [](MovementType t) {
+                                   return t != MovementType::normal && t != MovementType::ceiling &&
+                                          t != MovementType::stepping;
+                               }),
                 types.end());
     return cfg;
 }
@@ -1057,11 +1060,10 @@ Value find_checkpoint_route(Run& run, const Value& request_value, const Value& f
     if (scene.scene_model != "collision_boxes" || (scene.climbable_cells && !scene.climbable_cells->empty()) ||
         scene.max_wall_hits.value_or(0) != 0)
         throw std::invalid_argument("Checkpoint search requires non-ladder collision geometry with maxWallHits=0");
-    if (const Value* search = get(request, "movementSearch"))
-        if (const Value* types = get(fields(*search), "types"))
-            for (const Value& t : items(*types))
-                if (as_text(t) != "normal" && as_text(t) != "ceiling" && as_text(t) != "stepping")
-                    throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
+    if (scene.movement_search && scene.movement_search->types)
+        for (MovementType t : *scene.movement_search->types)
+            if (t != MovementType::normal && t != MovementType::ceiling && t != MovementType::stepping)
+                throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
     const auto unfinished = [&](const std::string& reason) {
         return object({{"status", text(reason == "cancelled" ? "cancelled" : "unknown")},

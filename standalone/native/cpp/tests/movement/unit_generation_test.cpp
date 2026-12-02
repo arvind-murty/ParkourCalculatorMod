@@ -42,18 +42,18 @@ bool window_is(const UnitVariant& c, std::int64_t first, std::int64_t end) {
 
 TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveGrammars) {
     const std::vector<UnitVariant> choices = generate_unit_programs(context());
-    std::set<std::vector<std::string>> grammars;
+    std::set<std::vector<MovementType>> grammars;
     for (const UnitVariant& c : choices) {
-        std::vector<std::string> types;
+        std::vector<MovementType> types;
         for (const MovementUnit& u : c.units)
-            if (u.type != "normal") types.push_back(u.type);
+            if (u.type != MovementType::normal) types.push_back(u.type);
         grammars.insert(types);
     }
-    const std::set<std::vector<std::string>> expected{{"ladder_fall"},
-                                                      {"ladder_climb"},
-                                                      {"ladder_fall", "ladder_climb"},
-                                                      {"ladder_climb", "ladder_fall"},
-                                                      {"ladder_fall", "ladder_climb", "ladder_fall"}};
+    const std::set<std::vector<MovementType>> expected{
+        {MovementType::ladder_fall}, {MovementType::ladder_climb},
+        {MovementType::ladder_fall, MovementType::ladder_climb},
+        {MovementType::ladder_climb, MovementType::ladder_fall},
+        {MovementType::ladder_fall, MovementType::ladder_climb, MovementType::ladder_fall}};
     EXPECT_EQ(expected, grammars);
     std::vector<bool> ladder_ticks(11, false);
     std::fill(ladder_ticks.begin() + 1, ladder_ticks.begin() + 8, true);
@@ -70,7 +70,7 @@ TEST(MovementGenerationTests, FrontEntryHitHasNoForcedFallingPhase) {
         if (!found && window_is(c, 0, 7) && c.hit.at(0)) found = c;
     ASSERT_TRUE(found) << "not found";
     const MovementUnit& first = found->units.at(0);
-    EXPECT_EQ("ladder_climb", first.type);
+    EXPECT_EQ(MovementType::ladder_climb, first.type);
     EXPECT_EQ(1, first.occupied_states.value().at(0));
     EXPECT_FALSE(compile_units(10, found->units).ladder_ticks.at(0));
 }
@@ -83,9 +83,9 @@ TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHi
     for (const UnitVariant& c : choices) stops.emplace(c.beginning_stop, c.end_stop);
     EXPECT_EQ((std::set<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}), stops);
     for (const UnitVariant& c : choices) {
-        std::vector<std::string> types;
+        std::vector<MovementType> types;
         for (const MovementUnit& u : c.units) types.push_back(u.type);
-        EXPECT_EQ((std::vector<std::string>{"ladder_climb", "normal"}), types);
+        EXPECT_EQ((std::vector<MovementType>{MovementType::ladder_climb, MovementType::normal}), types);
         const MovementUnit& unit = c.units.at(0);
         EXPECT_EQ(8, unit.end);
         EXPECT_EQ(!c.end_stop, c.hit.at(6));
@@ -96,17 +96,18 @@ TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHi
 
 TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
     for (const char* kind : {"top", "bottom", "side"}) {
-        std::set<std::string> ends;
+        std::set<MovementType> ends;
         for (const UnitVariant& c : generate_unit_programs(context(kind))) {
-            std::optional<std::string> last;
+            std::optional<MovementType> last;
             for (auto u = c.units.rbegin(); u != c.units.rend() && !last; ++u)
-                if (u->type != "normal") last = u->type;
+                if (u->type != MovementType::normal) last = u->type;
             if (!last) throw std::runtime_error("not found");
             ends.insert(*last);
         }
-        const std::set<std::string> expected = std::string(kind) == "top"
-                                                   ? std::set<std::string>{"ladder_climb"}
-                                                   : std::set<std::string>{"ladder_climb", "ladder_fall"};
+        const std::set<MovementType> expected = std::string(kind) == "top"
+                                                   ? std::set<MovementType>{MovementType::ladder_climb}
+                                                   : std::set<MovementType>{MovementType::ladder_climb,
+                                                                            MovementType::ladder_fall};
         EXPECT_EQ(expected, ends) << kind;
     }
 }
@@ -186,8 +187,8 @@ TEST(MovementGenerationTests, GeneratedUnitsAreCompiledAndInvalidEditsAreRejecte
     }
 }
 
-TEST(MovementGenerationTests, UnknownTypeIsRejected) {
-    EXPECT_THROW(generate_unit_choices("water", context(), {}), std::invalid_argument);
+TEST(MovementGenerationTests, OwnedEffectCannotGenerateStandaloneUnits) {
+    EXPECT_THROW(generate_unit_choices(MovementType::ladder_ceiling, context(), {}), std::invalid_argument);
 }
 
 }  // namespace

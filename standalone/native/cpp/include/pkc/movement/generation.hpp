@@ -75,6 +75,6 @@ const SolidOwners& context_owners(const GenerationContext& context);
 
 // Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order. A context
 // checkBudget that throws stops it.
-std::vector<MovementChoice> generate_choices(const std::string& kind, const GenerationContext& context);
+std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc

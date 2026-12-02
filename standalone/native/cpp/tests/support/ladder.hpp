@@ -72,7 +72,7 @@ std::string contact_signature(const Array& events);
 Value ladder_event_choice(const Value& event, std::int64_t start = 0);
 Value with_contacts(const Value& schedule, const Array& extra, const Value& column, const Value& wall,
                     const Value& target_top, std::int64_t max_inputs);
-Value movement_choice_value(const std::string& kind, const Value& initial, const Value& trace, const Array& contacts,
+Value movement_choice_value(MovementType kind, const Value& initial, const Value& trace, const Array& contacts,
                             const Array& units, const Array& ladder_events);
 
 // The episode composition and ladder transfers on fixture JSON, each result as JSON (null for none).

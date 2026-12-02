@@ -118,7 +118,7 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         SCOPED_TRACE(canonical_json(bottom));
         const Scene scene = ceiling_scene(bottom);
         std::vector<Program> hits;
-        for (const Program& p : landing_programs(scene, "ceiling", "start"))
+        for (const Program& p : landing_programs(scene, MovementType::ceiling, "start"))
             if (has_ceiling_event(p)) hits.push_back(p);
         EXPECT_FALSE(hits.empty());
         if (hits.empty()) continue;  // hits[0] raises, ending the subTest
@@ -149,7 +149,8 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         EXPECT_TRUE(strictly);
     }
     bool any = false;
-    for (const Program& p : landing_programs(ceiling_scene(json("5")), "ceiling", "start")) any = any || has_ceiling_event(p);
+    for (const Program& p : landing_programs(ceiling_scene(json("5")), MovementType::ceiling, "start"))
+        any = any || has_ceiling_event(p);
     EXPECT_FALSE(any);
 }
 
@@ -160,9 +161,9 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
     bool jumping = false;
-    for (const Program& p : landing_programs(scene, "normal")) jumping = jumping || p.profile.jump.at(0);
+    for (const Program& p : landing_programs(scene, MovementType::normal)) jumping = jumping || p.profile.jump.at(0);
     EXPECT_TRUE(jumping);
-    const std::vector<Program> ceiling = landing_programs(scene, "ceiling");
+    const std::vector<Program> ceiling = landing_programs(scene, MovementType::ceiling);
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
@@ -216,7 +217,7 @@ std::vector<MovementChoice> choices(const Value& solids, bool region_items = fal
     GenerationContext c = ceiling.context();
     c.region_items = region_items;
     std::vector<MovementChoice> out;
-    for (MovementChoice& choice : generate_choices("ceiling", c))
+    for (MovementChoice& choice : generate_choices(MovementType::ceiling, c))
         if (!choice.profile.contact_events.empty()) out.push_back(std::move(choice));
     return out;
 }
@@ -232,7 +233,7 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     GenerationContext c = ceiling.context();
     c.forward = forward;
     std::vector<std::string> kinds;
-    for (const MovementChoice& choice : generate_choices("ceiling", c)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
         std::vector<std::string> entry;
         for (const ConstraintRow& r : choice.profile.position_constraints)
             if (r.name == std::string("grind:outside")) entry.push_back(r.mode + (r.cmp == "GE" ? "+" : "-"));

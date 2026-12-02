@@ -59,7 +59,8 @@ struct Real11 {
 Real11 real11() {
     const Value& x = data();
     Scene s = prepare_scene(key(x, "request"));
-    s.movement_search.value().types = std::vector<std::string>{"normal", "ceiling", "stepping"};
+    s.movement_search.value().types =
+        std::vector<MovementType>{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(x, "policy"), "policy");
     const GuidePlan g = build_guides(route_domain_from_value(key(x, "domain")), policy);
     return {s, g, transfer_bounds(s, g, test::motion(key(x, "motion")))};
@@ -120,7 +121,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     ctx.state = boundary_state(parent);
     ctx.max_inputs = 3;
     ctx.threshold = flt(0.);
-    const std::optional<MovementChoice> flight = event_choice(ctx, "normal", boundary_state(parent), 3, true, {});
+    const auto flight = event_choice(ctx, MovementType::normal, boundary_state(parent), 3, true, {});
     ASSERT_TRUE(flight.has_value());
     std::optional<Program> p = append_choice(parent, *flight);
     ASSERT_TRUE(p.has_value());
@@ -130,7 +131,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     EXPECT_EQ(31, b.vertical_ticks);  // 7 paid-flight residual + 15 + 9.
     CaseEvent grind;
     grind.input = 28;
-    grind.type = "ceiling";
+    grind.type = MovementType::ceiling;
     grind.movement_case = "grind";
     p->profile.case_events.push_back(grind);
     EXPECT_EQ(24, remaining_bound(r.g, 2, *p, motion, r.table, r.latches()).vertical_ticks);
@@ -152,7 +153,7 @@ using test::flat_scene;
 // start-to-goal jump, and guides for that transfer.
 std::pair<Scene, GuidePlan> transfer_ceiling_scene(double x) {
     Scene s = flat_scene();
-    s.movement_search.value().types = std::vector<std::string>{"normal", "ceiling"};
+    s.movement_search.value().types = std::vector<MovementType>{MovementType::normal, MovementType::ceiling};
     std::vector<Box>& solids = s.collision_scene.value().solids;
     const std::int64_t index = static_cast<std::int64_t>(solids.size());
     solids.push_back({flt(x), flt(2.9), whole(-2), flt(x + 1), flt(3.9), whole(2)});

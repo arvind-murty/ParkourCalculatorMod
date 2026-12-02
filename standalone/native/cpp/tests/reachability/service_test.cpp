@@ -259,7 +259,7 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<MovementChoice> good;
-    for (const MovementChoice& c : generate_choices("normal", context))
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
     ASSERT_EQ(2u, good.size());
     MovementChoice wrong = good[0];
@@ -267,10 +267,11 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
     const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
     NodeSearch search = run.node_search();
-    search.choices_fn = [&](const std::string&, const GenerationContext&) { return choices; };
+    search.choices_fn = [&](MovementType, const GenerationContext&) { return choices; };
     const Array position = items(key(to_value(scene.initial), "position"));
     const double x = num(position.at(0)).value, z = num(position.at(2)).value;
-    const Expansion expansion = expand_type(search, root, "normal", 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
+    const Expansion expansion =
+        expand_type(search, root, MovementType::normal, 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
     std::vector<std::int64_t> ordinals;
     for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
     EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
@@ -321,7 +322,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::optional<MovementChoice> hold;
-    for (const MovementChoice& c : generate_choices("normal", context))
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (c.terminal_support.value == std::optional<std::string>("goal") && !c.profile.jump.at(0)) {
             hold = c;
             break;
@@ -394,12 +395,12 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
     GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs
     ungated.scene = std::make_shared<const GenerationScene>(scene);
-    generate_choices("stepping", ungated);
+    generate_choices(MovementType::stepping, ungated);
     ASSERT_GT(corner_calls, 0);
     corner_calls = 0;
     InteractionGate gate(scene);
     context.gate = &gate;
-    const std::vector<MovementChoice> choices = generate_choices("stepping", context);
+    const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, context);
     EXPECT_EQ(0, corner_calls);  // no late corner fan-out
     EXPECT_TRUE(choices.empty());
     EXPECT_GE(metric(gate.metrics().counts, "sequenceExclusions"), 2);

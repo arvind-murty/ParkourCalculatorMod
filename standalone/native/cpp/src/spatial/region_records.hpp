@@ -3,6 +3,7 @@
 
 #include "pkc/spatial/regions.hpp"
 #include "../codec.hpp"
+#include "../program_records.hpp"
 
 namespace pkc::codec {
 

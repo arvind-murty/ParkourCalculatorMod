@@ -488,13 +488,14 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     parts.finite = {finite};
     parts.constraints = {ConstraintRow{"GE", "X", std::string("future-owned"), Num{100., false}, 13}};
     std::optional<MovementChoice> choice =
-        event_choice(threshold, "normal", boundary_state(program_from_value(object(root))), 13, true, parts);
+        event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
+                     13, true, parts);
     ASSERT_TRUE(choice.has_value());
     // The future row belongs to a later event, not the achieved landing.
     choice->profile.constraint_owners = std::vector<std::int64_t>{13};
     FrontierRun run(s);
     bool generated = false;  // the generator yields `choice` once across every call
-    run.choices = [&](const std::string&, const GenerationContext&) {
+    run.choices = [&](MovementType, const GenerationContext&) {
         if (generated) return std::vector<MovementChoice>{};
         generated = true;
         return std::vector<MovementChoice>{*choice};
@@ -598,7 +599,7 @@ SideRun side_frontier(const SideOptions& o) {
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
-    for (const MovementChoice& choice : generate_choices("normal", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
         std::optional<Program> child = append_choice(start, choice, 40);

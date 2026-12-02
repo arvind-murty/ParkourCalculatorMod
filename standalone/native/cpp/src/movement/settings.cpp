@@ -12,7 +12,7 @@
 
 namespace pkc {
 
-MovementSettings movement_settings(const Scene& scene, const std::vector<std::string>& registered) {
+MovementSettings movement_settings(const Scene& scene, const std::vector<MovementType>& registered) {
     MovementSettings s;
     s.domain.types = registered;
     const MovementSearch declared = scene.movement_search.value_or(MovementSearch{});
@@ -34,9 +34,9 @@ MovementSettings movement_settings(const Scene& scene, const std::vector<std::st
         }
     if (declared.types) {
         bool valid = true;
-        std::set<std::string> seen;
+        std::set<MovementType> seen;
         s.domain.types.clear();
-        for (const std::string& name : *declared.types) {
+        for (MovementType name : *declared.types) {
             valid = valid && seen.insert(name).second &&
                     std::find(registered.begin(), registered.end(), name) != registered.end();
             if (valid) s.domain.types.push_back(name);

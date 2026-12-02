@@ -211,10 +211,10 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.threshold = Num{0., false};
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
-        for (const std::string& kind : domain.types)
+        for (MovementType kind : domain.types)
             for (MovementChoice& c : generate_choices(kind, context)) choices.push_back(std::move(c));
         for (const Approach& a : choice_approaches(context))
-            if (std::optional<MovementChoice> c = event_choice(context, "normal", context.state, remaining, a.jumping, {}))
+            if (auto c = event_choice(context, MovementType::normal, context.state, remaining, a.jumping, {}))
                 choices.push_back(std::move(*c));
         for (const MovementChoice& choice : choices) {
             std::optional<Program> child = append_choice(program, choice, max_inputs);
@@ -280,7 +280,7 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}).dead);
+    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::vector<MovementType>{MovementType::ladder_climb}).dead);
 }
 
 using test::saved_and_resumed;
@@ -293,7 +293,8 @@ using test::saved_and_resumed;
 Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
                              InteractionGate& gate,
                              const AnchorScene& anchors,
-                             const std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)>& choices,
+                             const std::function<std::vector<MovementChoice>(MovementType,
+                                                                           const GenerationContext&)>& choices,
                              const std::function<Value(Program&)>& screen = {},
                              const std::optional<std::vector<Program>>& initial = std::nullopt) {
     FrontierOptions options;
@@ -363,16 +364,16 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     cfg.max_prefixes = 1;
     cfg.max_queued_prefixes = 2;
     cfg.max_choices_per_type = 2;
-    cfg.domain.types = {"normal"};
+    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
     scene.movement_search = movement_search(cfg);
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     // The generator yields choices 0..29, each the context's real one-tick run on the floor it stands on (grounded at
     // y 1, since append_choice retraces the physics), relabelled as ending on goal and marked by an X >= number row.
-    const auto generated = [](const std::string&, const GenerationContext& context) {
+    const auto generated = [](MovementType, const GenerationContext& context) {
         ChoiceParts floor;
         floor.vertical = {VerticalContact{1, -1, context.state.position, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
-        const std::optional<MovementChoice> tick = event_choice(context, "normal", context.state, 1, false, floor);
+        const auto tick = event_choice(context, MovementType::normal, context.state, 1, false, floor);
         if (!tick) throw std::invalid_argument("no one-tick choice");
         std::vector<MovementChoice> out;
         for (int i = 0; i < 30; ++i) {
@@ -434,7 +435,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     // and the first goal arrival needs four expansions.
     MovementSettings cfg = movement_settings(scene);
     cfg.max_prefixes = 4;
-    cfg.domain.types = {"normal"};
+    cfg.domain.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     Object root = fields(empty_program(to_value(scene.initial), 0.));

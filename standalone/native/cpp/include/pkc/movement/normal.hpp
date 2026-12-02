@@ -37,12 +37,12 @@ struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<RegionChoice> region_choices;
 };
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts);
 
 // named_choice: `event` becomes the choice's one case event (its type set to `kind`), contacted at input + 1.
-std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,

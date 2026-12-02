@@ -434,7 +434,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     contact.direction = 1;
     parts.vertical = {contact};
     const ScalarState start{true, whole(1), false, flt(kRestCarry)};
-    const auto approach = event_choice(GenerationContext{}, "ceiling", start, 1, true, parts);
+    const auto approach = event_choice(GenerationContext{}, MovementType::ceiling, start, 1, true, parts);
     ASSERT_TRUE(approach.has_value());
     const std::optional<Program> program = append_choice(empty_program(initial), *approach);
     ASSERT_TRUE(program.has_value());
@@ -461,7 +461,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     put(schedule, "trace", traced);
     put(event, "schedule", object(schedule));
     const Value child = test::movement_choice_value(
-        "ladder_fall", state, traced, {},
+        MovementType::ladder_fall, state, traced, {},
         items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])")),
         {object(event)});
     ASSERT_FALSE(is_null(child));

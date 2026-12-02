@@ -52,7 +52,7 @@ struct NodeFrame {
     std::string task_block;
     SearchCaps caps;
     std::int64_t max_inputs = 0;
-    std::vector<std::string> types;
+    std::vector<MovementType> types;
     std::optional<DecisionPolicy> policy_context;
     mutable std::set<std::string> excluded_runs;  // candidates of this frame already in minimumRunExclusions
 };
@@ -92,7 +92,7 @@ struct NodeSearch {
     InteractionGate* gate = nullptr;
     const AnchorScene* anchors = nullptr;
     // Test seam: a movement type's choices in an expansion's context, in place of generate_choices; empty calls it.
-    std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)> choices_fn;
+    std::function<std::vector<MovementChoice>(MovementType kind, const GenerationContext& context)> choices_fn;
     // Test seam: a proposal's screen proof (none passes it) in place of screen's own checks. Setting it also skips the
     // full program's unused-extension check, which needs the screen and gate; a test with a real
     // gate that relies on those exclusions cannot use it. Empty runs both.
@@ -177,7 +177,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
 std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                                                        const std::optional<std::string>& launch, const Num& top,
                                                        const std::string& next_owner,
-                                                       const std::vector<std::string>& types, const Num& threshold);
+                                                       const std::vector<MovementType>& types, const Num& threshold);
 
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {
@@ -210,7 +210,7 @@ struct Expansion {
     std::vector<ProposalRecord> records;
     bool finished = false;
 };
-Expansion expand_type(const NodeSearch& search, const Program& parent, const std::string& kind, std::int64_t cursor,
+Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
                       const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget);

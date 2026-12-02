@@ -63,7 +63,7 @@ struct RouteDomain {
     std::vector<DomainFeature> features;
     RouteGeometry geometry;
     MovementDomain input_domain;
-    std::vector<std::string> mechanics;  // the movement types
+    std::vector<MovementType> mechanics;
     Scene scene;
     std::int64_t schema = 1;
     std::vector<SurfaceGroup> surfaces;
@@ -141,7 +141,7 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
 // The route domain of `scene` and `task`. `seconds` is the deadline's remaining budget; `registered` names the
 // movement types.
 RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
-                               std::int64_t max_cells, const std::vector<std::string>& registered);
+                               std::int64_t max_cells, const std::vector<MovementType>& registered);
 
 EventGraph build_event_graph(const RouteDomain& data);
 

@@ -45,7 +45,7 @@ struct FrontierRun {
     Scene scene;
     InteractionGate gate;
     AnchorScene anchors;
-    std::function<std::vector<MovementChoice>(const std::string&, const GenerationContext&)> choices;  // unset: generated
+    std::function<std::vector<MovementChoice>(MovementType, const GenerationContext&)> choices;  // unset: generated
     std::function<Value(Program& program)> screen;
     std::function<bool(Program& program)> eligible;
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate;

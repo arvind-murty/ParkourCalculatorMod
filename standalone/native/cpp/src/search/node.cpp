@@ -319,7 +319,7 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
 
 namespace {
 
-std::vector<MovementChoice> choices_of(const NodeSearch& search, const std::string& kind, const GenerationContext& context) {
+std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
 
@@ -490,7 +490,7 @@ Value candidate_event(const NodeSearch& search, const Program& parent, const Mov
                  {"node", program ? node(*program) : Value{nullptr}},
                  {"source", text(source)},
                  {"rule", object(std::move(rule))},
-                 {"movement", object({{"type", text(choice.unit.type)},
+                 {"movement", object({{"type", codec::encode(choice.unit.type)},
                                       {"cases", array(std::move(cases))},
                                       {"ticks", integer_value(choice.profile.duration)},
                                       {"runTicks", integer_value(static_cast<std::int64_t>(run))},
@@ -595,7 +595,7 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
 
 }  // namespace
 
-Expansion expand_type(const NodeSearch& search, const Program& parent_program, const std::string& kind, std::int64_t cursor,
+Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
                       const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget) {
@@ -713,7 +713,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
             const Program* program = record.child ? &*record.child : proposal.owned ? &*proposal.owned : nullptr;
             record.candidate =
                 candidate_event(search, *parent, choices[ordinal], proposal, program, checked, "expansion",
-                                {{"type", text(kind)}, {"ordinal", integer_value(record.ordinal)}}, fate);
+                                {{"type", codec::encode(kind)}, {"ordinal", integer_value(record.ordinal)}}, fate);
             if (record.outcome == "held")
                 record.candidate = object(with(fields(record.candidate), "fit", codec::encode(record.ordinary->fit)));
         }
@@ -727,9 +727,9 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
 std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                                                        const std::optional<std::string>& launch, const Num& top,
                                                        const std::string& next_owner,
-                                                       const std::vector<std::string>& types, const Num& threshold) {
+                                                       const std::vector<MovementType>& types, const Num& threshold) {
     const Scene& scene = gate.scene();
-    auto enabled = [&](const char* type) { return std::find(types.begin(), types.end(), type) != types.end(); };
+    auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, Num> tops;
     for (const Support& b : scene.blocks) tops.emplace(b.id, b.top);
     std::map<std::vector<double>, std::string> by_box;  // box_owners: the last block on a box names it
@@ -739,7 +739,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         for (const Num& v : solids.at(b.solid_index.value())) key.push_back(v.value);
         by_box[key] = anchors.owner(b.id);
     }
-    const std::vector<FaceOption> undersides = enabled("ceiling") && scene.ceiling_hits.value_or(true)
+    const std::vector<FaceOption> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
     auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
@@ -786,7 +786,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             return std::nullopt;
         return t.ticks;
     };
-    if (enabled("normal"))
+    if (enabled(MovementType::normal))
         add_jump("anchor", next_owner,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return anchors.owner(b) == next_owner; })));
     for (const auto& option : undersides) {
@@ -858,7 +858,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         }
         return best;
     };
-    if (enabled("stepping"))
+    if (enabled(MovementType::stepping))
         for (const auto& b : kinds.stepping)
             if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
                 add_jump("slab_boost", anchors.support_face(b), 2);
@@ -879,12 +879,14 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         const std::string name = anchors.support_face(b);
         const double u = tops.at(b).value;
         if (launch && name == *launch) continue;
-        if (enabled("normal") && kinds.landing.count(b) && (u < top.value || (u == top.value && name == next_owner))) {
+        if (enabled(MovementType::normal) && kinds.landing.count(b) &&
+            (u < top.value || (u == top.value && name == next_owner))) {
             const auto t = first_descent(fall, u);
             const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return anchors.support_face(c) == name; }));
             if (!t || !limit) continue;
             add(entry_key("landing", name), *t, {name}, *limit);
-        } else if (enabled("stepping") && kinds.stepping.count(b) && 0 < u - top.value && u - top.value <= f32(.6)) {
+        } else if (enabled(MovementType::stepping) && kinds.stepping.count(b) &&
+                   0 < u - top.value && u - top.value <= f32(.6)) {
             add(entry_key("step", name), 0, {name}, std::nullopt);
         }
     }

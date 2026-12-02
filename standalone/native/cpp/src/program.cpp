@@ -298,13 +298,17 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         const std::vector<MovementUnit> templates = unit_list;
         std::vector<MovementUnit> kept;
         for (const MovementUnit& u : templates)
-            if (u.type.rfind("ladder_", 0) != 0) kept.push_back(u);
+            if (u.type != MovementType::ladder_climb && u.type != MovementType::ladder_fall &&
+                u.type != MovementType::ladder_ceiling)
+                kept.push_back(u);
         unit_list = overlay_program(movement_program(trace.ticks, events), kept);
         for (MovementUnit& unit : unit_list) {
-            if (unit.type.rfind("ladder_", 0) == 0) {
+            if (unit.type == MovementType::ladder_climb || unit.type == MovementType::ladder_fall ||
+                unit.type == MovementType::ladder_ceiling) {
                 std::vector<MovementUnit> effects;
                 for (const MovementUnit& u : templates)
-                    if (u.type != "normal" && u.type != "ladder_climb" && u.type != "ladder_fall" &&
+                    if (u.type != MovementType::normal && u.type != MovementType::ladder_climb &&
+                        u.type != MovementType::ladder_fall &&
                         u.start < unit.end && u.end > unit.start)
                         effects.push_back(u);
                 if (!effects.empty()) unit.effects = std::move(effects);
@@ -630,7 +634,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
                             profile.grounded, profile.sneak});
 }
 
-std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, const std::string& landing_phase,
@@ -652,7 +656,7 @@ std::optional<MovementChoice> movement_choice(const std::string& kind, const Sca
     choice.units = choice.profile.generated_units;
     choice.initial = initial;
     if (support) choice.terminal_support.value = std::move(support);
-    choice.interaction = kind != "normal";
+    choice.interaction = kind != MovementType::normal;
     return choice;
 }
 
@@ -736,7 +740,7 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     result.terminal = "open";
     result.terminal_support.value.reset();
     result.interactions = std::count_if(profile.generated_units.begin(), profile.generated_units.end(),
-                                        [](const MovementUnit& u) { return u.type != "normal"; });
+                                        [](const MovementUnit& u) { return u.type != MovementType::normal; });
     Trace& trace = *result.trace.value;
     trace.position.resize(ticks + 1);
     trace.velocity.resize(ticks + 1);

@@ -43,7 +43,7 @@ struct GeometryTransition {
     std::string key, source, target, kind;  // kind: open_portal, support_arrival or support_departure
     std::vector<NumBox> cover;
     std::vector<std::int64_t> portals, patches;
-    std::vector<std::string> movement_families;
+    std::vector<MovementType> movement_families;
     std::string capability = "not_ruled_out", evidence = "geometry_only";
 };
 

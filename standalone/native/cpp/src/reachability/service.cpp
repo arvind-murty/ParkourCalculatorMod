@@ -279,8 +279,9 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
     auto approach_at = [&](std::int64_t inputs) {
         return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
-            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
-                                          : event_choice(context, "normal", context.state, inputs, jumping, {});
+            auto choice = approach_choice
+                              ? approach_choice(context, inputs, jumping)
+                              : event_choice(context, MovementType::normal, context.state, inputs, jumping, {});
             if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
             if (!child) return nullptr;

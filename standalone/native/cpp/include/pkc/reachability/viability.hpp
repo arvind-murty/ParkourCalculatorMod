@@ -31,7 +31,7 @@ struct Viability {
     std::optional<std::vector<std::string>> remaining;
     std::optional<std::string> block;
     std::optional<std::int64_t> input, through;
-    std::optional<std::vector<std::string>> enabled_types;
+    std::optional<std::vector<MovementType>> enabled_types;
     std::optional<std::vector<FloorExclusion>> floor_exclusions;
     std::optional<std::string> justification;
 };
@@ -40,6 +40,6 @@ struct Viability {
 // types mean normal, stepping and ceiling.
 Viability prefix_viability(const Scene& scene, const Program& program,
                            const std::vector<std::string>& required_contacts,
-                           std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types);
+                           std::int64_t terminal_tick, const std::optional<std::vector<MovementType>>& enabled_types);
 
 }  // namespace pkc

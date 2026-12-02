@@ -23,6 +23,9 @@ struct ComparisonDecision;  // search/comparison.hpp
 
 enum class SolvePurpose { preliminary, complete };
 
+// Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
+enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
+
 // The scope a program asks its solves to model: their purpose (preliminary or complete), the blocks and the prefix of
 // ticks; a field left out takes the full program's.
 struct ScopeRequest {
@@ -96,14 +99,16 @@ struct ContactEvent {  // profile and route contactEvents
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<Nullable<std::string>> surface;
-    std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
+    std::optional<std::string> role, block_id, effect, owner_region;
+    std::optional<MovementType> owner_type, successor_type;
     // A route event's avoidance: input offsets kept off the face, and leg-relative rows before and after it.
     std::optional<std::vector<std::int64_t>> avoid_offsets;
     std::optional<std::vector<ConstraintRow>> avoid_before, avoid_after;
 };
 
 struct CaseEvent {  // profile.caseEvents
-    std::string type, movement_case;  // key "case"
+    MovementType type = MovementType::normal;
+    std::string movement_case;  // key "case"
     std::int64_t input = 0;
     Num plane;
     Anchors anchors;
@@ -116,11 +121,12 @@ struct CaseEvent {  // profile.caseEvents
 // windows; a unit's effects are the case units it overlaps, shaped like units
 // plus their contact geometry.
 struct MovementUnit {
-    std::string type;
+    MovementType type = MovementType::normal;
     std::int64_t start = 0, end = 0;
     std::optional<std::vector<std::int64_t>> grounded_inputs, jump_inputs, sneak_inputs, hit_inputs, hit_window,
         occupied_states, stop_inputs, additional_occupied_states;
-    std::optional<std::string> movement_case, successor_type;  // movement_case: key "case"
+    std::optional<std::string> movement_case;  // key "case"
+    std::optional<MovementType> successor_type;
     std::optional<Nullable<std::string>> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
     std::optional<Num> plane;
@@ -447,7 +453,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile);
 
 // A movement choice without given units or ladder events (the open generators' form): nullopt for an invalid
 // trace.
-std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, const std::string& landing_phase,

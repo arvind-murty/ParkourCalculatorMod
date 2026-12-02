@@ -14,18 +14,22 @@ namespace pkc {
 
 Viability prefix_viability(const Scene& scene, const Program& program,
                            const std::vector<std::string>& required_contacts,
-                           std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types) {
+                           std::int64_t terminal_tick, const std::optional<std::vector<MovementType>>& enabled_types) {
     const auto live = [](const char* reason) { return Viability{false, reason}; };
     if (required_contacts.empty()) return live("no_outstanding_contact_requirement");
     const ScalarState state = boundary_state(program);
     const std::int64_t remaining = terminal_tick - program.profile.duration;
     if (remaining <= 0) return Viability{true, "mandatory_contacts_after_horizon", required_contacts};
-    const std::vector<std::string> given = enabled_types && !enabled_types->empty()
+    const std::vector<MovementType> given = enabled_types && !enabled_types->empty()
                                                ? *enabled_types
-                                               : std::vector<std::string>{"normal", "stepping", "ceiling"};
-    const std::set<std::string> kinds(given.begin(), given.end());
+                                               : std::vector<MovementType>{MovementType::normal, MovementType::stepping,
+                                                                           MovementType::ceiling};
+    const std::set<MovementType> kinds(given.begin(), given.end());
     const bool other = std::any_of(kinds.begin(), kinds.end(),
-                                   [](const std::string& k) { return k != "normal" && k != "stepping" && k != "ceiling"; });
+                                   [](MovementType k) {
+                                       return k != MovementType::normal && k != MovementType::stepping &&
+                                              k != MovementType::ceiling;
+                                   });
     if (other || (scene.climbable_cells && !scene.climbable_cells->empty()) || scene.max_wall_hits.value_or(0) != 0)
         return live("unsupported_first_event_scope");
     if (state.on_ground || state.velocity.value >= 0) return live("grounded_or_rising_continuation");
@@ -62,7 +66,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
     }
     Viability out{true, "descending_without_any_first_floor_contact", required_contacts};
     out.through = terminal_tick;
-    out.enabled_types = std::vector<std::string>(kinds.begin(), kinds.end());
+    out.enabled_types = std::vector<MovementType>(kinds.begin(), kinds.end());
     out.floor_exclusions = std::move(excluded);
     out.justification =
         "airborne descent cannot jump or hit a ceiling upward; supported steps require a first floor contact";

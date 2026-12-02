@@ -315,7 +315,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
-    for (const std::string& kind : domain.types)
+    for (MovementType kind : domain.types)
         for (const MovementChoice& choice : generate_choices(kind, context)) {
             const std::optional<Program> child = append_choice(program, choice, max_inputs);
             if (child && grounded_end(*child) && !support(*child).empty() && (!screen || is_null(screen(*child)))) {
@@ -387,7 +387,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> decision;
-    for (const MovementChoice& c : generate_choices("normal", context)) {
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context)) {
         const std::optional<Program> child = append_choice(root, c, 40);
         if (child && grounded_end(*child) && support(*child) == "pad+rest") {
             decision = *child;

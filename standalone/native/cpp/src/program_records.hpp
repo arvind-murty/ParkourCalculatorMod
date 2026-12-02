@@ -15,6 +15,14 @@ struct EnumNames<SolvePurpose> {
     inline static constexpr std::array<std::pair<SolvePurpose, std::string_view>, 2> values{{
         {SolvePurpose::preliminary, "preliminary"}, {SolvePurpose::complete, "complete"}}};
 };
+
+template <>
+struct EnumNames<MovementType> {
+    inline static constexpr std::array<std::pair<MovementType, std::string_view>, 6> values{{
+        {MovementType::ceiling, "ceiling"}, {MovementType::ladder_ceiling, "ladder_ceiling"},
+        {MovementType::ladder_climb, "ladder_climb"}, {MovementType::ladder_fall, "ladder_fall"},
+        {MovementType::normal, "normal"}, {MovementType::stepping, "stepping"}}};
+};
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);

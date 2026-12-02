@@ -101,7 +101,7 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
 }
 
 RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
-                               std::int64_t max_cells, const std::vector<std::string>& registered) {
+                               std::int64_t max_cells, const std::vector<MovementType>& registered) {
     const Decomposition d = decompose(scene, max_cells, seconds, true);
     const std::vector<SupportComponent> supports = support_components(d);
     const GeometryGraph graph = build_geometry_graph(scene, d, supports, task);

@@ -57,7 +57,7 @@ Value stepping_fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
-std::vector<Program> landing_programs(const Scene& scene, const std::string& kind, const std::string& goal,
+std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,
                                       const std::optional<std::set<std::string>>& cases) {
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     const auto context = [&](const Program& program) {
@@ -83,7 +83,7 @@ std::vector<Program> landing_programs(const Scene& scene, const std::string& kin
         if (landed(first)) {
             result.push_back(*first);
         } else if (!first->profile.grounded.back()) {
-            for (const MovementChoice& c : generate_choices("normal", context(*first))) {
+            for (const MovementChoice& c : generate_choices(MovementType::normal, context(*first))) {
                 const std::optional<Program> p = append_choice(*first, c, 60);
                 if (landed(p)) result.push_back(*p);
             }

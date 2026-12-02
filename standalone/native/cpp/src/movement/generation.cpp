@@ -7,6 +7,7 @@
 #include <set>
 
 #include "../schema.hpp"
+#include "../program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -20,7 +21,7 @@ namespace {
 GateLabel label(const std::string& owner, const std::string& role) { return {owner, role}; }
 
 // The named choice of a case event in the context's state.
-std::optional<MovementChoice> named(const GenerationContext& context, const std::string& kind, CaseEvent event,
+std::optional<MovementChoice> named(const GenerationContext& context, MovementType kind, CaseEvent event,
                                     bool jumping, const std::vector<ConstraintRow>& rows,
                                     std::optional<std::string> support, const std::vector<RegionChoice>& regions) {
     return named_choice(context, kind, context.state, std::move(event), jumping, rows, {}, std::move(support),
@@ -83,7 +84,8 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             parts.finite = {std::move(event)};
             parts.support = name;
             parts.landing_phase = "pre";
-            if (auto choice = event_choice(context, "normal", context.state, *t + 1, jumping, std::move(parts)))
+            if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
+                                           std::move(parts)))
                 out.push_back(std::move(*choice));
         }
     }
@@ -112,7 +114,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 // the stepping sequence check: no gate, no screen.
                 bool allowed = true;
                 if (context.gate) {
-                    auto common = named(context, "stepping", event, jumping, rows, support, {});
+                    auto common = named(context, MovementType::stepping, event, jumping, rows, support, {});
                     allowed = common && !context.gate->sequence(context, *common);
                 }
                 found = sequenced.emplace(key, allowed).first;
@@ -144,8 +146,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                                     options.push_back({outside_row(box, axis, sign, landing, "blip:wall_avoid")});
                     for (const auto& rows : options) {
                         if (!fresh(made, {text("blip"), to_value(rows), to_value(top)})) continue;
-                        if (auto choice = named(context, "stepping", event_of("blip", higher.plane), jumping,
-                                                concat(concat(lower_rows, rows), top), name,
+                        if (auto choice = named(context, MovementType::stepping, event_of("blip", higher.plane),
+                                                jumping, concat(concat(lower_rows, rows), top), name,
                                                 concat(lower_regions, regions)))
                             out.push_back(std::move(*choice));
                     }
@@ -188,7 +190,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 }
                 for (const auto& [constraint, regions] : options) {
                     if (!fresh(made, {text(c), to_value(constraint)})) continue;
-                    if (auto choice = named(context, "stepping", event_of(c, y_value), jumping,
+                    if (auto choice = named(context, MovementType::stepping, event_of(c, y_value), jumping,
                                             concat(lower_rows, constraint), std::nullopt,
                                             concat(lower_regions, regions)))
                         out.push_back(std::move(*choice));
@@ -276,7 +278,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     CaseEvent event = case_event(c, 0, face.plane, face.boxes,
                                                                  {{jumping ? "beforeJump" : "beforeStep", 0},
                                                                   {jumping ? "jump" : "hit", 1}});
-                                    if (auto choice = named(context, "stepping", std::move(event), jumping, rows,
+                                    if (auto choice = named(context, MovementType::stepping, std::move(event),
+                                                            jumping, rows,
                                                             jumping ? std::nullopt : std::optional<std::string>(name),
                                                             regions))
                                         found.push_back({std::move(*choice),
@@ -304,8 +307,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 CaseEvent event = case_event("corner_jump_cancel", 0, context.state.position,
                                                              face.boxes, {{"beforeJump", 0}, {"jump", 1}});
                                 event.higher_height = face.plane;
-                                if (auto choice = named(context, "stepping", std::move(event), true, rows, std::nullopt,
-                                                        {}))
+                                if (auto choice = named(context, MovementType::stepping, std::move(event), true,
+                                                        rows, std::nullopt, {}))
                                     found.push_back({std::move(*choice), std::nullopt, std::nullopt, std::nullopt});
                             }
                         }
@@ -384,7 +387,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             parts.vertical = {contact};
             parts.region_choices = region_choices(context, event, owner);
             parts.finite = {std::move(event)};
-            if (auto choice = event_choice(context, "ceiling", context.state, *hit + 1, jumping, std::move(parts)))
+            if (auto choice = event_choice(context, MovementType::ceiling, context.state, *hit + 1, jumping,
+                                           std::move(parts)))
                 out.push_back(std::move(*choice));
         }
     }
@@ -431,8 +435,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                     if (!sides.insert({axis, sign, row.rhs.value}).second) continue;
                     CaseEvent event = case_event("grind", 0, feet, option->boxes, {{"beforeJump", 0}, {"jump", 1}});
                     event.clearance = clearance;
-                    if (auto choice = named(context, "ceiling", std::move(event), true, concat({row}, under),
-                                            std::nullopt, regions))
+                    if (auto choice = named(context, MovementType::ceiling, std::move(event), true,
+                                            concat({row}, under), std::nullopt, regions))
                         out.push_back(std::move(*choice));
                 }
         }
@@ -470,11 +474,11 @@ const SolidOwners& context_owners(const GenerationContext& context) {
     return context.gate ? context.gate->owners() : own_scene(context).owners;
 }
 
-std::vector<MovementChoice> generate_choices(const std::string& kind, const GenerationContext& context) {
-    if (kind == "normal") return normal_choices(context);
-    if (kind == "stepping") return stepping_choices(context);
-    if (kind == "ceiling") return ceiling_choices(context);
-    fail("Unsupported movement generator: " + kind);
+std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
+    if (kind == MovementType::normal) return normal_choices(context);
+    if (kind == MovementType::stepping) return stepping_choices(context);
+    if (kind == MovementType::ceiling) return ceiling_choices(context);
+    fail("Unsupported movement generator: " + std::string(codec::enum_name(kind)));
 }
 
 }  // namespace pkc

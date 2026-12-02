@@ -128,14 +128,15 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);
     first.cases = std::set<std::string>{kind};
-    for (const MovementChoice& choice : generate_choices(kind == "grind" ? "ceiling" : "stepping", first)) {
+    for (const MovementChoice& choice :
+         generate_choices(kind == "grind" ? MovementType::ceiling : MovementType::stepping, first)) {
         std::optional<Program> c = append_choice(root, choice, 60);
         if (!c || !has_case(*c, kind)) continue;
         if (landed(*c)) {
             result.emplace_back(*c, *c);
             continue;
         }
-        for (const MovementChoice& next : generate_choices("normal", context(*c, gate))) {
+        for (const MovementChoice& next : generate_choices(MovementType::normal, context(*c, gate))) {
             std::optional<Program> p = append_choice(*c, next, 60);
             if (p && landed(*p)) result.emplace_back(*c, *p);
         }
@@ -208,7 +209,7 @@ std::vector<Side> sides(const Value& solids, const std::string& kind, const std:
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
-    for (const MovementChoice& choice : generate_choices("stepping", c)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
         if (events.size() != 1) throw std::invalid_argument("expected one case event");
@@ -408,7 +409,7 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         EXPECT_FALSE(p.grounded.at(hit + 1));
         EXPECT_TRUE(almost_equal(p.position.at(hit + 1).value - p.position.at(hit).value, jumping ? f32(.42) : kRestCarry));
         ASSERT_FALSE(program.movement_units.empty());
-        EXPECT_EQ("normal", program.movement_units.back().type);
+        EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
     }
 }
 
@@ -424,8 +425,8 @@ TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
         for (const ContactEvent& e : p.profile.contact_events) horizontal = horizontal || e.axis != "Y";
         EXPECT_FALSE(horizontal);
     }
-    EXPECT_EQ("ceiling", programs[0].movement_units.at(0).type);
-    EXPECT_EQ("stepping", programs[1].movement_units.at(0).type);
+    EXPECT_EQ(MovementType::ceiling, programs[0].movement_units.at(0).type);
+    EXPECT_EQ(MovementType::stepping, programs[1].movement_units.at(0).type);
 }
 
 TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
@@ -648,7 +649,7 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
     const Scene scene = prepare_scene(request);
     const Program root = empty_program(to_value(scene.initial));
     std::set<std::string> cases;
-    for (const MovementChoice& c : generate_choices("stepping", ungated_context(root, scene)))
+    for (const MovementChoice& c : generate_choices(MovementType::stepping, ungated_context(root, scene)))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
     EXPECT_TRUE(cases.count("blip_up"));
 }
@@ -659,11 +660,11 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     const Program root = empty_program(to_value(scene.initial));
     const GenerationContext context = ungated_context(root, scene);
     std::set<std::string> cases;
-    for (const MovementChoice& c : generate_choices("stepping", context))
+    for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
     EXPECT_TRUE(cases.count("normal_step") && cases.count("slab_boost"));
     bool jump_to_goal = false;
-    for (const MovementChoice& c : generate_choices("normal", context))
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         jump_to_goal = jump_to_goal || (c.terminal_support.value == std::optional<std::string>("goal") && c.profile.jump.at(0));
     EXPECT_TRUE(jump_to_goal);
     const Value result = solve(scene, fixture_program("normal_step"), route_compiler());
@@ -682,7 +683,7 @@ std::vector<Side> clears(const Value& solids, const std::string& kind) {
     c.cases = std::set<std::string>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
-    for (const MovementChoice& choice : generate_choices("stepping", c)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         const Value profile = to_value(choice.profile);
         Side rows;
         for (const Value& r : items(key(profile, "positionConstraints")))
@@ -804,7 +805,7 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
             return true;
         };
         std::set<std::string> touched;
-        for (const MovementChoice& choice : generate_choices("stepping", c))
+        for (const MovementChoice& choice : generate_choices(MovementType::stepping, c))
             for (const CaseEvent& event : choice.profile.case_events) {
                 std::vector<Box> boxes = event.boxes;
                 if (event.lower_boxes) boxes.insert(boxes.end(), event.lower_boxes->begin(), event.lower_boxes->end());
@@ -830,7 +831,7 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     grind.max_inputs = 20;
     grind.feet_allowed_fn = [](const std::string&) { return false; };
     std::set<std::string> grinds;
-    for (const MovementChoice& c : generate_choices("ceiling", grind))
+    for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
         for (const CaseEvent& e : c.profile.case_events) grinds.insert(e.movement_case);
     EXPECT_EQ(std::set<std::string>{"grind"}, grinds);
 }
@@ -888,7 +889,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Row> rows;
-    for (const MovementChoice& choice : generate_choices("ceiling", c)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
         const Value profile = to_value(choice.profile);
         for (const Value& r : items(key(profile, "positionConstraints")))
             if (as_text(key(r, "name")) == "grind:outside")
@@ -912,7 +913,7 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
                         leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3, false}};
-    return {meta, generate_choices("stepping", c)};
+    return {meta, generate_choices(MovementType::stepping, c)};
 }
 
 std::string side_of(const MovementChoice& choice) {

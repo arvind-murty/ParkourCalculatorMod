@@ -120,7 +120,7 @@ struct GenerationReport {  // persistent_programs' update()
                  screened_prefixes = 0, remaining_prefixes = 0, queued_complete_programs = 0,
                  queue_drops = 0, partial_queue_drops = 0, complete_queue_drops = 0, policy_rejections = 0;
     std::string queue_policy;
-    std::vector<std::string> types;
+    std::vector<MovementType> types;
     bool explicit_program_priority = false;
     std::int64_t deferred_prefixes = 0;
     Continuation continuation;
@@ -209,7 +209,7 @@ private:
     std::set<std::string> seen_;
     std::int64_t expanded_ = 0;
     std::array<double, 4> initial_bounds_{};
-    std::vector<std::string> types_;
+    std::vector<MovementType> types_;
     std::vector<std::string> goal_blocks_;  // the stop supports, else the scene's goalBlock
     std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0,
                  max_interactions_ = 0;

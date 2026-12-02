@@ -475,7 +475,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, c
         const std::int64_t landed = event.landed, fire = event.jump;
         if (event.run_ticks) {
             MovementUnit& run = plan.movement_units.emplace_back();
-            run.type = "normal";
+            run.type = MovementType::normal;
             run.start = landed;
             run.end = fire;
             run.grounded_inputs.emplace();

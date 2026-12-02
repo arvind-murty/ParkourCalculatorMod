@@ -587,7 +587,7 @@ Value setup_arrival(const Scene& prepared) {
         context.max_inputs = 30;
         context.threshold = Num{0., false};
         context.scene = scene;
-        for (const MovementChoice& c : generate_choices("normal", context))
+        for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support.value && *c.terminal_support.value == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
                 const std::optional<Program> child = append_choice(parent, c);
@@ -1082,7 +1082,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
-    const std::vector<std::string> types = s.movement_search.value().types.value();
+    const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<std::string> candidate_keys;
     for (const AdvantageousEntry& e :
          advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
@@ -1099,7 +1099,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
-    for (const MovementChoice& choice : generate_choices("normal", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         auto child = append_choice(rp, choice, 20);
         if (child && child->profile.grounded.back() && child->terminal_support.value == std::optional<std::string>("start")) {
             hop = std::move(child);
@@ -2034,7 +2034,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         Program p = root;
         for (int i = 0; i < k; ++i) {
             std::vector<Program> next;
-            for (const MovementChoice& c : generate_choices("normal", context(p, std::nullopt))) {
+            for (const MovementChoice& c : generate_choices(MovementType::normal, context(p, std::nullopt))) {
                 if (c.profile.duration != 1 || std::any_of(c.profile.jump.begin(), c.profile.jump.end(), [](bool j) { return j; }))
                     continue;
                 auto q = append_choice(p, c, 40);
@@ -2044,7 +2044,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
             p = std::move(next[0]);
         }
         std::vector<MovementChoice> boosts;
-        for (const MovementChoice& c : generate_choices("stepping", context(p, root.notes.decision_point)))
+        for (const MovementChoice& c : generate_choices(MovementType::stepping, context(p, root.notes.decision_point)))
             if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" &&
                 c.side_variant && c.side_variant->forward)
                 boosts.push_back(c);

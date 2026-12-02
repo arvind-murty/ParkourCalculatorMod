@@ -60,7 +60,8 @@ LadderEpisode episode_from_event(const LadderEvent& event, std::int64_t offset) 
     if (const auto& units = s.generated_units ? s.generated_units : s.movement_units) {
         episode.generated_units.emplace();
         for (const MovementUnit& u : *units)
-            if (u.type.rfind("ladder_", 0) == 0) {
+            if (u.type == MovementType::ladder_climb || u.type == MovementType::ladder_fall ||
+                u.type == MovementType::ladder_ceiling) {
                 MovementUnit shifted = shifted_unit(u, offset);
                 shifted.region = Nullable<std::string>{event.column.id};
                 episode.generated_units->push_back(std::move(shifted));

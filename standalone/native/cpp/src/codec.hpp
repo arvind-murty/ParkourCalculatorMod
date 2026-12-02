@@ -301,10 +301,15 @@ inline Value encode(const std::string& value) { return {value}; }
 inline Value encode(const Value& value) { return value; }
 
 template <class T>
-std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value) {
+std::enable_if_t<std::is_enum_v<T>, std::string_view> enum_name(T value) {
     for (const auto& [entry, name] : EnumNames<T>::values)
-        if (value == entry) return {std::string(name)};
+        if (value == entry) return name;
     throw std::invalid_argument("unknown enum value");
+}
+
+template <class T>
+std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value) {
+    return {std::string(enum_name(value))};
 }
 
 inline Value encode(const Anchors& anchors) {

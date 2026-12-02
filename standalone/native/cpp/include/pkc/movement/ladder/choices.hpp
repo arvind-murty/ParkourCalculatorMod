@@ -56,7 +56,7 @@ struct LadderContext {
 };
 
 // The ladder choices of `kind`, filling the context's ladder `pools` and appending to its generation `records`.
-std::vector<MovementChoice> ladder_choices(const LadderContext& context, const std::string& kind, LadderPools& pools,
+std::vector<MovementChoice> ladder_choices(const LadderContext& context, MovementType kind, LadderPools& pools,
                                            std::vector<LadderPoolRecord>& records);
 
 }  // namespace pkc

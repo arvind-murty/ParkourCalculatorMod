@@ -11,9 +11,10 @@
 namespace pkc {
 namespace {
 
-const std::map<std::string, bool>& types() {  // MOVEMENT_TYPES
-    static const std::map<std::string, bool> kTypes = {
-        {"normal", false}, {"ladder_climb", true}, {"ladder_fall", true}, {"ceiling", false}, {"stepping", false}};
+const std::map<MovementType, bool>& types() {
+    static const std::map<MovementType, bool> kTypes = {
+        {MovementType::normal, false}, {MovementType::ladder_climb, true}, {MovementType::ladder_fall, true},
+        {MovementType::ceiling, false}, {MovementType::stepping, false}};
     return kTypes;
 }
 
@@ -32,14 +33,14 @@ auto ladder_key(const MovementUnit& u) {
 
 }  // namespace
 
-bool is_ladder_type(const std::string& type) {
+bool is_ladder_type(MovementType type) {
     auto found = types().find(type);
-    if (found == types().end()) fail("Unknown movement type '" + type + "'");
+    if (found == types().end()) fail("Unknown movement type '" + std::string(codec::enum_name(type)) + "'");
     return found->second;
 }
 
-MovementUnit movement_unit(const std::string& kind, std::int64_t start, std::int64_t end) {
-    if (!types().count(kind)) fail("Unsupported movement type: " + kind);
+MovementUnit movement_unit(MovementType kind, std::int64_t start, std::int64_t end) {
+    if (!types().count(kind)) fail("Unsupported movement type: " + std::string(codec::enum_name(kind)));
     integer(integer_value(start), "unit start", 0, 199);
     integer(integer_value(end), "unit end", start + 1, 200);
     MovementUnit unit;
@@ -51,7 +52,7 @@ MovementUnit movement_unit(const std::string& kind, std::int64_t start, std::int
 
 std::vector<MovementUnit> movement_program(std::int64_t ticks) {
     integer(integer_value(ticks), "movement program ticks", 1, 200);
-    return {movement_unit("normal", 0, ticks)};  // generate_choices('normal', {}, start=0, ends=[ticks])
+    return {movement_unit(MovementType::normal, 0, ticks)};  // generate_choices('normal', {}, start=0, ends=[ticks])
 }
 
 std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region) {
@@ -66,7 +67,7 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
     for (std::int64_t t = 0; t < static_cast<std::int64_t>(hit.size()); ++t)
         if ((t < start || t >= x - 1) && hit[static_cast<std::size_t>(t)])
             fail("Climb hits must end inside the ladder");
-    auto ladder = [&](const char* kind, std::int64_t from, std::int64_t to) {
+    auto ladder = [&](MovementType kind, std::int64_t from, std::int64_t to) {
         MovementUnit unit = movement_unit(kind, from, to);
         unit.region = Nullable<std::string>{region};
         return unit;
@@ -92,17 +93,17 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
             std::any_of(stops.begin(), stops.end(), [&](std::int64_t t) { return t != first && t != end - 1; }))
             fail("Climbing only allows one-input endpoint stops");
         const std::int64_t climb_end = end == x - 1 ? x : end;
-        if (start < first) units.push_back(ladder("ladder_fall", start, first));
-        MovementUnit climb = ladder("ladder_climb", first, climb_end);
+        if (start < first) units.push_back(ladder(MovementType::ladder_fall, start, first));
+        MovementUnit climb = ladder(MovementType::ladder_climb, first, climb_end);
         climb.hit_window = std::vector<std::int64_t>{first, end};
         climb.stop_inputs = std::move(stops);
         climb.hit_inputs = hits;
         units.push_back(std::move(climb));
-        if (climb_end < x) units.push_back(ladder("ladder_fall", climb_end, x));
+        if (climb_end < x) units.push_back(ladder(MovementType::ladder_fall, climb_end, x));
     } else {
-        units.push_back(ladder("ladder_fall", start, x));
+        units.push_back(ladder(MovementType::ladder_fall, start, x));
     }
-    if (schedule.exit_kind == "top" && units.back().type != "ladder_climb")
+    if (schedule.exit_kind == "top" && units.back().type != MovementType::ladder_climb)
         fail("A top exit must end with ladder_climb");
     const std::vector<bool>& sneak = schedule.sneak;
     for (MovementUnit& unit : units) {
@@ -139,11 +140,12 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
                 if (is_ladder_type(u.type)) segment.push_back(u);
             bool bad = segment.empty() ||
                        std::count_if(segment.begin(), segment.end(),
-                                     [](const MovementUnit& u) { return u.type == "ladder_climb"; }) > 1;
-            for (const MovementUnit& u : segment) bad = bad || (u.type != "ladder_climb" && u.type != "ladder_fall");
+                                     [](const MovementUnit& u) { return u.type == MovementType::ladder_climb; }) > 1;
+            for (const MovementUnit& u : segment)
+                bad = bad || (u.type != MovementType::ladder_climb && u.type != MovementType::ladder_fall);
             for (std::size_t i = 1; i < segment.size(); ++i) bad = bad || segment[i].type == segment[i - 1].type;
             if (bad) fail("Generated ladder units violate the phase grammar");
-            if (s.exit_kind == "top" && segment.back().type != "ladder_climb")
+            if (s.exit_kind == "top" && segment.back().type != MovementType::ladder_climb)
                 fail("A top exit must end with ladder_climb");
             const std::vector<MovementUnit> expected = ladder_units(s, region_id);
             const bool same = segment.size() == expected.size() &&
@@ -181,12 +183,12 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
             }
             cursor = seam;
         }
-        if (cursor < first_start) units.push_back(movement_unit("normal", cursor, first_start));
+        if (cursor < first_start) units.push_back(movement_unit(MovementType::normal, cursor, first_start));
         for (MovementUnit& u : segment) units.push_back(std::move(u));
         cursor = units.back().end;
     }
     if (cursor > ticks) fail("Movement unit exceeds program horizon");
-    if (cursor < ticks) units.push_back(movement_unit("normal", cursor, ticks));
+    if (cursor < ticks) units.push_back(movement_unit(MovementType::normal, cursor, ticks));
     const std::vector<bool>& sneak = events_value[0].schedule.sneak;
     for (MovementUnit& unit : units) {
         std::vector<std::int64_t> sneaks;
@@ -230,7 +232,8 @@ UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& uni
         }
         if (unit.hit_inputs)
             for (std::int64_t t : *unit.hit_inputs) {
-                if (unit.type != "ladder_climb" || t < unit.start || t >= unit.end) fail("Invalid unit climb input");
+                if (unit.type != MovementType::ladder_climb || t < unit.start || t >= unit.end)
+                    fail("Invalid unit climb input");
                 masks.hit.at(t) = true;
             }
         if (unit.sneak_inputs)
@@ -266,7 +269,7 @@ std::vector<MovementUnit> profile_program(const ProfileTimeline& profile) {
     std::vector<CaseEvent> ceiling;
     auto ceiling_case = [](std::int64_t offset) {
         CaseEvent hit;
-        hit.type = "ceiling";
+        hit.type = MovementType::ceiling;
         hit.movement_case = "ceiling_hit";
         hit.input = offset;
         hit.anchors = {{"hit", offset + 1}};
@@ -285,10 +288,10 @@ std::vector<MovementUnit> profile_program(const ProfileTimeline& profile) {
     for (std::int64_t t = 0; t < profile.duration; ++t) {
         auto found = spans.find(t);
         const CaseEvent* c = found == spans.end() ? nullptr : found->second;
-        if (!c && !units.empty() && units.back().type == "normal") {
+        if (!c && !units.empty() && units.back().type == MovementType::normal) {
             units.back().end = t + 1;
         } else {
-            MovementUnit unit = movement_unit(c ? c->type : "normal", t, t + 1);
+            MovementUnit unit = movement_unit(c ? c->type : MovementType::normal, t, t + 1);
             if (c) {
                 unit.movement_case = c->movement_case;
                 unit.anchors = c->anchors;
