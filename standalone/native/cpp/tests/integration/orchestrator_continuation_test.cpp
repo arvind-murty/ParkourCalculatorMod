@@ -257,7 +257,7 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     EXPECT_TRUE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
     EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
     Array blocks = items(key(scene, "blocks"));
-    blocks.push_back(json(R"({"id": "lower", "sourceBlock": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
+    blocks.push_back(json(R"({"id": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
     scene = object(with(fields(scene), "blocks", array(blocks)));
     EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
 }

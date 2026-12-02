@@ -122,14 +122,10 @@ Value normalize_geometry(const Value& scene_value) {
         std::vector<std::int64_t> indices;
         for (const auto& block_value : items(at(scene, "blocks"))) {
             if (!is_object(block_value) ||
-                !has_only(fields(block_value), {"id", "bounds", "top", "solidIndex", "sourceBlock"}))
+                !has_only(fields(block_value), {"id", "bounds", "top", "solidIndex"}))
                 fail("Invalid derived collision support");
             Object block = fields(block_value);
             const Value index = get_or_null(block, "solidIndex");
-            get_or_insert(block, "sourceBlock", get_or_null(block, "id"));
-            const Value& source = at(block, "sourceBlock");
-            if (!std::holds_alternative<std::string>(source.data) || std::get<std::string>(source.data).empty())
-                fail("Collision supports require physical block provenance");
             auto* i = std::get_if<std::int64_t>(&index.data);
             if (!i || *i < 0 || *i >= static_cast<std::int64_t>(solids.size())) fail("Invalid support solid index");
             const Array& b = box_bounds(&solids[*i], "collision solid");
@@ -156,17 +152,16 @@ Value normalize_geometry(const Value& scene_value) {
             if (!std::holds_alternative<std::string>(id.data) || std::get<std::string>(id.data).empty() ||
                 !is_list(boxes) || items(boxes).empty())
                 fail("Collision blocks require an ID and nonempty boxes");
-            const std::string& name = std::get<std::string>(id.data);
-            for (std::size_t index = 0; index < items(boxes).size(); ++index) {
-                const Array& b = box_bounds(&items(boxes)[index], "collision box");
-                std::string support = items(boxes).size() == 1 ? name : name + "#" + std::to_string(index);
-                supports.push_back(object({{"id", text(support)},
-                                           {"sourceBlock", id},
-                                           {"solidIndex", integer_value(static_cast<std::int64_t>(solids.size()))},
-                                           {"bounds", support_bounds(b)},
-                                           {"top", b[4]}}));
-                solids.push_back(items(boxes)[index]);
-            }
+            // A block is one rectangular prism (a stair is several blocks), so each block is one solid and one id.
+            if (items(boxes).size() != 1)
+                fail("Block '" + std::get<std::string>(id.data) + "' has " + std::to_string(items(boxes).size()) +
+                     " boxes; declare one block per box");
+            const Array& b = box_bounds(&items(boxes)[0], "collision box");
+            supports.push_back(object({{"id", id},
+                                       {"solidIndex", integer_value(static_cast<std::int64_t>(solids.size()))},
+                                       {"bounds", support_bounds(b)},
+                                       {"top", b[4]}}));
+            solids.push_back(items(boxes)[0]);
         }
         put(scene, "blocks", array(std::move(supports)));
         geometry = {{"version", integer_value(1)}, {"profile", text("minecraft-1.8.9")}, {"bounds", bounds},

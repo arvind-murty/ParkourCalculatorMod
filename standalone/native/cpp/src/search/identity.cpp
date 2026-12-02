@@ -45,10 +45,7 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
         fail("Solve scope must cover a nonempty prefix of the program");
     const Array& blocks = items(at(scene, "blocks"));
     std::set<std::string> names;
-    for (const auto& b : blocks) {
-        names.insert(as_text(at(fields(b), "id")));
-        names.insert(as_text(at(fields(b), "sourceBlock")));
-    }
+    for (const auto& b : blocks) names.insert(as_text(at(fields(b), "id")));
     Array defaults;
     for (const auto& name : names) defaults.push_back(text(name));
     const Value* requested_value = get(value, "modeledBlocks");
@@ -63,7 +60,7 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
     Array solids;
     for (const auto& b : blocks) {
         const Object& block = fields(b);
-        if (contains(items(requested), at(block, "id")) || contains(items(requested), at(block, "sourceBlock")))
+        if (contains(items(requested), at(block, "id")))
             solids.push_back(at(block, "solidIndex"));
     }
     if (as_text(purpose) == "complete" && (as_int(through) != as_int(n) || solids.size() != solids_list.size()))

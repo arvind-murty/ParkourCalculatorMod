@@ -226,8 +226,8 @@ Value filled_value(const Value& item, std::int64_t n) { return array(Array(stati
 
 // The faked node solve's best for program `p`: the witness point, plus the hook's walls,
 // events, alternatives and positions. `repair` gets the hook's repairState.
-Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool node,
-                bool relaxed_model, Value* repair) {
+Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool relaxed_model,
+                Value* repair) {
     const std::int64_t n = duration_of(p);
     Object candidate{{"yaw", filled_value(real(0.), n)},
                      {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
@@ -355,7 +355,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         const double objective = t.objective ? t.objective(p, frame) : -static_cast<double>(sneaks(p));
         const bool frame_end = !node && !is_null(get_or_null(fields(options), "finalRoute"));
         if (frame_end) {
-            const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, node, false, nullptr);
+            const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, false, nullptr);
             work->count("workerLaunches");
             out.frame_ends.push_back(Leg{support_of(p), n, options, p, frame});
             const Value physical = t.final ? t.final(p, options, best) : best;
@@ -369,7 +369,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         }
         (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         Value repair;
-        const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, node,
+        const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best,
                                      t.relaxed && support_of(p) == out.task_block, &repair);
         return stub_answer(best, n, t.requests_per_evaluation, repair);
     };
@@ -841,7 +841,7 @@ struct NodeCheck {
         };
         h.solve_override = [this](const Value& q) {
             Value repair;
-            const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, true, false, &repair);
+            const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, false, &repair);
             return stub_answer(best, duration_of(q), 1, repair);
         };
         NodeOptions o;

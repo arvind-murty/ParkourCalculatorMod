@@ -113,7 +113,7 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const Object& scope = fields(scope_value);
     const std::int64_t through = as_int(at(scope, "through"));
     Array owners;
-    for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "sourceBlock"));
+    for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "id"));
 
     Object plan = fields(schedule(route_value, {0}));
     if (!is_truthy(at(vertical, "feasible")))

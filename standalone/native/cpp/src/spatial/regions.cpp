@@ -304,8 +304,7 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
     for (const auto& b_value : items(at(scene, "blocks"))) {
         const Object& b = fields(b_value);
         if (json_equal(at(b, "id"), at(scene, "startBlock"))) {
-            const Value* source = get(b, "sourceBlock");
-            start_owner = source ? *source : at(b, "id");
+            start_owner = at(b, "id");
             break;
         }
     }
@@ -336,8 +335,7 @@ Value build_geometry_graph(const Value& scene_value, const Value& decomposition,
             break;
         }
     if (!goal_block) fail("No goal block");
-    const Value* goal_source = get(*goal_block, "sourceBlock");
-    const Value goal_owner = goal_source ? *goal_source : goal_id;
+    const Value goal_owner = goal_id;
     Array goals;
     for (const auto& s_value : supports) {
         const Array& s = items(s_value);

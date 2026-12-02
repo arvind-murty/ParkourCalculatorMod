@@ -173,8 +173,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Value& program, const Va
     for (const auto& b_value : items(at(fields(at(data, "scene")), "blocks"))) {
         const Object& b = fields(b_value);
         if (!contains(names, at(b, "id"))) continue;
-        const Value* source = get(b, "sourceBlock");
-        target_owners.push_back(as_text(source ? *source : at(b, "id")));
+        target_owners.push_back(as_text(at(b, "id")));
         solids.push_back(at(b, "solidIndex"));
     }
     const Value episodes = support_episodes(data_, at(fields(program), "profile"), target_owners);

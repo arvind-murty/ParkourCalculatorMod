@@ -13,8 +13,7 @@ namespace pkc::test {
 Value scene_for(const Array& solids, const Value& bounds) {
     Array blocks;
     for (std::size_t i = 0; i < solids.size(); ++i)
-        blocks.push_back(object({{"id", text(std::to_string(i))}, {"sourceBlock", text(std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
+        blocks.push_back(object({{"id", text(std::to_string(i))}, {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
     return object({{"collisionScene", object({{"bounds", bounds}, {"solids", array(solids)}})}, {"blocks", array(blocks)}});
 }
 

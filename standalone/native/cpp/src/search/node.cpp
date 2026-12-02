@@ -225,7 +225,7 @@ bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& a
     const std::string target = group_end < static_cast<std::int64_t>(anchors.size())
                                    ? anchors[group_end]
                                    : task_block;
-    const bool landed = program.terminal_support.value && scene.owner(*program.terminal_support.value) == scene.owner(target);
+    const bool landed = program.terminal_support.value && *program.terminal_support.value == target;
     const std::int64_t reached = landed ? std::min<std::int64_t>(group_end + 1, anchors.size()) : anchor_index;
     return !scene.audit(program, anchors, reached).reason;
 }
@@ -235,8 +235,8 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
                                                         const Program& program) {
     std::set<std::string> excluded;
     for (const auto& d : scene.visit_state(program).departed) excluded.insert(d);
-    for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(scene.owner(anchors[a]));
-    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(scene.owner(task_block));
+    for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(anchors[a]);
+    if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(task_block);
     return [excluded](const std::string& name) { return !excluded.count(name); };
 }
 
@@ -743,7 +743,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     for (const auto& b : items(at(scene, "blocks"))) {
         std::vector<double> key;
         for (const auto& v : items(solids.at(as_int(at(fields(b), "solidIndex"))))) key.push_back(num(v).value);
-        by_box[key] = anchors.owner(as_text(at(fields(b), "id")));
+        by_box[key] = as_text(at(fields(b), "id"));
     }
     const Value* hits = get(scene, "ceilingHits");
     const std::vector<FaceOption> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
@@ -778,7 +778,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
     if (enabled("normal"))
         add_jump("anchor", text(next_owner),
-                 landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return anchors.owner(b) == next_owner; })));
+                 landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
     for (const auto& option : undersides) {
         if (std::none_of(option.members.begin(), option.members.end(), [&](std::int64_t i) { return kinds.ceiling_solids.count(i); }))
             continue;

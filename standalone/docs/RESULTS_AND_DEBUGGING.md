@@ -129,8 +129,7 @@ its own movement in words: run ticks on a block, jumps, walk-offs, the obstacle 
 keeps to (`keeps to the Z- side of B6+B7, then the X+ side of B6`; a side bounded on two
 axes names both faces, `the Z- side of B13B and the Z+ side of B6+B7`, the free space
 between them), ceiling hits, grinds with the side of the box they enter from, step cases,
-and landings. A block of several boxes names each `id#index` (`STAIR#0`, `STAIR#1`), as the
-solve's support ids do. A landing input ends an airtime, so the ground inputs after it
+and landings. A landing input ends an airtime, so the ground inputs after it
 are run ticks. A node can start on a landing input, after a two-tick jump. Each node then
 gets a section with its outcome, the same repair detail as a route (obstacle checks,
 rejected options, every alternative solved with its requests, families, kept choice) and

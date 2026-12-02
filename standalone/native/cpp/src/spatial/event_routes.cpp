@@ -164,8 +164,7 @@ Value build_route_domain(const Value& scene_value, const Value& task, std::optio
     // Each solid's six expanded faces, owned by the last block on the solid.
     std::map<std::int64_t, Value> owners;
     for (const auto& b : items(at(scene, "blocks"))) {
-        const Value* source = get(fields(b), "sourceBlock");
-        owners[as_int(at(fields(b), "solidIndex"))] = source ? *source : at(fields(b), "id");
+        owners[as_int(at(fields(b), "solidIndex"))] = at(fields(b), "id");
     }
     std::vector<std::pair<std::string, Value>> features;
     const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
@@ -307,8 +306,7 @@ Value support_episodes(const Value& data_value, const Value& profile_value, cons
         std::set<std::string> owner_set;
         std::set<std::int64_t> solid_set;
         for (const Object* b : blocks) {
-            const Value* source = get(*b, "sourceBlock");
-            owner_set.insert(as_text(source ? *source : at(*b, "id")));
+            owner_set.insert(as_text(at(*b, "id")));
             solid_set.insert(as_int(at(*b, "solidIndex")));
         }
         const double height = num(position[static_cast<std::size_t>(std::min(tick + 1, duration))]).value;

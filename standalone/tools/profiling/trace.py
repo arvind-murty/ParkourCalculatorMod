@@ -165,9 +165,8 @@ def repair_trace(repair, final=False):
 
 
 def block_names(scene):
-    """Box -> name; a block of several boxes names each `id#index`, as the solve's support ids do."""
-    return {tuple(box):block['id']+(f'#{i}' if len(block['boxes']) > 1 else '') for block in (scene or {}).get('blocks',[])
-            for i,box in enumerate(block.get('boxes',[]))}
+    """Box -> block id; a scene block is one box."""
+    return {tuple(box):block['id'] for block in (scene or {}).get('blocks',[]) for box in block.get('boxes',[])}
 
 
 # Rows putting the player beside a case's block before the case, as (row name, ticks after the case input, axes): the
@@ -857,7 +856,7 @@ def render(report, requests, routes, stop, trees):
                   f'{screens.get("infeasible", 0)} proved infeasible.','']
     blocks = (result.get('effectiveRequest') or {}).get('blocks',[])
     if blocks:
-        lines += ['## Blocks','','Collision boxes in world coordinates, exact; a block of several boxes lists each.','']
+        lines += ['## Blocks','','Collision boxes in world coordinates, exact.','']
         lines += table(['Block','X','Y','Z'],
                        [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in block_names(dict(blocks=blocks)).items()])
     lines += ['## Route tree','','Each frame extends one parent route to the next anchor. Route `F.N` is route N of frame F.','']

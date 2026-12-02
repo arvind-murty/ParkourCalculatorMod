@@ -170,9 +170,8 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     };
     for (const auto& b : blocks) {
         const Object& block = fields(b);
-        const Value* source = get(block, "sourceBlock");
-        if (!owners.count(as_text(source ? *source : at(block, "id")))) continue;
         const std::string& id = as_text(at(block, "id"));
+        if (!owners.count(id)) continue;
         table.blocks.insert(id);
         const double feet = num(at(block, "top")).value;
         auto trace = jump_traces_.find(feet);

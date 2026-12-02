@@ -935,21 +935,13 @@ TEST(AnchorPolicyTests, SetupDoesNotAdmitAnIntermediateBlockOrTwoTransferImpulse
     EXPECT_FALSE(valid(transfer(s, history(s, {"mid", "mid"}), 0, "start", "mid", true)));
 }
 
-TEST(AnchorPolicyTests, TransferUsesCurrentAnchorBoundaryAndPhysicalOwnerAliases) {
+TEST(AnchorPolicyTests, TransferUsesCurrentAnchorBoundary) {
     const Value s = scene();
     const Program p = history(s, {"mid", "mid", "goal"});
     const Value result = transfer(s, p, 1, "mid", "goal", true);
     EXPECT_TRUE(valid(result));
     EXPECT_TRUE(json_eq(json("[1]"), key(result, "preparationJumps")));
     EXPECT_TRUE(json_eq(json("[2]"), key(result, "transferJumps")));
-    Array blocks = items(key(s, "blocks"));
-    for (Value& b : blocks)
-        if (as_text(key(b, "id")) == "optional") {
-            b = with_field(b, "sourceBlock", text("start"));
-            break;
-        }
-    const Value aliased = with_field(s, "blocks", array(blocks));
-    EXPECT_TRUE(valid(transfer(aliased, history(aliased, {"optional", "mid"}), 0, "start", "mid", true)));
 }
 
 TEST(AnchorPolicyTests, SourceContactAtTargetArrivalIsPartOfTheSameTransfer) {

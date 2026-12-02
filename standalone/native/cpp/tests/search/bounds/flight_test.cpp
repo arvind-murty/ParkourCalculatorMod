@@ -148,7 +148,7 @@ std::pair<Value, Value> transfer_ceiling_scene(double x) {
     solids.push_back(box);
     put(s, "collisionScene", with_field(at(s, "collisionScene"), "solids", array(solids)));
     Array blocks = items(at(s, "blocks"));
-    blocks.push_back(object({{"id", text("ceiling")}, {"sourceBlock", text("ceiling")}, {"solidIndex", integer_value(index)},
+    blocks.push_back(object({{"id", text("ceiling")}, {"solidIndex", integer_value(index)},
                              {"bounds", array({real(x), real(x + 1), integer_value(-2), integer_value(2)})},
                              {"top", real(3.9)}}));
     put(s, "blocks", array(blocks));

@@ -60,7 +60,7 @@ Value prepare_scene(const Value& request) {
         integer(get_or_insert(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
         if (!is_bool(get_or_insert(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
         scene = fields(normalize_geometry(object(std::move(scene))));
-        if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision sub-boxes");
+        if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision blocks");
     } else if (get(scene, "collisionScene") || get(scene, "geometryBounds")) {
         fail("Full geometry requires sceneModel=collision_boxes");
     }
@@ -72,12 +72,15 @@ Value prepare_scene(const Value& request) {
             for (const auto& field : fields(block_value)) {
                 const std::string& k = field.first;
                 bool known = k == "id" || k == "bounds" || k == "top" ||
-                             (solid_scene && (k == "sourceBlock" || k == "solidIndex"));
+                             (solid_scene && k == "solidIndex");
                 shaped = shaped && known;
             }
         if (!shaped) fail("Each candidate is one rectangular support with id, bounds and top");
         auto* id = std::get_if<std::string>(&get_or_null(fields(block_value), "id").data);
         if (!id || id->empty()) fail("Each candidate support needs a nonempty ID");
+        // Face names join block ids with '+' and add " X+"-style suffixes and "#n" tie-breaks.
+        if (id->find_first_of(" +#") != std::string::npos)
+            fail("Block id '" + *id + "' contains a space, '+' or '#'");
         ids.push_back(*id);
     }
     if (std::set<std::string>(ids.begin(), ids.end()).size() != ids.size())

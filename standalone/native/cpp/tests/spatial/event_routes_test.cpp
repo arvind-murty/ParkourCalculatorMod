@@ -31,14 +31,13 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::scene_for;
 
-Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
+Value task_scene(const Value& solids_value) {
     const Array& solids = items(solids_value);
     const Value base = scene_for(solids);
     Object scene = fields(base);
     Array blocks;
     for (std::size_t i = 0; i < solids.size(); ++i) {
         Object block = fields(items(at(scene, "blocks")).at(i));
-        if (i < owners.size()) put(block, "sourceBlock", text(owners[i]));
         const Array& box = items(solids[i]);
         put(block, "top", box.at(4));
         put(block, "bounds", array({box.at(0), box.at(3), box.at(2), box.at(5)}));
@@ -148,19 +147,6 @@ TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     EXPECT_EQ(4u, items(key(geometry, "supports")).size());
     const Value task = key(data, "task");
     EXPECT_TRUE(json_eq(json(R"("1")"), key(task, "block")));
-}
-
-TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
-    const Value a = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
-    const Value b = task_scene(json("[[1, 0, 0, 2, 1, 1], [0, 0, 0, 1, 1, 1]]"), {"floor", "floor"});
-    auto id_cover = [](const Value& scene) {
-        const Value surfaces = key(domain_of(scene, kNull), "surfaces");
-        Array out;
-        for (const Value& s : items(surfaces)) out.push_back(array({key(s, "id"), key(s, "cover")}));
-        return array(out);
-    };
-    const Value x = id_cover(a), y = id_cover(b);
-    EXPECT_TRUE(json_eq(x, y));
 }
 
 TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvive) {

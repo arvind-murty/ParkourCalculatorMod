@@ -1,13 +1,13 @@
 {
   "fixture": "../../fixtures/ladder-thin-top.json",
-  "fixtureSha256": "2e149bd5484acfe5f1b66c9e0d70208ff6828e2f38ff0ff3b986429575b60eac",
+  "fixtureSha256": "e2354c8a44c6d495f60162b99cb68ca3def4ccbacea5a4fd35e777438f5b9227",
   "summary": {
     "ticks": 15,
     "objective": 0.7752554041303995,
     "violation": 0.0,
     "blockIds": [
       "start",
-      "ladder#2"
+      "ladder2"
     ],
     "entryChannel": "front:X:-1",
     "entryState": 2,
@@ -1010,7 +1010,7 @@
         ]
       },
       {
-        "id": "ladder#2@1",
+        "id": "ladder2@1",
         "bounds": [
           0.875,
           1,
@@ -1544,7 +1544,7 @@
           false
         ],
         "sourceBlock": "start@0",
-        "targetBlock": "ladder#2@1",
+        "targetBlock": "ladder2@1",
         "profileKind": "ladder"
       }
     ]
@@ -1667,7 +1667,7 @@
         false
       ],
       "sourceBlock": "start@0",
-      "targetBlock": "ladder#2@1",
+      "targetBlock": "ladder2@1",
       "profileKind": "ladder"
     }
   ],

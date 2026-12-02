@@ -181,20 +181,20 @@ class TraceTests(unittest.TestCase):
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))
         state = dict(dfs=dict(stack=[frame]))
-        scene = dict(blocks=[dict(id='b1', boxes=[low]), dict(id='b2', boxes=[high]), dict(id='b3', boxes=[lid, [0, 4, 0, 1, 5, 1]])])
+        scene = dict(blocks=[dict(id='b1', boxes=[low]), dict(id='b2', boxes=[high]), dict(id='b3', boxes=[lid]), dict(id='b4', boxes=[[0, 4, 0, 1, 5, 1]])])
         trees = node_trace(state, scene)
         requests = [dict(index=4, fingerprint='h1', status='feasible', workerStatus='Solved', backend='clarabel', seconds=.01)]
         report = dict(result=dict(best=None, termination='deadline', elapsedSeconds=1., work=dict(solverCalls=1, workerLaunches=0),
                                   expandedPrefixes=2, searchState=state, effectiveRequest=scene))
         markdown = render(report, requests, [], stop_report(state, requests), trees)
         self.assertIn('| Block | X | Y | Z |\n|---|---|---|---|\n| B1 | [0, 1] | [0, 1] | [0, 1] |\n'
-                      '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3#0 | [0, 1] | [3, 4] | [0, 1] |\n| B3#1 | [0, 1] | [4, 5] | [0, 1] |', markdown)
+                      '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3 | [0, 1] | [3, 4] | [0, 1] |\n| B4 | [0, 1] | [4, 5] | [0, 1] |', markdown)
         self.assertIn('Decision nodes solved: 3 (2 feasible, 1 no alternative survived (backtracks)). Prefixes generated: 9; '
                       'ruled out by the screens: 1; rejected by the search policy: 2 (1 when generated, 1 when taken from the '
                       'queue); expanded: 2; left unexpanded: 1.', markdown)
         # t6 follows t5's landing input, so it is a run tick; node 3.3 starts on the grind's landing input.
         self.assertIn('- node 3.1 (feasible, t0-5): runs 3 ticks on B1 (t0-2), jumps t3, lands on B2 t5\n'
-                      '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3#0 t7 from its X- '
+                      '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3 t7 from its X- '
                       'side\n    - node 3.3 (exhausted, t8-8): lands on B2 t8', markdown)
         self.assertIn('Solved children: node 3.1.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 disk '
                       'control relaxation.\nMinimum run ticks: ceiling jump under B3 after 1 run tick, landing after 9 inputs '

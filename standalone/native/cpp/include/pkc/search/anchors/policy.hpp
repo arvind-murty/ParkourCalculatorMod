@@ -41,7 +41,6 @@ class AnchorScene {
 public:
     explicit AnchorScene(Value scene);
 
-    std::string owner(const std::string& block) const;                // owner(scene, block)
     std::optional<std::string> face(const std::vector<Box>& boxes) const;  // face_namer(scene)(boxes)
     std::string support_face(const std::string& support) const;
     std::vector<Visit> visits(const Program& program) const;
@@ -71,7 +70,6 @@ private:
     Value scene_;
     SceneGeometry geometry_;
     SolidOwners owners_;
-    std::map<std::string, std::string> block_owner_;      // first block of an id: sourceBlock or id
     std::map<std::string, std::int64_t> block_solid_;     // first block of an id: its solid
     std::map<std::vector<double>, std::int64_t> solid_index_;  // owned solids by their box (the last of equal boxes)
     std::map<std::vector<double>, std::string> box_owner_;     // box_owners: the last block on a box names it

@@ -189,8 +189,7 @@ using Side = std::vector<Row>;
 std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
     Array blocks;
     for (std::size_t i = 0; i < items(solids).size(); ++i)
-        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
                                  {"top", items(items(solids)[i]).at(4)}}));
     const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
     GenerationContext c;
@@ -668,8 +667,7 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
 std::vector<Side> clears(const Value& solids, const std::string& kind) {
     Array blocks;
     for (std::size_t i = 0; i < items(solids).size(); ++i)
-        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"sourceBlock", text("b" + std::to_string(i))},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+        blocks.push_back(object({{"id", text("b" + std::to_string(i))}, {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
                                  {"top", items(items(solids)[i]).at(4)}}));
     const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
     GenerationContext c;
@@ -881,8 +879,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     const std::vector<std::string> names{"floor", "c1", "c2"};
     Array blocks;
     for (std::size_t i = 0; i < names.size(); ++i)
-        blocks.push_back(object({{"id", text(names[i])}, {"sourceBlock", text(names[i])},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
+        blocks.push_back(object({{"id", text(names[i])}, {"solidIndex", integer_value(static_cast<std::int64_t>(i))},
                                  {"top", items(items(solids)[i]).at(4)}}));
     const Value scene = object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
     GenerationContext c;

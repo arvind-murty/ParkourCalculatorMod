@@ -285,8 +285,7 @@ SolidOwners solid_owners(const Value& scene) {
     SolidOwners result;
     for (const auto& b : items(at(fields(scene), "blocks"))) {
         const Object& block = fields(b);
-        const Value* source = get(block, "sourceBlock");
-        result[as_int(at(block, "solidIndex"))].insert(as_text(source ? *source : at(block, "id")));
+        result[as_int(at(block, "solidIndex"))].insert(as_text(at(block, "id")));
     }
     return result;
 }

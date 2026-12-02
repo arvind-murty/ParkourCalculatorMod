@@ -57,8 +57,6 @@ AnchorScene::AnchorScene(Value scene)
     for (const auto& b : items(at(fields(scene_), "blocks"))) {
         const Object& block = fields(b);
         const std::string& id = as_text(at(block, "id"));
-        const Value* source = get(block, "sourceBlock");
-        block_owner_.emplace(id, as_text(source ? *source : at(block, "id")));
         block_solid_.emplace(id, as_int(at(block, "solidIndex")));
         const std::int64_t solid = as_int(at(block, "solidIndex"));
         if (std::find(owned.begin(), owned.end(), solid) == owned.end()) owned.push_back(solid);
@@ -66,18 +64,13 @@ AnchorScene::AnchorScene(Value scene)
     for (auto i : owned) solid_index_[key_of(solids.at(i))] = i;
     for (const auto& b : items(at(fields(scene_), "blocks"))) {
         const Object& block = fields(b);
-        box_owner_[key_of(solids.at(as_int(at(block, "solidIndex"))))] = owner(as_text(at(block, "id")));
+        box_owner_[key_of(solids.at(as_int(at(block, "solidIndex"))))] = as_text(at(block, "id"));
     }
     for (const auto& option : scene_contact_options(scene_, geometry_, 1, 1)) {
         const std::set<std::int64_t> members(option.members.begin(), option.members.end());
         const std::string name = face_name(option, owners_);
         for (auto i : option.members) faces_[i].emplace_back(members, name);
     }
-}
-
-std::string AnchorScene::owner(const std::string& block) const {
-    auto found = block_owner_.find(block);
-    return found == block_owner_.end() ? block : found->second;
 }
 
 std::optional<std::string> AnchorScene::face(const std::vector<Box>& boxes) const {
@@ -191,7 +184,7 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
     Audit result;
     result.visits = visit_state(program);
     std::vector<std::string> required;
-    for (const auto& a : anchors) required.push_back(owner(a));
+    for (const auto& a : anchors) required.push_back(a);
     std::size_t index = 0;
     for (const auto& [tick, name] : visits(program))
         if (std::find(required.begin() + static_cast<std::ptrdiff_t>(std::min(index, required.size())), required.end(),
@@ -215,7 +208,7 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
 std::string AnchorScene::next_anchor(const Program& program, const std::vector<std::string>& anchors,
                                      const std::string& task) const {
     const std::size_t reached = static_cast<std::size_t>(audit(program, anchors).reached);
-    return owner(reached < anchors.size() ? anchors[reached] : task);
+    return reached < anchors.size() ? anchors[reached] : task;
 }
 
 std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advantageous_targets(
@@ -229,7 +222,7 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
         return joined(names);
     };
     std::set<std::pair<std::string, std::optional<std::string>>> keys;
-    if (p.grounded.back() && child.terminal_support.value && owner(*child.terminal_support.value) == next_owner)
+    if (p.grounded.back() && child.terminal_support.value && *child.terminal_support.value == next_owner)
         keys.emplace("anchor", next_owner);
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
@@ -240,14 +233,13 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
     return keys;
 }
 
-Value AnchorScene::transfer_structure(const Program& program, std::int64_t start, const std::string& source_block,
-                                      const std::string& target_block, bool complete, bool until_arrival) const {
+Value AnchorScene::transfer_structure(const Program& program, std::int64_t start, const std::string& source,
+                                      const std::string& target, bool complete, bool until_arrival) const {
     const Profile& p = program.profile;
     const std::int64_t n = p.duration;
     std::vector<std::int64_t> launches;
     for (std::int64_t t = start; t < n; ++t)
         if (p.grounded[t] && p.jump[t]) launches.push_back(t);
-    const std::string source = owner(source_block), target = owner(target_block);
     std::vector<Visit> contacts;
     for (auto& v : visits(program))
         if (start < v.first && v.first <= n) contacts.push_back(v);
@@ -328,13 +320,13 @@ Value AnchorScene::decision_point(const Program& program, const Value& guides) c
     const std::string name = visits(program).back().second;
     const Array& names = items(at(fields(guides), "anchors"));
     for (std::size_t k = 0; k < names.size(); ++k)
-        if (owner(as_text(names[k])) == name) return items(at(fields(guides), "points")).at(k);
+        if (as_text(names[k]) == name) return items(at(fields(guides), "points")).at(k);
     const std::set<std::string> owners =
         face_owners(scene_contact_options(scene_, geometry_, 1, 1), owners_, std::optional<std::string>(name));
     const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
     std::vector<const Array*> chosen;
     for (const auto& b : items(at(fields(scene_), "blocks")))
-        if (owners.count(owner(as_text(at(fields(b), "id"))))) chosen.push_back(&items(solids.at(as_int(at(fields(b), "solidIndex")))));
+        if (owners.count(as_text(at(fields(b), "id")))) chosen.push_back(&items(solids.at(as_int(at(fields(b), "solidIndex")))));
     Value top = (*chosen.front())[4];
     for (const Array* s : chosen)
         if (num((*s)[4]).value > num(top).value) top = (*s)[4];
@@ -648,7 +640,7 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
             if (std::find(f.members.begin(), f.members.end(), solid.at(a)) != f.members.end())
                 for (std::int64_t i : f.members)
                     if (auto o = owners.find(i); o != owners.end()) shared.insert(o->second.begin(), o->second.end());
-        shared.erase(named.owner(a));
+        shared.erase(a);
         if (!shared.empty()) {
             std::string listed;
             for (const auto& o : shared) listed += (listed.empty() ? "" : ", ") + o;
@@ -744,10 +736,10 @@ Value encounter_groups(const Value& scene_value, const std::vector<std::string>&
             }
         }
         std::set<std::string> owners;
-        for (const auto& l : landings) owners.insert(anchors.owner(l));
+        for (const auto& l : landings) owners.insert(l);
         std::optional<std::size_t> reached;
         for (std::size_t m = first + 1; m < names.size(); ++m)
-            if (owners.count(anchors.owner(names[m]))) reached = m;
+            if (owners.count(names[m])) reached = m;
         if (!reached) fail("No later guide point belongs to a landing's owner");
         const std::size_t last = *reached - 1;
         Array group_anchors, member_list, landing_list;

@@ -58,8 +58,7 @@ using Named = std::vector<std::pair<std::string, Value>>;
 Value box_scene(const Value& solids, const Named& tops) {
     Array blocks;
     for (std::size_t i = 0; i < tops.size(); ++i)
-        blocks.push_back(object({{"id", text(tops[i].first)}, {"sourceBlock", text(tops[i].first)},
-                                 {"solidIndex", integer_value(static_cast<std::int64_t>(i))}, {"top", tops[i].second}}));
+        blocks.push_back(object({{"id", text(tops[i].first)}, {"solidIndex", integer_value(static_cast<std::int64_t>(i))}, {"top", tops[i].second}}));
     return object({{"collisionScene", object({{"solids", solids}})}, {"blocks", array(blocks)}});
 }
 
