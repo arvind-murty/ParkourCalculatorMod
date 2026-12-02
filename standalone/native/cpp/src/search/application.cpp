@@ -468,14 +468,6 @@ struct Session {
     std::string numerical_backend;
 };
 
-// What a session's report reads from its DFS run besides the final state.
-struct SessionSummary {
-    std::string termination;
-    std::int64_t expanded = 0;  // prefixes this session expanded
-    GateSummary interaction_gate;
-    std::int64_t viability_checked = 0, viability_excluded = 0;
-};
-
 struct GoalSearch {
     DfsState state;
     SessionSummary summary;
@@ -484,6 +476,14 @@ struct GoalSearch {
 bool same_initial(const ScalarState& a, const ScalarState& b) {
     return a.on_ground == b.on_ground && a.position.value == b.position.value &&
            a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity.value == b.velocity.value;
+}
+
+bool same_initial(const SceneInitial& a, const SceneInitial& b) {
+    for (std::size_t axis = 0; axis < a.position.size(); ++axis)
+        if (a.position[axis].value != b.position[axis].value || a.velocity[axis].value != b.velocity[axis].value)
+            return false;
+    return a.yaw.value == b.yaw.value && a.on_ground == b.on_ground &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision;
 }
 
 // The corridor the event search runs the anchor DFS under: the domain's, with no request or guide.
@@ -644,22 +644,25 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
 }
 
 // The last session's part of the event search's report, from its final DFS state `dfs`.
-Object session_report(const Session& s, const SessionSummary& last, const DfsState& dfs) {
-    const Value adapter_summary = object({{"eventAudits", integer_value(s.event_audits)},
-                                          {"requiredEventRejections", integer_value(s.required_event_rejections)},
+Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
+                      const Settings& settings) {
+    const DfsState& dfs = *state.dfs.value;
+    const RouteDomain& data = state.domain;
+    const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
+                                          {"requiredEventRejections", integer_value(totals.required_event_rejections)},
                                           {"backend", text("anchor_goals_v1")},
-                                          {"domainId", text(s.data.domain_id.value())},
+                                          {"domainId", text(data.domain_id.value())},
                                           {"filtering", text("physical_constraints_and_required_events")},
-                                          {"coverage", codec::encode(s.data.coverage)},
-                                          {"anchorPolicy", codec::encode(s.anchor_policy)},
-                                          {"guidePlan", codec::encode(s.guide_plan)},
+                                          {"coverage", codec::encode(data.coverage)},
+                                          {"anchorPolicy", codec::encode(state.anchor_policy.value())},
+                                          {"guidePlan", codec::encode(state.guide_plan.value())},
                                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
     std::vector<Generation> generations;
     for (const auto* group : {&dfs.frames, &dfs.stack, &dfs.goal_queue})
         for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
     return Object{{"windows", codec::encode(dfs.windows)},
                   {"finalAttempts", codec::encode(dfs.final_attempts)},
-                  {"corridor", codec::encode(search_corridor(s.data))},
+                  {"corridor", codec::encode(search_corridor(data))},
                   {"adapter", adapter_summary},
                   {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
@@ -670,7 +673,7 @@ Object session_report(const Session& s, const SessionSummary& last, const DfsSta
                   {"viability", object({{"checked", integer_value(last.viability_checked)},
                                         {"excluded", integer_value(last.viability_excluded)}})},
                   {"minimumRunPruning",
-                   object({{"enabled", boolean(s.minimum_run_pruning)},
+                   object({{"enabled", boolean(settings.minimum_run_pruning)},
                            {"version", integer_value(kMinimumRunPolicy)},
                            {"excluded", integer_value(static_cast<std::int64_t>(dfs.minimum_run_exclusions.size()))},
                            {"scope", text("protected_hard_anchor_ticks")},
@@ -715,19 +718,12 @@ void save_state(Run& run, const EventSearchState& state) {
     run.windows = saver->windows();
 }
 
-// The event search's totals over its sessions.
-struct EventTotals {
-    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
-    WorkCounts numerical;                      // the sessions' numerical counters (kNumericalCounts, relaxedFallback:*)
-    std::vector<RouteAllocation> allocations;  // this run's sessions
-    std::string termination = "exhausted";
-};
-
 // The event search's report: the last session's part, when a session ran, and the search's totals.
-Value event_report(Run& run, const Session& s, const EventSearchState& state, const std::optional<SessionSummary>& last,
-                   const EventTotals& totals, std::int64_t max_solver_calls, bool resumed) {
+Value event_report(const EventSearchResult& search, const Settings& settings) {
+    const EventSearchState& state = search.state;
+    const EventTotals& totals = search.totals;
     const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
-    Object report = last ? session_report(s, *last, *dfs) : Object{};
+    Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
     const std::string status = state.best.value                   ? "feasible"
                                : totals.termination == "cancelled" ? "cancelled"
                                                                    : "unknown";
@@ -740,11 +736,11 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
     for (const char* k : kNumericalCounts) work[k] = 0;
     for (const auto& [name, n] : totals.numerical.items) work[name] = n;
     work["solverCalls"] = totals.calls;
-    work["maxSolverCalls"] = max_solver_calls;
+    work["maxSolverCalls"] = settings.max_solver_calls;
     put(report, "work", codec::encode(work));
     put(report, "expandedPrefixes", integer_value(totals.expanded));
-    put(report, "elapsedSeconds", real(seconds_now() - s.started));
-    put(report, "compiler", codec::encode(run.counted.summary()));
+    put(report, "elapsedSeconds", real(search.elapsed_seconds));
+    put(report, "compiler", codec::encode(search.compiler));
     const char* backend = dfs ? "anchor_goals_v1" : "event_goals_v1";
     put(report, "backend", text(backend));
     put(report, "routeAttempts", codec::encode(totals.allocations));
@@ -755,7 +751,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
     put(report, "coverageProven", boolean(false));
     put(report, "objectiveOptimalityProven", boolean(false));
     put(report, "minimumTicksProven", boolean(false));
-    put(report, "resume", object({{"exact", boolean(resumed)}, {"session", integer_value(state.sessions)}}));
+    put(report, "resume", object({{"exact", boolean(search.resumed)}, {"session", integer_value(state.sessions)}}));
     if (dfs) {
         std::int64_t restorations = 0;
         for (const MinimumRunExclusion& r : dfs->minimum_run_exclusions) restorations += r.restored.value_or(false);
@@ -786,7 +782,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
     }
     put(report, "routeGeneration",
         object({{"backend", text(backend)},
-                {"events", integer_value(static_cast<std::int64_t>(s.graph.events.size()))},
+                {"events", integer_value(static_cast<std::int64_t>(state.graph.events.size()))},
                 {"expansions", integer_value(totals.used_expansions)},
                 {"materializations", integer_value(totals.used_materializations)},
                 {"coverage", codec::encode(state.domain.coverage)},
@@ -795,7 +791,7 @@ Value event_report(Run& run, const Session& s, const EventSearchState& state, co
 }
 
 // The event route search over the request's sessions.
-Value search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
+EventSearchResult search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
                           const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits& limits = settings.discovery;
@@ -935,9 +931,12 @@ Value search_event_routes(Run& run, const SearchTask& input, const Settings& set
     if (seconds_now() >= deadline) totals.termination = "deadline";
     else if (totals.calls >= settings.max_solver_calls) totals.termination = "numerical_call_limit";
     else if (totals.expanded >= max_prefixes) totals.termination = "prefix_limit";
-    const Value report = event_report(run, s, state, last, totals, settings.max_solver_calls, saved.has_value());
+    totals.event_audits = s.event_audits;
+    totals.required_event_rejections = s.required_event_rejections;
+    const double elapsed = seconds_now() - started;
+    const CompilerSummary compiler = run.counted.summary();
     if (progress) save_state(run, state);
-    return report;
+    return {std::move(state), std::move(last), std::move(totals), compiler, elapsed, saved.has_value()};
 }
 
 Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
@@ -1017,26 +1016,32 @@ Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOpti
     return out;
 }
 
+Value to_value(const CaseSearchResult& result, const Settings& settings) {
+    if (const auto* search = std::get_if<EventSearchResult>(&result)) return event_report(*search, settings);
+    const auto& stopped = std::get<InterruptedSearchResult>(result);
+    return object({{"status", text(stopped.termination == "cancelled" ? "cancelled" : "unknown")},
+                   {"termination", text(stopped.termination)},
+                   {"best", kNull},
+                   {"windows", array({})},
+                   {"finalAttempts", array({})},
+                   {"routeGeneration", kNull},
+                   {"expandedPrefixes", integer_value(0)},
+                   {"movementGeneration", array({})},
+                   {"work", codec::encode(stopped.work)},
+                   {"compiler", codec::encode(stopped.compiler)},
+                   {"elapsedSeconds", real(stopped.elapsed_seconds)},
+                   {"threshold", real(0.)},
+                   {"objectiveOptimalityProven", boolean(false)},
+                   {"minimumTicksProven", boolean(false)}});
+}
+
 // The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
+CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
                             const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
     const auto unfinished = [&](const std::string& reason) {
-        return object({{"status", text(reason == "cancelled" ? "cancelled" : "unknown")},
-                       {"termination", text(reason)},
-                       {"best", kNull},
-                       {"windows", array({})},
-                       {"finalAttempts", array({})},
-                       {"routeGeneration", kNull},
-                       {"expandedPrefixes", integer_value(0)},
-                       {"movementGeneration", array({})},
-                       {"work", codec::encode(work.summary())},
-                       {"compiler", codec::encode(Compiler(true).summary())},
-                       {"elapsedSeconds", real(seconds_now() - started)},
-                       {"threshold", real(0.)},
-                       {"objectiveOptimalityProven", boolean(false)},
-                       {"minimumTicksProven", boolean(false)}});
+        return InterruptedSearchResult{reason, work.summary(), Compiler(true).summary(), seconds_now() - started};
     };
     if (run.cancelled()) return unfinished("cancelled");
     const WorkOnlyMode mode(settings.work_only);
@@ -1068,7 +1073,7 @@ bool same_points(const std::vector<std::array<Num, 2>>& a, const std::vector<std
 WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
     const Route& route = best.route.value();
-    if (!json_equal(to_value(route.initial), to_value(scene.initial)))
+    if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route, {0});
     const VerticalCheck check = validate_vertical_schedule(route, best.profiles.value(), scheduled);
@@ -1134,25 +1139,23 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const Value result = find_checkpoint_route(run, task, settings, {identity});
-    Array validation;
-    const Object& r = fields(result);
-    if (!is_null(at(r, "best"))) {
+    const CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
+    std::vector<WitnessReplay> validation;
+    const auto* search = std::get_if<EventSearchResult>(&result);
+    if (search && search->state.best.value) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
-        // The replay checks the written result: the report's incumbent and the request it solved.
-        const Incumbent best = codec::from_value<Incumbent>(at(r, "best"), "best");
-        const SearchTask solved_task = codec::from_value<SearchTask>(at(r, "task"), "task");
-        const WitnessReplay checked = replay_witness(solved_task.scene, best.witness);
-        validation.push_back(codec::encode(checked));
+        const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best.value->witness);
+        validation.push_back(checked);
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
-    const Value validation_value = array(std::move(validation));
+    const Value result_value = to_value(result, settings);
+    const Value validation_value = codec::encode(validation);
     if (options.make_saver) {
         const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
-        saver->finish(result, validation_value);
+        saver->finish(result_value, validation_value);
     }
-    return object({{"result", result}, {"validation", validation_value}});
+    return object({{"result", result_value}, {"validation", validation_value}});
 }
 
 }  // namespace pkc

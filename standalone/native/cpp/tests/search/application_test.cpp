@@ -226,8 +226,44 @@ struct WorkOnly {  // work-only mode for the scope
     ~WorkOnly() { set_work_only(false); }
 };
 
-// Only the work-only half: the timed replay's Timeout needs the 5 s compile budget inside replay_witness
-// (application.cpp:1253) to expire, which no test can make happen without a clock seam.
+TEST(RelaxedAutomaticSearchTests, ReplayPreservesEveryInitialComponentAndOptionalFlag) {
+    REQUIRE_WORKER();
+    const Value result = search({{"work_only", boolean(true)}});
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
+    const RouteBest best = incumbent(result);
+    WorkOnly mode;
+    const auto rejects_initial_change = [&](const Scene& changed) {
+        try {
+            replay_witness(changed, best);
+            ADD_FAILURE() << "Changed initial state reached physical replay";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ("Replay changed the original initial state", error.what());
+        }
+    };
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        SCOPED_TRACE(axis);
+        Scene changed = scene;
+        changed.initial.position[axis].value += 1;
+        rejects_initial_change(changed);
+        changed = scene;
+        changed.initial.velocity[axis].value += 1;
+        rejects_initial_change(changed);
+    }
+    Scene changed = scene;
+    changed.initial.yaw.value += 1;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.on_ground = false;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.previous_horizontal_collision = false;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.yaw = Num{scene.initial.yaw.value, false};
+    EXPECT_TRUE(replay_witness(changed, best).passed);
+}
+
+// Timed replay depends on its real compile deadline; this covers the work-only path.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
     const Value result = search({{"work_only", boolean(true)}});

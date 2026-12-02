@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../coefficient_records.hpp"
@@ -33,6 +34,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/value.hpp"
+#include "pkc/work.hpp"
 
 namespace pkc {
 
@@ -273,6 +275,40 @@ struct Settings {
 
 Settings prepare_search_settings(const Value& fixture, const SolveCaseOptions& options, const SearchTask& task);
 
+struct SessionSummary {
+    std::string termination;
+    std::int64_t expanded = 0;  // prefixes this session expanded
+    GateSummary interaction_gate;
+    std::int64_t viability_checked = 0, viability_excluded = 0;
+};
+
+struct EventTotals {
+    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
+    WorkCounts numerical;                      // the sessions' numerical counters (kNumericalCounts, relaxedFallback:*)
+    std::vector<RouteAllocation> allocations;  // this run's sessions
+    std::string termination = "exhausted";
+    std::int64_t event_audits = 0, required_event_rejections = 0;
+};
+
+struct EventSearchResult {
+    EventSearchState state;
+    std::optional<SessionSummary> last;
+    EventTotals totals;
+    CompilerSummary compiler;
+    double elapsed_seconds = 0;
+    bool resumed = false;
+};
+
+struct InterruptedSearchResult {
+    std::string termination;
+    WorkSummary work;
+    CompilerSummary compiler;
+    double elapsed_seconds = 0;
+};
+
+using CaseSearchResult = std::variant<EventSearchResult, InterruptedSearchResult>;
+Value to_value(const CaseSearchResult& result, const Settings& settings);
+
 // The empty program at a scene's vector initial state.
 Program empty_program(const SceneInitial& initial, double threshold);
 // The ordinary jump from `source_top` to `target_top`: (duration, positions), or nullopt when it never lands.
@@ -305,7 +341,7 @@ struct CheckpointIdentity {
     std::int64_t search_horizon = 0;
 };
 // The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
+CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
                             const Nullable<CheckpointIdentity>& checkpoint_identity);
 
 }  // namespace pkc

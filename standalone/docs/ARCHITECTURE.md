@@ -54,6 +54,10 @@ The input boundary also resolves execution budgets, discovery limits and the sce
 settings. The session loop receives these records; it does not parse fixture settings. Post-alarm selection uses
 the `PostAlarm` enum, encoded by its name only at input/output and identity boundaries.
 
+Search returns an owning typed result containing its state, session summary and totals, or an interrupted result.
+The solve boundary replays its typed incumbent on the task's scene before serializing the final report. The
+writers read those same records; search orchestration does not read its serialized output to continue computing.
+
 The report and checkpoints are written by the checkpoint store (`io/store`); `--records` adds the
 [search records](design/SEARCH_RECORDS.md) (`io/search_records`).
 
