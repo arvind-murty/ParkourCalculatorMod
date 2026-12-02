@@ -10,6 +10,9 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
 
 - One encounter per obstacle cluster (touching solids) per landing segment; its sides are the maximal free rectangles
   around the cluster's members active at the player's height. Free pieces narrower than 0.012 are dropped.
+- A side's rows are named `avoidance:<solids>`, the scene solids whose expanded face the row holds the player beyond,
+  so a reader takes the obstacle from the row. The name is not part of a row's identity: rows with the same bound
+  are one row.
 - A segment's obstacles come only from its launch block's block table; one flight cannot touch other solids.
 - In anchor search an obstacle gets passages only once a solve hits it; obstacles no solve touches are ignored.
 - One builder serves generation and collision repair; later domains are conditioned on actual earlier rows.
@@ -265,7 +268,7 @@ witness's exact rows (avoidance, contact-region, contact-check and contact-repai
 rows) before it as retained position constraints; rows at or after it, which
 belong to the open stretch, are dropped, and so are `regionChoices` before it.
 The program records `settledThrough`; `append_choice` passes it to children and
-`truncate_program` clamps it. Group-end arrivals already keep every row up to the
+`truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
 arrival and record `settledThrough` = the arrival tick. Every later solve builds
 `ConstraintVariants(settled=settledThrough)`, which creates no contact-check item
 before the settled tick and no item for an obstacle stretch ending by it, so a

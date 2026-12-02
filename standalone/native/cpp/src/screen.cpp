@@ -84,17 +84,11 @@ Value coefficient_request(const Value& prepared) {
     return object(std::move(message));
 }
 
-Value analysis_model(const Value& prepared, const Value& coefficient, bool open_terminal) {
+Value analysis_model(const Value& prepared, const Value& coefficient) {
     const Object& result = fields(prepared);
     const Object& route = fields(at(result, "route"));
     const Object& plan = fields(at(result, "plan"));
     const Object& vertical = fields(at(result, "vertical"));
-    Array rows;
-    for (const auto& row : items(at(plan, "walls"))) {
-        const Value& name = get_or_null(fields(row), "name");
-        bool landing = !is_null(name) && as_text(name).rfind("landing:1:", 0) == 0;
-        if (!open_terminal || !landing) rows.push_back(row);
-    }
     const Object& initial = fields(at(route, "initial"));
     auto horizontal = [&](const char* field) {
         const Array& v = items(at(initial, field));
@@ -110,7 +104,7 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
     }
     Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
     put(model, "ticks", integer_value(ticks));
-    put(model, "walls", array(std::move(rows)));
+    put(model, "walls", at(plan, "walls"));
     put(model, "contacts", at(plan, "contacts"));
     put(model, "position", horizontal("position"));
     put(model, "velocity", horizontal("velocity"));
@@ -121,9 +115,9 @@ Value analysis_model(const Value& prepared, const Value& coefficient, bool open_
     return object(std::move(model));
 }
 
-GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), kNull, coefficient,
+    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient), kNull, coefficient,
                           at(fields(at(fields(prepared), "vertical")), "y")};
     Object envelopes = fields(reachable_envelopes(analysis.model, analysis.y, parent_ticks));
     envelopes.emplace_back("modelKey", text(digest(coefficient)));

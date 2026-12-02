@@ -200,6 +200,14 @@ Array finite_rows(int axis, const Array& region, const Object& at) {
     return rows;
 }
 
+Array contact_region_rows(const Object& event, std::int64_t jump) {
+    const std::string& axis_name = as_text(at(event, "axis"));
+    const bool step = as_text(at(event, "role")) == "step";
+    const std::int64_t region_offset = as_int(at(event, "offset")) + (axis_name == "Z" || (axis_name == "Y" && step));
+    return finite_rows(axis_index(axis_name), items(bounding_region(items(at(event, "regions")))),
+                       {{"t1", integer_value(jump + region_offset)}});
+}
+
 CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks) {
     CompiledContacts out;
     const Num margin = flt(kSolverMargin);
@@ -229,10 +237,7 @@ CompiledContacts compile_contact_events(const Object& route, const Array& events
             out.horizontal.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(axis / 2)},
                                              {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
         }
-        std::int64_t region_offset = offset + (axis_name == "Z" || (axis_name == "Y" && step));
-        for (auto& row : finite_rows(axis, items(bounding_region(items(at(event, "regions")))),
-                                     {{"t1", integer_value(jump + region_offset)}}))
-            out.rows.push_back(std::move(row));
+        for (auto& row : contact_region_rows(event, jump)) out.rows.push_back(std::move(row));
         std::int64_t direction = as_int(at(event, "direction"));
         for (const auto& avoid : listed(event, "avoidOffsets"))
             if (axis != 1)

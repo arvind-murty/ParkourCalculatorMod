@@ -7,5 +7,9 @@
   ],
   "airtimes": [12],
   "runBounds": [[0, 6]],
-  "maxTotalRunTicks": 6
+  "maxTotalRunTicks": 6,
+  "sharedMovement": true,
+  "contactEvents": [
+    {"leg": 0, "axis": "Y", "direction": -1, "offset": 11, "role": "landing", "plane": 1, "box": [4, 0, 0, 5, 1, 1]}
+  ]
 }

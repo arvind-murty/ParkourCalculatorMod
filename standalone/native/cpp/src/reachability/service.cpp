@@ -244,7 +244,6 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     // analysis_key: interaction_context_key over the preparation it models.
     const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
                                            {"context", object({{"prepared", text(prepared->key)},
-                                                               {"openTerminal", boolean(true)},
                                                                {"scope", Value{nullptr}},
                                                                {"initialIntervals", Value{nullptr}},
                                                                {"parentTicks", parent}})}}));
@@ -255,7 +254,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
             return std::make_shared<const Value>(compiled(coefficient_compiler, prepared->result, request));
         });
         return std::make_shared<const GateAnalysis>(analyze_prepared(
-            prepared->result, *coefficient, true,
+            prepared->result, *coefficient,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
 }
@@ -268,7 +267,7 @@ Value InteractionGate::analyze_model(const Value& route, const Value& plan, cons
                                      [&]() -> std::shared_ptr<const Value> {
         return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
     });
-    const Value model = analysis_model(prepared, *coefficient, false);
+    const Value model = analysis_model(prepared, *coefficient);
     const Value& y = at(fields(vertical), "y");
     const std::string key = interaction_context_key(
         object({{"model", model}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));

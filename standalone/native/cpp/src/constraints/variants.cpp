@@ -402,9 +402,12 @@ Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
     const std::int64_t direction = i64(at(face, "direction"));
     const Value& plane_value = at(face, "plane");
     const Num plane = std::holds_alternative<std::int64_t>(plane_value.data) ? whole(i64(plane_value)) : flt(d(plane_value));
+    // The name lists the solids whose face this is, so the row's obstacle is read off the row, never guessed.
+    std::string name = "avoidance:";
+    for (const auto& owner : items(at(face, "owners"))) name += (name.back() == ':' ? "" : ",") + std::to_string(i64(owner));
     return object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"mode", at(face, "axis")},
                    {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
-                   {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text("avoidance")}});
+                   {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text(name)}});
 }
 
 std::string ConstraintVariants::effective_key(const Array& rows) const {

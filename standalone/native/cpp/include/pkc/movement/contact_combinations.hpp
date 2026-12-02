@@ -21,6 +21,9 @@ Value bounding_region(const Array& regions);
 Value expanded_face(const Array& box, int axis, const Num& clearance);
 // finite_rows(axis, region, **at): `at` holds the trailing keys (t1, or leg and offset).
 Array finite_rows(int axis, const Array& region, const Object& at);
+// The region rows ('contact:region') of a route contact event whose leg jumps at `jump`: its finite region on the
+// tangent X and Z axes, at the event's tick, one later for a Z contact or a step.
+Array contact_region_rows(const Object& event, std::int64_t jump);
 struct CompiledContacts {
     Array rows, horizontal, scene, vertical;
 };

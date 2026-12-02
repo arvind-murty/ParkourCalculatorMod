@@ -11,6 +11,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/repair.hpp"
@@ -40,8 +41,9 @@ bool holds(const std::vector<Array>& keys, const Array& key) {
     return std::any_of(keys.begin(), keys.end(), [&](const Array& k) { return json_equal(k, key); });
 }
 
-// The program's prefix retained up to the best candidate. Rows are identified by their canonical JSON, which tells
-// integers from reals and keeps -0.0.
+// The program's prefix retained up to the best candidate: the walls the repair chose (its route's own constraints)
+// that the plan still holds. Every other wall is compiled again from the program itself. Rows are identified by
+// their canonical JSON, which tells integers from reals and keeps -0.0.
 Object retain_prefix(const Value& program, const Value& best_value) {
     Object result = fields(program);
     erase(result, "repairState");
@@ -51,7 +53,11 @@ Object retain_prefix(const Value& program, const Value& best_value) {
     std::vector<std::string> identities;
     for (const auto& r : retained) identities.push_back(canonical_json(r));
     const Object& best = fields(best_value);
-    for (const auto& row_value : items(at(fields(at(best, "plan")), "walls"))) {
+    const Object& plan = fields(at(best, "plan"));
+    std::vector<std::string> repaired;
+    for (const auto& w : route_constraint_walls(fields(at(best, "route")), items(at(plan, "events"))))
+        repaired.push_back(canonical_json(w));
+    for (const auto& row_value : items(at(plan, "walls"))) {
         const Object& row = fields(row_value);
         if (json_equal(get_or_null(row, "mode"), text("F"))) fail("Checkpoint retention must not fix a facing");
         const Value& name = get_or(row, "name", text(""));
@@ -62,6 +68,7 @@ Object retain_prefix(const Value& program, const Value& best_value) {
                 chosen.emplace_back(k, v);
         const Value chosen_value = object(std::move(chosen));
         std::string identity = canonical_json(chosen_value);
+        if (std::find(repaired.begin(), repaired.end(), identity) == repaired.end()) continue;
         if (std::find(identities.begin(), identities.end(), identity) == identities.end()) {
             retained.push_back(chosen_value);
             identities.push_back(std::move(identity));
