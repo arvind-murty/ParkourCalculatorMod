@@ -203,10 +203,10 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             if (intersection(cells[c], box)) incident.push_back(static_cast<std::int64_t>(c));
         air_keys.push_back(key);
         graph.regions.push_back(
-            {key, "air_volume", {box}, incident, {}, {}, Value{nullptr}, "transit:" + geometry_key(box_value(box))});
+            {key, "air_volume", {box}, incident, {}, {}, "transit:" + geometry_key(box_value(box))});
     }
     for (const SupportComponent& s : supports)
-        graph.regions.push_back({s.key, "support_surface", s.cover, s.cells, {s.owner}, s.solids, Value{nullptr}, ""});
+        graph.regions.push_back({s.key, "support_surface", s.cover, s.cells, {s.owner}, s.solids, ""});
     auto link = [&](const std::string& source, const std::string& target, const std::string& kind,
                     std::vector<NumBox> cover, std::vector<std::int64_t> portal_ids,
                     std::vector<std::int64_t> patch_ids) {

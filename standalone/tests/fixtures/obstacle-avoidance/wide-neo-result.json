@@ -394,8 +394,7 @@
       "allocation": [
         0
       ],
-      "stage": "jump",
-      "passageFailures": []
+      "stage": "jump"
     },
     "groundRunTicks": 0,
     "route": {

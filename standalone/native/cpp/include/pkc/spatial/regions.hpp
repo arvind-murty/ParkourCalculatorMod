@@ -36,7 +36,6 @@ struct GeometryRegion {
     std::vector<std::int64_t> cells;
     std::vector<std::string> owners;
     std::vector<std::int64_t> solids;
-    Value predicate;          // null: no region carries a predicate
     std::string transit_key;  // empty for a support surface
 };
 

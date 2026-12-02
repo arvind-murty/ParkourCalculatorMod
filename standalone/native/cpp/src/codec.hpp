@@ -1,7 +1,6 @@
 // Strict conversion between typed records and JSON values. Each record lists its fields once in a describe() overload
 // in namespace pkc::codec, found by argument-dependent lookup; Reader and Writer walk that list to decode and encode,
-// so the two directions cannot disagree. A record marks itself with PKC_RECORD; one with an `annotations` member keeps
-// the keys no field claims there instead of failing on them.
+// so the two directions cannot disagree. A record marks itself with PKC_RECORD; a key no field claims is an error.
 #pragma once
 
 #include <algorithm>
@@ -69,11 +68,6 @@ struct IsMemoized : std::false_type {};
 #define PKC_MEMOIZED(T) \
     template <>         \
     struct IsMemoized<T> : std::true_type {}
-
-template <class T, class = void>
-struct HasAnnotations : std::false_type {};
-template <class T>
-struct HasAnnotations<T, std::void_t<decltype(std::declval<T&>().annotations)>> : std::true_type {};
 
 // Declared up front because records and containers nest in each other.
 template <class T>
@@ -259,14 +253,6 @@ public:
             }
     }
 
-    // Keys no field claimed: an error, or a record's annotations.
-    Object rest() const {
-        Object rest;
-        for (std::size_t i = 0; i < fields_.size(); ++i)
-            if (!used_[i]) rest.push_back(fields_[i]);
-        return rest;
-    }
-
     void finish() const {
         for (std::size_t i = 0; i < fields_.size(); ++i)
             if (!used_[i]) fail(path_, "unknown key " + fields_[i].first);
@@ -408,8 +394,6 @@ public:
         for (const auto& [key, value] : map.items) fields_->emplace_back(key, encode(value));
     }
 
-    void extend(const Object& rest) { fields_->insert(fields_->end(), rest.begin(), rest.end()); }
-
     Value done() { return {std::shared_ptr<const Object>(std::move(fields_))}; }
 
 private:
@@ -526,13 +510,6 @@ public:
     template <class T>
     std::enable_if_t<IsRecord<T>::value> add(const T& record) {
         describe(record, *this, static_cast<T*>(nullptr));
-        if constexpr (HasAnnotations<T>::value) {
-            word(record.annotations.size());
-            for (const auto& [key, value] : record.annotations) {
-                add(key);
-                add(value);
-            }
-        }
     }
 
     std::pair<std::uint64_t, std::uint64_t> value() const { return {a_, b_}; }
@@ -620,11 +597,7 @@ template <class T>
 std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Path& path) {
     Reader reader(value, path);
     describe(out, reader, static_cast<T*>(nullptr));
-    if constexpr (HasAnnotations<T>::value) {
-        out.annotations = reader.rest();
-    } else {
-        reader.finish();
-    }
+    reader.finish();
 }
 
 template <class T>
@@ -638,10 +611,8 @@ template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode_fields(const T& record) {
     FieldCount fields;
     describe(record, fields, static_cast<T*>(nullptr));
-    if constexpr (HasAnnotations<T>::value) fields.count += record.annotations.size();
     Writer writer(fields.count);
     describe(record, writer, static_cast<T*>(nullptr));
-    if constexpr (HasAnnotations<T>::value) writer.extend(record.annotations);
     return writer.done();
 }
 

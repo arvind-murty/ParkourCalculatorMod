@@ -199,7 +199,6 @@ void describe(R& p, V& v, Plan*) {
     v.req("walls", p.walls);
     v.req("allocation", p.allocation);
     v.req("stage", p.stage);
-    v.req("passageFailures", p.passage_failures);
     v.req("contacts", p.contacts);
     v.req("sceneContacts", p.scene_contacts);
     v.opt("ladderTicks", p.ladder_ticks);

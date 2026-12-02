@@ -151,7 +151,6 @@ struct Plan {
     std::vector<ConstraintRow> walls;
     std::vector<std::int64_t> allocation;
     std::string stage;
-    std::vector<Value> passage_failures;
     std::vector<HorizontalContact> contacts;
     std::vector<SceneContact> scene_contacts;
     std::optional<std::vector<bool>> ladder_ticks, sneak;

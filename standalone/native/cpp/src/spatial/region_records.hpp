@@ -29,7 +29,6 @@ void describe(R& r, V& v, GeometryRegion*) {
     v.req("cells", r.cells);
     v.req("owners", r.owners);
     v.req("solids", r.solids);
-    v.req("predicate", r.predicate);
     v.req("transit_key", r.transit_key);
 }
 
