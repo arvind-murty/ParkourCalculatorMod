@@ -42,7 +42,7 @@ struct NodeHooks {
     std::function<void(const Repair& repair)> progress;  // the check's progress callback; empty without on_progress
     std::function<void(const Repair& repair)> settle;    // sets the program's and the node entry's repairState
     // records the check's observation (observability/turns.hpp)
-    std::function<void(const std::string& model, const std::string& status, double elapsed,
+    std::function<void(const std::string& model, NodeStatus status, double elapsed,
                        const std::optional<WorkSummary>& metrics)>
         observe;
     // replay the validated positions into the program's ancestors' observations
@@ -59,7 +59,7 @@ struct NodeOptions {
     std::optional<NodeEntry> saved;  // the node table's entry for this identity
     GuidePlan guide_plan;  // the adapter's
     std::int64_t span = 0, solve_interval = 1;
-    std::string numerical = "ipopt";
+    NumericalBackend numerical = NumericalBackend::ipopt;
     std::int64_t frame = 0;  // the frame's id
     double candidate_seconds = 1;
 };

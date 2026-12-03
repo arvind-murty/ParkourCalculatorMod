@@ -37,17 +37,13 @@ SolvePolicy policy_spec(const Value& value, bool first_witness) {
             if (!get(defaults, key)) fail("Unknown solve policy field");
         for (const auto& [key, field] : fields(value)) put(defaults, key, field);
     }
-    auto one_of = [&](const char* key, std::initializer_list<const char*> names) {
-        return std::any_of(names.begin(), names.end(), [&](const char* n) { return json_equal(at(defaults, key), text(n)); });
-    };
-    if (!json_equal(at(defaults, "version"), integer_value(1)) || !one_of("purpose", {"node", "anchor", "terminal"}) ||
-        !one_of("numerical", {"ipopt", "relaxed", "relaxed_pipeline", "full_strength"}))
-        fail("Unsupported solve policy");
+    if (!json_equal(at(defaults, "version"), integer_value(1))) fail("Unsupported solve policy");
     for (const char* key : {"stopOnFeasible", "rankEqualCost", "oracleRejection"})
         if (!std::holds_alternative<bool>(at(defaults, key).data)) fail("Solve policy flags must be boolean");
-    if (json_equal(at(defaults, "purpose"), text("terminal")) && std::get<bool>(at(defaults, "stopOnFeasible").data))
+    SolvePolicy out = codec::from_value<SolvePolicy>(object(std::move(defaults)), "solve policy");
+    if (out.purpose == PolicyPurpose::terminal && out.stop_on_feasible)
         fail("Terminal optimization cannot stop at the first feasible seed");
-    return codec::from_value<SolvePolicy>(object(std::move(defaults)), "solve policy");
+    return out;
 }
 
 bool solve_due(const SearchNotes& notes, std::int64_t interval) {
@@ -68,24 +64,24 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     auto rejected = [](const CompletedBranch& c) {
         return c.oracle_rejected.value_or(false) || c.proven.value_or(false);
     };
-    std::string status;
+    NodeStatus status = NodeStatus::suspended;
     if (result.best.value) {
-        status = "feasible";
+        status = NodeStatus::feasible;
     } else if (result.status == "error") {
-        status = "error";
+        status = NodeStatus::error;
     } else if (policy.oracle_rejection && (!complete.empty() || !unresolved.empty()) && settled &&
                generated && std::all_of(complete.begin(), complete.end(), [&](const CompletedBranch& c) {
                    return rejected(c) || unresolved.count(c.branch);
                })) {
-        status = "oracle_rejected";
+        status = NodeStatus::oracle_rejected;
     } else if ((!complete.empty() || !unresolved.empty() ||
                 (generation && generation->exhausted)) &&
                settled && generated) {
         // Exhausting repair/physical alternatives is a backtrack, not a numerical infeasibility label for this node or
         // its ancestors. A fully screened-out generator can exhaust before emitting any solve.
-        status = "exhausted";
+        status = NodeStatus::exhausted;
     } else {
-        status = "suspended";
+        status = NodeStatus::suspended;
     }
     std::vector<std::string> alternatives;
     for (const CompletedBranch& c : complete)

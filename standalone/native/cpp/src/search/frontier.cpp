@@ -9,6 +9,7 @@
 #include "../movement/settings_records.hpp"
 #include "../program_records.hpp"
 #include "../schema.hpp"
+#include "dfs_state_records.hpp"
 #include "exclusion_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -349,7 +350,7 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
     std::vector<std::size_t> removed;
     for (std::size_t i : settling) {
         SideReserve& reserve = reserves[i];
-        reserve.outcomes[node.value.value()] = result ? result->side_outcome.value() : "failed";
+        reserve.outcomes[node.value.value()] = result ? result->side_outcome.value() : SideOutcome::failed;
         if (reserve.outcomes.items.size() < reserve.forwards.size()) continue;
         removed.push_back(i);
         std::set<std::string> children;
@@ -359,7 +360,7 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
         std::vector<std::string> slack;
         for (const SideForward& f : reserve.forwards) {
             const std::string& n = std::get<0>(f).value.value();
-            if (*reserve.outcomes.find(n) == "slack") slack.push_back(n);
+            if (*reserve.outcomes.find(n) == SideOutcome::slack) slack.push_back(n);
         }
         if (slack.empty()) {
             for (const Program& child : reserve.programs) {
@@ -546,10 +547,10 @@ std::optional<Program> Frontier::run() {
                     const NodeEvaluation result = hooks_.evaluate_node(*s.node_in_flight, *s.nodes);
                     program = result.program;
                     s.node_in_flight = program;
-                    const std::string& status = result.status;
+                    const NodeStatus status = result.status;
                     if (hooks_.record) {
                         FateEvent event;
-                        event.status = status;
+                        event.status = std::string(codec::enum_name(status));
                         event.alternatives.emplace();
                         for (const Program& h : result.alternatives)
                             event.alternatives->push_back({candidate_key(h), node_id(h)});
@@ -560,12 +561,12 @@ std::optional<Program> Frontier::run() {
                         if (stored && stored->query) event.query->value = *stored->query;
                         record(taken, SearchEventKind::node_solved, std::move(event));
                     }
-                    if (status == "suspended" || status == "error") {
-                        update(status);
+                    if (status == NodeStatus::suspended || status == NodeStatus::error) {
+                        update(std::string(codec::enum_name(status)));
                         return std::nullopt;
                     }
                     s.node_in_flight.reset();
-                    if (status == "oracle_rejected" || status == "exhausted") {
+                    if (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted) {
                         settle_sides(node_id(program));
                         update();
                         continue;

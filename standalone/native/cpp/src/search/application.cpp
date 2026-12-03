@@ -338,7 +338,7 @@ TurnsSummary turns_summary(const Observations& observations) {
             g.shifted_distances.push_back(d.shifted_distance);
         }
         for (const ObservationQuery& q : e.queries) {
-            ++g.outcomes[q.status];
+            ++g.outcomes[std::string(codec::enum_name(q.status))];
             g.solver_seconds = add(g.solver_seconds, q.elapsed_seconds);
             const auto metric = [&q](const char* name) {
                 const std::int64_t* n = q.metrics.counts.find(name);
@@ -383,7 +383,7 @@ MovementSettings event_movement_settings(const Scene& scene) {
 namespace {
 
 // A node solve's services: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
-NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, const std::string& numerical,
+NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, NumericalBackend numerical,
                          double seconds) {
     const double now = seconds_now();
     auto scoped = std::make_shared<ScopedWork>(work, std::min(work->deadline.value_or(INFINITY), now + seconds));
@@ -398,7 +398,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     h.solve.work_before_solve = [scoped](const Problem&) { scoped->before_solve(); };
     h.solve.work_accepted = [scoped] { scoped->accepted(); };
     h.solve.cancelled = [&run] { return run.cancelled(); };
-    if (numerical == "relaxed" || numerical == "relaxed_pipeline" || numerical == "full_strength") {
+    if (numerical == NumericalBackend::relaxed || numerical == NumericalBackend::relaxed_pipeline ||
+        numerical == NumericalBackend::full_strength) {
         RelaxedServices relaxed;
         relaxed.full = run.full_solve();
         relaxed.cancelled = [&run] { return run.cancelled(); };
@@ -410,7 +411,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
                                   const NumericalResult& result) {
             core->remember_answer(kind, fingerprint, result);
         };
-        relaxed.pipeline = numerical == "relaxed_pipeline";
+        relaxed.pipeline = numerical == NumericalBackend::relaxed_pipeline;
         if (run.options.alarm_fraction) relaxed.alarm_fraction = *run.options.alarm_fraction;
         const auto& observer = run.options.request_observer;
         const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
@@ -422,7 +423,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
                 return result;
             };
         };
-        if (numerical == "full_strength") {
+        if (numerical == NumericalBackend::full_strength) {
             h.numerical = entry(DispatchMode::full_strength, "full_strength");
         } else {
             h.numerical = entry(DispatchMode::solve, "solve");
@@ -465,7 +466,7 @@ struct Session {
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
     std::int64_t batch_size = 24;
     bool minimum_run_pruning = true;
-    std::string numerical_backend;
+    NumericalBackend numerical_backend = NumericalBackend::ipopt;
 };
 
 struct GoalSearch {
@@ -526,7 +527,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"guidePlan", text(s.guide_plan.id)},
         {"minimumRunPolicy", s.minimum_run_pruning ? integer_value(kMinimumRunPolicy) : kNull},
         {"comparisonPolicy", integer_value(kComparisonPolicy)},
-        {"numericalBackend", text(s.numerical_backend)},
+        {"numericalBackend", codec::encode(s.numerical_backend)},
         {"routeStagePolicy", integer_value(2)},
         {"routeCommitPolicy", integer_value(1)},
         {"routeProposalPolicy", integer_value(1)},
@@ -594,7 +595,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         return solve_services(run, gate, work, s.numerical_backend,
                               std::max(.001, std::min(s.score_seconds, s.deadline - seconds_now())));
     };
-    h.begin_leg = [&run, &gate, work](const Program&, const std::string& numerical, double seconds, bool own_work) {
+    h.begin_leg = [&run, &gate, work](const Program&, NumericalBackend numerical, double seconds, bool own_work) {
         // A frame-end re-solve runs on its own work, outside the run's deadline and call budget.
         return solve_services(run, gate, own_work ? std::make_shared<SearchWork>() : work, numerical, seconds);
     };
@@ -876,7 +877,8 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     s.score_seconds = settings.seconds;
     s.batch_size = settings.max_candidates;
     s.minimum_run_pruning = settings.minimum_run_pruning;
-    s.numerical_backend = settings.post_alarm == PostAlarm::ipopt ? "relaxed" : "relaxed_pipeline";
+    s.numerical_backend =
+        settings.post_alarm == PostAlarm::ipopt ? NumericalBackend::relaxed : NumericalBackend::relaxed_pipeline;
 
     const bool progress = run.options.save_progress && run.options.make_saver;
     const std::int64_t max_prefixes = cfg.max_prefixes;

@@ -534,7 +534,7 @@ NumericalResult decided_result(const Problem& problem, double started, const cha
     result.termination = termination;
     result.worker_status.value = solver_status;
     result.tolerance = flt(kReplayTolerance);
-    result.backend = "clarabel";
+    result.backend = DiagnosticBackend::clarabel;
     result.disk = relaxed;
     return result;
 }
@@ -591,7 +591,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         confirmation.material = gap > services.material_gap;
         if (on_incumbent) on_incumbent(*result.candidate.value);
     }
-    result.backend = "ipopt";
+    result.backend = DiagnosticBackend::ipopt;
     result.disk = relaxed;
     result.confirmation = std::move(confirmation);
     return result;
@@ -637,7 +637,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
     const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
     if (!answer || ipopt.status == "cancelled" ||
         (feasible(ipopt) && sense * ipopt.candidate.value->objective.value > sense * answer->objective.value)) {
-        ipopt.backend = "ipopt";
+        ipopt.backend = DiagnosticBackend::ipopt;
         ipopt.disk = relaxed;
         ipopt.frame_end = std::move(record);
         return ipopt;
@@ -678,7 +678,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
                                  const RelaxedServices& services) {
     auto full = [&](const char* reason) {
         NumericalResult result = services.full(problem, seconds, stop_on_feasible, on_incumbent);
-        result.backend = "ipopt";
+        result.backend = DiagnosticBackend::ipopt;
         result.fallback = reason;
         return result;
     };

@@ -55,7 +55,7 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
     const std::vector<NumericalDiagnostic> none;
     for (const RouteAttempt& attempt : attempts)
         for (const NumericalDiagnostic& d : attempt.diagnostics ? *attempt.diagnostics : none) {
-            const bool ipopt = d.backend.value_or("ipopt") == "ipopt";
+            const bool ipopt = d.backend.value_or(DiagnosticBackend::ipopt) == DiagnosticBackend::ipopt;
             bump("workerLaunches", d.worker_launched);
             const bool feasible = d.status == "feasible";
             bump("feasibleSeedReturns", ipopt && !d.confirmation && !d.worker_launched && feasible);

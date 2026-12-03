@@ -94,6 +94,8 @@ struct WorkerPhase {
     bool stop_on_feasible = false;
 };
 
+enum class DiagnosticBackend { clarabel, ipopt };
+
 struct NumericalResult {
     std::int64_t version = 1;
     std::string status;  // feasible, unknown, error or cancelled
@@ -110,7 +112,7 @@ struct NumericalResult {
     Nullable<std::string> error;
     Num tolerance;
     std::vector<WorkerPhase> phases;
-    std::optional<std::string> backend;  // clarabel or ipopt; absent for a plain IPOPT solve
+    std::optional<DiagnosticBackend> backend;  // absent for a plain IPOPT solve
     std::optional<DiskRecord> disk;      // the relaxed dispatch's
     NumericalDiagnostics diagnostics;
     std::optional<Confirmation> confirmation;

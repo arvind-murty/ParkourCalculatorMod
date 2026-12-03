@@ -127,7 +127,8 @@ struct NumericalDiagnostic {
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     bool worker_launched = false;
     Nullable<std::string> worker_status;
-    std::optional<std::string> backend, fallback;
+    std::optional<DiagnosticBackend> backend;
+    std::optional<std::string> fallback;
     std::optional<DiskRecord> disk;
     std::optional<Confirmation> confirmation;
     std::optional<FrameEndRecord> frame_end;
@@ -190,20 +191,25 @@ struct RepairResume {
 
 struct RepairState;  // search/repair.hpp
 
+enum class PolicyPurpose { anchor, node, terminal };
+enum class NumericalBackend { full_strength, ipopt, relaxed, relaxed_pipeline };
+enum class NodeStatus { cancelled, error, exhausted, feasible, oracle_rejected, suspended, unknown, untested };
+
 // A solve's policy (search/feasibility.hpp policy_spec): what it solves for (a node, an anchor or the terminal),
 // whether it stops at the first feasible seed, ranks equal costs and lets the oracle reject, and its numerical backend.
 struct SolvePolicy {
     std::int64_t version = 1;
-    std::string purpose;
+    PolicyPurpose purpose = PolicyPurpose::anchor;
     bool stop_on_feasible = false, rank_equal_cost = false, oracle_rejection = false;
-    std::string numerical = "ipopt";
+    NumericalBackend numerical = NumericalBackend::ipopt;
 };
 
 // A node solve's verdict on its node (search/feasibility.hpp outcome). One the node check makes without a solve has
 // only its status and model.
 struct NodeFeasibility {
     std::optional<std::int64_t> version;
-    std::string status, model;
+    NodeStatus status = NodeStatus::suspended;
+    std::string model;
     std::optional<SolvePolicy> policy;
     std::optional<std::string> termination;
     std::optional<std::vector<std::string>> rejected_alternatives;

@@ -714,12 +714,8 @@ LegArgs DfsSearch::evaluation_args(Frame& f, const Program& program) {
     const bool final = final_frame(f);
     LegArgs args;
     args.landing = in_blocks ? *support : f.goal.block;
-    args.policy = policy_spec(object({{"purpose", text(final ? "terminal" : "anchor")},
-                                      {"stopOnFeasible", boolean(false)},
-                                      {"rankEqualCost", boolean(true)},
-                                      {"oracleRejection", boolean(true)},
-                                      {"numerical", text(options_.numerical_backend)}}),
-                              !final);
+    args.policy = SolvePolicy{1, final ? PolicyPurpose::terminal : PolicyPurpose::anchor, false, true, true,
+                              options_.numerical_backend};
     args.guide_objective = guide_objective(f);
     return args;
 }
@@ -810,11 +806,17 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const Nullable<std::string> solve_identity{result.solve_identity};
     const std::string model = result.solve_identity.value_or(identity);
     // A solve that never reached the node solve (an unscheduled route) is judged by its own status.
+    auto fallback_status = [](const std::string& status) {
+        if (status == "feasible") return NodeStatus::feasible;
+        if (status == "error") return NodeStatus::error;
+        if (status == "cancelled") return NodeStatus::cancelled;
+        return NodeStatus::unknown;
+    };
     const NodeFeasibility feasibility =
-        result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, result.status, model};
+        result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, fallback_status(result.status), model};
     const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
-            result.timings ? sum_values(*result.timings) : whole(0), "anchor", result.work,
+            result.timings ? sum_values(*result.timings) : whole(0), ObservationKind::anchor, result.work,
             node_service(*program, span, f));
     const std::optional<RouteBest>& best = result.best.value;
     if (best) replay_ancestors(*program, best->candidate.positions, model);
@@ -859,7 +861,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     }
     record->candidate_key = candidate_key(*program);
     if (notes.restored_run && notes.restored_run->frame == f.id &&
-        record->node_feasibility.value && record->node_feasibility.value->status == "oracle_rejected")
+        record->node_feasibility.value && record->node_feasibility.value->status == NodeStatus::oracle_rejected)
         f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity};
     record->score_context_key = active.score_context;
     record->guide_id = active.guide.id;
@@ -1241,7 +1243,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.prepare = [&](const Program&) { return hooks_.prepare(program); };
     h.begin = [&] {
         const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
-        entry = NodeEntry{"suspended", parent, Nullable<NodeHooks::Repair>{}};
+        entry = NodeEntry{NodeStatus::suspended, parent, Nullable<NodeHooks::Repair>{}};
         if (program.repair_state) entry.repair_state->value = program.repair_state;
         nodes[identity] = entry;
         RepairTargets targets;
@@ -1280,10 +1282,10 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         entry.repair_state = Nullable<NodeHooks::Repair>{repair};
         nodes[identity] = entry;
     };
-    h.observe = [&](const std::string& model, const std::string& status, double elapsed,
+    h.observe = [&](const std::string& model, NodeStatus status, double elapsed,
                     const std::optional<WorkSummary>& metrics) {
         pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
-                     "node", metrics, node_service(program, span, f));
+                     ObservationKind::node, metrics, node_service(program, span, f));
     };
     h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const std::string& model) {
         replay_ancestors(program, positions, model);
@@ -1334,7 +1336,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     const Program program = without_repair(*chosen.program);
     LegArgs args = evaluation_args(f, program);
     args.policy.rank_equal_cost = false;
-    args.policy.numerical = "full_strength";
+    args.policy.numerical = NumericalBackend::full_strength;
     args.seconds = work_only() ? INFINITY : kFrameEndSeconds;
     args.candidate_seconds = args.seconds;
     args.own_work = true;
@@ -1444,7 +1446,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
 void DfsSearch::confirm_at_budget_end() {
     // The run budget ended inside a final frame: confirm its best scored finish that can beat the incumbent, falling
     // back to the next (user, 2026-11-23). The rest of its queue waits for a resume.
-    if (state_.stack.empty() || options_.numerical_backend == "ipopt") return;
+    if (state_.stack.empty() || options_.numerical_backend == NumericalBackend::ipopt) return;
     const FramePtr f = state_.stack.back();
     if (!final_frame(*f)) return;
     std::vector<std::pair<FinishKey, RecordPtr>> options;
@@ -1621,7 +1623,7 @@ std::string DfsSearch::run() {
                     continue;
                 }
                 // A finish that cannot beat the incumbent needs no answer.
-                if (options_.numerical_backend != "ipopt" && (!final_frame(*f) || improves(*chosen)) &&
+                if (options_.numerical_backend != NumericalBackend::ipopt && (!final_frame(*f) || improves(*chosen)) &&
                     !(chosen->frame_end && chosen->frame_end->status == "confirmed") &&
                     !frame_end(*f, *chosen)) {
                     mark_failed(*f, chosen->id);

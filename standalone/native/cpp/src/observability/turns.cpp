@@ -2,6 +2,7 @@
 
 #include "../codec.hpp"
 #include "../schema.hpp"
+#include "../search/dfs_state_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/comparison.hpp"
@@ -22,15 +23,16 @@ bool listed(const std::vector<T>& rows, const T& item) {
 }  // namespace
 
 void observe(Observations& state, const GuidePlan& guides, const Program& program, std::int64_t span,
-             std::int64_t start, const std::string& model, const std::string& status, const Num& elapsed,
-             const std::string& kind, const std::optional<WorkSummary>& metrics, const QueryService& service) {
+             std::int64_t start, const std::string& model, NodeStatus status, const Num& elapsed,
+             ObservationKind kind, const std::optional<WorkSummary>& metrics, const QueryService& service) {
     if (!state.enabled) return;
     const SearchNotes& notes = program.notes;
     const std::optional<std::string> node =
         notes.decision_node && notes.decision_node->value && !notes.decision_node->value->empty()
             ? notes.decision_node->value
             : std::nullopt;
-    const std::string ident = node ? *node : digest(array({text(model), integer_value(span), text(kind)}));
+    const std::string ident =
+        node ? *node : digest(array({text(model), integer_value(span), codec::encode(kind)}));
     if (!state.decisions.contains(ident)) {
         std::vector<Num> point;
         if (notes.decision_point && !notes.decision_point->empty()) {

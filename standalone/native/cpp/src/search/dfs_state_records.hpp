@@ -21,6 +21,18 @@ Value encode(const Generation& generation);
 
 namespace codec {
 
+template <>
+struct EnumNames<SideOutcome> {
+    inline static constexpr std::array<std::pair<SideOutcome, std::string_view>, 3> values{{
+        {SideOutcome::failed, "failed"}, {SideOutcome::slack, "slack"}, {SideOutcome::tight, "tight"}}};
+};
+
+template <>
+struct EnumNames<ObservationKind> {
+    inline static constexpr std::array<std::pair<ObservationKind, std::string_view>, 2> values{{
+        {ObservationKind::anchor, "anchor"}, {ObservationKind::node, "node"}}};
+};
+
 PKC_RECORD(SideMove);
 PKC_RECORD(HeldSameFace);
 PKC_RECORD(ExpansionState);

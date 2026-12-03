@@ -313,11 +313,11 @@ struct AnchorFrontier {
     const Continuation& state() const { return generation.report.value().continuation; }
 };
 
-NodeEvaluation evaluation(const char* status, const Program& p, std::vector<Program> alternatives = {}) {
+NodeEvaluation evaluation(NodeStatus status, const Program& p, std::vector<Program> alternatives = {}) {
     return NodeEvaluation{status, p, std::move(alternatives), std::nullopt, true};
 }
 
-NodeEvaluation feasible(Program& p) { return evaluation("feasible", p); }
+NodeEvaluation feasible(Program& p) { return evaluation(NodeStatus::feasible, p); }
 
 Value parent_of(const Program& p) {
     const auto& parent = p.notes.decision_parent;
@@ -337,9 +337,10 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
                 if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
                 held.notes.decision_node = Nullable<std::string>{"held:0"};
                 held.notes.alternative_of = *p.notes.decision_node->value;
-                return evaluation("feasible", p, {held});
+                return evaluation(NodeStatus::feasible, p, {held});
             }
-            return evaluation(test::is(parent_of(p), "held:0") ? "feasible" : "oracle_rejected", p);
+            return evaluation(test::is(parent_of(p), "held:0") ? NodeStatus::feasible : NodeStatus::oracle_rejected,
+                              p);
         },
         std::nullopt, 30);
     source.list();
@@ -402,7 +403,7 @@ TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {
     AnchorFrontier source(
         [&queried](Program& p, OrderedMap<NodeEntry>&) {
             queried.push_back(array({items(programs({p})).at(0), parent_of(p)}));
-            return evaluation("oracle_rejected", p);
+            return evaluation(NodeStatus::oracle_rejected, p);
         },
         std::nullopt, 4);
     const std::vector<Program> emitted = source.list();
@@ -448,7 +449,7 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
         marked->context.value.emplace();
         marked->context.value->route.blocks.emplace_back().id = "unfinished";
         p.repair_state = marked;
-        return evaluation("suspended", p);
+        return evaluation(NodeStatus::suspended, p);
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
@@ -461,7 +462,7 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
             ++resumed_calls;
             EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
             EXPECT_EQ("unfinished", p.repair_state->context.value.value().route.blocks.at(0).id);
-            return evaluation("suspended", p);
+            return evaluation(NodeStatus::suspended, p);
         },
         saved);
     resumed.list();
@@ -656,7 +657,12 @@ SideRun side_frontier(const SideOptions& o) {
             EXPECT_TRUE(found) << dumps(to_value(tag->row), false, true);
             forwards.push_back(program);
         }
-        if (status != "slack" && status != "tight") return NodeEvaluation{status, program, {}, std::nullopt, false};
+        auto side_of = [](const std::string& s) { return s == "tight" ? SideOutcome::tight : SideOutcome::slack; };
+        auto node_of = [](const std::string& s) {
+            return s == "oracle_rejected" ? NodeStatus::oracle_rejected : NodeStatus::exhausted;
+        };
+        if (status != "slack" && status != "tight")
+            return NodeEvaluation{node_of(status), program, {}, std::nullopt, false};
         std::vector<Program> held;
         if (o.alternative && forward) {
             const std::string node = *p.notes.decision_node->value;
@@ -667,8 +673,8 @@ SideRun side_frontier(const SideOptions& o) {
             h.notes.needs_node_solve = true;
             held.push_back(std::move(h));
         }
-        NodeEvaluation result{"feasible", program, std::move(held), std::nullopt, false};
-        if (forward) result.side_outcome = status;
+        NodeEvaluation result{NodeStatus::feasible, program, std::move(held), std::nullopt, false};
+        if (forward) result.side_outcome = side_of(status);
         return result;
     };
     run.live = [&o, &forwards, &alternatives] {
@@ -740,10 +746,11 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
-        std::set<std::string> outcomes;
+        std::set<SideOutcome> outcomes;
         for (const SideVariantRecord& v : r.state.side_variants.value())
             for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
-        EXPECT_EQ(std::set<std::string>{std::string(outcome) == "tight" ? "tight" : "failed"}, outcomes);
+        EXPECT_EQ((std::set<SideOutcome>{std::string(outcome) == "tight" ? SideOutcome::tight : SideOutcome::failed}),
+                  outcomes);
     }
     // Dropped by the search policy when taken from the queue: never solved, it failed.
     SideOptions o = corridor_long();
@@ -843,7 +850,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     ASSERT_EQ(1u, r.state.side_reserves->size());
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
-    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, text(v));
+    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, codec::encode(v));
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
     // A screened forward leaves its sides queued.
     o = corridor_long();

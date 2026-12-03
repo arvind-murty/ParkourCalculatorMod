@@ -37,6 +37,7 @@
 #include "search/node_internal.hpp"
 #include "schema.hpp"
 #include "search/anchors/guide_records.hpp"
+#include "search/dfs_state_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "support/repair.hpp"
 #include "support/values.hpp"
@@ -508,7 +509,8 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     Observations observations;  // enabled by default
     observations.enabled = true;
     for (int i = 0; i < 2; ++i)
-        observe(observations, g, p, 0, 0, "m", "feasible", flt(0.), "node", std::nullopt, QueryService{});
+        observe(observations, g, p, 0, 0, "m", NodeStatus::feasible, flt(0.), ObservationKind::node, std::nullopt,
+                QueryService{});
     EXPECT_EQ(1u, observations.decisions.items.size());
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
@@ -519,7 +521,8 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ(ComparisonMode::ordinary, observations.decisions.find("n")->mode);
     Observations disabled;
-    observe(disabled, g, p, 0, 0, "m", "feasible", flt(0.), "node", std::nullopt, QueryService{});
+    observe(disabled, g, p, 0, 0, "m", NodeStatus::feasible, flt(0.), ObservationKind::node, std::nullopt,
+            QueryService{});
     EXPECT_TRUE(disabled.decisions.items.empty());
     EXPECT_NO_THROW(dumps(observations_value(observations), false, false));
 }
@@ -550,7 +553,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
     Value result = json(R"({"best": null, "status": "unknown",
                             "repairState": {"completed": [{"branch": "b", "oracleRejected": true}]}})");
     Object state{{"parent", json(R"({"status": "untested"})")}};
-    put(state, "child", text(outcome(test::solve_result(result), "child-model", policy).status));
+    put(state, "child", codec::encode(outcome(test::solve_result(result), "child-model", policy).status));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), at(state, "child")));
     EXPECT_TRUE(json_eq(json(R"("untested")"), key(at(state, "parent"), "status")));
     for (const auto& [field, given] : std::vector<std::pair<std::string, Value>>{
@@ -558,15 +561,17 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
         Value v = given;
         if (field == "inFlight") v = json(R"({"score": 1})");
         const Value other = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
-        EXPECT_TRUE(json_eq(json(R"("suspended")"), text(outcome(test::solve_result(other), "m", policy).status)));
+        EXPECT_TRUE(json_eq(json(R"("suspended")"),
+                            codec::encode(outcome(test::solve_result(other), "m", policy).status)));
     }
     // An unresolved branch is infeasible, not unfinished work.
     const Value done = to_value(RepairBranch{{}, {}, {}, {}, "done"});
     const Value other =
         with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved", array({done})));
-    EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"), text(outcome(test::solve_result(other), "m", policy).status)));
+    EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
+                        codec::encode(outcome(test::solve_result(other), "m", policy).status)));
     result = with_field(result, "status", text("error"));
-    EXPECT_TRUE(json_eq(json(R"("error")"), text(outcome(test::solve_result(result), "m", policy).status)));
+    EXPECT_TRUE(json_eq(json(R"("error")"), codec::encode(outcome(test::solve_result(result), "m", policy).status)));
 }
 
 TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDoes) {
@@ -585,7 +590,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                         "constraintGeneration": {"exhausted": true, "emitted": 0, "pending": []}}})");
     const Value original = json(dumps(result, false, false));
     const NodeFeasibility verdict = outcome(test::solve_result(result), "empty-node", policy);
-    EXPECT_EQ("exhausted", verdict.status);
+    EXPECT_EQ(NodeStatus::exhausted, verdict.status);
     EXPECT_EQ(std::vector<std::string>{}, verdict.rejected_alternatives.value());
     EXPECT_EQ("empty-node", verdict.model);
     EXPECT_TRUE(json_eq(original, result));
@@ -596,15 +601,15 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
              {"constraintGeneration", json(R"({"exhausted": false})")}}) {
         const Value unfinished = with_field(result, "repairState", with_field(key(result, "repairState"), field, v));
         EXPECT_TRUE(json_eq(json(R"("suspended")"),
-                            text(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
+                            codec::encode(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
         array({to_value(RepairBranch{{}, {}, {}, {}, "uncertain_interactions"})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
-                        text(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
+                        codec::encode(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");
     EXPECT_TRUE(json_eq(json(R"("suspended")"),
-                        text(outcome(test::solve_result(no_evidence), "unqueried", policy).status)));
+                        codec::encode(outcome(test::solve_result(no_evidence), "unqueried", policy).status)));
 }
 
 TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportVisits) {
@@ -1112,7 +1117,7 @@ TEST(AnchorPolicyTests, RepairExhaustionBacktracksWithoutOracleOrAncestorRejecti
     const Value result = json(R"({"status": "unknown", "best": null, "repairState": {"completed": [
         {"branch": "native-invalid", "status": "feasible", "validationStatus": "rejected"}]}})");
     EXPECT_TRUE(json_eq(json(R"("exhausted")"),
-                        text(outcome(test::solve_result(result), "model", policy_spec(kNull, false)).status)));
+                        codec::encode(outcome(test::solve_result(result), "model", policy_spec(kNull, false)).status)));
 }
 
 }  // namespace

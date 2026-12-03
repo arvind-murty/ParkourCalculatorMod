@@ -143,9 +143,11 @@ struct QueryService {  // an observation's service (observability/turns.hpp)
     std::int64_t comparison_policy = 0;
 };
 
+enum class ObservationKind { anchor, node };
+
 struct ObservationQuery {
     std::string model;  // the solve identity, or the candidate's when the solve had none
-    std::string status;
+    NodeStatus status = NodeStatus::suspended;
     Num elapsed_seconds;
     WorkSummary metrics;
     QueryService service;
@@ -172,7 +174,7 @@ struct ObservationDecision {  // an observation's event
     ComparisonCounts counts;
     ComparisonMode mode = ComparisonMode::ordinary;
     PriorityKey key;
-    std::string kind;
+    ObservationKind kind = ObservationKind::node;
     std::vector<ObservationQuery> queries;
     std::vector<ObservationReplay> replays;
     std::optional<std::int64_t> selected;

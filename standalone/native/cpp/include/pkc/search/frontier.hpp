@@ -20,13 +20,15 @@
 
 namespace pkc {
 
+enum class SideOutcome { failed, slack, tight };
+
 // A decision check's outcome (search/dfs.hpp): the program the search continues from and the branch choices that wait
 // behind it.
 struct NodeEvaluation {
-    std::string status;  // feasible, untested, oracle_rejected, exhausted, suspended or error
+    NodeStatus status = NodeStatus::untested;
     Program program;
     std::vector<Program> alternatives;
-    std::optional<std::string> side_outcome;  // a forward side variant's: tight or slack
+    std::optional<SideOutcome> side_outcome;  // a forward side variant's: tight or slack
     bool input_program = true;                // `program` is the checked program, with every assign applied
 };
 
@@ -66,7 +68,7 @@ struct HeldAlternative {  // a node's held alternative
 struct SideReserve {  // held sides waiting for their forwards' node solves
     std::vector<Program> programs;
     std::vector<SideForward> forwards;
-    OrderedMap<std::string> outcomes;  // forward node -> 'failed' | 'tight' | 'slack'
+    OrderedMap<SideOutcome> outcomes;
 };
 
 // The solve report's record of a reserved side: the expanded node and the side's child, its case, face and side, the
@@ -76,21 +78,21 @@ struct SideVariantRecord {
     std::string movement_case;  // key "case"
     std::string face, side;
     std::vector<SideForward> forwards;
-    std::optional<OrderedMap<std::string>> outcomes;
+    std::optional<OrderedMap<SideOutcome>> outcomes;
     std::optional<std::string> alternative;
 };
 
 // A decision node's entry in the node table: a running check's state (its program's repair state, null before one is
 // saved), replaced by the check's record (its verdict, program and held alternatives) once it decides.
 struct NodeEntry {
-    std::string status;
+    NodeStatus status = NodeStatus::suspended;
     Nullable<std::string> parent;
     std::optional<Nullable<std::shared_ptr<const RepairState>>> repair_state;
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
     std::optional<std::vector<Program>> alternatives;
-    std::optional<std::string> side_outcome;
+    std::optional<SideOutcome> side_outcome;
 };
 
 struct Continuation {  // persistent_programs' state

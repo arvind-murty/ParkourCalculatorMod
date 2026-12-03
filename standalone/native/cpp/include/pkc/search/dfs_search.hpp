@@ -69,7 +69,7 @@ struct DfsHooks {
     // check. A prepared route with wall
     // hits or ladder events throws Unsupported. With progress, the solve reports through DfsSearch::score_progress.
     std::function<std::shared_ptr<const Preparation>(const Program& program, const std::string& landing)> prepare_leg;
-    std::function<NodeSolve(const Program& program, const std::string& numerical, double seconds, bool own_work)>
+    std::function<NodeSolve(const Program& program, NumericalBackend numerical, double seconds, bool own_work)>
         begin_leg;
     // The transfer-time bounds (search/bounds/flight.hpp), continuing from the `saved` records; returns the records
     // after it.
@@ -107,7 +107,7 @@ struct DfsOptions {
     bool minimum_run_pruning = false;
     double deadline = 0, started = 0, candidate_seconds = 0, score_seconds = 0;
     std::int64_t batch_size = 1;
-    std::string numerical_backend = "ipopt";
+    NumericalBackend numerical_backend = NumericalBackend::ipopt;
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
     std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none

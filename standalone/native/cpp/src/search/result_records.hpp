@@ -23,6 +23,34 @@ struct EnumNames<RunOffFailure> {
         {RunOffFailure::still_supported, "run_off_still_supported"}}};
 };
 
+template <>
+struct EnumNames<PolicyPurpose> {
+    inline static constexpr std::array<std::pair<PolicyPurpose, std::string_view>, 3> values{{
+        {PolicyPurpose::anchor, "anchor"}, {PolicyPurpose::node, "node"}, {PolicyPurpose::terminal, "terminal"}}};
+};
+
+template <>
+struct EnumNames<NumericalBackend> {
+    inline static constexpr std::array<std::pair<NumericalBackend, std::string_view>, 4> values{{
+        {NumericalBackend::full_strength, "full_strength"},
+        {NumericalBackend::ipopt, "ipopt"},
+        {NumericalBackend::relaxed, "relaxed"},
+        {NumericalBackend::relaxed_pipeline, "relaxed_pipeline"}}};
+};
+
+template <>
+struct EnumNames<NodeStatus> {
+    inline static constexpr std::array<std::pair<NodeStatus, std::string_view>, 8> values{{
+        {NodeStatus::cancelled, "cancelled"},
+        {NodeStatus::error, "error"},
+        {NodeStatus::exhausted, "exhausted"},
+        {NodeStatus::feasible, "feasible"},
+        {NodeStatus::oracle_rejected, "oracle_rejected"},
+        {NodeStatus::suspended, "suspended"},
+        {NodeStatus::unknown, "unknown"},
+        {NodeStatus::untested, "untested"}}};
+};
+
 PKC_RECORD(VerdictVisits);
 PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);

@@ -22,6 +22,7 @@
 
 #include "codec.hpp"
 #include "program_records.hpp"
+#include "search/dfs_state_records.hpp"
 
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -443,7 +444,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.candidate_seconds = 1;
     o.score_seconds = t.seconds;
     o.batch_size = 24;
-    o.numerical_backend = "relaxed_pipeline";
+    o.numerical_backend = NumericalBackend::relaxed_pipeline;
     o.prior_calls = prior_calls;
     o.initial_expanded = initial_expanded;
     o.comparison_policy = 1;
@@ -845,8 +846,9 @@ GuidePlan anchor_policy_guides() {
 Value evaluation_value(const NodeEvaluation& e) {
     Array alternatives;
     for (const Program& a : e.alternatives) alternatives.push_back(to_value(a));
-    Object out{{"status", text(e.status)}, {"program", to_value(e.program)}, {"alternatives", array(alternatives)}};
-    if (e.side_outcome) out.emplace_back("sideOutcome", text(*e.side_outcome));
+    Object out{{"status", codec::encode(e.status)}, {"program", to_value(e.program)},
+               {"alternatives", array(alternatives)}};
+    if (e.side_outcome) out.emplace_back("sideOutcome", codec::encode(*e.side_outcome));
     return object(out);
 }
 
@@ -865,7 +867,7 @@ struct NodeCheck {
         h.begin = [] {};
         h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
-        h.observe = [](const std::string&, const std::string&, double, const std::optional<WorkSummary>&) {};
+        h.observe = [](const std::string&, NodeStatus, double, const std::optional<WorkSummary>&) {};
         h.replay = [](const std::vector<std::array<Num, 2>>&, const std::string&) {};
         h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
                          const std::optional<pkc::Recovery>&) {
@@ -882,7 +884,7 @@ struct NodeCheck {
         o.guide_plan = guide_plan;
         o.span = 0;
         o.solve_interval = 1;
-        o.numerical = "relaxed_pipeline";
+        o.numerical = NumericalBackend::relaxed_pipeline;
         o.frame = 0;
         NodeEvaluation checked = evaluate_node(s, program, h, o);
         if (checked.input_program) checked.program = program;
@@ -1612,7 +1614,7 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
                       object(outcomes)));
     const NodeEntry* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
-    EXPECT_EQ("tight", saved->side_outcome.value_or(""));
+    EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), saved->side_outcome);
     EXPECT_EQ("feasible", as_text(key(held, "status")));
     EXPECT_EQ(nullptr, get(fields(held), "sideOutcome"));
 }
@@ -1631,8 +1633,8 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     Scene mid = s;
     mid.goal_block = "mid";
     const NodeEvaluation checked = evaluate_node(mid, program_from_value(object(q)), NodeHooks{}, options);
-    EXPECT_EQ("untested", checked.status);
-    EXPECT_EQ(std::optional<std::string>("tight"), checked.side_outcome);
+    EXPECT_EQ(NodeStatus::untested, checked.status);
+    EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), checked.side_outcome);
 }
 
 
@@ -2078,7 +2080,8 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
                 Program program = program_from_value(forward(to_value(parents.at(0)), k));
                 OrderedMap<NodeEntry> nodes;
                 const NodeEvaluation result = evaluate_node(program, nodes);
-                found[k] = array({text(result.status), result.side_outcome ? text(*result.side_outcome) : kNull});
+                found[k] = array({codec::encode(result.status),
+                                  result.side_outcome ? codec::encode(*result.side_outcome) : kNull});
             }
         return cursor_source(generation, {});
     };

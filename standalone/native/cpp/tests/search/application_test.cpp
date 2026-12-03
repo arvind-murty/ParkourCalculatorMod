@@ -295,10 +295,10 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
-        const bool full_strength = r.policy.numerical == "full_strength";
+        const bool full_strength = r.policy.numerical == NumericalBackend::full_strength;
         if (full_strength)
             frame_ends.push_back(&r);
-        else if (r.policy.purpose == "terminal" && !is_null(r.best))
+        else if (r.policy.purpose == PolicyPurpose::terminal && !is_null(r.best))
             finishes.push_back(r.best);
     }
     const Value work = key(result, "work");
@@ -309,7 +309,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     for (const Repair* f : frame_ends) {
         EXPECT_FALSE(f->variants);
         EXPECT_FALSE(f->policy.rank_equal_cost);
-        if (f->policy.purpose != "terminal") continue;
+        if (f->policy.purpose != PolicyPurpose::terminal) continue;
         ++terminal;
         EXPECT_TRUE(std::any_of(finishes.begin(), finishes.end(),
                                 [f](const Value& best) { return json_equal(f->route, key(best, "route")); }));

@@ -10,6 +10,12 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<DiagnosticBackend> {
+    inline static constexpr std::array<std::pair<DiagnosticBackend, std::string_view>, 2> values{{
+        {DiagnosticBackend::clarabel, "clarabel"}, {DiagnosticBackend::ipopt, "ipopt"}}};
+};
+
+template <>
 struct EnumNames<ObjectiveMode> {
     inline static constexpr std::array<std::pair<ObjectiveMode, std::string_view>, 2> values{{
         {ObjectiveMode::configured, "configured"}, {ObjectiveMode::constant_zero, "constant_zero"}}};
