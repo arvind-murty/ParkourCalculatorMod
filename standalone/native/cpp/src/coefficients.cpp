@@ -118,7 +118,7 @@ Coefficients legacy(const CoefficientRequest& request) {
 }  // namespace
 
 CoefficientRequest coefficient_request(const Route& route, const Plan& plan) {
-    CoefficientRequest request{plan.grounded, plan.jump, route.inputs};
+    CoefficientRequest request{plan.grounded, plan.jump, route.inputs, false, {}, {}, false};
     if (route.shared_movement.value_or(false)) {
         request.shared_movement = true;
         for (const SceneContact& c : plan.scene_contacts) request.contacts.push_back({c.state, c.axis});
