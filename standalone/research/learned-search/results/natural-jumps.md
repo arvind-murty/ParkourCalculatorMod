@@ -157,7 +157,7 @@ line is 30 degrees or more for 347 (90 or more for 195), and none of the 148 jum
 frame's anchor.
 
 - 207 are hops back onto their launch block: 178 have more hops on that block after them, 29 are the last before the
-  route leaves it (turnarounds and run-ups; 136 of them were braking jumps in the earlier reading).
+  route leaves it (turnarounds and run-ups; 134 of them were braking jumps in the earlier reading).
 - 75 are jumps onto a block the route then hops on: the jump into a turnaround or run-up.
 - 73 are jumps onto a block the route leaves directly, on frames whose anchor is several blocks on, around a turn
   (p3a2 i36-oracle frame 0 heads for b7 around a U-turn; b3 -> b4 at tick 62 scores 0.38, then b4 -> b5, b5 -> b7
