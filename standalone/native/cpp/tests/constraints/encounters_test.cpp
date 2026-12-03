@@ -339,7 +339,7 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     Args a;
     a.n = 2;
     CaseEvent grind;  // a grind case at input 0
-    grind.movement_case = "grind";
+    grind.movement_case = MovementCase::grind;
     a.profile.case_events = {grind};
     a.y = std::vector<double>(3, 1.);
     // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only

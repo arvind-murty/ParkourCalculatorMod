@@ -328,7 +328,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
 
 bool hits(const Program& p) {
     for (const ContactEvent& e : p.profile.contact_events)
-        if (e.role == std::string("ceiling")) return true;
+        if (e.role == ContactRole::ceiling) return true;
     return false;
 }
 
@@ -718,7 +718,8 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     for (const Program& p : r.state.pending) {
         const Program& typed = p;
         bool slab_boost = false;
-        for (const CaseEvent& e : typed.profile.case_events) slab_boost = slab_boost || e.movement_case == "slab_boost";
+        for (const CaseEvent& e : typed.profile.case_events)
+            slab_boost = slab_boost || e.movement_case == MovementCase::slab_boost;
         if (!grounded_end(typed) && !local_counts(typed).R && slab_boost) {
             boost = p;
             break;

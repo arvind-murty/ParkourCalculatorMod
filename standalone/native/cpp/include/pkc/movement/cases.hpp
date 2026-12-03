@@ -37,7 +37,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
 
 // The first leg's contact with `option` at `offset`, named by `block_id` when given.
 ContactEvent contact_event(const FaceOption& option, Axis axis, std::int64_t direction,
-                           std::int64_t offset, const std::string& role,
+                           std::int64_t offset, ContactRole role,
                            std::optional<std::string> block_id = std::nullopt);
 std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event,
                                          const std::string& owner);

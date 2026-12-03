@@ -55,7 +55,7 @@ std::vector<Approach> approaches(const GenerationContext& context) {
     std::vector<Approach> out;
     for (bool jumping : initial.on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
         Trace trace = replay(initial, horizon, jumping, {}, {}, context.threshold);
-        if (trace.status != "invalid") out.push_back({jumping, std::move(trace)});
+        if (trace.status != TraceStatus::invalid) out.push_back({jumping, std::move(trace)});
     }
     return out;
 }
@@ -71,7 +71,7 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, Mov
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts) {
     Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
-    if (trace.status == "invalid") return std::nullopt;
+    if (trace.status == TraceStatus::invalid) return std::nullopt;
     return movement_choice(kind, initial, trace, std::move(parts.finite), std::move(parts.cases),
                            std::move(parts.constraints), std::move(parts.support), parts.landing_phase,
                            std::move(parts.region_choices));

@@ -174,7 +174,7 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
         profile.contact_events.push_back(e);
     }
     CaseEvent blip;
-    blip.movement_case = "blip";
+    blip.movement_case = MovementCase::blip;
     blip.input = 3;
     blip.boxes = {solid};
     profile.case_events.push_back(blip);

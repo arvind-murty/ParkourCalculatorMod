@@ -179,9 +179,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     if (model.vertical) {
         for (const VerticalContact& contact : model.vertical->contacts) {
             const std::int64_t tick = contact.state - 1;
-            if (!contact.movement_case || contact.movement_case->empty() || tick < 0 ||
-                tick >= static_cast<std::int64_t>(phases.size()))
-                continue;
+            if (!contact.movement_case || tick < 0 || tick >= static_cast<std::int64_t>(phases.size())) continue;
             for (auto& phase : phases[tick]) phase[2] = {flt(-kInf), flt(kInf)};
             for (int p : {1, 2}) {  // phases X and Z
                 for (int i = 0; i < 2; ++i) {

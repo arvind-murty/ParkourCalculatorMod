@@ -2050,7 +2050,8 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         }
         std::vector<MovementChoice> boosts;
         for (const MovementChoice& c : generate_choices(MovementType::stepping, context(p, root.notes.decision_point)))
-            if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" &&
+            if (!c.profile.case_events.empty() &&
+                c.profile.case_events.back().movement_case == MovementCase::slab_boost &&
                 c.side_variant && c.side_variant->forward)
                 boosts.push_back(c);
         if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");

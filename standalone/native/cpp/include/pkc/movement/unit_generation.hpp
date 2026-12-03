@@ -18,7 +18,7 @@ namespace pkc {
 // tick into a ladder unit), the normal generator's ends and the units' region (null without one).
 struct UnitContext {
     std::int64_t ticks = 0, entry_state = 0, exit_state = 0;
-    std::string exit_kind;
+    LadderExitKind exit_kind = LadderExitKind::side;
     std::optional<bool> allow_primary_climb;
     std::optional<std::int64_t> first_hit_lower_bound;
     std::vector<ContactEvent> contact_events;

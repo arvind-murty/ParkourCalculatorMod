@@ -35,7 +35,7 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
 // The units of a ladder schedule, in `region` when given.
 std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region);
 // Whether a ladder exit of `kind` (side, top or bottom) at height y leaves the region's heights [min_y, max_y).
-bool exit_matches(const std::string& kind, double y, double min_y, double max_y);
+bool exit_matches(LadderExitKind kind, double y, double min_y, double max_y);
 UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units);
 MovementUnit shifted_unit(MovementUnit unit, std::int64_t offset);
 std::vector<MovementUnit> profile_program(const ProfileTimeline& profile);

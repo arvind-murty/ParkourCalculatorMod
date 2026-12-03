@@ -21,7 +21,9 @@ const T& required(const std::optional<T>& field, const char* name) {
     return *field;
 }
 
-bool is_ceiling(const ContactEvent& contact) { return contact.axis == Axis::y && contact.role == "ceiling"; }
+bool is_ceiling(const ContactEvent& contact) {
+    return contact.axis == Axis::y && contact.role == ContactRole::ceiling;
+}
 
 }  // namespace
 
@@ -40,7 +42,7 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         const std::int64_t tick = contact.offset;
         const std::optional<std::size_t> owner = unit_at(units, tick), following = unit_at(units, tick + 1);
         if (!owner || units[*owner].type != MovementType::ladder_climb) {
-            if (contact.effect == "ladder_ceiling") fail("Ladder ceiling requires a climbing owner");
+            if (contact.effect == ContactEffect::ladder_ceiling) fail("Ladder ceiling requires a climbing owner");
             continue;
         }
         if (!following || units[*following].type != MovementType::ladder_climb)
@@ -52,14 +54,14 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
                                                    return e.type == MovementType::ceiling && e.start == tick;
                                                }),
                                 unit.effects->end());
-        contact.effect = "ladder_ceiling";
+        contact.effect = ContactEffect::ladder_ceiling;
         contact.owner_type = MovementType::ladder_climb;
         contact.successor_type = MovementType::ladder_climb;
         const std::optional<std::string> region = unit.region ? unit.region->value : std::nullopt;
         contact.owner_region = region;
         MovementUnit effect;
         effect.type = MovementType::ladder_ceiling;
-        effect.movement_case = "ceiling_hit";
+        effect.movement_case = MovementCase::ceiling_hit;
         effect.start = tick;
         effect.end = tick + 1;
         effect.successor_type = MovementType::ladder_climb;
@@ -81,7 +83,7 @@ LadderSchedule own_schedule_ceilings(LadderSchedule schedule, const std::optiona
     schedule.contact_events = own_ceiling_contacts(schedule.contact_events, phases).first;
     std::vector<ContactEvent> owned;
     for (const ContactEvent& e : schedule.contact_events)
-        if (e.effect == "ladder_ceiling") owned.push_back(e);
+        if (e.effect == ContactEffect::ladder_ceiling) owned.push_back(e);
     schedule.ladder_ceiling_events = std::move(owned);
     for (std::optional<std::vector<MovementUnit>>* units : {&schedule.generated_units, &schedule.movement_units})
         if (*units) **units = own_ceiling_contacts(schedule.contact_events, **units).second;

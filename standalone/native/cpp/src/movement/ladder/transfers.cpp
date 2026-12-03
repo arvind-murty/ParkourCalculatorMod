@@ -32,7 +32,8 @@ Value signature_value(const std::vector<ContactEvent>& events) {
         parts.push_back(array({integer_value(e.offset), codec::encode(e.axis), integer_value(e.direction),
                                codec::encode(e.plane.value()), codec::encode(e.boxes.value()),
                                codec::encode(e.surface.value_or(Nullable<std::string>{})),
-                               codec::encode(e.regions.value()), text(e.role.value_or("contact")), boolean(false)}));
+                               codec::encode(e.regions.value()), codec::encode(e.role.value_or(ContactRole::contact)),
+                               boolean(false)}));
     std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
     return array(parts);
 }
@@ -169,7 +170,7 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
     request.min_y = column.min_y;
     request.max_y = column.max_y;
     request.entries = entries;
-    request.allow_primary_climb = wall.mode != "fall_only";
+    request.allow_primary_climb = wall.mode != ClimbWallMode::fall_only;
     request.finish_at_exit = true;
     request.jump_at_start = false;
     request.max_inputs = options.max_inputs - cut;
@@ -199,13 +200,13 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
         if (hit_count < options.min_climb_inputs) continue;
         const std::string& channel = s.entry_channel;
         ranked.push_back({{channel.substr(0, channel.find('@')) != first_channel, true_count(s.sneak),
-                           s.exit_kind == "top" ? s.ticks : -hit_count},
+                           s.exit_kind == LadderExitKind::top ? s.ticks : -hit_count},
                           &s});
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     struct Group {
         std::int64_t entry_state;
-        std::string exit_kind;
+        LadderExitKind exit_kind;
         bool any_hit;
         Value signature;
         std::vector<const LadderSchedule*> members;
@@ -230,8 +231,8 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
         by_key.push_back(&g);
     }
     std::stable_sort(by_rank.begin(), by_rank.end(), [](const Group* a, const Group* b) {
-        return std::tuple{a->entry_state, a->exit_kind != "top", !a->any_hit} <
-               std::tuple{b->entry_state, b->exit_kind != "top", !b->any_hit};
+        return std::tuple{a->entry_state, a->exit_kind != LadderExitKind::top, !a->any_hit} <
+               std::tuple{b->entry_state, b->exit_kind != LadderExitKind::top, !b->any_hit};
     });
     std::stable_sort(by_key.begin(), by_key.end(), [](const Group* a, const Group* b) {
         if (std::tie(a->entry_state, a->exit_kind, a->any_hit) != std::tie(b->entry_state, b->exit_kind, b->any_hit))

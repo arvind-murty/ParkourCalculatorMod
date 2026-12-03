@@ -58,7 +58,7 @@ Value stepping_fixture(const std::string& name) {
 }
 
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,
-                                      const std::optional<std::set<std::string>>& cases) {
+                                      const std::optional<std::set<MovementCase>>& cases) {
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     const auto context = [&](const Program& program) {
         GenerationContext c;
@@ -137,7 +137,8 @@ Value shifted_unit(const Value& unit, std::int64_t offset) {
     return codec::encode(pkc::shifted_unit(codec::from_value<MovementUnit>(unit, "unit"), offset));
 }
 bool exit_matches(const std::string& kind, double y, const Object& region) {
-    return pkc::exit_matches(kind, y, num(at(region, "minY")).value, num(at(region, "maxY")).value);
+    return pkc::exit_matches(codec::from_value<LadderExitKind>(text(kind), "exitKind"), y,
+                             num(at(region, "minY")).value, num(at(region, "maxY")).value);
 }
 
 }  // namespace pkc::test

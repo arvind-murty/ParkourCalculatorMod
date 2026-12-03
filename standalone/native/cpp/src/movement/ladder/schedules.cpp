@@ -157,7 +157,7 @@ private:
             row.state = event.offset + 1;
             row.plane = event.plane.value();
             row.direction = event.direction;
-            if (event.role == "step") row.step = true;
+            if (event.role == ContactRole::step) row.step = true;
             vertical_.push_back(std::move(row));
         }
         min_landing_ = std::max(exit_, last_offset);
@@ -190,18 +190,18 @@ private:
         if (std::any_of(trace->failures.begin(), trace->failures.end(),
                         [](const VerticalFailure& f) { return f.reason == "occupied_y_outside_region"; })) {
             reason = "inside_y";
-        } else if (trace->status == "invalid") {
+        } else if (trace->status == TraceStatus::invalid) {
             reason = "vertical_model";
         } else if (trace->ticks < exit_) {
             reason = "early_landing";
-        } else if (finish_ && trace->status != "simulated") {
+        } else if (finish_ && trace->status != TraceStatus::simulated) {
             reason = "airborne_terminal_required";
         } else if (outside()) {
             reason = "inside_y";
         } else if (!exit_matches(skeleton.exit_kind, trace->position.at(static_cast<std::size_t>(exit_)).value,
                                  static_cast<double>(config_.min_y), static_cast<double>(config_.max_y))) {
-            reason = skeleton.exit_kind + "_exit_y";
-        } else if (!finish_ && trace->status != "landed") {
+            reason = std::string(codec::enum_name(skeleton.exit_kind)) + "_exit_y";
+        } else if (!finish_ && trace->status != TraceStatus::landed) {
             reason = "landing_horizon";
         }
         if (!reason) {
@@ -230,7 +230,7 @@ private:
         out.exit_input = exit_ - 1;
         if (exit_ >= 2) out.last_climb_eligible_input.value = exit_ - 2;
         out.movement_units = materialize_generated_units(skeleton_.units, ticks, sneak);
-        out.terminal = finish_ ? "airborne" : "landed";
+        out.terminal = finish_ ? LadderTerminal::airborne : LadderTerminal::landed;
         return out;
     }
 
@@ -286,9 +286,8 @@ LadderRequest checked_ladder_request(LadderRequest request) {
     integer(integer_value(request.max_y), "region maxY", request.min_y + 1, 30000001);
     if (request.jump_at_start && !request.initial.on_ground) fail("A launch jump requires initial ground");
     if (request.entries.empty() || request.entries.size() > 64) fail("Supply 1 through 64 validated entry windows");
-    std::set<std::pair<std::string, std::string>> seen;
+    std::set<std::pair<LadderEntryFamily, std::string>> seen;
     for (LadderEntry& entry : request.entries) {
-        if (entry.family != "front" && entry.family != "side") fail("Entry family must be front or side");
         if (entry.channel.empty() || !seen.insert({entry.family, entry.channel}).second)
             fail("Entry channels must be unique and nonempty");
         if (entry.first_validated_state.has_value() == entry.first_candidate_state.has_value())
@@ -321,10 +320,8 @@ LadderRequest checked_ladder_request(LadderRequest request) {
             checked_events(std::vector<ContactEvent>{}, n);
         }
     }
-    const std::set<std::string> kinds(request.exit_kinds.begin(), request.exit_kinds.end());
-    if (request.exit_kinds.empty() || kinds.size() != request.exit_kinds.size() ||
-        std::any_of(kinds.begin(), kinds.end(),
-                    [](const std::string& k) { return k != "side" && k != "top" && k != "bottom"; }))
+    const std::set<LadderExitKind> kinds(request.exit_kinds.begin(), request.exit_kinds.end());
+    if (request.exit_kinds.empty() || kinds.size() != request.exit_kinds.size())
         fail("Exit kinds must be unique side/top/bottom choices");
     if (const auto& states = request.exit_states) {
         if (states->empty() || std::set<std::int64_t>(states->begin(), states->end()).size() != states->size())
@@ -391,8 +388,8 @@ LadderRequest prepare_ladder_request(const Value& request) {
         if (channel && !std::holds_alternative<std::string>(channel->data))
             fail("Entry channels must be unique and nonempty");
         LadderEntry entry;
-        entry.family = as_text(family);
-        entry.channel = channel ? as_text(*channel) : entry.family;
+        entry.family = codec::from_value<LadderEntryFamily>(family, "entryFamily");
+        entry.channel = channel ? as_text(*channel) : std::string(codec::enum_name(entry.family));
         if (const Value* v = get(given, "firstValidatedState"))
             entry.first_validated_state = integer(*v, "first entry state", INT64_MIN, INT64_MAX);
         if (const Value* v = get(given, "firstCandidateState"))
@@ -419,12 +416,13 @@ LadderRequest prepare_ladder_request(const Value& request) {
             out.contact_variants.push_back(checked_events(contact_events_from_value(selected), n));
     }
     if (const Value* kinds = get(config, "exitKinds")) {
-        if (!is_list(*kinds) || std::any_of(items(*kinds).begin(), items(*kinds).end(), [](const Value& k) {
-                return !std::holds_alternative<std::string>(k.data);
-            }))
-            fail("Exit kinds must be unique side/top/bottom choices");
+        if (!is_list(*kinds)) fail("Exit kinds must be unique side/top/bottom choices");
         out.exit_kinds.clear();
-        for (const Value& k : items(*kinds)) out.exit_kinds.push_back(as_text(k));
+        for (const Value& k : items(*kinds)) {
+            if (!is_text(k, "side") && !is_text(k, "top") && !is_text(k, "bottom"))
+                fail("Exit kinds must be unique side/top/bottom choices");
+            out.exit_kinds.push_back(codec::from_value<LadderExitKind>(k, "exitKind"));
+        }
     }
     if (const Value* states = get(config, "exitStates")) {
         if (!is_list(*states)) fail("Supply unique exit states");
@@ -460,7 +458,7 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
         for (const std::int64_t state : states) {
             for (const std::int64_t exit_state : exit_states) {
                 if (exit_state <= state) continue;
-                for (const std::string& kind : config.exit_kinds) {
+                for (const LadderExitKind kind : config.exit_kinds) {
                     for (const std::vector<ContactEvent>& variant : config.contact_variants) {
                         std::vector<ContactEvent> combined = own;
                         combined.insert(combined.end(), variant.begin(), variant.end());

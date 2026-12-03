@@ -99,7 +99,7 @@ struct SupportEpisode {
     EpisodeKind kind = EpisodeKind::support_visit;
     std::int64_t input = 0;
     std::optional<std::int64_t> tick;
-    std::optional<std::string> movement_case;
+    std::optional<MovementCase> movement_case;
     std::vector<std::string> owners;
     std::vector<std::int64_t> solids;
     std::vector<std::string> surfaces;

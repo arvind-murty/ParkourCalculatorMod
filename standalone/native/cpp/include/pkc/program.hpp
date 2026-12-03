@@ -25,6 +25,25 @@ enum class SolvePurpose { preliminary, complete };
 
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
+enum class ContactRole { ceiling, climb, contact, landing, reversal, step };
+enum class ContactEffect { ladder_ceiling };
+enum class MovementCase {
+    blip,
+    blip_up,
+    ceiling_hit,
+    corner_blip,
+    corner_blip_up,
+    corner_jump_cancel,
+    grind,
+    normal_step,
+    slab_boost,
+};
+enum class TraceStatus { invalid, landed, simulated };
+enum class ClimbWallMode { fall_only };
+enum class LadderEntryFamily { front, side };
+enum class LadderExitKind { bottom, side, top };
+enum class LadderTerminal { airborne, landed };
+enum class MinimumRunSearchKind { dominated, next, scan, widen };
 
 // The scope a program asks its solves to model: their purpose (preliminary or complete), the blocks and the prefix of
 // ticks; a field left out takes the full program's.
@@ -104,7 +123,7 @@ struct ConstraintRow {
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;
     Num plane;
-    std::optional<std::string> movement_case{};  // key "case"
+    std::optional<MovementCase> movement_case{};  // key "case"
     std::optional<Num> clearance{}, lower_height{}, higher_height{};
     std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
@@ -118,7 +137,10 @@ struct ContactEvent {  // profile and route contactEvents
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<Nullable<std::string>> surface;
-    std::optional<std::string> role, block_id, effect, owner_region;
+    std::optional<ContactRole> role;
+    std::optional<std::string> block_id;
+    std::optional<ContactEffect> effect;
+    std::optional<std::string> owner_region;
     std::optional<MovementType> owner_type, successor_type;
     // A route event's avoidance: input offsets kept off the face, and leg-relative rows before and after it.
     std::optional<std::vector<std::int64_t>> avoid_offsets;
@@ -127,7 +149,7 @@ struct ContactEvent {  // profile and route contactEvents
 
 struct CaseEvent {  // profile.caseEvents
     MovementType type = MovementType::normal;
-    std::string movement_case;  // key "case"
+    MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::int64_t input = 0;
     Num plane;
     Anchors anchors;
@@ -144,7 +166,7 @@ struct MovementUnit {
     std::int64_t start = 0, end = 0;
     std::optional<std::vector<std::int64_t>> grounded_inputs, jump_inputs, sneak_inputs, hit_inputs, hit_window,
         occupied_states, stop_inputs, additional_occupied_states;
-    std::optional<std::string> movement_case;  // key "case"
+    std::optional<MovementCase> movement_case;  // key "case"
     std::optional<MovementType> successor_type;
     std::optional<Nullable<std::string>> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
@@ -186,7 +208,7 @@ struct Profile {
 struct VerticalFailure {
     std::int64_t state = 0;
     std::string reason;
-    std::optional<std::string> movement_case;  // key "case"
+    std::optional<MovementCase> movement_case;  // key "case"
     std::optional<Num> short_by;
 };
 
@@ -205,7 +227,7 @@ struct VerticalTrace {
 };
 
 struct Trace {  // trace_ladder_schedule output
-    std::string status;
+    TraceStatus status = TraceStatus::invalid;
     std::int64_t ticks = 0;
     std::vector<Num> position, velocity, movement;
     std::vector<bool> on_ground, ladder_ticks, hit, sneak, climb_refreshed;
@@ -235,7 +257,7 @@ struct WallPart {
 // A wall a climb presses against: the plane on `axis` faced from `direction`, and the solids in it. The fall-only
 // context (mode "fall_only") has no parts.
 struct ClimbWall {
-    std::optional<std::string> mode;
+    std::optional<ClimbWallMode> mode;
     Axis axis = Axis::x;
     std::int64_t direction = 0;
     Num plane;
@@ -245,7 +267,8 @@ struct ClimbWall {
 // A face of a ladder region a schedule enters through (with its family, front or side, and channel name) or leaves
 // through: the plane on `axis` crossed moving in `direction`.
 struct LadderFace {
-    std::optional<std::string> family, channel;
+    std::optional<LadderEntryFamily> family;
+    std::optional<std::string> channel;
     Axis axis = Axis::x;
     std::int64_t direction = 0;
     Num plane;
@@ -259,9 +282,10 @@ struct LadderFace {
 // a program's event bounds its constraints to [constraintStart, constraintEnd) and may pick the ladder corridor per
 // state and the wall corridor per climb tick.
 struct LadderSchedule {
-    std::string entry_family, entry_channel;
+    LadderEntryFamily entry_family = LadderEntryFamily::front;
+    std::string entry_channel;
     std::int64_t entry_state = 0, entry_delay = 0, exit_state = 0;
-    std::string exit_kind;
+    LadderExitKind exit_kind = LadderExitKind::side;
     std::int64_t ticks = 0;
     std::vector<ContactEvent> contact_events;
     std::vector<bool> hit, sneak, ladder_ticks;
@@ -274,7 +298,7 @@ struct LadderSchedule {
     std::optional<std::vector<std::int64_t>> stop_inputs;
     std::optional<bool> beginning_stop, end_stop;
     std::optional<std::vector<MovementUnit>> movement_units, generated_units;
-    std::optional<std::string> terminal;  // airborne or landed
+    std::optional<LadderTerminal> terminal;  // airborne or landed
     std::optional<std::vector<ContactEvent>> ladder_ceiling_events;
     std::optional<std::int64_t> constraint_start, constraint_end;
     std::optional<OrderedMap<std::int64_t>> corridor_choices, face_corridor_choices;  // by decimal state / tick
@@ -338,7 +362,7 @@ struct HeldEntry {
 // the blocking owner (widen).
 struct MinimumRunSearch {
     Nullable<std::string> node;
-    std::string kind;
+    MinimumRunSearchKind kind = MinimumRunSearchKind::next;
     std::optional<AdvantageousEntry> entry;
     std::optional<std::vector<HeldEntry>> entries;
     std::optional<std::string> target;
@@ -357,7 +381,7 @@ struct SideVariant {
     std::string key;
     bool forward = false;
     ConstraintRow row;
-    std::string movement_case;  // key "case"
+    MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::string face, side;
 };
 

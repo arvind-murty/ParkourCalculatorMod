@@ -34,7 +34,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
         return live("unsupported_first_event_scope");
     if (state.on_ground || state.velocity.value >= 0) return live("grounded_or_rising_continuation");
     const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(Num{.005, false}));
-    if (trace.status == "invalid") return live("unknown_scalar_continuation");
+    if (trace.status == TraceStatus::invalid) return live("unknown_scalar_continuation");
     const double inf = std::numeric_limits<double>::infinity();
     const Interval open{flt(-inf), flt(inf)};
     const SpaceBox unknown{open, open, open};

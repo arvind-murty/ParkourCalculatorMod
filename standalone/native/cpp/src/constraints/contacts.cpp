@@ -112,9 +112,10 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                 if (!(next_y <= top && top <= y) || (offset + 1 == duration && top == target_top)) continue;
                 bool planned_floor = false;
                 for (const ContactEvent& event : profile.contact_events)
-                    planned_floor |= event.offset == offset && (event.role == "landing" || event.role == "step") &&
-                                     event.plane.value().value == top &&
-                                     has_solid(event.boxes.value(), solid_of(block));
+                    planned_floor |=
+                        event.offset == offset &&
+                        (event.role == ContactRole::landing || event.role == ContactRole::step) &&
+                        event.plane.value().value == top && has_solid(event.boxes.value(), solid_of(block));
                 if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {MovementPhase::y}))) continue;
                 emit(offset, block, "earlier_floor");
             }
@@ -124,7 +125,8 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
             bool selected_step = (kind == "stair" || kind == "step") && block.id == target_id;
             for (const CaseEvent& event : profile.case_events)
                 selected_step |= event.input == 0 &&
-                                 (event.movement_case == "normal_step" || event.movement_case == "slab_boost") &&
+                                 (event.movement_case == MovementCase::normal_step ||
+                                  event.movement_case == MovementCase::slab_boost) &&
                                  has_solid(event.boxes, solid_of(block));
             if (selected_step) continue;
             VerticalContactRow row{1, -1, block.top};
@@ -181,7 +183,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     std::set<std::int64_t> launch;
     if (cut) {
         for (const auto& e : profile.contact_events)
-            if (e.offset == cut - 1 && (e.role == "landing" || e.role == "step") && e.boxes)
+            if (e.offset == cut - 1 && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.boxes)
                 for (std::size_t i = 0; i < solids.size(); ++i) {
                     const Box& solid = solids[i];
                     for (const auto& box : *e.boxes) {

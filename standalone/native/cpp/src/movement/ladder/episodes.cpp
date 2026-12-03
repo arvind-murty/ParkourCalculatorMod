@@ -57,7 +57,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
         row.state = event.offset + 1;
         row.plane = *event.plane;
         row.direction = event.direction;
-        if (event.role == "step") row.step = true;
+        if (event.role == ContactRole::step) row.step = true;
         vertical.push_back(std::move(row));
     }
     std::vector<bool> sneak = options.sneak.value_or(std::vector<bool>{});
@@ -72,7 +72,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     preview_options.stop_on_landing = true;
     const Trace preview =
         trace_ladder_schedule(initial, ladder, sneak, flags, jump, vertical, flt(.005), preview_options);
-    const char* expected = target_top ? "landed" : "simulated";
+    const TraceStatus expected = target_top ? TraceStatus::landed : TraceStatus::simulated;
     if (preview.status != expected) return std::nullopt;
     const auto preview_ticks = static_cast<std::size_t>(preview.ticks);
     for (const auto& [episode, local] : templates) {
@@ -113,7 +113,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
             const double y = trace.position[t].value;
             if (inside[t] && !(min_y <= y && y < max_y)) return std::nullopt;
         }
-        const std::string kind = episode->exit_kind.value_or("side");
+        const LadderExitKind kind = episode->exit_kind.value_or(LadderExitKind::side);
         if (!exit_matches(kind, trace.position.at(static_cast<std::size_t>(x)).value, min_y, max_y))
             return std::nullopt;
         LadderSchedule s;
@@ -151,7 +151,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     }
     profile->generated_units = units;
     return LadderComposition{std::move(*profile), std::move(events), std::move(trace), std::move(units),
-                             target_top ? "landed" : "airborne", episodes};
+                             target_top ? LadderTerminal::landed : LadderTerminal::airborne, episodes};
 }
 
 }  // namespace pkc

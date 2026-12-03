@@ -81,7 +81,8 @@ std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, 
     std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const FaceOption& option : options)
-            out.push_back(contact_event(option, Axis::y, 1, tick, "ceiling", solid_names(option, std::nullopt)));
+            out.push_back(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling,
+                                        solid_names(option, std::nullopt)));
     return out;
 }
 
@@ -90,7 +91,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
     const VerticalTrace& config = trace.vertical;
     std::vector<VerticalContact> contacts;
     for (const VerticalContact& c : config.contacts)
-        if (c.direction > 0 || c.step.value_or(false) || (c.movement_case && !c.movement_case->empty()))
+        if (c.direction > 0 || c.step.value_or(false) || c.movement_case)
             contacts.push_back(c);
     std::vector<std::optional<Num>> jumps;
     for (const Nullable<Num>& j : config.jump_velocity) jumps.push_back(j.value);
@@ -107,7 +108,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
                                                [&](const VerticalContact& c) { return c.state == tick + 1; });
             if (existing != contacts.end() && (existing->plane.value != plane || existing->direction != 1)) return {};
             if (existing == contacts.end()) contacts.push_back({tick + 1, 1, option.plane});
-            selected.push_back(contact_event(option, Axis::y, 1, tick, "ceiling"));
+            selected.push_back(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
         }
         const StepResult step = vertical_step(vertical_rows(contacts), jumps, config.sneak, config.threshold, tick, y,
                                               vy, on_ladder, ground, 0);
@@ -140,7 +141,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
             if (!event.plane) fail("A vertical contact event needs its plane");
             row.plane = *event.plane;
             row.direction = event.direction;
-            if (event.role == "step") row.step = true;
+            if (event.role == ContactRole::step) row.step = true;
             vertical.push_back(std::move(row));
         } else {
             hit[static_cast<std::size_t>(tick)] = true;
@@ -160,7 +161,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-    if (trace.status != (target_top ? "landed" : "simulated")) return std::nullopt;
+    if (trace.status != (target_top ? TraceStatus::landed : TraceStatus::simulated)) return std::nullopt;
     for (const ContactEvent& e : events)
         if (e.offset >= trace.ticks) return std::nullopt;
     std::vector<ContactEvent> checked;
@@ -213,7 +214,8 @@ std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, 
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Face& face : faces)
             out.push_back(contact_event(face.option, face.axis, face.direction, tick,
-                                        face.axis == Axis::y ? "ceiling" : "contact", solid_names(face.option, block_ids)));
+                                        face.axis == Axis::y ? ContactRole::ceiling : ContactRole::contact,
+                                        solid_names(face.option, block_ids)));
     return out;
 }
 
@@ -255,9 +257,10 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
     State& s = *state_;
     std::set<std::string> seen;
     for (const ContactEvent& event : opportunities) {
-        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset), codec::encode(event.axis),
-                                        codec::encode(event.plane.value()), integer_value(event.direction),
-                                        text(event.role.value_or("contact")),
+        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset),
+                                        codec::encode(event.axis), codec::encode(event.plane.value()),
+                                        integer_value(event.direction),
+                                        codec::encode(event.role.value_or(ContactRole::contact)),
                                         codec::encode(event.surface.value_or(Nullable<std::string>{})),
                                         codec::encode(event.regions.value()), codec::encode(event.boxes.value())});
         if (seen.insert(key).second) s.pool.push_back(event);

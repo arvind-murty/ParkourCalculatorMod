@@ -48,7 +48,8 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
 std::vector<Box> landing_boxes(const Program& program, std::int64_t cut) {
     std::optional<std::pair<std::int64_t, const std::vector<Box>*>> first;  // the earliest tick, the first of equals
     for (const auto& e : program.profile.contact_events)
-        if (e.offset >= cut && (e.role == "landing" || e.role == "step") && e.boxes && (!first || e.offset < first->first))
+        if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.boxes &&
+            (!first || e.offset < first->first))
             first = {e.offset, &*e.boxes};
     for (const auto& e : program.profile.case_events)
         if (e.input >= cut && e.lower_boxes && (!first || e.input < first->first))

@@ -66,7 +66,9 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
     for (const auto& e : p.contact_events)
         if (e.boxes && holds(*e.boxes, box) && e.axis == Axis::y && e.direction == -1) times.insert(e.offset + 1);
     for (const auto& e : p.case_events)
-        if (holds(e.boxes, box) && (e.movement_case == "normal_step" || e.movement_case == "blip")) times.insert(e.input + 1);
+        if (holds(e.boxes, box) &&
+            (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip))
+            times.insert(e.input + 1);
     if (supported) times.insert(p.duration);
     std::vector<LandingPrefix> out;
     for (auto tick : times) {
@@ -78,7 +80,8 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
         for (const auto& e : p.contact_events)
             if (e.boxes && holds(*e.boxes, box) && e.offset == tick - 1 && e.axis == Axis::y && e.direction == -1) landing = true;
         for (const auto& e : p.case_events)
-            if (holds(e.boxes, box) && e.input == tick - 1 && (e.movement_case == "normal_step" || e.movement_case == "blip"))
+            if (holds(e.boxes, box) && e.input == tick - 1 &&
+                (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip))
                 step = true;
         if (step) {
             candidate.program.profile.landing_phase = LandingPhase::post;

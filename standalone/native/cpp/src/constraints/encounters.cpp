@@ -194,7 +194,9 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
     for (const ContactEvent& e : profile.contact_events) {
-        if (e.axis != Axis::y || e.direction != -1 || !(e.role == "landing" || e.role == "step")) continue;
+        if (e.axis != Axis::y || e.direction != -1 ||
+            !(e.role == ContactRole::landing || e.role == ContactRole::step))
+            continue;
         const std::int64_t cut = e.offset + 1;
         if (0 < cut && cut < through) cuts.insert(cut);
     }
@@ -323,7 +325,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     for (const CaseEvent& e : profile.case_events) uncertain.insert(e.input);
     if (envelopes.model && envelopes.model->vertical)
         for (const VerticalContact& c : envelopes.model->vertical->contacts)
-            if (c.movement_case && !c.movement_case->empty()) uncertain.insert(c.state - 1);
+            if (c.movement_case) uncertain.insert(c.state - 1);
     std::set<std::int64_t> required_x, required_z;
     const std::vector<PhaseBoxes>& envelope_phases = envelopes.phases;
     for (std::int64_t tick = *item.begin; tick < *item.end; ++tick) {

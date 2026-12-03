@@ -19,7 +19,7 @@ struct LadderEpisode {
     std::int64_t entry_state = 0, exit_state = 0;
     std::vector<std::int64_t> hit_inputs;
     LadderFace entry_face, exit_face;
-    std::optional<std::string> exit_kind;
+    std::optional<LadderExitKind> exit_kind;
     std::optional<ClimbWindow> climb_window;
     std::optional<std::vector<MovementUnit>> generated_units;
 };
@@ -39,7 +39,7 @@ struct LadderComposition {
     std::vector<LadderEvent> ladder_events;
     Trace trace;
     std::vector<MovementUnit> movement_units;
-    std::string terminal;
+    LadderTerminal terminal = LadderTerminal::airborne;
     std::vector<LadderEpisode> episodes;
 };
 

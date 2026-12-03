@@ -66,6 +66,71 @@ struct EnumNames<MovementType> {
         {MovementType::ladder_climb, "ladder_climb"}, {MovementType::ladder_fall, "ladder_fall"},
         {MovementType::normal, "normal"}, {MovementType::stepping, "stepping"}}};
 };
+
+template <>
+struct EnumNames<ContactRole> {
+    inline static constexpr std::array<std::pair<ContactRole, std::string_view>, 6> values{{
+        {ContactRole::ceiling, "ceiling"}, {ContactRole::climb, "climb"}, {ContactRole::contact, "contact"},
+        {ContactRole::landing, "landing"}, {ContactRole::reversal, "reversal"}, {ContactRole::step, "step"}}};
+};
+
+template <>
+struct EnumNames<ContactEffect> {
+    inline static constexpr std::array<std::pair<ContactEffect, std::string_view>, 1> values{{
+        {ContactEffect::ladder_ceiling, "ladder_ceiling"}}};
+};
+
+template <>
+struct EnumNames<MovementCase> {
+    inline static constexpr std::array<std::pair<MovementCase, std::string_view>, 9> values{{
+        {MovementCase::blip, "blip"},
+        {MovementCase::blip_up, "blip_up"},
+        {MovementCase::ceiling_hit, "ceiling_hit"},
+        {MovementCase::corner_blip, "corner_blip"},
+        {MovementCase::corner_blip_up, "corner_blip_up"},
+        {MovementCase::corner_jump_cancel, "corner_jump_cancel"},
+        {MovementCase::grind, "grind"},
+        {MovementCase::normal_step, "normal_step"},
+        {MovementCase::slab_boost, "slab_boost"}}};
+};
+
+template <>
+struct EnumNames<TraceStatus> {
+    inline static constexpr std::array<std::pair<TraceStatus, std::string_view>, 3> values{{
+        {TraceStatus::invalid, "invalid"}, {TraceStatus::landed, "landed"},
+        {TraceStatus::simulated, "simulated"}}};
+};
+
+template <>
+struct EnumNames<ClimbWallMode> {
+    inline static constexpr std::array<std::pair<ClimbWallMode, std::string_view>, 1> values{{
+        {ClimbWallMode::fall_only, "fall_only"}}};
+};
+
+template <>
+struct EnumNames<LadderEntryFamily> {
+    inline static constexpr std::array<std::pair<LadderEntryFamily, std::string_view>, 2> values{{
+        {LadderEntryFamily::front, "front"}, {LadderEntryFamily::side, "side"}}};
+};
+
+template <>
+struct EnumNames<LadderExitKind> {
+    inline static constexpr std::array<std::pair<LadderExitKind, std::string_view>, 3> values{{
+        {LadderExitKind::bottom, "bottom"}, {LadderExitKind::side, "side"}, {LadderExitKind::top, "top"}}};
+};
+
+template <>
+struct EnumNames<LadderTerminal> {
+    inline static constexpr std::array<std::pair<LadderTerminal, std::string_view>, 2> values{{
+        {LadderTerminal::airborne, "airborne"}, {LadderTerminal::landed, "landed"}}};
+};
+
+template <>
+struct EnumNames<MinimumRunSearchKind> {
+    inline static constexpr std::array<std::pair<MinimumRunSearchKind, std::string_view>, 4> values{{
+        {MinimumRunSearchKind::dominated, "dominated"}, {MinimumRunSearchKind::next, "next"},
+        {MinimumRunSearchKind::scan, "scan"}, {MinimumRunSearchKind::widen, "widen"}}};
+};
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);

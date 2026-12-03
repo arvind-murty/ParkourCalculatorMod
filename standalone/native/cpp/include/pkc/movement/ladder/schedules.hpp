@@ -19,7 +19,8 @@ namespace pkc {
 // (validated, or a candidate not yet probed), the earlier states left unresolved, lower bounds on the first climb hit
 // by entry state, and the window's own contact events.
 struct LadderEntry {
-    std::string family, channel;
+    LadderEntryFamily family = LadderEntryFamily::front;
+    std::string channel;
     std::optional<std::int64_t> first_validated_state, first_candidate_state;
     std::vector<std::int64_t> unresolved_states;
     std::optional<OrderedMap<std::int64_t>> first_hit_lower_bounds;
@@ -35,7 +36,7 @@ struct LadderRequest {
     std::int64_t min_y = 0, max_y = 0;
     std::vector<LadderEntry> entries;
     std::optional<Num> target_top;
-    std::vector<std::string> exit_kinds{"side", "top", "bottom"};
+    std::vector<LadderExitKind> exit_kinds{LadderExitKind::side, LadderExitKind::top, LadderExitKind::bottom};
     std::optional<std::vector<std::int64_t>> exit_states;
     std::int64_t max_inputs = 40, entry_delay = 5, max_skeletons = 2048, max_mask_work = 200000,
                  max_schedules = 10000;

@@ -104,8 +104,8 @@ std::string contact_signature(const std::vector<ContactEvent>& events) {
         key_text(part, array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
                               codec::encode(event.plane.value()), codec::encode(event.boxes.value()),
                               codec::encode(event.surface.value_or(Nullable<std::string>{})),
-                              codec::encode(event.regions.value()), text(event.role.value_or("contact")),
-                              boolean(false)}));
+                              codec::encode(event.regions.value()),
+                              codec::encode(event.role.value_or(ContactRole::contact)), boolean(false)}));
         parts.push_back(std::move(part));
     }
     std::sort(parts.begin(), parts.end());
@@ -233,8 +233,9 @@ MixedSchedulePool mixed_schedule_pool(const LadderRequest& request, const std::v
                                       std::int64_t max_events, const ContactStops& stops) {
     std::vector<std::pair<std::tuple<bool, bool, std::int64_t>, const LadderSchedule*>> ordered;
     for (const LadderSchedule& s : schedules)
-        ordered.push_back({{s.exit_kind != "top", std::find(s.hit.begin(), s.hit.end(), true) == s.hit.end(), s.ticks},
-                           &s});
+        ordered.push_back(
+            {{s.exit_kind != LadderExitKind::top, std::find(s.hit.begin(), s.hit.end(), true) == s.hit.end(), s.ticks},
+             &s});
     std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<const LadderSchedule*> sorted;
     for (const auto& [key, s] : ordered) sorted.push_back(s);

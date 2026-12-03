@@ -173,8 +173,8 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
     scene.stair_boost = false;
     const std::vector<ContactCheck> without_stairs = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(checks), codec::encode(without_stairs)));
-    const auto stairs =
-        test::landing_programs(scene, MovementType::stepping, "goal", std::set<std::string>{"slab_boost"});
+    const auto stairs = test::landing_programs(scene, MovementType::stepping, "goal",
+                                               std::set<MovementCase>{MovementCase::slab_boost});
     ASSERT_FALSE(stairs.empty());
     EXPECT_TRUE(floor_checks(scene, {"start", "goal"}, profiles_of(stairs[0]), nullptr).empty());
 }
@@ -507,7 +507,7 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     program.profile.position = {whole(1), whole(1)};
     ContactEvent landed;
     landed.offset = 0;
-    landed.role = "landing";
+    landed.role = ContactRole::landing;
     landed.boxes = std::vector<Box>{solids.at(start)};
     program.profile.contact_events = {landed};
     const double inf = std::numeric_limits<double>::infinity();
@@ -854,7 +854,7 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
         const Scene scene = prepare_scene(key(stepping_fixture(name), "request"));
         cases.push_back({scene, {empty_program(to_value(scene.initial))}});
     }
-    std::set<std::pair<MovementType, std::optional<std::string>>> withheld;
+    std::set<std::pair<MovementType, std::optional<MovementCase>>> withheld;
     std::int64_t airborne = 0;
     for (const auto& [scene, roots] : cases) {
         InteractionGate gate(scene);
@@ -887,8 +887,8 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
         }
     }
     EXPECT_GT(airborne, 0);
-    const std::set<std::pair<MovementType, std::optional<std::string>>> wanted{
-        {MovementType::normal, std::nullopt}, {MovementType::stepping, "normal_step"}};
+    const std::set<std::pair<MovementType, std::optional<MovementCase>>> wanted{
+        {MovementType::normal, std::nullopt}, {MovementType::stepping, MovementCase::normal_step}};
     EXPECT_TRUE(std::includes(withheld.begin(), withheld.end(), wanted.begin(), wanted.end()));
 }
 

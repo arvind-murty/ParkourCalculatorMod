@@ -208,7 +208,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Box& b
 }
 
 ContactEvent contact_event(const FaceOption& option, Axis axis, std::int64_t direction,
-                           std::int64_t offset, const std::string& role, std::optional<std::string> block_id) {
+                           std::int64_t offset, ContactRole role, std::optional<std::string> block_id) {
     ContactEvent event;
     event.leg = 0;
     event.offset = offset;
@@ -228,7 +228,8 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
     const std::vector<Region>& regions = event.regions.value();
     if (regions.size() == 1 || !context.region_items) return {};
     Axis axis = event.axis;
-    const std::int64_t offset = event.offset + (axis == Axis::z || (axis == Axis::y && event.role == "step"));
+    const std::int64_t offset =
+        event.offset + (axis == Axis::z || (axis == Axis::y && event.role == ContactRole::step));
     RegionChoice choice{offset, owner, event.surface.value().value.value(), {}};
     for (const Region& r : regions)
         choice.options.push_back(finite_rows(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, r, 0, offset));

@@ -75,7 +75,8 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);
     for (const auto& e : profile.contact_events) {
         if (!e.regions || e.regions->empty()) continue;
-        const std::int64_t offset = e.offset + (e.axis == Axis::z || (e.axis == Axis::y && e.role == "step"));
+        const std::int64_t offset =
+            e.offset + (e.axis == Axis::z || (e.axis == Axis::y && e.role == ContactRole::step));
         if (offset != 0) continue;
         for (const ConstraintRow& r :
              finite_rows(e.axis == Axis::x ? 0 : e.axis == Axis::y ? 1 : 2, bounding_region(*e.regions), offset))
@@ -803,7 +804,8 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         options.stop_on_landing = true;
         const Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
                                               std::vector<bool>(200, false), jump, {contact}, threshold, options);
-        if (t.status == "invalid" || !t.on_ground.back() || std::fabs(t.position.back().value - u.value) > 1e-8)
+        if (t.status == TraceStatus::invalid || !t.on_ground.back() ||
+            std::fabs(t.position.back().value - u.value) > 1e-8)
             return std::nullopt;
         return t.ticks;
     };
@@ -842,7 +844,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             for (const auto& [name, u] : tops) {
                 if (!kinds.landing.count(name)) continue;
                 VerticalContact grind;
-                grind.movement_case = "grind";
+                grind.movement_case = MovementCase::grind;
                 grind.clearance = clearance;
                 const std::optional<std::int64_t> duration = case_airtime(grind, u);
                 if (duration && (!best || *duration < *best)) best = duration;
@@ -870,7 +872,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
                     if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
                     for (double u : corner_ledges(context, solids.at(index), xdir, zdir, top.value, boxes)) {
                         VerticalContact cancel;
-                        cancel.movement_case = "corner_jump_cancel";
+                        cancel.movement_case = MovementCase::corner_jump_cancel;
                         cancel.higher_height = block.top;
                         const std::optional<std::int64_t> duration = case_airtime(cancel, flt(u));
                         if (duration && (!best || *duration < *best)) best = duration;
@@ -1138,7 +1140,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     // A held search's next run count of `entry`, or its first count from `start`.
     auto next_search = [](const AdvantageousEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {
         MinimumRunSearch search;
-        search.kind = "next";
+        search.kind = MinimumRunSearchKind::next;
         search.entry = entry;
         search.start = start;
         search.landing_limit = N;
@@ -1258,7 +1260,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 }
             for (auto& [watch, entries] : beaten) {
                 MinimumRunSearch dominated;
-                dominated.kind = "dominated";
+                dominated.kind = MinimumRunSearchKind::dominated;
                 dominated.entries = std::move(entries);
                 dominated.landing_limit = N;
                 dominated.round = number;
@@ -1275,7 +1277,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                     for (const LandedOwner& l : *landed)
                         if (l.owner == blocked) watch.push_back(l.node);
                     MinimumRunSearch widened;
-                    widened.kind = "widen";
+                    widened.kind = MinimumRunSearchKind::widen;
                     widened.dead = std::vector<std::string>(dead.begin(), dead.end());
                     widened.landings = landings;
                     widened.lower = N;
@@ -1356,7 +1358,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             if (target_name != "next")
                 for (const auto& l : found) next_dead.insert(l.owner);
             MinimumRunSearch scanned;
-            scanned.kind = "scan";
+            scanned.kind = MinimumRunSearchKind::scan;
             scanned.target = target_name;
             scanned.dead = std::vector<std::string>(next_dead.begin(), next_dead.end());
             scanned.start = k + 1;
@@ -1366,15 +1368,14 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         }
         round_(dead, lower, N, kept, number, landed, landings, false);
     };
-    const std::string kind = held ? held->kind : "";
-    if (kind == "next") {
+    if (held && held->kind == MinimumRunSearchKind::next) {
         take_entry(held->entry.value(), held->start.value(), held->landing_limit.value(), held->round,
                    std::make_shared<std::vector<LandedOwner>>());
-    } else if (kind == "dominated") {
+    } else if (held && held->kind == MinimumRunSearchKind::dominated) {
         for (const HeldEntry& h2 : held->entries.value())
             take_entry(h2.entry, h2.start, held->landing_limit.value(), held->round,
                        std::make_shared<std::vector<LandedOwner>>());
-    } else if (kind == "scan") {
+    } else if (held && held->kind == MinimumRunSearchKind::scan) {
         const std::vector<std::string>& dead = held->dead.value();
         scan({dead.begin(), dead.end()}, held->start.value(), held->lower.value(),
              std::make_shared<std::vector<KeptRun>>(held->kept.value()), held->round,
@@ -1385,7 +1386,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         Kept kept;
         Landed landed;
         std::set<std::string> dead;
-        if (kind == "widen") {
+        if (held && held->kind == MinimumRunSearchKind::widen) {
             landings = held->landings.value();
             lower = held->lower.value();
             kept = std::make_shared<std::vector<KeptRun>>(held->kept.value());

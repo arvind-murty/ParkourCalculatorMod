@@ -103,7 +103,7 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     return c;
 }
 
-bool has_case(const Program& p, const std::string& kind) {
+bool has_case(const Program& p, MovementCase kind) {
     for (const CaseEvent& e : p.profile.case_events)
         if (e.movement_case == kind) return true;
     return false;
@@ -111,7 +111,7 @@ bool has_case(const Program& p, const std::string& kind) {
 
 // The case programs. The gate's check_program appends a run-off's selection to the
 // program's walkOffs, so `landed` edits the program it checks.
-std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const std::string& kind) {
+std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, MovementCase kind) {
     InteractionGate gate(scene);
     const std::string& goal = scene.goal_block;
     Program root = empty_program(to_value(scene.initial));
@@ -128,9 +128,9 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);
-    first.cases = std::set<std::string>{kind};
+    first.cases = std::set<MovementCase>{kind};
     for (const MovementChoice& choice :
-         generate_choices(kind == "grind" ? MovementType::ceiling : MovementType::stepping, first)) {
+         generate_choices(kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping, first)) {
         std::optional<Program> c = append_choice(root, choice, 60);
         if (!c || !has_case(*c, kind)) continue;
         if (landed(*c)) {
@@ -145,7 +145,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, const
     return result;
 }
 
-std::int64_t hit_of(const Program& p, const std::string& kind) {
+std::int64_t hit_of(const Program& p, MovementCase kind) {
     for (const CaseEvent& e : p.profile.case_events)
         if (e.movement_case == kind) return e.anchors.at("hit");
     throw std::invalid_argument("not found");
@@ -159,10 +159,11 @@ bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp
 }
 
 bool variant(const std::string& name, const Program& p) {
-    if (name == "blip_up-jump") return p.profile.jump.at(hit_of(p, "blip_up"));
-    if (name == "blip_up") return !p.profile.jump.at(hit_of(p, "blip_up"));
-    if (name == "corner_blip") return !p.profile.jump.at(hit_of(p, "corner_blip")) && corner(p, "LE", "LE");
-    if (name == "corner_blip_up") return !p.profile.jump.at(hit_of(p, "corner_blip_up")) && corner(p, "LE", "LE");
+    if (name == "blip_up-jump") return p.profile.jump.at(hit_of(p, MovementCase::blip_up));
+    if (name == "blip_up") return !p.profile.jump.at(hit_of(p, MovementCase::blip_up));
+    if (name == "corner_blip") return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip)) && corner(p, "LE", "LE");
+    if (name == "corner_blip_up")
+        return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip_up)) && corner(p, "LE", "LE");
     if (name == "corner_jump_cancel") return corner(p, "LE", "GE");
     return true;
 }
@@ -172,7 +173,7 @@ Program fixture_program(const std::string& name) {
     const Value data = fixture(name);
     const Scene scene = prepare_scene(key(data, "request"));
     std::vector<Program> wanted;
-    for (const auto& [c, p] : case_programs(scene, as_text(key(data, "case"))))
+    for (const auto& [c, p] : case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
         if (variant(name, p)) wanted.push_back(p);
     const std::int64_t expected = as_int(key(data, "expectedTicks"));
     for (const Program& p : wanted)
@@ -199,14 +200,14 @@ Scene scene_of(const Value& solids) {
 }
 
 // The sides each choice of `kind` enters by (no gate).
-std::vector<Side> sides(const Value& solids, const std::string& kind, const std::optional<Forward>& forward = std::nullopt) {
+std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
     c.max_inputs = 10;
     c.threshold = Num{0., false};
-    c.cases = std::set<std::string>{kind};
+    c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
@@ -396,7 +397,8 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         const Profile& p = program.profile;
         std::optional<std::int64_t> found;
         for (const CaseEvent& e : p.case_events)
-            if (e.movement_case == "blip_up" || e.movement_case == "corner_blip" || e.movement_case == "corner_blip_up") {
+            if (e.movement_case == MovementCase::blip_up || e.movement_case == MovementCase::corner_blip ||
+                e.movement_case == MovementCase::corner_blip_up) {
                 found = e.anchors.at("hit");
                 break;
             }
@@ -540,7 +542,8 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
             EXPECT_FALSE(collided);
         }
         if (kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
-            const std::size_t hit = static_cast<std::size_t>(hit_of(program, kind));
+            const auto parsed_kind = codec::from_value<MovementCase>(text(kind), "case");
+            const std::size_t hit = static_cast<std::size_t>(hit_of(program, parsed_kind));
             const Array& y = items(key(candidate, "y"));
             EXPECT_TRUE(json_eq(y.at(hit - 1), y.at(hit)));
             EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(hit)));
@@ -599,7 +602,7 @@ TEST(SteppingNumericalTests, NormalStepSupportsBothHorizontalAxes) {
     }
     put(request, "blocks", array(blocks));
     const Scene scene = prepare_scene(object(request));
-    const auto found = case_programs(scene, as_text(key(data, "case")));
+    const auto found = case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case"));
     ASSERT_FALSE(found.empty());  // found[0]
     const Value result = solve(scene, found[0].second, route_compiler());
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
@@ -625,7 +628,7 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
     blocks.back() = edit_box(blocks.back(), 4, real(.5));
     put(request, "blocks", array(blocks));
     const Scene scene = prepare_scene(object(request));
-    const auto found = case_programs(scene, as_text(key(data, "case")));
+    const auto found = case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case"));
     ASSERT_FALSE(found.empty());  // found[0]
     const Value result = solve(scene, found[0].second, route_compiler(), 8);
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
@@ -641,7 +644,10 @@ TEST(SteppingNumericalTests, GrindContinuesThroughNormalAirToALowerFloor) {
 TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeHeightGain) {
     for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         const Value data = fixture(name);
-        EXPECT_FALSE(case_programs(prepare_scene(key(data, "request")), as_text(key(data, "case"))).empty()) << name;
+        EXPECT_FALSE(case_programs(prepare_scene(key(data, "request")),
+                                   codec::from_value<MovementCase>(key(data, "case"), "case"))
+                         .empty())
+            << name;
     }
     const Value data = fixture("blip_up");
     const Value request = object(with(fields(key(data, "request")), "blocks", json(R"([
@@ -649,10 +655,10 @@ TEST(SteppingNumericalTests, OpenGenerationCoversTheCatalogueAndAllowsCompositeH
         {"id": "higher", "boxes": [[3, 2.5, -1, 3.125, 2.625, 1]]}, {"id": "goal", "boxes": [[5, 2, -1, 6, 3.5, 1]]}])")));
     const Scene scene = prepare_scene(request);
     const Program root = empty_program(to_value(scene.initial));
-    std::set<std::string> cases;
+    std::set<MovementCase> cases;
     for (const MovementChoice& c : generate_choices(MovementType::stepping, ungated_context(root, scene)))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
-    EXPECT_TRUE(cases.count("blip_up"));
+    EXPECT_TRUE(cases.count(MovementCase::blip_up));
 }
 
 TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
@@ -660,10 +666,10 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     const Scene scene = prepare_scene(key(fixture("normal_step"), "request"));
     const Program root = empty_program(to_value(scene.initial));
     const GenerationContext context = ungated_context(root, scene);
-    std::set<std::string> cases;
+    std::set<MovementCase> cases;
     for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
         for (const CaseEvent& e : c.profile.case_events) cases.insert(e.movement_case);
-    EXPECT_TRUE(cases.count("normal_step") && cases.count("slab_boost"));
+    EXPECT_TRUE(cases.count(MovementCase::normal_step) && cases.count(MovementCase::slab_boost));
     bool jump_to_goal = false;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         jump_to_goal = jump_to_goal || (c.terminal_support.value == std::optional<std::string>("goal") && c.profile.jump.at(0));
@@ -674,14 +680,14 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
 }
 
 // Each stepping choice's ceiling_clear rows (no gate).
-std::vector<Side> clears(const Value& solids, const std::string& kind) {
+std::vector<Side> clears(const Value& solids, MovementCase kind) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
     c.max_inputs = 10;
     c.threshold = Num{0., false};
-    c.cases = std::set<std::string>{kind};
+    c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
@@ -702,8 +708,9 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     const Value low = json("[1, 3, 0, 2, 4, 1]");
     const std::vector<Side> sides = {{Row{"X", "GE", 2.3001}}, {Row{"X", "LE", .6999}}, {Row{"Z", "GE", 1.3001}},
                                      {Row{"Z", "LE", -.3001}}};
-    for (const std::string kind : {"normal_step", "slab_boost", "corner_jump_cancel"}) {
-        SCOPED_TRACE(kind);
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
         const std::vector<Side> found = clears(array({start, target, low}), kind);
         EXPECT_FALSE(found.empty());
         // Every choice keeps to one side of the ceiling; the sides beside the target's approach are offered.
@@ -739,8 +746,8 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
 TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
     // wall is flush with target's Z+ side at its height: one merged face, whose seam is no side.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
-    const std::vector<Side> open_sides = sides(array({start, target}), "normal_step");
-    const std::vector<Side> flush = sides(array({start, target, wall}), "normal_step");
+    const std::vector<Side> open_sides = sides(array({start, target}), MovementCase::normal_step);
+    const std::vector<Side> flush = sides(array({start, target, wall}), MovementCase::normal_step);
     const Side z_plus{{"Z", "GE", 2.3001}};
     EXPECT_NE(open_sides.end(), std::find(open_sides.begin(), open_sides.end(), z_plus));
     // The merged face's sides once each: target's X sides stand for wall's too, and its Z+ side is wall's far one.
@@ -757,21 +764,22 @@ TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
     const Forward plus_x = forward_of(0., 1., 1., 0.);
     const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed, plus_x.margin};
     const Side x_plus{{"X", "GE", 3.3001}}, z_plus{{"Z", "GE", 2.3001}};
-    for (const std::string kind : {"normal_step", "slab_boost"}) {
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         const std::vector<Side> steps = sides(solids, kind);
-        EXPECT_EQ(4u, steps.size()) << kind;
+        EXPECT_EQ(4u, steps.size()) << codec::enum_name(kind);
         // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also drops the Z+ side.
         std::vector<Side> no_x, no_xz;
         for (const Side& s : steps) {
             if (s != x_plus) no_x.push_back(s);
             if (s != x_plus && s != z_plus) no_xz.push_back(s);
         }
-        EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << kind;
-        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << kind;
+        EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << codec::enum_name(kind);
+        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << codec::enum_name(kind);
         // The target's top ends at x 3.3, 1.7 behind a decision point at x 5.
-        EXPECT_TRUE(sides(solids, kind, Forward{{5., 1.}, plus_x.allowed, plus_x.margin}).empty()) << kind;
+        EXPECT_TRUE(sides(solids, kind, Forward{{5., 1.}, plus_x.allowed, plus_x.margin}).empty())
+            << codec::enum_name(kind);
     }
-    const std::vector<Side> corners = sides(solids, "corner_jump_cancel", plus_x);
+    const std::vector<Side> corners = sides(solids, MovementCase::corner_jump_cancel, plus_x);
     EXPECT_EQ(2u, corners.size());
     bool all = true;
     for (const Side& corner : corners)
@@ -805,7 +813,7 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
                 if (box[i].value != (*solid)[i].value) return false;
             return true;
         };
-        std::set<std::string> touched;
+        std::set<MovementCase> touched;
         for (const MovementChoice& choice : generate_choices(MovementType::stepping, c))
             for (const CaseEvent& event : choice.profile.case_events) {
                 std::vector<Box> boxes = event.boxes;
@@ -814,34 +822,37 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
             }
         return std::make_pair(touched, owners);
     };
-    const std::vector<std::tuple<std::string, std::string, std::set<std::string>>> rows{
-        {"blip", "goal", {"normal_step", "slab_boost", "corner_jump_cancel", "blip", "corner_blip"}},
+    const std::vector<std::tuple<std::string, std::string, std::set<MovementCase>>> rows{
+        {"blip",
+         "goal",
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel,
+          MovementCase::blip, MovementCase::corner_blip}},
         // The blip-up's higher block lands 0.1 above its top, so its exposed corners give corner blip-ups too.
-        {"blip_up", "higher", {"blip_up", "corner_blip_up"}},
-        {"blip_up", "goal", {"blip_up", "corner_blip_up"}},
-        {"corner_blip", "higher", {"blip", "corner_blip"}},
-        {"corner_blip_up", "higher", {"blip_up", "corner_blip_up"}}};
+        {"blip_up", "higher", {MovementCase::blip_up, MovementCase::corner_blip_up}},
+        {"blip_up", "goal", {MovementCase::blip_up, MovementCase::corner_blip_up}},
+        {"corner_blip", "higher", {MovementCase::blip, MovementCase::corner_blip}},
+        {"corner_blip_up", "higher", {MovementCase::blip_up, MovementCase::corner_blip_up}}};
     for (const auto& [name, block, cases] : rows) {
         EXPECT_EQ(cases, run(name, block, false).first) << name << " " << block;
         const auto [touched, owners] = run(name, block, true);
-        EXPECT_EQ(std::set<std::string>{}, touched) << name << " " << block;
+        EXPECT_EQ(std::set<MovementCase>{}, touched) << name << " " << block;
         EXPECT_EQ(owners.end(), std::find(owners.begin(), owners.end(), block)) << name << " " << block;
     }
     const Scene scene = prepare_scene(key(fixture("grind"), "request"));
     GenerationContext grind = ungated_context(empty_program(to_value(scene.initial)), scene);
     grind.max_inputs = 20;
     grind.feet_allowed_fn = [](const std::string&) { return false; };
-    std::set<std::string> grinds;
+    std::set<MovementCase> grinds;
     for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
         for (const CaseEvent& e : c.profile.case_events) grinds.insert(e.movement_case);
-    EXPECT_EQ(std::set<std::string>{"grind"}, grinds);
+    EXPECT_EQ(std::set<MovementCase>{MovementCase::grind}, grinds);
 }
 
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
     // wall is flush with target's Z+ side: the merged face's corners are its outline's, none at the seam.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
-    const std::vector<Side> open_corners = sides(array({start, target}), "corner_jump_cancel");
-    const std::vector<Side> seam = sides(array({start, target, wall}), "corner_jump_cancel");
+    const std::vector<Side> open_corners = sides(array({start, target}), MovementCase::corner_jump_cancel);
+    const std::vector<Side> seam = sides(array({start, target, wall}), MovementCase::corner_jump_cancel);
     auto rows = [](const std::vector<Side>& found) {
         std::set<Row> out;
         for (const Side& corner : found) out.insert(corner.begin(), corner.end());
@@ -926,7 +937,7 @@ std::string side_of(const MovementChoice& choice) {
     return std::string(codec::enum_name(rows[0]->mode)) + (rows[0]->cmp == Comparison::less_equal ? "-" : "+");
 }
 
-const std::string& last_case(const MovementChoice& choice) {
+MovementCase last_case(const MovementChoice& choice) {
     if (choice.profile.case_events.empty()) throw std::out_of_range("empty list");
     return choice.profile.case_events.back().movement_case;
 }
@@ -946,10 +957,11 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
     EXPECT_EQ(18u, names.size());
     for (const std::string& name : names) {
         const auto [meta, choices] = side_choices(name);
-        for (const std::string kind : {"normal_step", "slab_boost"}) {
+        for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+            const std::string kind_name(codec::enum_name(kind));
             Object expected = fields(meta);
             if (const Value* by_case = get(fields(meta), "byCase"))
-                if (const Value* override_ = get(fields(*by_case), kind))
+                if (const Value* override_ = get(fields(*by_case), kind_name))
                     for (const auto& [k, v] : fields(*override_)) put(expected, k, v);
             std::map<std::string, std::set<std::optional<bool>>> found;
             for (const MovementChoice& choice : choices) {
@@ -978,11 +990,12 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             for (const std::string& s : forward) wanted[s] = {true};
             for (const std::string& s : held) wanted[s] = {false};
             for (const std::string& s : untagged) wanted[s] = {std::nullopt};
-            EXPECT_EQ(wanted, found) << name << " " << kind;
+            EXPECT_EQ(wanted, found) << name << " " << kind_name;
         }
         for (const MovementChoice& choice : choices) {
-            const std::string& kind = last_case(choice);
-            if (kind != "normal_step" && kind != "slab_boost") EXPECT_FALSE(choice.side_variant.has_value()) << name;
+            const MovementCase kind = last_case(choice);
+            if (kind != MovementCase::normal_step && kind != MovementCase::slab_boost)
+                EXPECT_FALSE(choice.side_variant.has_value()) << name;
         }
     }
 }
@@ -991,7 +1004,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     // forward-ceiling: each of the three ceiling-clearance sets is its own move with a Z- forward.
     std::vector<std::pair<std::string, std::map<std::string, bool>>> moves;
     for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
-        if (last_case(choice) != "slab_boost") continue;
+        if (last_case(choice) != MovementCase::slab_boost) continue;
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == moves.end()) found = moves.insert(moves.end(), {tag.key, {}});
@@ -1005,7 +1018,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     using Tagged = std::tuple<std::string, double, bool>;
     std::vector<std::pair<std::string, std::set<Tagged>>> rows;
     for (const MovementChoice& choice : side_choices("offset-members").second) {
-        if (last_case(choice) != "normal_step") continue;
+        if (last_case(choice) != MovementCase::normal_step) continue;
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});

@@ -81,7 +81,7 @@ std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::ve
     for (std::int64_t t : stops)
         if (t != first && t != end - 1) return std::nullopt;
     const std::int64_t unit_end = end == leave - 1 ? leave : end;
-    if (context.exit_kind == "top" && unit_end != leave) return std::nullopt;
+    if (context.exit_kind == LadderExitKind::top && unit_end != leave) return std::nullopt;
     MovementUnit unit = unit_of(MovementType::ladder_climb, context, first, unit_end);
     unit.hit_window = std::vector<std::int64_t>{first, end};
     unit.stop_inputs = std::move(stops);
@@ -129,7 +129,7 @@ public:
                 limits_.clear();
                 if (options_.ends) {
                     limits_ = *options_.ends;
-                } else if (context_.exit_kind == "top") {
+                } else if (context_.exit_kind == LadderExitKind::top) {
                     limits_.push_back(leave_ - 1);
                 } else {
                     for (std::int64_t end = leave_ - 1; end > first_; --end) limits_.push_back(end);
@@ -238,7 +238,7 @@ std::optional<UnitVariant> UnitPrograms::next() {
         s.first = std::max<std::int64_t>(0, s.entry - 1);
         s.before = s.normal(0, s.first);
         s.after = s.normal(s.leave, s.n);
-        if (s.context.exit_kind != "top")
+        if (s.context.exit_kind != LadderExitKind::top)
             s.falls = generate_unit_choices(MovementType::ladder_fall, s.context,
                                             {s.first, std::vector<std::int64_t>{s.leave}, false});
         else

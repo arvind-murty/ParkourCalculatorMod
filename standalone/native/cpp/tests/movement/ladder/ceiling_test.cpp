@@ -74,7 +74,7 @@ std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<s
     return test::solid_contact_options(solids, 1, -1, flt(kSolverMargin), members);
 }
 Value ceiling_contact(const FaceOption& option, std::int64_t tick) {
-    return codec::encode(contact_event(option, Axis::y, 1, tick, "ceiling"));
+    return codec::encode(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
 }
 
 // trace_ladder_schedule's arguments, with their defaults.

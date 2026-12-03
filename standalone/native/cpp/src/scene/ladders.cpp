@@ -215,27 +215,29 @@ std::vector<ClimbWall> movement_contexts(const LadderRegion& region, const std::
     std::vector<ClimbWall> contexts = climb_walls(region, solids);
     if (include_fall) {
         const auto [lo, hi] = axis_range(region, Axis::x);
-        contexts.push_back({"fall_only", Axis::x, 1, flt(add(lo, hi).value / 2), {}});
+        contexts.push_back({ClimbWallMode::fall_only, Axis::x, 1, flt(add(lo, hi).value / 2), {}});
     }
     return contexts;
 }
 
 std::vector<LadderFace> entry_channels(const LadderRegion& region, const ClimbWall& wall) {
     std::vector<LadderFace> result;
-    auto channel = [&](const char* family, Axis axis, std::int64_t direction) {
+    auto channel = [&](LadderEntryFamily family, Axis axis, std::int64_t direction) {
         const auto [lo, hi] = axis_range(region, axis);
-        result.push_back({family, std::string(family) + ":" + std::string(codec::enum_name(axis)) + ":" + std::to_string(direction), axis, direction,
-                          direction > 0 ? hi : lo});
+        const std::string name =
+            std::string(codec::enum_name(family)) + ":" + std::string(codec::enum_name(axis)) + ":" +
+            std::to_string(direction);
+        result.push_back({family, name, axis, direction, direction > 0 ? hi : lo});
     };
-    if (wall.mode == "fall_only") {
+    if (wall.mode == ClimbWallMode::fall_only) {
         for (Axis axis : {Axis::x, Axis::z})
-            for (std::int64_t direction : {-1, 1}) channel("side", axis, direction);
+            for (std::int64_t direction : {-1, 1}) channel(LadderEntryFamily::side, axis, direction);
         return result;
     }
     const Axis side = wall.axis == Axis::x ? Axis::z : Axis::x;
-    channel("front", wall.axis, -wall.direction);
-    channel("side", side, -1);
-    channel("side", side, 1);
+    channel(LadderEntryFamily::front, wall.axis, -wall.direction);
+    channel(LadderEntryFamily::side, side, -1);
+    channel(LadderEntryFamily::side, side, 1);
     return result;
 }
 

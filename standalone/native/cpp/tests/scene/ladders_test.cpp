@@ -142,7 +142,7 @@ TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
     cfg.ticks = 8;
     cfg.entry_state = 1;
     cfg.exit_state = 6;
-    cfg.exit_kind = "side";
+    cfg.exit_kind = LadderExitKind::side;
     cfg.allow_primary_climb = false;
     cfg.contact_events.emplace_back();
     cfg.contact_events[0].axis = Axis::z;
@@ -157,7 +157,7 @@ TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
     EXPECT_TRUE(no_hits);
     EXPECT_TRUE(refreshed);
     cfg.contact_events.clear();
-    cfg.exit_kind = "top";
+    cfg.exit_kind = LadderExitKind::top;
     EXPECT_TRUE(generate_unit_programs(cfg).empty());
 }
 

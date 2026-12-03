@@ -1078,7 +1078,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
         e.direction = c.direction;
         e.offset = c.state - 1;
         e.leg = 0;
-        e.role = c.axis == 1 && c.direction == -1 ? "landing" : "contact";
+        e.role = c.axis == 1 && c.direction == -1 ? ContactRole::landing : ContactRole::contact;
         e.plane = c.plane;
         e.boxes = c.boxes;
     }

@@ -555,7 +555,7 @@ enum class Live { none, forwards, alternatives };  // which held programs stay l
 struct SideOptions {  // side_frontier's arguments
     std::string name;
     std::map<std::string, std::string> outcomes;
-    std::string movement_case = "slab_boost";
+    MovementCase movement_case = MovementCase::slab_boost;
     Live live = Live::none;
     std::function<Value(const Program&)> screen;
     std::optional<std::string> drop;
@@ -615,10 +615,10 @@ SideRun side_frontier(const SideOptions& o) {
     put(root_value, "decisionPoint", array({position.at(0), position.at(2)}));
     std::map<std::string, int> taken;
     const auto keep = [&o, &taken](const Program& p) {
-        std::vector<std::string> cases;
+        std::vector<MovementCase> cases;
         for (const CaseEvent& e : p.profile.case_events) cases.push_back(e.movement_case);
         const bool ok = (p.profile.duration == 1 && cases.empty()) ||
-                        (p.profile.duration == 2 && cases == std::vector<std::string>{o.movement_case});
+                        (p.profile.duration == 2 && cases == std::vector<MovementCase>{o.movement_case});
         if (ok && o.drop && side(p) == o.drop) {
             // Accepted when generated, dropped when taken from the queue.
             return ++taken[*o.drop] == 1;
@@ -810,7 +810,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
         // The X sides of the slab boost are generated before its Z- forward: stop the expansion there once.
         if (side(p) == std::optional<std::string>("Z-")) {
             if (p.profile.case_events.empty()) throw std::out_of_range("empty list");
-            if (p.profile.case_events.back().movement_case == "slab_boost" && !stopped) {
+            if (p.profile.case_events.back().movement_case == MovementCase::slab_boost && !stopped) {
                 stopped = true;
                 throw Timeout("deadline");
             }
@@ -860,7 +860,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     // forward-goal: a normal step onto the goal is complete, has no node solve, and is emitted with its sides.
     o = SideOptions();
     o.name = "forward-goal";
-    o.movement_case = "normal_step";
+    o.movement_case = MovementCase::normal_step;
     o.live = Live::forwards;
     r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());

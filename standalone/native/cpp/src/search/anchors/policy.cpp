@@ -39,9 +39,11 @@ std::string joined(const std::set<std::string>& names) {
     return out;
 }
 
-const std::set<std::string> kFeetCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_jump_cancel",
-                                       "corner_blip", "corner_blip_up"};
-const std::set<std::string> kAdvantageCases{"grind", "slab_boost", "corner_jump_cancel"};
+const std::set<MovementCase> kFeetCases{
+    MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
+    MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
+const std::set<MovementCase> kAdvantageCases{
+    MovementCase::grind, MovementCase::slab_boost, MovementCase::corner_jump_cancel};
 
 }  // namespace
 
@@ -219,10 +221,12 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
         keys.emplace("anchor", next_owner);
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
-        if (e.role == "ceiling" && e.offset >= start) keys.emplace("ceiling", owners(e.boxes.value()));
+        if (e.role == ContactRole::ceiling && e.offset >= start) keys.emplace("ceiling", owners(e.boxes.value()));
     for (const auto& e : p.case_events)
         if (kAdvantageCases.count(e.movement_case) && e.input >= start)
-            keys.emplace(e.movement_case, e.movement_case == "grind" ? std::optional<std::string>(owners(e.boxes)) : face(e.boxes));
+            keys.emplace(std::string(codec::enum_name(e.movement_case)),
+                         e.movement_case == MovementCase::grind ? std::optional<std::string>(owners(e.boxes))
+                                                                : face(e.boxes));
     return keys;
 }
 

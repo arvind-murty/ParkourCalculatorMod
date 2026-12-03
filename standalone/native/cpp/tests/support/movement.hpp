@@ -27,7 +27,7 @@ std::vector<LegProfile> leg_profiles(const Value& profiles);  // a compiled rout
 // Programs of one `kind` choice from
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal = "goal",
-                                      const std::optional<std::set<std::string>>& cases = std::nullopt);
+                                      const std::optional<std::set<MovementCase>>& cases = std::nullopt);
 
 // `given` over `defaults`, objects merged key by key.
 Value merged(const Value& defaults, const Value& given);

@@ -75,7 +75,7 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
 // forward sides it waits for, their outcomes once all are solved, and the held alternative it then waits in.
 struct SideVariantRecord {
     Nullable<std::string> node, child;
-    std::string movement_case;  // key "case"
+    MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::string face, side;
     std::vector<SideForward> forwards;
     std::optional<OrderedMap<SideOutcome>> outcomes;

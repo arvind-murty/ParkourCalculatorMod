@@ -50,7 +50,7 @@ struct GenerationContext {
     std::optional<std::string> launch_face;
     std::function<bool(const std::string&)> feet_allowed_fn;  // feetAllowed (unset: every face)
     std::function<void()> check_budget;                        // checkBudget (unset: no budget)
-    std::optional<std::set<std::string>> cases;           // the allowed cases (unset: every case)
+    std::optional<std::set<MovementCase>> cases;           // the allowed cases (unset: every case)
     std::optional<Forward> forward;
     std::optional<std::vector<Num>> decision_point;  // the decision's X and Z, absent without a decision or its point
     std::optional<std::int64_t> frame_id;  // the expanding frame's

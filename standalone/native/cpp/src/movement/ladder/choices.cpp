@@ -50,7 +50,7 @@ std::vector<ContactEvent> without_state(std::vector<ContactEvent> events) {
 std::optional<MovementChoice> ladder_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                             std::vector<ContactEvent> contacts, std::vector<MovementUnit> units,
                                             std::vector<LadderEvent> ladder_events) {
-    if (trace.status == "invalid") return std::nullopt;
+    if (trace.status == TraceStatus::invalid) return std::nullopt;
     MovementChoice choice;
     choice.profile = assemble_profile(trace, std::move(contacts), {}, {}, std::move(units), LandingPhase::post, {});
     choice.profile.constraint_owners = std::vector<std::int64_t>{};
@@ -84,7 +84,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
         contact.boxes = std::vector<Box>{part->box};
         contact.surface = Nullable<std::string>{};
         contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), flt(kSolverMargin))};
-        contact.role = "climb";
+        contact.role = ContactRole::climb;
         contacts.push_back(std::move(contact));
     }
     return contacts;
@@ -137,17 +137,17 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     Trace traced = trace_ladder_schedule(
         ScalarState{profile->grounded.at(0), ys.at(0), false, profile->velocity.at(0)}, profile->ladder_ticks,
         profile->sneak, actual, jump_impulses(profile->jump), profile->contacts, flt(.005), landing);
-    if (traced.status != (target_top ? "landed" : "simulated")) return std::nullopt;
+    if (traced.status != (target_top ? TraceStatus::landed : TraceStatus::simulated)) return std::nullopt;
     s.hit.resize(static_cast<std::size_t>(n), false);
     std::vector<ContactEvent> kept;
     for (ContactEvent& e : selected)
-        if (e.role != "climb") kept.push_back(std::move(e));
+        if (e.role != ContactRole::climb) kept.push_back(std::move(e));
     s.ticks = n;
     s.sneak = profile->sneak;
     s.ladder_ticks = profile->ladder_ticks;
     s.trace = std::move(traced);
     s.post_exit_ticks = n - s.exit_state;
-    s.terminal = target_top ? "landed" : "airborne";
+    s.terminal = target_top ? LadderTerminal::landed : LadderTerminal::airborne;
     s.contact_events = without_state(std::move(kept));
     try {
         s.movement_units = ladder_units(s, column.id);
@@ -188,7 +188,7 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
         }
     Trace trace = trace_ladder_schedule(initial, ladder, slice(schedule.sneak, start, stop), hits,
                                         slice(vertical.jump_velocity, start, stop), contacts, flt(.005));
-    if (trace.status == "invalid") return std::nullopt;
+    if (trace.status == TraceStatus::invalid) return std::nullopt;
     LadderEvent local = event;
     LadderSchedule& s = local.schedule;
     s.ticks = n;
@@ -217,8 +217,8 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
     }
     std::vector<ContactEvent> kept, ceilings;
     for (const ContactEvent& e : owned_contacts) {
-        if (e.role != "climb") kept.push_back(e);
-        if (e.effect == "ladder_ceiling") ceilings.push_back(e);
+        if (e.role != ContactRole::climb) kept.push_back(e);
+        if (e.effect == ContactEffect::ladder_ceiling) ceilings.push_back(e);
     }
     s.contact_events = std::move(kept);
     s.ladder_ceiling_events = std::move(ceilings);
@@ -291,7 +291,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                                                                      64, static_cast<std::ptrdiff_t>(entries.size())));
                         request.finish_at_exit = true;
                         request.jump_at_start = jumping;
-                        request.allow_primary_climb = wall.mode != "fall_only";
+                        request.allow_primary_climb = wall.mode != ClimbWallMode::fall_only;
                         request.max_inputs = horizon;
                         request.entry_delay = 0;
                         request.max_skeletons = limits.max_skeletons;
@@ -324,7 +324,8 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                     const std::vector<const LadderSchedule*> schedules = interleave_families<const LadderSchedule*>(
                         sorted,
                         [](const LadderSchedule* const& s) {
-                            return std::to_string(s->entry_state) + "|" + s->exit_kind;
+                            return std::to_string(s->entry_state) + "|" +
+                                   std::string(codec::enum_name(s->exit_kind));
                         },
                         [](const LadderSchedule* const& s) { return s->entry_channel; });
                     for (const LadderSchedule* s : schedules) {

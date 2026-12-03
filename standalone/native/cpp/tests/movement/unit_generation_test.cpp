@@ -26,7 +26,7 @@ using test::json_eq;
 using test::any_of;
 
 // The module's context(**options).
-UnitContext context(const std::string& exit_kind = "side", std::vector<ContactEvent> events = {}) {
+UnitContext context(LadderExitKind exit_kind = LadderExitKind::side, std::vector<ContactEvent> events = {}) {
     UnitContext c;
     c.ticks = 10;
     c.entry_state = 1;
@@ -95,7 +95,7 @@ TEST(MovementGenerationTests, AllFourStopVariantsAreInternalAndOmitLastRefreshHi
 }
 
 TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
-    for (const char* kind : {"top", "bottom", "side"}) {
+    for (const LadderExitKind kind : {LadderExitKind::top, LadderExitKind::bottom, LadderExitKind::side}) {
         std::set<MovementType> ends;
         for (const UnitVariant& c : generate_unit_programs(context(kind))) {
             std::optional<MovementType> last;
@@ -104,11 +104,11 @@ TEST(MovementGenerationTests, TopEndsClimbingAndBottomCanEndInEitherPhase) {
             if (!last) throw std::runtime_error("not found");
             ends.insert(*last);
         }
-        const std::set<MovementType> expected = std::string(kind) == "top"
+        const std::set<MovementType> expected = kind == LadderExitKind::top
                                                    ? std::set<MovementType>{MovementType::ladder_climb}
                                                    : std::set<MovementType>{MovementType::ladder_climb,
                                                                             MovementType::ladder_fall};
-        EXPECT_EQ(expected, ends) << kind;
+        EXPECT_EQ(expected, ends) << static_cast<int>(kind);
     }
 }
 
@@ -121,7 +121,7 @@ ContactEvent horizontal(Axis axis, std::int64_t offset) {
 
 TEST(MovementGenerationTests, ForcedContactsAreOwnedByClimbingAndCannotRestartIt) {
     const std::vector<UnitVariant> choices =
-        generate_unit_programs(context("side", {horizontal(Axis::z, 2), horizontal(Axis::x, 5)}));
+        generate_unit_programs(context(LadderExitKind::side, {horizontal(Axis::z, 2), horizontal(Axis::x, 5)}));
     EXPECT_FALSE(choices.empty());
     for (const UnitVariant& c : choices) {
         std::vector<std::int64_t> hits;

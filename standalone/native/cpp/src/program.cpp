@@ -133,7 +133,7 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
     Trace trace = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
                                         jump_impulses(tail.jump), tail.contacts,
                                         program.threshold.value_or(kDefaultThreshold));
-    if (trace.status == "invalid" || trace.ticks != size) return std::nullopt;
+    if (trace.status == TraceStatus::invalid || trace.ticks != size) return std::nullopt;
     if (!same_numbers({trace.position.front()}, old.position) || trace.on_ground.front() != old.grounded.front())
         pkc::fail("Appending a choice rewrote a prior position or ground state");
     if (!same_numbers(trace.position, tail.position) || !same_numbers(trace.velocity, tail.velocity) ||
@@ -270,7 +270,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         if (c.axis != Axis::y && 0 <= c.offset && c.offset < cut + size) hit[static_cast<std::size_t>(c.offset)] = true;
     Trace trace = trace_ladder_schedule(program.initial, ladder, sneak, hit, jump_impulses(jump), vertical,
                                         program.threshold.value_or(kDefaultThreshold));
-    if (trace.status == "invalid" || trace.ticks != cut + size) return std::nullopt;
+    if (trace.status == TraceStatus::invalid || trace.ticks != cut + size) return std::nullopt;
     const auto head = [](const auto& values, std::int64_t end) {
         using Values = std::decay_t<decltype(values)>;
         const auto stop = std::min<std::ptrdiff_t>(end, static_cast<std::ptrdiff_t>(values.size()));
@@ -335,7 +335,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
         LadderSchedule& s = event.schedule;
         std::vector<ContactEvent> ceilings;
         for (const ContactEvent& c : contacts)
-            if (c.effect == "ladder_ceiling" && c.owner_region == event.column.id &&
+            if (c.effect == ContactEffect::ladder_ceiling && c.owner_region == event.column.id &&
                 std::max<std::int64_t>(0, s.entry_state - 1) <= c.offset && c.offset < s.exit_state)
                 ceilings.push_back(c);
         s.ladder_ceiling_events = std::move(ceilings);
@@ -364,16 +364,16 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     Trace piece = trace_ladder_schedule(boundary_state(program, false), tail.ladder_ticks, tail.sneak, hit,
                                         jump_impulses(tail.jump), tail.contacts,
                                         program.threshold.value_or(kDefaultThreshold));
-    if (piece.status == "invalid" || piece.ticks != size) return std::nullopt;
+    if (piece.status == TraceStatus::invalid || piece.ticks != size) return std::nullopt;
     if (!same_numbers(piece.position, tail.position) || !same_numbers(piece.velocity, tail.velocity) ||
         piece.on_ground != tail.grounded)
         return std::nullopt;
-    bool landed = piece.status == "landed";
+    bool landed = piece.status == TraceStatus::landed;
     for (const auto& c : parent.vertical.contacts)
         landed = landed || (c.direction < 0 && !c.movement_case && parent.on_ground.at(c.state));
 
     Trace trace;
-    trace.status = landed ? "landed" : "simulated";
+    trace.status = landed ? TraceStatus::landed : TraceStatus::simulated;
     trace.ticks = cut + size;
     trace.position = parent.position;
     append_all(trace.position, piece.position, 1);
@@ -639,7 +639,7 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
                                               std::vector<ConstraintRow> constraints,
                                               std::optional<std::string> support, LandingPhase landing_phase,
                                               std::vector<RegionChoice> region_choices) {
-    if (trace.status == "invalid") return std::nullopt;
+    if (trace.status == TraceStatus::invalid) return std::nullopt;
     std::int64_t owner = 0;
     for (const auto& c : contacts) owner = std::max(owner, c.offset + 1);
     for (const auto& c : cases) owner = std::max(owner, c.input + 1);
@@ -679,10 +679,12 @@ std::string move_key(const Program& parent, const Program& child) {
     out += '|';
     for (bool g : child.profile.grounded) out += g ? 'G' : '-';
     for (const CaseEvent& e : child.profile.case_events)
-        out += "|case:" + e.movement_case + "@" + std::to_string(e.input);
+        out += "|case:" + std::string(codec::enum_name(e.movement_case)) + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
         const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
-        out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
+        const std::string role = e.role ? std::string(codec::enum_name(*e.role)) : "";
+        out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + role + ":" +
+               surface;
     }
     const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)

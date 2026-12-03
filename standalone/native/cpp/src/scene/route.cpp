@@ -422,9 +422,10 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
             walls.push_back(std::move(row));
         }
         for (const CaseEvent& c : profile.case_events) {
-            if (c.movement_case == "normal_step" || c.movement_case == "slab_boost") {
+            if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
                 const auto owns = [&](const ContactEvent& e) {
-                    if (e.leg != leg || e.role != "step" || e.offset != c.input || e.plane->value != c.plane.value)
+                    if (e.leg != leg || e.role != ContactRole::step || e.offset != c.input ||
+                        e.plane->value != c.plane.value)
                         return false;
                     for (const Box& b : c.boxes)
                         for (const Box& event_box : *e.boxes)

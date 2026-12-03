@@ -24,7 +24,7 @@ struct VerticalContactRow {
     std::int64_t state, direction;
     Num plane;
     bool step = false;
-    std::optional<std::string> movement_case;
+    std::optional<MovementCase> movement_case;
     std::optional<Num> lower_height, higher_height, clearance;
 };
 

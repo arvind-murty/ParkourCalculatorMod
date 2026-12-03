@@ -134,7 +134,7 @@ struct SceneContact {
     std::vector<Box> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<bool> step;
-    std::optional<std::string> movement_case;
+    std::optional<MovementCase> movement_case;
 };
 
 // The plan's horizontal contacts merged by (state, axis); contacts on one slot must agree (std::invalid_argument).

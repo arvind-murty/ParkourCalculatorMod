@@ -103,7 +103,7 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
     } else {
         units.push_back(ladder(MovementType::ladder_fall, start, x));
     }
-    if (schedule.exit_kind == "top" && units.back().type != MovementType::ladder_climb)
+    if (schedule.exit_kind == LadderExitKind::top && units.back().type != MovementType::ladder_climb)
         fail("A top exit must end with ladder_climb");
     const std::vector<bool>& sneak = schedule.sneak;
     for (MovementUnit& unit : units) {
@@ -145,7 +145,7 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
                 bad = bad || (u.type != MovementType::ladder_climb && u.type != MovementType::ladder_fall);
             for (std::size_t i = 1; i < segment.size(); ++i) bad = bad || segment[i].type == segment[i - 1].type;
             if (bad) fail("Generated ladder units violate the phase grammar");
-            if (s.exit_kind == "top" && segment.back().type != MovementType::ladder_climb)
+            if (s.exit_kind == LadderExitKind::top && segment.back().type != MovementType::ladder_climb)
                 fail("A top exit must end with ladder_climb");
             const std::vector<MovementUnit> expected = ladder_units(s, region_id);
             const bool same = segment.size() == expected.size() &&
@@ -199,11 +199,10 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
     return units;
 }
 
-bool exit_matches(const std::string& kind, double y, double min_y, double max_y) {
-    if (kind == "side") return min_y <= y && y < max_y;
-    if (kind == "top") return y >= max_y;
-    if (kind == "bottom") return y < min_y;
-    fail("Exit kind must be side, top or bottom");
+bool exit_matches(LadderExitKind kind, double y, double min_y, double max_y) {
+    if (kind == LadderExitKind::side) return min_y <= y && y < max_y;
+    if (kind == LadderExitKind::top) return y >= max_y;
+    return y < min_y;
 }
 
 UnitMasks compile_units(std::int64_t ticks, const std::vector<MovementUnit>& units) {
@@ -270,13 +269,14 @@ std::vector<MovementUnit> profile_program(const ProfileTimeline& profile) {
     auto ceiling_case = [](std::int64_t offset) {
         CaseEvent hit;
         hit.type = MovementType::ceiling;
-        hit.movement_case = "ceiling_hit";
+        hit.movement_case = MovementCase::ceiling_hit;
         hit.input = offset;
         hit.anchors = {{"hit", offset + 1}};
         return hit;
     };
     for (const ContactEvent& event : profile.contact_events)
-        if (event.role == "ceiling" && event.effect != "ladder_ceiling") ceiling.push_back(ceiling_case(event.offset));
+        if (event.role == ContactRole::ceiling && event.effect != ContactEffect::ladder_ceiling)
+            ceiling.push_back(ceiling_case(event.offset));
     if (profile.ceiling_event && ceiling.empty()) ceiling.push_back(ceiling_case(*profile.ceiling_event));
     const std::size_t listed = cases.size();
     for (const CaseEvent& c : ceiling)

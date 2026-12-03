@@ -152,7 +152,7 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         const GenerationContext context = state_context(program);
         const Num y = context.state.position;
         CaseEvent event;
-        event.movement_case = "normal_step";
+        event.movement_case = MovementCase::normal_step;
         event.input = 0;
         event.plane = add(y, flt(.5));
         event.boxes = {{whole(0), y, whole(0), whole(1), add(y, flt(.5)), whole(1)}};
@@ -182,7 +182,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     Program program = empty_program(scalar_value(initial()));
     GenerationContext context = state_context(program);
     CaseEvent grind;
-    grind.movement_case = "grind";
+    grind.movement_case = MovementCase::grind;
     grind.input = 0;
     grind.plane = whole(1);
     grind.clearance = flt(.1);
@@ -241,12 +241,13 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         const Value data = stepping_fixture(name);
         const Scene scene = prepare_scene(key(data, "request"));
         const Program program = default_program(scene);
-        const std::string kind_case = as_text(key(data, "case"));
+        const MovementCase kind_case =
+            codec::from_value<MovementCase>(key(data, "case"), "case");
         GenerationContext context;  // no gate: the context's own scene
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 40;
-        context.cases = std::set<std::string>{kind_case};
+        context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
         std::optional<MovementChoice> choice;
         for (const MovementChoice& c :

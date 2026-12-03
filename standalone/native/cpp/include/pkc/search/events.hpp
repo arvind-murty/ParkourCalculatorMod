@@ -51,7 +51,7 @@ using CandidateRule = std::variant<ExpansionRule, MinimumRunRule>;
 
 struct RecordedMovement {
     MovementType type = MovementType::normal;
-    std::vector<std::string> cases;
+    std::vector<MovementCase> cases;
     std::int64_t ticks = 0, run_ticks = 0;
     bool jump = false;
     Nullable<std::string> support, target, side;

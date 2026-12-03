@@ -132,7 +132,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     CaseEvent grind;
     grind.input = 28;
     grind.type = MovementType::ceiling;
-    grind.movement_case = "grind";
+    grind.movement_case = MovementCase::grind;
     p->profile.case_events.push_back(grind);
     EXPECT_EQ(24, remaining_bound(r.g, 2, *p, motion, r.table, r.latches()).vertical_ticks);
 }

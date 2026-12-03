@@ -55,9 +55,9 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
                          const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
                          const Num& velocity, bool on_ladder, bool grounded, double tolerance,
                          std::vector<VerticalFailure>* failures) {
-    auto failure = [&](std::int64_t state, const char* reason, std::optional<std::string> movement_case = std::nullopt,
+    auto failure = [&](std::int64_t state, const char* reason, std::optional<MovementCase> movement_case = std::nullopt,
                        std::optional<Num> short_by = std::nullopt) {
-        if (failures) failures->push_back({state, reason, std::move(movement_case), short_by});
+        if (failures) failures->push_back({state, reason, movement_case, short_by});
     };
     Num movement = std::abs(velocity.value) < threshold.value ? flt(0.0) : velocity;
     bool jumping = jumps[tick].has_value();
@@ -73,39 +73,41 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
         if (contact.state != tick + 1) continue;
         const Num& plane = contact.plane;
         if (contact.movement_case) {
-            const std::string& kind = *contact.movement_case;
+            const MovementCase kind = *contact.movement_case;
             double delta = sub(plane, position).value;
             double lower = contact.lower_height ? contact.lower_height->value : position.value;
             double upper = contact.higher_height ? contact.higher_height->value : plane.value;
             double m = movement.value, y = position.value;
             bool valid = false;
-            if (kind == "normal_step") {
+            if (kind == MovementCase::normal_step) {
                 valid = grounded && !jumping && 0 < delta && delta <= kStepHeight + tolerance;
-            } else if (kind == "slab_boost") {
+            } else if (kind == MovementCase::slab_boost) {
                 valid = grounded && jumping && m < delta && delta <= kStepHeight + tolerance;
-            } else if (kind == "blip" || kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
+            } else if (kind == MovementCase::blip || kind == MovementCase::blip_up ||
+                       kind == MovementCase::corner_blip || kind == MovementCase::corner_blip_up) {
                 valid = !grounded && m < 0 && y >= lower && proposed.value < lower;
-                if (kind == "blip") {
+                if (kind == MovementCase::blip) {
                     valid = valid && 0 <= delta && delta <= kStepHeight + tolerance;
                 } else {
                     valid = valid && plane.value == y;
                     double gap = upper - y;
-                    valid = valid && (kind == "blip_up" || kind == "corner_blip_up" ? y > upper
-                                                                                : 0 <= gap && gap <= kStepHeight + tolerance);
+                    const bool up = kind == MovementCase::blip_up || kind == MovementCase::corner_blip_up;
+                    valid = valid && (up ? y > upper : 0 <= gap && gap <= kStepHeight + tolerance);
                 }
-            } else if (kind == "corner_jump_cancel") {
+            } else if (kind == MovementCase::corner_jump_cancel) {
                 double gap = upper - y;
                 valid = grounded && jumping && kJumpVelocity < gap && gap <= kStepHeight + tolerance &&
                         plane.value == y;
-            } else if (kind == "grind") {
+            } else if (kind == MovementCase::grind) {
                 double clearance = contact.clearance ? contact.clearance->value : -1;
                 valid = grounded && jumping && 0 <= clearance && clearance < m && plane.value == y;
             }
             if (valid) {
                 proposed = plane;
                 carry = flt(0.0);
-                ground = kind == "normal_step" || kind == "blip" || kind == "blip_up" || kind == "corner_blip" ||
-                         kind == "corner_blip_up";
+                ground = kind == MovementCase::normal_step || kind == MovementCase::blip ||
+                         kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
+                         kind == MovementCase::corner_blip_up;
             } else {
                 failed = true;
                 failure(tick + 1, "invalid_movement_case", kind);
@@ -218,7 +220,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
             break;
         }
         if (ground && std::any_of(selected.begin(), selected.end(), [&](const VerticalContact& c) {
-                return c.state == t + 1 && c.direction < 0 && (!c.movement_case || c.movement_case->empty());
+                return c.state == t + 1 && c.direction < 0 && !c.movement_case;
             })) {
             landed = true;
             if (options.stop_on_landing) break;
@@ -229,7 +231,9 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
         using T = std::decay_t<decltype(values)>;
         return T(values.begin(), values.begin() + count + extra);
     };
-    trace.status = !trace.failures.empty() ? "invalid" : landed ? "landed" : "simulated";
+    trace.status = !trace.failures.empty() ? TraceStatus::invalid
+                   : landed                ? TraceStatus::landed
+                                           : TraceStatus::simulated;
     trace.ticks = count;
     trace.ladder_ticks = first(ladder, 1);
     trace.sneak = first(sneak, 0);
@@ -260,8 +264,8 @@ std::vector<VerticalContactRow> vertical_rows(const std::vector<VerticalContact>
     std::vector<VerticalContactRow> rows;
     for (const VerticalContact& c : contacts) {
         VerticalContactRow row{c.state, c.direction, c.plane, false, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-        if (c.movement_case && !c.movement_case->empty()) {
-            row.movement_case = c.movement_case;
+        if (c.movement_case) {
+            row.movement_case = *c.movement_case;
             row.lower_height = c.lower_height;
             row.higher_height = c.higher_height;
             row.clearance = c.clearance;

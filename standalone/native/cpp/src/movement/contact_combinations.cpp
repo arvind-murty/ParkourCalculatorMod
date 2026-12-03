@@ -81,16 +81,13 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         for (const Region& r : *event.regions)
             if (r[0].value > r[2].value || r[1].value > r[3].value)
                 fail("A contact region must be a finite tangent rectangle");
-        if (!event.role) event.role = "contact";
-        const std::string& role = *event.role;
-        if (role != "contact" && role != "reversal" && role != "climb" && role != "ceiling" && role != "landing" &&
-            role != "step")
-            fail("Unsupported contact role");
-        if (((role == "reversal" || role == "climb") && axis == 1) ||
-            ((role == "ceiling" || role == "landing" || role == "step") && axis != 1))
+        if (!event.role) event.role = ContactRole::contact;
+        const ContactRole role = *event.role;
+        if (((role == ContactRole::reversal || role == ContactRole::climb) && axis == 1) ||
+            ((role == ContactRole::ceiling || role == ContactRole::landing || role == ContactRole::step) && axis != 1))
             fail("Contact role does not match its axis");
-        if ((role == "ceiling" && event.direction != 1) ||
-            ((role == "landing" || role == "step") && event.direction != -1))
+        if ((role == ContactRole::ceiling && event.direction != 1) ||
+            ((role == ContactRole::landing || role == ContactRole::step) && event.direction != -1))
             fail("Contact role does not match its direction");
         for (std::int64_t t : event.avoid_offsets.value_or(std::vector<std::int64_t>{}))
             in_range(t, "contact avoidance input", 0, duration);
@@ -172,7 +169,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         const std::int64_t jump = events[leg].jump;
         const std::int64_t tick = jump + event.offset;
         const int axis = axis_index(event.axis);
-        const bool step = event.role == "step";
+        const bool step = event.role == ContactRole::step;
         const Num& plane = *event.plane;
         const std::int64_t direction = event.direction;
         SceneContact& scene = out.scene.emplace_back();
@@ -205,7 +202,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
                 out.rows.push_back(std::move(row));
             }
         }
-        if (event.role == "reversal" && tick + 2 <= ticks)
+        if (event.role == ContactRole::reversal && tick + 2 <= ticks)
             out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:reverse",
                                              sub(plane, mul(whole(direction), margin)), tick + 2});
     }

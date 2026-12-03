@@ -123,8 +123,7 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     return p;
 }
 
-CaseEvent case_event(std::int64_t input, MovementType type, const std::string& movement_case,
-                     std::vector<Box> boxes = {}) {
+CaseEvent case_event(std::int64_t input, MovementType type, MovementCase movement_case, std::vector<Box> boxes = {}) {
     CaseEvent e;
     e.input = input;
     e.type = type;
@@ -236,13 +235,13 @@ TEST(EncounterGroupTests, HitOnlyBlockExtendsTheChain) {
 TEST(AnchorPolicyTests, HardTransferExcludesSteppingButPreservesClosedAndPendingPreparations) {
     const Scene s = scene();
     Program p = history(s, {"mid"});
-    p.profile.case_events = {case_event(0, MovementType::stepping, "slab_boost")};
+    p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::slab_boost)};
     EXPECT_TRUE(json_eq(json(R"("stepping_during_hard_transfer")"), key(transfer(s, p, 0, "start", "mid", true), "reason")));
     p.profile.case_events[0].type = MovementType::ceiling;
-    p.profile.case_events[0].movement_case = "grind";
+    p.profile.case_events[0].movement_case = MovementCase::grind;
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true)));
     p = history(s, {"start", "mid"});
-    p.profile.case_events = {case_event(0, MovementType::stepping, "corner_jump_cancel")};
+    p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::corner_jump_cancel)};
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid", true)));
     // Until a pending cancelled flight lands, it may still close on S as
     // preparation. Do not prohibit that setup by guessing its destination.
@@ -250,7 +249,7 @@ TEST(AnchorPolicyTests, HardTransferExcludesSteppingButPreservesClosedAndPending
     p.profile.contact_events.clear();
     p.terminal_support.value.reset();
     p.profile.grounded.back() = false;
-    p.profile.case_events = {case_event(0, MovementType::stepping, "corner_jump_cancel")};
+    p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::corner_jump_cancel)};
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid")));
 }
 
@@ -617,7 +616,8 @@ TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportV
     Program p = history(s, {"start"});
     p.terminal_support.value.reset();
     p.profile.contact_events.clear();
-    p.profile.case_events = {case_event(0, MovementType::stepping, "corner_jump_cancel", {solid(s, "mid")})};
+    p.profile.case_events = {
+        case_event(0, MovementType::stepping, MovementCase::corner_jump_cancel, {solid(s, "mid")})};
     p.profile.grounded.back() = false;
     const VisitState state = AnchorScene(s).visit_state(p);
     EXPECT_EQ(std::optional<std::string>("start"), state.current);
@@ -630,11 +630,11 @@ TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
     const AnchorScene a(s);
     Program p = history(s, {"start", "mid"});
     p.profile.position[2] = flt(2.);
-    p.profile.case_events = {case_event(1, MovementType::stepping, "blip_up", {solid(s, "start")})};
+    p.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
     EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(p, {"mid"}).reason);
-    p.profile.case_events = {case_event(0, MovementType::stepping, "blip_up", {solid(s, "start")})};
+    p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
     EXPECT_FALSE(a.audit(p, {"mid"}).reason.has_value());
-    p.profile.case_events = {case_event(1, MovementType::ceiling, "ceiling_hit", {solid(s, "start")})};
+    p.profile.case_events = {case_event(1, MovementType::ceiling, MovementCase::ceiling_hit, {solid(s, "start")})};
     const VisitState state = a.visit_state(p);
     EXPECT_TRUE(state.valid);
     EXPECT_EQ(std::optional<std::string>("mid"), state.current);
@@ -648,7 +648,7 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
     Program p = history(s, {"start", "start"});
     p.profile.contact_events.resize(1);
     p.profile.position[2] = flt(2.);
-    CaseEvent e = case_event(1, MovementType::stepping, "blip", {solid(s, "mid")});
+    CaseEvent e = case_event(1, MovementType::stepping, MovementCase::blip, {solid(s, "mid")});
     e.lower_boxes = std::vector<Box>{solid(s, "optional")};
     p.profile.case_events = {e};
     p.terminal_support.value = "mid";
@@ -739,7 +739,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     child.profile.contact_events.pop_back();
     child.profile.grounded.back() = false;
     child.terminal_support.value.reset();
-    child.profile.case_events = {case_event(1, MovementType::stepping, "slab_boost", {solid(s, "Q")})};
+    child.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::slab_boost, {solid(s, "Q")})};
     using Target = std::pair<std::string, std::optional<std::string>>;
     EXPECT_EQ((std::set<Target>{{"slab_boost", "P+Q"}}), a.advantageous_targets(base, child, "goal"));
 }
@@ -783,7 +783,7 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
         e.offset = offset;
         e.axis = Axis::y;
         e.direction = 1;
-        e.role = "ceiling";
+        e.role = ContactRole::ceiling;
         std::vector<Box> boxes;
         for (const auto& n : names) boxes.push_back(solid(s, n));
         e.boxes = boxes;
@@ -793,13 +793,15 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
     EXPECT_EQ((Targets{{"ceiling", "goal+optional"}}), targets(child(std::nullopt, true, ceiling({"optional", "goal"}))));
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, false, ceiling({"optional"}))));
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling({"optional"}, 0))));
-    for (const char* c : {"grind", "slab_boost", "corner_jump_cancel"})
-        EXPECT_EQ((Targets{{c, "optional"}}),
+    for (const MovementCase c :
+         {MovementCase::grind, MovementCase::slab_boost, MovementCase::corner_jump_cancel})
+        EXPECT_EQ((Targets{{std::string(codec::enum_name(c)), "optional"}}),
                   targets(child(std::nullopt, true, {},
-                                {case_event(1, std::string(c) == "grind" ? MovementType::ceiling
-                                                                      : MovementType::stepping,
+                                {case_event(1, c == MovementCase::grind ? MovementType::ceiling
+                                                                        : MovementType::stepping,
                                             c, {solid(s, "optional")})})));
-    for (const char* c : {"normal_step", "blip", "blip_up", "corner_blip", "corner_blip_up"})
+    for (const MovementCase c : {MovementCase::normal_step, MovementCase::blip, MovementCase::blip_up,
+                                 MovementCase::corner_blip, MovementCase::corner_blip_up})
         EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {},
                                            {case_event(1, MovementType::stepping, c, {solid(s, "optional")})})));
 }
@@ -926,7 +928,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     std::vector<MovementChoice> cancels;
     for (const MovementChoice& c : generated(root, types))
         for (const CaseEvent& event : c.profile.case_events)
-            if (event.movement_case == "corner_jump_cancel") {
+            if (event.movement_case == MovementCase::corner_jump_cancel) {
                 cancels.push_back(c);
                 break;
             }
